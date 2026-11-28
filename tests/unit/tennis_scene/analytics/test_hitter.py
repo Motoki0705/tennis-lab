@@ -8,13 +8,14 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics import hitter_eval
 from src.tennis_scene.analytics.hitter import (
     HitterScene,
     HitterThresholds,
     estimate_hitter,
 )
 from src.tennis_scene.analytics.hitter_eval import VisualLabel, summarize
+from src.tennis_scene.analytics.hitter_eval.__main__ import main as hitter_eval_main
+from src.tennis_scene.analytics.hitter_v4 import V4Benchmark
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.utils.schema.player import COCO_KP_IDX
 
@@ -33,9 +34,7 @@ def test_hitter_evaluation_rejects_invalid_paths_before_loading_benchmark(
     benchmark = tmp_path / "benchmark"
     benchmark.mkdir()
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        hitter_eval.V4Benchmark, "load", lambda *_: pytest.fail("benchmark loaded")
-    )
+    monkeypatch.setattr(V4Benchmark, "load", lambda *_: pytest.fail("benchmark loaded"))
     if command == "evaluate":
         arguments = ["evaluate", "--ground-truth", "benchmark", "--split", "val"]
         message = "ground_truth must be an existing file"
@@ -45,7 +44,7 @@ def test_hitter_evaluation_rejects_invalid_paths_before_loading_benchmark(
         message = "Audit output must be outside the frozen benchmark"
 
     assert (
-        hitter_eval.main(
+        hitter_eval_main(
             ["--benchmark", "benchmark", "--manifest-sha256", "0" * 64, *arguments]
         )
         == 1
