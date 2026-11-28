@@ -566,8 +566,16 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.analytics",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.analytics.ingest.cli": (
+        "tennis_scene.analytics.ingest",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.analytics.hitter_eval.__main__": (
         "tennis_scene.hitter_evaluation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.geometry_cli": (
+        "tennis_scene.analytics.geometry",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tennis_scene.ball_events.__main__": (
@@ -859,11 +867,25 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="an explicit new output directory is required only for a scoped CSV export",
     ),
     _non_hydra_boundary(
+        "src.tennis_scene.analytics.ingest.cli",
+        "run",
+        domain="tennis_scene",
+        kind=BoundaryKind.CALLABLE,
+        optional_policy="the manual supplement is optional",
+    ),
+    _non_hydra_boundary(
         "src.tennis_scene.analytics.hitter_eval.__main__",
         "main",
         domain="tennis_scene",
         executable_module=True,
         optional_policy="render requires an output directory and evaluate requires a ground-truth file",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.geometry_cli",
+        "run_geometry_command",
+        domain="tennis_scene",
+        kind=BoundaryKind.CALLABLE,
+        optional_policy="profile overrides use an optional explicit JSON file",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.ball_events.__main__",
