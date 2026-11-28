@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics import hitter_eval
 from src.tennis_scene.analytics.hitter import (
     HitterScene,
     HitterThresholds,
@@ -19,6 +21,37 @@ from src.utils.schema.player import COCO_KP_IDX
 CONTACT = 10
 LEFT = COCO_KP_IDX["left_wrist"]
 RIGHT = COCO_KP_IDX["right_wrist"]
+
+
+@pytest.mark.parametrize("command", ["evaluate", "render"])
+def test_hitter_evaluation_rejects_invalid_paths_before_loading_benchmark(
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    benchmark = tmp_path / "benchmark"
+    benchmark.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        hitter_eval.V4Benchmark, "load", lambda *_: pytest.fail("benchmark loaded")
+    )
+    if command == "evaluate":
+        arguments = ["evaluate", "--ground-truth", "benchmark", "--split", "val"]
+        message = "ground_truth must be an existing file"
+    else:
+        (tmp_path / "output-link").symlink_to(benchmark, target_is_directory=True)
+        arguments = ["render", "--output", "output-link/audit"]
+        message = "Audit output must be outside the frozen benchmark"
+
+    assert (
+        hitter_eval.main(
+            ["--benchmark", "benchmark", "--manifest-sha256", "0" * 64, *arguments]
+        )
+        == 1
+    )
+    assert message in capsys.readouterr().err
+    assert list(benchmark.iterdir()) == []
 
 
 @pytest.fixture

@@ -18,6 +18,16 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.tennis_scene.analytics.hitter_v4 import SPLITS, V4Benchmark, V4Clip, V4Shot
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.paths import PROJECT_ROOT
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.hitter import HitterScene, ShotHitter
@@ -25,6 +35,37 @@ if TYPE_CHECKING:
 EVALUATION_SPLITS = ("val", "test")
 EXPECTED_CLIP_COUNTS = {"train": 47, "val": 11, "test": 11}
 VISIBILITY_STATUSES = {"confirmed", "confirmed_with_track_gap", "unidentifiable"}
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.hitter_evaluation",
+    fields=(
+        BoundaryPathField(
+            "benchmark",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "ground_truth",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            allow_role_root=True,
+            required=False,
+        ),
+    ),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,22 +381,48 @@ def main(argv: Sequence[str] | None = None) -> int:
     score.add_argument("--split", choices=EVALUATION_SPLITS, required=True)
     args = parser.parse_args(argv)
     try:
-        benchmark = V4Benchmark.load(args.benchmark, args.manifest_sha256)
+        benchmark_root = args.benchmark.resolve()
+        path_arguments = {"benchmark": benchmark_root}
+        output_root = PROJECT_ROOT
+        if args.command == "render":
+            output_root = args.output.resolve()
+            if output_root.is_relative_to(benchmark_root):
+                raise ValueError("Audit output must be outside the frozen benchmark")
+            path_arguments["output"] = output_root
+        else:
+            path_arguments["ground_truth"] = args.ground_truth.resolve()
+        roots = RuntimePathRoots(
+            project_root=PROJECT_ROOT,
+            data_root=PROJECT_ROOT,
+            checkpoint_root=PROJECT_ROOT,
+            artifact_root=PROJECT_ROOT,
+            output_root=output_root,
+            cache_root=PROJECT_ROOT,
+            external_asset_root=PROJECT_ROOT,
+        )
+        paths = PATH_BOUNDARY.validate(
+            path_arguments,
+            resolver=PathResolver(roots),
+            independent_artifact_inputs=True,
+        )
+        benchmark = V4Benchmark.load(
+            paths.declared("benchmark").path, args.manifest_sha256
+        )
         if args.command == "render":
             from src.tennis_scene.analytics.hitter_audit import render_audit
 
-            if args.output.resolve().is_relative_to(args.benchmark.resolve()):
-                raise ValueError("Audit output must be outside the frozen benchmark")
             clip_ids = args.clip_id or [
                 clip.clip_id
                 for clip in benchmark.clips.values()
                 if clip.split in EVALUATION_SPLITS
             ]
-            render_audit(benchmark, args.output, clip_ids)
+            render_audit(benchmark, paths.declared("output").path, clip_ids)
         else:
             print(
                 json.dumps(
-                    evaluate(benchmark, args.ground_truth, args.split),
+                    evaluate(
+                        benchmark, paths.declared("ground_truth").path, args.split
+                    ),
                     indent=2,
                     sort_keys=True,
                     allow_nan=False,
