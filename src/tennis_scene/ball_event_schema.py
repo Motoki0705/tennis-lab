@@ -64,7 +64,7 @@ BALL_EVENT_FIELDS = tuple((*_COMMON, *_ANNOTATION_V3, *_PREDICTION))
 def event_classes_for_version(scene_version: int) -> tuple[str, ...]:
     if scene_version == 3:
         return tuple(str(name) for name in EVENT_CLASSES)
-    if scene_version == 4:
+    if scene_version in (4, 5):
         classes: tuple[str, ...] = EVENT_CLASSES_V4
         return classes
     raise ValueError(f"Unsupported ball-event scene schema version: {scene_version}")
@@ -73,7 +73,7 @@ def event_classes_for_version(scene_version: int) -> tuple[str, ...]:
 def event_subtypes_for_version(scene_version: int) -> tuple[str | None, ...]:
     if scene_version == 3:
         return EVENT_SUBTYPES
-    if scene_version == 4:
+    if scene_version in (4, 5):
         subtypes: tuple[str, ...] = EVENT_SUBTYPES_V4
         return subtypes
     raise ValueError(f"Unsupported ball-event scene schema version: {scene_version}")
@@ -94,9 +94,9 @@ def ball_event_metadata(
             "subtypes": list(EVENT_SUBTYPES),
             "provenance": provenance,
         }
-    if scene_version == 4:
+    if scene_version in (4, 5):
         if source != "annotation":
-            raise ValueError("SceneResult v4 ball events require source='annotation'")
+            raise ValueError(f"SceneResult v{scene_version} ball events require source='annotation'")
         return {
             "version": 2,
             "source": source,
@@ -132,10 +132,11 @@ def validate_ball_event_columns(
     present = set(columns)
     if version < 3:
         if present or "ball_events" in scene_metadata:
-            raise ValueError("Ball-event columns and metadata require SceneResult v3 or v4")
+            raise ValueError("Ball-event columns and metadata require SceneResult v3 or later")
         return
-    if version not in (3, 4):
+    if version not in (3, 4, 5):
         raise ValueError(f"Unsupported SceneResult schema version for ball events: {version}")
+    detailed = version in (4, 5)
 
     metadata = scene_metadata.get("ball_events")
     if not isinstance(metadata, dict):
@@ -143,8 +144,8 @@ def validate_ball_event_columns(
     source = metadata.get("source")
     if source not in EVENT_SOURCES:
         raise ValueError("Unknown ball-event source")
-    if version == 4 and source != "annotation":
-        raise ValueError("SceneResult v4 ball events require source='annotation'")
+    if detailed and source != "annotation":
+        raise ValueError(f"SceneResult v{version} ball events require source='annotation'")
     provenance = metadata.get("provenance")
     if (
         not isinstance(provenance, dict)
@@ -155,7 +156,7 @@ def validate_ball_event_columns(
     _validate_provenance(source, provenance)
 
     if source == "annotation":
-        annotation_cols = _ANNOTATION_V4 if version == 4 else _ANNOTATION_V3
+        annotation_cols = _ANNOTATION_V4 if detailed else _ANNOTATION_V3
         required = {**_COMMON, **annotation_cols}
     else:
         required = {**_COMMON, **_PREDICTION}
@@ -173,7 +174,7 @@ def validate_ball_event_columns(
     frames = arrays["ball_event_frame"]
     kinds = arrays["ball_event_kind"]
     classes = event_classes_for_version(version)
-    subtypes_by_kind = EVENT_SUBTYPES_BY_KIND_V4 if version == 4 else EVENT_SUBTYPES_BY_KIND
+    subtypes_by_kind = EVENT_SUBTYPES_BY_KIND_V4 if detailed else EVENT_SUBTYPES_BY_KIND
     for name, value in arrays.items():
         length = num_frames if name == "ball_event_coverage" else len(frames)
         if len(value) != length:
