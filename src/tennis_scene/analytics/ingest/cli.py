@@ -20,7 +20,7 @@ from src.utils.configuration import (
 )
 from src.utils.paths import PROJECT_ROOT
 
-_PATHS = NonHydraPathBoundary(
+PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.ingest",
     fields=(
         BoundaryPathField(
@@ -107,7 +107,9 @@ def run(args: argparse.Namespace) -> None:
             external_asset_root=PROJECT_ROOT,
         )
     )
-    paths = _PATHS.validate(values, resolver=resolver, independent_artifact_inputs=True)
+    paths = PATH_BOUNDARY.validate(
+        values, resolver=resolver, independent_artifact_inputs=True
+    )
     release = read_v4(
         paths.declared("v4_root").path, manifest_sha256=args.manifest_sha256
     )
