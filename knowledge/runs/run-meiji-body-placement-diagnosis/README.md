@@ -34,6 +34,14 @@
 
 CPUで収束した区間は365/366です。365区間に記録されたnfevの合計は4,671で、失敗区間のnfevと全区間のnjevは記録されていません。公開exportと採用済み配置の回転・位置・mesh maskは全69本で一致し、CPUのfit回転とrenderer復号の最大差は1.23e-7 rad未満でした。[集計](s0-summary.json) · [照合明細とtraceのSHA-256](s0-audit.json) · [pilot](pilot-metrics.json)
 
+### レビュー修正後の再照合
+
+全69本の測定は `3f81fda3a8c7055cfe440226a5e155e47cf00cda` で生成しました。レビュー修正後の `25a8ac6a7a49cee7efa7ef504d1bebb0864ab0b4` では、同じ固定入力からvalidation・test各4本と診断用clip_016の9本（39,472 player-frame）をCPUで再生しました。
+
+root・heading・meshのmask、理由コード、位置と回転などを含むtraceの88項目を各clipで照合しました。配列の形状・型・値が全792項目で一致し、NaNの位置も一致しました。設定、coverage、保存版との差分も両HEADで同じでした。保存版とのmesh mask差は上表のclip_012とclip_016の2行です。9本の再実行と照合の所要は523.6秒でした。[照合結果](review-replay-comparison.json)
+
+再生と保存版の各44区間で `solver.work` は未記録でした。旧形式のnfevが記録された43区間の合計は、再生が876、保存版が864です。旧形式のnjevは両方とも記録なしです。69本の旧形式の集計は上記の4,671 nfevです。[区間内訳](review-replay-comparison.json)
+
 ## 回転の診断と動画
 
 全69本のtraceから1,685行を抽出しました。隣接frameの最終rootが45°以上動いた95行の内訳は、GVHMR root段階81、配置段階12、三角測量の左右/ID対応の兆候2です。時間項の評価対象となる同一segment内で175°以上の隣接SO(3)角はsource・fit・最終rootとも0でした。最終rootのジャンプを含まない表現wrapや、fitの前だけに見える変化も、段階別候補に含みます。
@@ -88,6 +96,30 @@ S0–S3は元の目的関数で開始し、clip_016とvalidationで予備計測�
 ```bash
 bash knowledge/runs/run-meiji-body-placement-diagnosis/repro.sh verify
 bash knowledge/runs/run-meiji-body-placement-diagnosis/repro.sh run IMPLEMENTATION_CHECKOUT BENCHMARKS ORIGINAL_RECORDING BODY_MODELS NEW_OUTPUT
+```
+
+9本の再照合は修正後の実装checkoutで実行します。`study` に固定 `manifest.json` と旧HEADの `s0-69/` がある出力先を指定します。
+
+```bash
+run=/path/to/record-checkout/knowledge/runs/run-meiji-body-placement-diagnosis
+study=outputs/body-placement-study
+output="$study/review-replay-2823-integrated"
+manifest_sha=4dad8faee31e02bdb927db32f3b0ad92b9c3097dc2a34c2a2f0379cf326dbfda
+export PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+cohort=$(.venv/bin/python -c 'import json,sys; split=json.load(open(sys.argv[1]))["split"]; print(*split["validation"], *split["test"], "video_000/clip_016", sep=chr(10))' "$study/manifest.json")
+clip_args=()
+while IFS= read -r clip; do
+    clip_args+=(--clip "$clip")
+done <<< "$cohort"
+.venv/bin/python "$run/study.py" scan \
+    --benchmark data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5 \
+    --manifest "$study/manifest.json" --manifest-sha256 "$manifest_sha" \
+    --body-models ckpt/body_models "${clip_args[@]}" --output "$output"
+.venv/bin/python "$run/verify_replay_revision.py" \
+    --manifest "$study/manifest.json" --manifest-sha256 "$manifest_sha" \
+    --reference "$study/s0-69" --rerun "$output" --output "$output/comparison.json" \
+    --old-head 3f81fda3a8c7055cfe440226a5e155e47cf00cda \
+    --new-head 25a8ac6a7a49cee7efa7ef504d1bebb0864ab0b4
 ```
 
 全69本のtraceは `outputs/body-placement-study/s0-69/clip_*/stages.npz` に保存しました。別の解析で公開版E0を参照する場合は、`saved_*` と `exported_root_body_to_court` を使います。S0 CPU版の状態と姿勢は、それぞれCPU版のmaskと対応する列を使います。
