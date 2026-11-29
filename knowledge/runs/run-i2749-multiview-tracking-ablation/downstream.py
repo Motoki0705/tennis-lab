@@ -203,6 +203,8 @@ def main() -> None:
     input_options(parser)
     parser.add_argument("--progress", type=Path, required=True)
     parser.add_argument("--replay", type=Path, required=True)
+    parser.add_argument("--ablation-report", type=Path)
+    parser.add_argument("--clip", action="append")
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     if not args.prepare_only and not (
@@ -213,8 +215,12 @@ def main() -> None:
         read_json(args.progress)["pipeline_config_yaml"]
     )
     implementation = document_digest(source_digests(Path("src").resolve()))
-    receipt = read_json(args.replay / "replay.json")
-    clips = inputs_from_args(args).clips(names=DIAGNOSIS)
+    receipt = (
+        read_json(args.ablation_report)["clips"]
+        if args.ablation_report is not None
+        else read_json(args.replay / "replay.json")
+    )
+    clips = inputs_from_args(args).clips(names=tuple(args.clip or DIAGNOSIS))
     results = {}
     for clip in clips:
         variants = {}

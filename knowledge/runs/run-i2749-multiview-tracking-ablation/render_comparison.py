@@ -132,9 +132,15 @@ def main() -> None:
     parser.add_argument("--scenes", type=Path, required=True)
     parser.add_argument("--faces", type=Path, required=True)
     parser.add_argument("--regressor", type=Path, required=True)
+    parser.add_argument("--clip", default="clip_014")
+    parser.add_argument("--poster-frame", type=int, default=255)
     parser.add_argument("--still-only", action="store_true")
     args = parser.parse_args()
-    (clip,) = inputs_from_args(args).clips(names=("clip_014",))
+    (clip,) = inputs_from_args(args).clips(names=(args.clip,))
+    if not 0 <= args.poster_frame < clip.source.num_frames:
+        parser.error("--poster-frame must be in the original source timeline")
+    if not args.still_only and args.poster_frame % 3 != 0:
+        parser.error("--poster-frame must be included in the three-frame video stride")
     cfg = read_json(args.scenes / "downstream.json")["clips"][clip.name]
     cases = []
     for variant in ("T0", "T2"):
@@ -166,11 +172,13 @@ def main() -> None:
     views = cameras(clip)
     mesh_panel = MeshPanel(renderer)
     args.output.mkdir(parents=True, exist_ok=True)
-    still = args.output / "clip_014_f255.png"
-    video = args.output / "clip_014_T0_T2.mp4"
+    still = args.output / f"{clip.name}_f{args.poster_frame}.png"
+    video = args.output / f"{clip.name}_T0_T2.mp4"
     output_fps = clip.source.fps / 3
     source_frames = (
-        (255,) if args.still_only else tuple(range(0, clip.source.num_frames, 3))
+        (args.poster_frame,)
+        if args.still_only
+        else tuple(range(0, clip.source.num_frames, 3))
     )
     width, height = 2 * (2 * _TILE_W + _MESH_W), 2 * _TILE_H + _HEADER + 1
     command = [
@@ -219,7 +227,7 @@ def main() -> None:
                     for name, scene, tracks in cases
                 ]
             )
-            if frame == 255:
+            if frame == args.poster_frame:
                 small = cv2.resize(combined, (1430, 273), interpolation=cv2.INTER_AREA)
                 if not cv2.imwrite(str(still), small, [cv2.IMWRITE_PNG_COMPRESSION, 9]):
                     raise OSError(f"Could not write {still}")
