@@ -11,18 +11,22 @@ export const FILTER_LABELS: Record<FilterKey, string> = {
   paper: "関連論文",
 };
 
-/** Statuses defined by the knowledge node format, in workflow order. */
-const STATUS_LABELS: Record<string, string> = {
-  done: "完了",
-  failed: "失敗",
-  running: "実行中",
-  planned: "計画中",
-};
-const STATUS_ORDER = Object.keys(STATUS_LABELS);
+/**
+ * Statuses defined by the knowledge node format, in workflow order. A Map, not
+ * an object: values come from URLs and frontmatter, and names such as
+ * `__proto__` or `constructor` must not resolve to inherited properties.
+ */
+const STATUS_LABELS: ReadonlyMap<string, string> = new Map([
+  ["done", "完了"],
+  ["failed", "失敗"],
+  ["running", "実行中"],
+  ["planned", "計画中"],
+]);
+const STATUS_ORDER = Array.from(STATUS_LABELS.keys());
 
 /** Unknown statuses are shown verbatim instead of being mapped to a known one. */
 export function statusLabel(status: string): string {
-  return STATUS_LABELS[status] ?? status;
+  return STATUS_LABELS.get(status) ?? status;
 }
 
 /** Known statuses in workflow order, then any other value by code unit. */
@@ -40,7 +44,16 @@ export function taskLabel(task: string): string {
   return task.replaceAll("_", " ");
 }
 
-/** Issue numbers, newest (largest) first. */
+const ISSUE_NUMBER = /^\d+$/;
+/**
+ * Issue numbers, newest (largest) first. A value that is not a number (only
+ * possible from a hand-edited URL) is kept as-is and listed after the numbers,
+ * so the order stays total.
+ */
 export function compareIssueNumbers(a: string, b: string): number {
-  return Number(b) - Number(a) || (a < b ? -1 : a > b ? 1 : 0);
+  const numericA = ISSUE_NUMBER.test(a);
+  const numericB = ISSUE_NUMBER.test(b);
+  if (numericA !== numericB) return numericA ? -1 : 1;
+  const byNumber = numericA ? Number(b) - Number(a) : 0;
+  return byNumber || (a < b ? -1 : a > b ? 1 : 0);
 }

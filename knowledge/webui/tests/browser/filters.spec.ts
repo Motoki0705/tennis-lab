@@ -20,6 +20,8 @@ const nodes = readdirSync(nodeRoot, { withFileTypes: true })
           id: String(data.id),
           task: String(data.task),
           tags: Array.isArray(data.tags) ? data.tags.map(String) : [],
+          status: data.status ? String(data.status) : "",
+          provider: data.provider ? String(data.provider) : "",
         };
       }),
   );
@@ -188,7 +190,7 @@ test("a listed hyphenated task tag offers the task condition and stays an exact 
   page,
 }) => {
   test.setTimeout(120000);
-  const alias = Object.entries(TASK_TAG_ALIASES).find(
+  const alias = TASK_TAG_ALIASES.find(
     ([tag, task]) =>
       tasks.has(task) &&
       nodes.some((n) => n.task === task && n.tags.includes(tag)),
@@ -265,6 +267,85 @@ test("?tag= stays an exact match after reload and in the knowledge graph", async
   );
   await page.reload();
   await expect(result).toHaveText(`${count} / ${nodes.length} 件`);
+});
+
+test("a shared URL naming Object.prototype members renders removable conditions", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  const url = {
+    status: "__proto__",
+    provider: "constructor",
+    tag: "constructor",
+    issue: "toString",
+    paperFilter: "hasOwnProperty",
+  };
+  // The status, provider and tag alone already leave nothing to show.
+  expect(
+    nodes.filter(
+      (n) =>
+        n.status === url.status &&
+        n.provider === url.provider &&
+        n.tags.includes(url.tag),
+    ),
+  ).toHaveLength(0);
+  const tagWarning = nodes.some((n) => n.tags.includes(url.tag))
+    ? "0件"
+    : "未登録";
+  const chip = (label: string, value: string) =>
+    page.getByRole("button", {
+      name: new RegExp(`^${label}「${escape(value)}」の条件を解除`),
+    });
+  const chips = [
+    chip("状態", url.status),
+    chip("記録者", url.provider),
+    chip("タグ", url.tag),
+    chip("Issue", `#${url.issue}`),
+    chip("関連論文", url.paperFilter),
+  ];
+  const result = page.locator(".active-filters__result");
+
+  for (const view of ["graph", "timeline"]) {
+    await page.goto(`/?view=${view}&${new URLSearchParams(url)}`);
+    await expect(result).toHaveText(`0 / ${nodes.length} 件`);
+    for (const c of chips) await expect(c).toBeVisible();
+    await expect(chips[2]).toContainText(tagWarning);
+    await expect(
+      page.getByText(
+        view === "graph"
+          ? "該当するノードがありません。"
+          : "該当する実験がありません",
+      ),
+    ).toBeVisible();
+    // The detail panel lists the unknown values as 0-count choices.
+    const toggle = detailToggle(page);
+    await toggle.click();
+    const panel = page.getByRole("region", { name: "詳細条件" });
+    await expect(panel.getByRole("combobox", { name: /^記録者/ })).toHaveValue(
+      url.provider,
+    );
+    await expect(panel.getByRole("combobox", { name: /^Issue/ })).toHaveValue(
+      url.issue,
+    );
+    await expect(panel.getByText(`選択中のタグ「${url.tag}」`)).toBeVisible();
+    await toggle.click();
+    await expect(panel).toHaveCount(0);
+  }
+
+  // Each condition is removable by keyboard; clearing the rest restores everything.
+  await chips[0].focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL((u) => !u.searchParams.has("status"));
+  await expect(chips[0]).toHaveCount(0);
+  await expect(chips[1]).toBeFocused();
+  await page
+    .getByRole("button", { name: "条件をすべて解除", exact: true })
+    .click();
+  await nodeCount(page, nodes.length);
+  for (const c of chips) await expect(c).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 for (const [width, height] of [

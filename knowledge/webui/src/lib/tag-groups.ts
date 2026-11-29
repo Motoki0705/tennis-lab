@@ -168,11 +168,14 @@ export const TAG_GROUPS: readonly TagGroup[] = [
  * the task-name tags and offers the task condition, while the raw tag stays
  * selectable and `?tag=` stays an exact match.
  */
-export const TASK_TAG_ALIASES: Readonly<Record<string, string>> = {
-  "ball-detection": "ball_detection",
-  "court-detection": "court_detection",
-  "player-detection": "player_detection",
-};
+export const TASK_TAG_ALIASES: readonly (readonly [
+  tag: string,
+  task: string,
+])[] = [
+  ["ball-detection", "ball_detection"],
+  ["court-detection", "court_detection"],
+  ["player-detection", "player_detection"],
+];
 
 /** Task directory names, as enforced when nodes are loaded. */
 const TASK_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -214,11 +217,12 @@ const TAG_GROUP_INDEX = buildTagGroupIndex(TAG_GROUPS);
 
 /** Index the task aliases, rejecting entries that could route a tag two ways. */
 export function buildTaskTagAliasIndex(
-  aliases: Readonly<Record<string, string>>,
+  aliases: readonly (readonly [tag: string, task: string])[],
   groupIndex: ReadonlyMap<string, TagGroupId>,
 ): ReadonlyMap<string, string> {
   const index = new Map<string, string>();
-  for (const [tag, task] of Object.entries(aliases)) {
+  for (const [tag, task] of aliases) {
+    if (index.has(tag)) throw new Error(`task alias "${tag}" is listed twice`);
     if (!TASK_NAME_PATTERN.test(task))
       throw new Error(
         `task alias "${tag}" points to "${task}", not a task name`,

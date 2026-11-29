@@ -414,26 +414,148 @@ test("listed hyphenated task tags route to their task and stay raw tags", () => 
 test("the task alias table cannot route a tag two ways or to a non-task", () => {
   const groups = buildTagGroupIndex(TAG_GROUPS);
   const shipped = buildTaskTagAliasIndex(TASK_TAG_ALIASES, groups);
-  assert.equal(shipped.size, Object.keys(TASK_TAG_ALIASES).length);
+  assert.equal(shipped.size, TASK_TAG_ALIASES.length);
   for (const [tag, task] of shipped) {
     assert.notEqual(tag, task);
     assert.ok(!groups.has(tag));
   }
   assert.throws(
-    () => buildTaskTagAliasIndex({ dino: "alpha" }, groups),
+    () => buildTaskTagAliasIndex([["dino", "alpha"]], groups),
     /both model and the task aliases/,
   );
   assert.throws(
-    () => buildTaskTagAliasIndex({ i12: "alpha" }, groups),
+    () => buildTaskTagAliasIndex([["i12", "alpha"]], groups),
     /Issue reference/,
   );
   assert.throws(
-    () => buildTaskTagAliasIndex({ "a-b": "Not-A-Task" }, groups),
+    () => buildTaskTagAliasIndex([["a-b", "Not-A-Task"]], groups),
     /not a task name/,
   );
   assert.throws(
-    () => buildTaskTagAliasIndex({ alpha: "alpha" }, groups),
+    () => buildTaskTagAliasIndex([["alpha", "alpha"]], groups),
     /the task name itself/,
+  );
+  assert.throws(
+    () =>
+      buildTaskTagAliasIndex(
+        [
+          ["a-b", "alpha"],
+          ["a-b", "beta"],
+        ],
+        groups,
+      ),
+    /listed twice/,
+  );
+});
+
+// Values arriving from URLs or frontmatter that name Object.prototype members.
+const PROTOTYPE_NAMES = [
+  "__proto__",
+  "constructor",
+  "toString",
+  "hasOwnProperty",
+];
+
+test("prototype member names are plain values in labels, tag classes and orders", () => {
+  for (const name of PROTOTYPE_NAMES) {
+    assert.equal(statusLabel(name), name);
+    assert.deepEqual(classifyTag(name, TASKS), { kind: "other" });
+    assert.deepEqual(classifyTag(name, new Set([name])), {
+      kind: "task",
+      task: name,
+    });
+  }
+  assert.deepEqual(orderStatuses(["toString", "done", ...PROTOTYPE_NAMES]), [
+    "done",
+    "__proto__",
+    "constructor",
+    "hasOwnProperty",
+    "toString",
+  ]);
+  // Numbers first (newest first), then hand-written non-numbers verbatim.
+  assert.deepEqual(
+    ["constructor", "12", "__proto__", "9", "1044"].sort(compareIssueNumbers),
+    ["1044", "12", "9", "__proto__", "constructor"],
+  );
+  // Tables may list such names without them leaking into other lookups.
+  const groups = buildTagGroupIndex([
+    { id: "model", label: "", description: "", tags: ["constructor"] },
+  ]);
+  assert.equal(groups.get("constructor"), "model");
+  assert.equal(groups.get("toString"), undefined);
+  const aliases = buildTaskTagAliasIndex([["__proto__", "alpha"]], groups);
+  assert.equal(aliases.get("__proto__"), "alpha");
+  assert.equal(aliases.get("hasOwnProperty"), undefined);
+});
+
+test("prototype member names are counted and filtered like any other value", () => {
+  const nodes = [
+    node({
+      task: "alpha",
+      tags: ["__proto__", "constructor"],
+      status: "__proto__",
+      provider: "toString",
+    }),
+    node({
+      task: "alpha",
+      tags: ["constructor", "hasOwnProperty"],
+      status: "done",
+      provider: "constructor",
+    }),
+  ];
+  assert.deepEqual(
+    tagCandidates(nodes, EMPTY_FILTERS, TASKS).map((c) => [
+      c.tag,
+      c.count,
+      c.kind.kind,
+    ]),
+    [
+      ["constructor", 2, "other"],
+      ["__proto__", 1, "other"],
+      ["hasOwnProperty", 1, "other"],
+    ],
+  );
+  assert.deepEqual(facetCounts(nodes, EMPTY_FILTERS, "status"), [
+    { value: "__proto__", count: 1 },
+    { value: "done", count: 1 },
+  ]);
+  assert.deepEqual(facetCounts(nodes, EMPTY_FILTERS, "provider"), [
+    { value: "constructor", count: 1 },
+    { value: "toString", count: 1 },
+  ]);
+  assert.equal(
+    filterNodes(nodes, filtersWith({ status: "__proto__", tag: "constructor" }))
+      .length,
+    1,
+  );
+  // Values no node carries (as from a hand-edited URL) match nothing.
+  const fromUrl = filtersWith({
+    task: "__proto__",
+    status: "constructor",
+    provider: "hasOwnProperty",
+    tag: "toString",
+    issue: "constructor",
+    paper: "__proto__",
+  });
+  assert.equal(filterNodes(nodes, fromUrl).length, 0);
+  assert.equal(selectedTagState(nodes, "toString", 0), "unknown");
+  for (const key of ["status", "provider", "issue", "paper"] as const)
+    assert.deepEqual(facetCounts(nodes, fromUrl, key), []);
+  const conflicting = filtersWith({
+    status: "__proto__",
+    tag: "hasOwnProperty",
+  });
+  assert.deepEqual(relaxedCounts(nodes, conflicting), [
+    { key: "status", count: 1 },
+    { key: "tag", count: 1 },
+  ]);
+  const candidate = tagCandidates(nodes, conflicting, TASKS)[0];
+  assert.equal(
+    linkedCondition(conflicting, candidate, {
+      tasks: TASKS,
+      issues: new Set(),
+    }),
+    null,
   );
 });
 
