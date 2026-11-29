@@ -21,7 +21,9 @@ from src.tennis_scene.player_identity.linking import (
 from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     EXPLICIT_CLIP,
+    FIXED,
     KPR_PROMPTED,
+    WINDOW_CLUSTERING,
     PlayerIdentityLinkingConfig,
 )
 
@@ -36,7 +38,7 @@ sys.path.insert(0, str(I2746))
 from metrics import EvalNode, compute_cross_clip_pair_metrics  # noqa: E402
 
 SCOPE = "meiji_4cam/video_000"
-PRESETS = ("match_default", "open_set_safe", "match_high_occlusion")
+PROFILES = ("match_default", "open_set_safe", "match_high_occlusion", WINDOW_CLUSTERING)
 
 
 def read_inputs(directory: Path, original: dict[str, Any]) -> tuple[dict[str, list[ClipDescriptors]], dict[str, str], dict[str, float]]:
@@ -108,8 +110,12 @@ def replay(cache: Path, output: Path) -> dict[str, Any]:
     split = original["split"]
     anchor_id = f"video_000/{split['warmup_clip_name']}"
     report: dict[str, Any] = {"cache_sha256": hashes, "aggregation_cpu_ms": aggregation, "presets": {}}
-    for name in PRESETS:
-        config = PlayerIdentityLinkingConfig.preset(name, init_mode=EXPLICIT_CLIP, clip_id=anchor_id)
+    for name in PROFILES:
+        config = (
+            PlayerIdentityLinkingConfig(update_mode=FIXED, scope_mode=WINDOW_CLUSTERING)
+            if name == WINDOW_CLUSTERING else PlayerIdentityLinkingConfig.preset(name)
+        )
+        config = replace(config, init_mode=EXPLICIT_CLIP, clip_id=anchor_id)
         full = descriptors[config.encoder]
         by_id = {clip.clip_id: clip for clip in full}
         since = process_time()
@@ -153,14 +159,20 @@ def main() -> None:
         "match_default": {"pair_f1": 1.0, "fmr": 0.0, "wrong_updates": 0},
         "open_set_safe": {"unregistered": 135, "false_accepts": 0},
         "match_high_occlusion": {"pair_f1": 0.969711, "fmr": 0.0},
+        WINDOW_CLUSTERING: {"pair_f1": 0.854701, "fmr": 0.0},
     }
     for name, metrics in expected.items():
         for metric, value in metrics.items():
             actual = result[name]["test"][metric]
             if actual != value:
                 raise ValueError(f"{name} {metric}: expected {value}, got {actual}")
+    if result["match_default"]["dev"]["wrong_updates"] != 0:
+        raise ValueError("match_default dev expected no wrong gallery updates")
     if (result["open_set_safe"]["dev"]["unregistered"], result["open_set_safe"]["dev"]["false_accepts"]) != (136, 0):
         raise ValueError("open_set_safe dev expected 0/136 false accepts")
+    window_dev = result[WINDOW_CLUSTERING]["dev"]
+    if (window_dev["pair_f1"], window_dev["fmr"]) != (0.932191, 0.0):
+        raise ValueError(f"{WINDOW_CLUSTERING} dev expected Pair F1 0.932191 and FMR 0")
 
 
 if __name__ == "__main__":
