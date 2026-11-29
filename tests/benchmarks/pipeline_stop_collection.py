@@ -14,11 +14,11 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
 from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionOutput

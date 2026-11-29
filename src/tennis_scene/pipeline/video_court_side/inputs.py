@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from src.tasks.court_side.hypothesis import EvidenceKind
-from src.tennis_scene.pipeline.components.ball_points import (
+from src.tennis_scene.pipeline.components.ball.ball_points import (
     BALL_POINTS_PORT,
     BallPointsOutput,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     PlayerBoxObservations,
     PlayerCourtSideInput,

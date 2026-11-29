@@ -23,7 +23,7 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallPrediction,
 )
 from src.tasks.ball_detection.preprocessing.rgb_mdd import rgb_mdd_working_bytes
-from src.tennis_scene.pipeline.components.ball_evidence import (
+from src.tennis_scene.pipeline.components.ball.ball_evidence import (
     BallHeatmapEvidence,
     BallWindowEvidence,
 )

@@ -5,8 +5,8 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_points import BallPointsInput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsInput
 from src.tennis_scene.pipeline.contracts import AssemblyContext
 
 

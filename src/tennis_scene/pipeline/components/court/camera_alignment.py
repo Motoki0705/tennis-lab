@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.tennis_scene.pipeline.components.ball_points import BALL_POINTS_PORT
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.ball.ball_points import BALL_POINTS_PORT
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryConfig,
     CameraGeometryResult,
     SideEvidence,
     resolve_camera_geometry,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     SIDE_PORT,
     CourtSideOutput,
 )

@@ -8,14 +8,14 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryResult,
     describe_camera_geometry,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideInput
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideInput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.imports.external_ball_positions import (
     ExternalBallPositions,

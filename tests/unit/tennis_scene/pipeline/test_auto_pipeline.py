@@ -15,11 +15,14 @@ from numpy.typing import NDArray
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.components.ball_detection import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionModule,
     BallDetectionOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule, CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import (
+    CourtKPModule,
+    CourtKPResult,
+)
 from src.tennis_scene.pipeline.contracts import ComponentIO
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
@@ -449,7 +452,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
 
 
 def test_missing_detector_frames_remain_missing_through_triangulation_and_reload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.tennis_scene.pipeline.components.ball_points import BallPointsOutput
+    from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)

@@ -8,30 +8,42 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_points import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import (
     BallPointsInput,
     BallPointsModule,
 )
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationInput,
+    BallTriangulationModule,
+    BallTriangulationOutput,
+)
 from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryConfig,
     SideEvidence,
     resolve_camera_geometry,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationInput,
     CourtCalibrationModule,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
 from src.tennis_scene.pipeline.components.triangulation import (
-    BallTriangulationModule,
     PlayerTriangulationModule,
+    TriangulationInput,
 )
-from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
+from src.tennis_scene.pipeline.contracts import (
+    AssemblyContext,
+    ClipSource,
+    InputPort,
+    SourceVideo,
+)
 from src.tennis_scene.pipeline.input_assembly.observations import (
     gather_people,
     identified_people,
@@ -170,8 +182,18 @@ def test_excluded_middle_camera_preserves_observations_id_switch_and_world_point
         detections = BallDetectionOutput(c, np.arange(FRAMES, dtype=np.int64), ball_uv[v], np.full(FRAMES, .8, np.float32),
             ball_vis[v], ball_vis[v].astype(np.uint8), "annotation_acceptance_not_probability", None)
         artifacts[f"ball_{c}"] = BallPointsModule(TemporalSmoothingConfig(enabled=False)).process(BallPointsInput(detections, SIZE, 30.))
-    ball = BallTriangulationModule(CAMERAS, reprojection_px=2., min_frames=1).process(
-        BallTriangulationInputAssembler(.3).assemble(context, artifacts))
+    ball_module = BallTriangulationModule(CAMERAS, reprojection_px=2., min_frames=1)
+    ball_inputs = BallTriangulationInputAssembler(.3).assemble(context, artifacts)
+    assert type(ball_inputs) is ball_module.io.input_type is BallTriangulationInput
+    assert not isinstance(ball_inputs, TriangulationInput)
+    assert ball_module.io.inputs == {
+        "alignment": InputPort("aligned_cameras", 1),
+        "calibration": InputPort("local_court_calibration", 1),
+        **{f"ball_{camera_id}": InputPort("ball_points", 4) for camera_id in CAMERAS},
+    }
+    assert (ball_module.io.output_schema, ball_module.io.version) == ("ball_trajectory", 1)
+    assert ball_module.io.output_type is BallTriangulationOutput
+    ball = ball_module.process(ball_inputs)
     artifacts.update(skeleton=skeleton, ball=ball, placement=BodyPlacementOutput(None))
     scene = SceneAssemblyModule(CAMERAS, require_people=True, require_ball=True, require_body=False).process(
         SceneAssemblyInputAssembler(.3).assemble(context, artifacts))

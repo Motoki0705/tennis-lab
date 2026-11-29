@@ -40,9 +40,11 @@ from src.tasks.player_association.association.config import (
 from src.tasks.player_association.association.config import load_association_config
 from src.tennis_scene.ball_event_schema import EventSource
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionConfig
-from src.tennis_scene.pipeline.components.camera_geometry import CameraGeometryConfig
-from src.tennis_scene.pipeline.components.court_kp import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CameraGeometryConfig,
+)
+from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
     CourtKPPostprocessConfig,
 )

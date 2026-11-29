@@ -44,16 +44,18 @@ from src.tasks.plcs.inference.predictor import PLCSPredictor
 from src.tasks.plcs.model_io.contracts import PLCSPhysicalPrediction
 from src.tennis_scene.pipeline.assembly import assemble_automatic_scene
 from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CalibrationSet,
     CameraGeometryResult,
     LocalCourtCalibration,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.identity import (
     IDENTITIES_PORT,
     PlayerIdentitiesOutput,
