@@ -36,7 +36,11 @@ _BUILD_SOURCES = (
 
 def _git(repo: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", *args], cwd=repo, check=False, capture_output=True, text=True
+        ["git", "--no-optional-locks", *args],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
     )
     if result.returncode:
         raise RuntimeError(
@@ -57,17 +61,74 @@ def _pinned_submodules(repo: Path) -> dict[str, str]:
     return pins
 
 
-def _check_submodules(repo: Path) -> None:
+def _check_submodules(repo: Path, *, allow_uninitialized: bool = False) -> list[str]:
+    if staged := _git(
+        repo,
+        "diff",
+        "--cached",
+        "--name-only",
+        "--ignore-submodules=none",
+        "HEAD",
+        "--",
+        *SUBMODULES,
+    ):
+        raise RuntimeError(
+            f"Scene submodule gitlinks differ from HEAD in the index: {', '.join(staged.splitlines())}. "
+            "Save any staged changes and restore the pinned gitlinks before setup."
+        )
     pins = _pinned_submodules(repo)
-    status = _git(repo, "submodule", "status", "--", *SUBMODULES).splitlines()
-    for path, commit in pins.items():
-        expected = f" {commit} {path}"
-        if not any(
-            line == expected or line.startswith(expected + " ") for line in status
+    statuses = {}
+    for line in _git(repo, "submodule", "status", "--", *SUBMODULES).splitlines():
+        commit, path, *_ = line[1:].split(maxsplit=2)
+        statuses[path] = (line[0], commit)
+    pending, errors = [], []
+    for path in SUBMODULES:
+        pin = pins[path]
+        state, commit = statuses.get(path, ("?", "unknown"))
+        if state == "-" and commit == pin:
+            target = repo / path
+            if target.exists() and (not target.is_dir() or any(target.iterdir())):
+                errors.append(
+                    f"{path} is uninitialized and its destination is occupied. Save those files before setup."
+                )
+            elif allow_uninitialized:
+                pending.append(path)
+            else:
+                errors.append(
+                    f"{path} is uninitialized at pinned commit {pin}. Run scene setup."
+                )
+            continue
+        if state != " " or commit != pin:
+            problem = f"checked-out commit {commit} differs from gitlink {pin}"
+        elif changes := _git(
+            repo,
+            "-C",
+            path,
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
         ):
-            raise RuntimeError(
-                f"{path} is missing or differs from gitlink {commit}. Run scene setup."
-            )
+            problem = f"working tree or index has changes:\n{changes.rstrip()}"
+        else:
+            continue
+        errors.append(
+            f"{path}: {problem}. Save local changes and commits, then run "
+            f"`git -C {path} switch --detach {pin}` and retry scene setup."
+        )
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    return pending
+
+
+def _prepare_submodules(log: SetupLog) -> None:
+    pending = _check_submodules(log.repo, allow_uninitialized=True)
+    if pending:
+        log.run(
+            "submodules",
+            ["git", "submodule", "update", "--init", "--checkout", "--", *pending],
+        )
+        _check_submodules(log.repo)
 
 
 def _digest(path: Path) -> str:
@@ -289,6 +350,7 @@ def prepare_scene(
         )
     toolkit = select_toolkit(torch.cuda, cuda_home=cuda_home, cuda_arch=cuda_arch)
     print(f"[toolkit] {toolkit.detail}", flush=True)
+    _prepare_submodules(log)
     print(f"[local-assets] Verifying files for {repo / 'ckpt'}", flush=True)
     receipts = install_local_assets(repo / "ckpt", assets_from)
     receipt_path = log.directory / "local-assets.json"
@@ -298,15 +360,7 @@ def prepare_scene(
         flush=True,
     )
 
-    if _git(repo, "diff", "--cached", "--name-only", "HEAD", "--", *SUBMODULES):
-        raise RuntimeError(
-            "Scene submodule gitlinks differ from HEAD in the index; restore the pinned gitlinks before setup."
-        )
     log.run("ffmpeg", ["ffmpeg", "-version"])
-    log.run(
-        "submodules",
-        ["git", "submodule", "update", "--init", "--checkout", "--", *SUBMODULES],
-    )
     _check_submodules(repo)
     build = ensure_dino_build(log, torch, toolkit)
     python = str(repo / ".venv/bin/python")

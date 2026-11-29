@@ -30,7 +30,7 @@ def test_clean_install_delegates_to_scene_bootstrap_in_isolated_clone(
         f"""#!/bin/bash
 set -euo pipefail
 [[ ! -e .venv ]]
-[[ $CUDA_VISIBLE_DEVICES == '' ]]
+[[ $CUDA_VISIBLE_DEVICES == '0' ]]
 [[ ! -v PYTHONPATH && ! -v TENNIS_LAB_DINO_EXTENSION && ! -v UV_PROJECT_ENVIRONMENT && ! -v VIRTUAL_ENV ]]
 [[ $UV_CACHE_DIR == {shlex.quote(str(workspace / "cache/uv"))} ]]
 [[ $HF_HOME == {shlex.quote(str(workspace / "cache/huggingface"))} && ! -v HF_HUB_CACHE ]]

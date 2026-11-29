@@ -66,6 +66,10 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
 
 场景配置使用 `nvidia-smi` 检查驱动，使用 `nvcc` 检查工具链，并显示选定的工具链和计算能力及其依据。当有多个候选工具链或 GPU 的计算能力不同时，请按需显式指定。`--cuda-home` 和 `--cuda-arch` 优先于 `CUDA_HOME` 和 `TORCH_CUDA_ARCH_LIST`。下例适用于 RTX 5060 Ti。可在 [NVIDIA 列表](https://developer.nvidia.com/cuda-gpus)中查询所用 GPU 的计算能力。
 
+请确保目标架构覆盖 `nvidia-smi` 列出的所有 GPU。编译后的 SASS 可在计算能力主版本相同且次版本相同或更高的 GPU 上运行。通用 `+PTX` 还可以通过 JIT 覆盖更高的计算能力。两个 GPU 配置均要求 Torch 能看到至少一个设备。如果 `CUDA_VISIBLE_DEVICES` 为空，请取消设置或指定所需设备的 ID。
+
+配置会按固定提交初始化 DINO 和 dinov3。如果已有检出指向其他提交或存在本地修改，请保存工作，再按配置命令输出的检出指令操作。
+
 ```bash
 bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt \
   --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
@@ -328,7 +332,7 @@ python3 scripts/prepare_clean_install.py \
 
 测试尚未发布的分支时，请指定 `--repository /absolute/path/to/worktree` 及其提交。
 脚本使用 `git clone --no-local`，因此连 Git 对象也不会与源检出目录共用。
-如果工作目录已存在，脚本会拒绝使用。CPU 准备成功后，状态变为 `ready_for_gpu`，脚本会**在使用 GPU 执行前停止**。
+如果工作目录已存在，脚本会拒绝使用。准备成功后，状态变为 `ready_for_gpu`，脚本会**在运行推理前停止**。
 父会话将生成的 `run_pipeline.sh` 提交到训练队列，完成后再运行 `visualize.sh`。
 请将 GPU 耗时、显存峰值、场景检查和视频审查结果补充到后续执行记录中。
 

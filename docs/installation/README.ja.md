@@ -65,6 +65,10 @@ bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acq
 
 sceneセットアップは`nvidia-smi`でドライバを、`nvcc`でtoolkitを確認し、選択したtoolkitとcompute capabilityとその根拠を表示します。toolkitが複数ある場合やGPUのcapabilityが異なる場合は、必要な値を明示します。`--cuda-home`と`--cuda-arch`は`CUDA_HOME`・`TORCH_CUDA_ARCH_LIST`より優先します。次の値はRTX 5060 Tiの例です。GPUに対応する値は[NVIDIA一覧](https://developer.nvidia.com/cuda-gpus)で確認できます。
 
+`nvidia-smi`に表示される全GPUを対象に指定します。SASSはcompute capabilityのmajorが同じで、GPUのminorが指定値以上の場合に実行できます。汎用の`+PTX`はJITにより新しいcapabilityにも対応します。GPU用の2つのprofileでは、Torchから1台以上のGPUが見える必要があります。`CUDA_VISIBLE_DEVICES`が空なら解除するか、使うGPUのIDを指定します。
+
+DINO・dinov3は固定commitで初期化します。既存checkoutが別commitを指している場合や変更がある場合は、作業を退避してからセットアップが表示するcheckoutコマンドに従います。
+
 ```bash
 bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt \
   --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
@@ -327,7 +331,7 @@ python3 scripts/prepare_clean_install.py \
 
 未公開branchを試す場合は`--repository /absolute/path/to/worktree`とそのcommitを指定できます。
 `git clone --no-local`を使い、git objectも元checkoutと共有しません。既存workspaceは拒否します。
-CPU準備が成功すると`ready_for_gpu`になり、**GPU実行前で停止**します。
+準備が成功すると`ready_for_gpu`になり、**推論の実行前で停止**します。
 生成された`run_pipeline.sh`を親がtraining queueへ投入し、完了後に`visualize.sh`を実行します。
 GPUの所要時間・ピークVRAM・scene検査・動画確認は、その後の実行記録へ追記してください。
 

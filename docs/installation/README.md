@@ -68,6 +68,10 @@ After setup use `.venv/bin/python -m spin …`. Running `uv run` without explici
 
 Scene setup checks the driver with `nvidia-smi` and the toolkit with `nvcc`. It reports the selected toolkit, compute capability and how they were determined. When multiple toolkits or GPU capabilities are detected, specify both as needed. `--cuda-home` and `--cuda-arch` take precedence over `CUDA_HOME` and `TORCH_CUDA_ARCH_LIST`. The following values are an example for the RTX 5060 Ti. Check your GPU in [NVIDIA's compute capability list](https://developer.nvidia.com/cuda-gpus).
 
+Select targets that cover every GPU reported by `nvidia-smi`. Compiled SASS runs on the same compute capability major and the same or a higher minor. Generic `+PTX` also covers newer capabilities through JIT. Both GPU profiles also require Torch to see at least one device. If `CUDA_VISIBLE_DEVICES` is empty, unset it or specify the intended device IDs.
+
+Setup initializes DINO and dinov3 at their pinned commits. If either is already checked out at another commit or has local changes, save that work and follow the checkout command printed by setup.
+
 ```bash
 bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt \
   --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
@@ -347,7 +351,7 @@ python3 scripts/prepare_clean_install.py \
 To test an unpublished branch, specify `--repository /absolute/path/to/worktree` and its commit.
 The script uses `git clone --no-local`, so even git objects are not shared with the source checkout.
 An existing workspace is rejected. When CPU preparation succeeds, the status becomes `ready_for_gpu`
-and the script **stops before GPU execution**. The parent submits the generated `run_pipeline.sh` to the training queue
+and the script **stops before inference**. The parent submits the generated `run_pipeline.sh` to the training queue
 and runs `visualize.sh` after it finishes. Add GPU elapsed time, peak VRAM, scene checks and video review
 results to the subsequent execution record.
 

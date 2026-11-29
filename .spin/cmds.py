@@ -585,7 +585,7 @@ def test(
 def doctor(profile: str | None, cuda_home: Path | None, cuda_arch: str | None, strict: bool) -> None:
     """Check the selected environment without syncing or installing anything."""
     sys.dont_write_bytecode = True
-    from src.utils.checkout_setup import diagnose
+    from src.tennis_scene.installation_cli import diagnose
 
     results = diagnose(REPO_ROOT, profile, cuda_home=cuda_home, cuda_arch=cuda_arch)
     symbols = {"ok": "OK", "warning": "WARN", "error": "ERROR"}

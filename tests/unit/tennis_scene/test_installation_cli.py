@@ -5,35 +5,38 @@ from pathlib import Path
 
 import pytest
 
-from src.utils import checkout_setup
+from src.tennis_scene import installation_cli
 from src.utils.checkout_setup import Diagnostic, TorchBuild
 
 
 @pytest.mark.parametrize("cuda", [None, "13.0"])
-def test_scene_profile_record_reaches_driver_failure_only_for_matched_backend(
+def test_scene_profile_record_reaches_cuda_checks_only_for_matched_backend(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     cuda: str | None,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".venv").mkdir()
-    marker = tmp_path / checkout_setup.PROFILE_FILE
+    marker = tmp_path / installation_cli.PROFILE_FILE
     marker.write_text("dev-cpu\n", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["setup", "scene", str(tmp_path), "--no-hooks"])
     version = "2.14.1+cpu" if cuda is None else "2.14.1+cu130"
     monkeypatch.setattr(
-        checkout_setup,
-        "_diagnose_development",
+        installation_cli,
+        "diagnose_development",
         lambda *_: ([], TorchBuild(version, cuda)),
     )
-    driver_calls = []
+    gpu_checks = []
 
-    def fail_driver(_build: TorchBuild) -> Diagnostic:
-        driver_calls.append(_build)
-        return Diagnostic("NVIDIA driver", "unavailable", "error")
+    def no_torch_devices(build: TorchBuild) -> list[Diagnostic]:
+        gpu_checks.append(build)
+        return [
+            Diagnostic("NVIDIA driver", "available"),
+            Diagnostic("Torch CUDA devices", "no visible devices", "error"),
+        ]
 
-    monkeypatch.setattr(checkout_setup, "_driver_diagnostic", fail_driver)
+    monkeypatch.setattr(installation_cli, "diagnose_cuda", no_torch_devices)
 
-    assert checkout_setup.main() == 1
+    assert installation_cli.main() == 1
     assert marker.read_text() == ("dev-cpu\n" if cuda is None else "scene\n")
-    assert len(driver_calls) == int(cuda is not None)
+    assert len(gpu_checks) == int(cuda is not None)

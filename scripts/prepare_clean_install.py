@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse docs/installation in an independent clone; stop before GPU use.
+"""Rehearse docs/installation in an independent clone and stop before inference.
 
 Run with system python3. Every executed Python project command uses the newly
 synced clone's .venv. User-acquired third-party files are read from an explicit
@@ -44,7 +44,7 @@ def prepare(args: argparse.Namespace) -> None:
     source_root: Path = args.local_checkpoint_root.resolve(strict=True)
     workspace.mkdir(parents=True)
     repo = workspace / "repo"
-    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2",
+    env = {**os.environ, "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2",
            "MAX_JOBS": "2", "UV_CACHE_DIR": str(workspace / "cache/uv"),
            "HF_HOME": str(workspace / "cache/huggingface"), "HF_HUB_DISABLE_PROGRESS_BARS": "1",
            "TORCH_HOME": str(workspace / "cache/torch"), "XDG_CACHE_HOME": str(workspace / "cache"),
@@ -103,7 +103,7 @@ def prepare(args: argparse.Namespace) -> None:
                       disk_apparent_bytes=int(subprocess.check_output(["du", "-sb", str(workspace)], text=True).split()[0]),
                       disk_allocated_bytes=int(subprocess.check_output(["du", "-sB1", str(workspace)], text=True).split()[0]))
         save()
-        print(f"Ready for the parent to enqueue (GPU has not run):\nbash {shlex.quote(str(workspace / 'run_pipeline.sh'))}")
+        print(f"Ready for the parent to enqueue (GPU inference has not run):\nbash {shlex.quote(str(workspace / 'run_pipeline.sh'))}")
     except BaseException as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
         save()

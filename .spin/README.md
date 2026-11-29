@@ -23,21 +23,25 @@ can resynchronize a CPU environment with the default GPU groups.
 | Option | Behavior |
 |---|---|
 | `--profile dev-cpu` | Locked `dev` and `cpu` groups, with CPU PyTorch |
-| `--profile dev-gpu` | Locked `dev` and `gpu` groups, with CUDA PyTorch and a driver check |
+| `--profile dev-gpu` | Locked `dev` and `gpu` groups, with CUDA PyTorch, a driver check and Torch device enumeration |
 | `--profile scene` | GPU development environment, pinned DINO and dinov3 submodules, CUDA extensions, verified assets and sample preflight |
 | `--no-hooks` | Skip installing the pre-commit hook |
-| `--allow-shared` | Permit setup when `.venv`, `ckpt` or `data` is a symlink. Setup reports each resolved target before continuing |
+| `--allow-shared` | Permit setup through symlinked paths, including `.venv`, `ckpt`, `data`, `outputs` and the `.spin` directory. Setup reports the resolved destinations before writing |
 | `--assets-from DIR` | Scene only. Read user-acquired assets below `DIR`, using their paths relative to `ckpt/` |
-| `--cuda-home DIR`, `--cuda-arch ARCH` | Scene only. Select the CUDA toolkit and numeric architecture list, for example `8.6;12.0` |
+| `--cuda-home DIR`, `--cuda-arch ARCH` | Scene only. Select the CUDA toolkit and generic numeric architecture list, for example `8.6;12.0` or `8.6+PTX` |
 
 Setup logs are under `outputs/spin-setup/`. On failure, correct the indicated dependency, asset or toolchain and rerun.
+The repository's provisioned worktrees use symlinked paths and require explicit `--allow-shared` for setup.
 Scene setup keeps matching files and build outputs, and reports conflicting files so you can move them explicitly.
 A successful run creates `.spin/scene.env` for preflight and the pipeline in a new shell.
 
-`doctor` uses the saved profile unless you pass `--profile`. It detects when the installed Torch backend disagrees with
-the saved profile. Scene diagnostics check the pinned submodules, matching extension and preflight. Pass the same
+`doctor` uses the saved profile unless you pass `--profile`. It checks the Torch backend and verifies `uv.lock`
+against `pyproject.toml` offline. GPU profiles require at least one CUDA device visible to Torch. An empty
+`CUDA_VISIBLE_DEVICES` hides all devices. Scene diagnostics also check the pinned submodules and their working trees,
+the matching extension and preflight. Pass the same
 `--cuda-home` and `--cuda-arch` values to diagnose a scene installation that requires explicit selection. Use `-B`
-to suppress Python bytecode writes during the invocation. `--strict` treats optional-tool warnings as failures.
+to suppress Python bytecode writes during the invocation. Missing optional NHT tools are warnings in every profile.
+`--strict` treats optional-tool warnings as failures.
 
 For the synthetic scene pipeline, install NHT the first time and after its submodule changes.
 

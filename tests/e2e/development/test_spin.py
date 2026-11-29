@@ -40,6 +40,7 @@ def bootstrap_checkout(tmp_path: Path) -> Path:
     (repo / ".spin").mkdir(parents=True)
     shutil.copyfile(REPO_ROOT / ".spin/bootstrap.sh", repo / ".spin/bootstrap.sh")
     (repo / ".python-version").write_text("3.11\n", encoding="utf-8")
+    subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True)
     tools = repo / "test-bin"
     tools.mkdir()
     _executable(tools / "uv", """
@@ -84,7 +85,7 @@ def test_bootstrap_syncs_once_then_uses_venv_and_saved_profile(
         calls = (repo / "calls").read_text().splitlines()
         assert len(calls) == 2 * n
         assert calls[-2] == f"uv [{repo / '.venv'}] sync --locked --python 3.11 --no-default-groups --group dev {groups}"
-        assert calls[-1].startswith(f"python [{repo / '.venv/bin/python'}] -B -m src.utils.checkout_setup {profile} ")
+        assert calls[-1].startswith(f"python [{repo / '.venv/bin/python'}] -B -m src.tennis_scene.installation_cli {profile} ")
         assert calls[-1].endswith(" --no-hooks")
     assert not (repo / "wrong-venv").exists()
 
@@ -96,27 +97,41 @@ def test_bootstrap_missing_uv_explains_installation(bootstrap_checkout: Path) ->
     assert not (bootstrap_checkout / ".venv").exists()
 
 
-def test_bootstrap_refuses_shared_paths_before_syncing(bootstrap_checkout: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("names", [(".venv", "ckpt", "data", "outputs"), ("outputs",), ("outputs/spin-setup",), (".spin",)])
+def test_bootstrap_refuses_shared_paths_before_syncing(
+    bootstrap_checkout: Path, tmp_path: Path, names: tuple[str, ...],
+) -> None:
     repo = bootstrap_checkout
-    roots = {name: tmp_path / f"shared-{name}" for name in (".venv", "ckpt", "data")}
+    roots = {name: tmp_path / f"shared-{name.replace('/', '-')}" for name in names}
     for name, target in roots.items():
-        target.mkdir()
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            path.rename(target)
+        else:
+            target.mkdir()
         (target / "untouched").write_text("sentinel", encoding="utf-8")
-        (repo / name).symlink_to(target, target_is_directory=True)
+        path.symlink_to(target, target_is_directory=True)
+    before = {path.relative_to(tmp_path) for path in tmp_path.rglob("*")}
     result = _bootstrap(repo, "--profile", "scene")
     assert result.returncode == 1 and "--allow-shared" in result.stderr
     assert not (repo / "calls").exists()
-    for target in roots.values():
-        assert str(target) in result.stderr
-        assert [path.name for path in target.iterdir()] == ["untouched"]
+    assert list((repo / "outputs/spin-setup").glob("run.*")) == []
+    assert {path.relative_to(tmp_path) for path in tmp_path.rglob("*")} == before
+    for name, target in roots.items():
+        assert f"{repo / name} -> {target}" in result.stderr
+        assert (target / "untouched").read_text() == "sentinel"
 
 
-def test_doctor_checks_real_cli_profile_and_preserves_checkout(tmp_path: Path) -> None:
+@pytest.fixture
+def doctor_checkout(tmp_path: Path) -> dict[str, str]:
     repo = tmp_path
     (repo / ".spin").mkdir()
     shutil.copyfile(REPO_ROOT / ".spin/cmds.py", repo / ".spin/cmds.py")
-    (repo / "pyproject.toml").write_text('[tool.spin.commands]\nChecks = [".spin/cmds.py:doctor"]\n')
-    (repo / "uv.lock").write_text("version = 1\n")
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "doctor-fixture"\nversion = "1.0.0"\nrequires-python = ">=3.11"\n'
+        '[tool.spin.commands]\nChecks = [".spin/cmds.py:doctor"]\n'
+    )
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     (repo / ".python-version").write_text(version)
     (repo / ".venv/bin").mkdir(parents=True)
@@ -127,31 +142,84 @@ def test_doctor_checks_real_cli_profile_and_preserves_checkout(tmp_path: Path) -
     python.symlink_to(Path(sys.executable).resolve())
     tools = repo / "bin"
     tools.mkdir()
-    for command in ("uv", "git", "nvidia-smi"):
+    for command in ("git", "nvidia-smi"):
         _executable(tools / command, "touch unexpectedly-called-tool\nexit 89\n")
+    uv = shutil.which("uv")
+    assert uv is not None
+    (tools / "uv").symlink_to(uv)
     torch = repo / "torch.py"
     torch.write_text("__version__ = '2.14.1+cpu'\nclass version:\n    cuda = None\n")
     environment = {**os.environ, "PATH": f"{tools}:/usr/bin", "PYTHONHOME": "",
                    "PYTHONPATH": os.pathsep.join((str(repo), str(REPO_ROOT), sysconfig.get_path("purelib")))}
+    subprocess.run([uv, "lock", "--offline", "--no-cache", "--no-python-downloads", "--python", str(python)],
+                   cwd=repo, env=environment, capture_output=True, check=True, text=True)
+    return environment
 
-    def run_doctor(*args: str) -> subprocess.CompletedProcess[str]:
-        before = {p.relative_to(repo): (p.stat().st_mtime_ns, p.stat().st_size) for p in repo.rglob("*")}
-        result = subprocess.run([str(python), "-B", "-m", "spin", "doctor", *args], cwd=repo,
-                                env=environment, capture_output=True, check=False, text=True)
-        after = {p.relative_to(repo): (p.stat().st_mtime_ns, p.stat().st_size) for p in repo.rglob("*")}
-        assert after == before
-        return result
 
-    success = run_doctor()
+def _doctor_without_writes(repo: Path, environment: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    before = {p.relative_to(repo): (p.stat().st_mtime_ns, p.stat().st_size) for p in repo.rglob("*")}
+    result = subprocess.run([str(repo / ".venv/bin/python"), "-B", "-m", "spin", "doctor", *args], cwd=repo,
+                            env=environment, capture_output=True, check=False, text=True)
+    after = {p.relative_to(repo): (p.stat().st_mtime_ns, p.stat().st_size) for p in repo.rglob("*")}
+    assert after == before
+    return result
+
+
+def test_doctor_checks_real_cli_profile_and_preserves_checkout(tmp_path: Path, doctor_checkout: dict[str, str]) -> None:
+    repo = tmp_path
+    success = _doctor_without_writes(repo, doctor_checkout)
     assert success.returncode == 0, success.stdout + success.stderr
     assert "Torch backend: dev-cpu: 2.14.1+cpu" in success.stdout
-    torch.write_text("__version__ = '2.14.1+cu130'\nclass version:\n    cuda = '13.0'\n")
-    mismatch = run_doctor("--profile", "dev-cpu")
+    for command in ("nht-reconstruct", "nht-render"):
+        assert f"WARN  {command}" in success.stdout
+    assert "spin setup-nht" in success.stdout
+    assert _doctor_without_writes(repo, doctor_checkout, "--strict").returncode == 1
+    (repo / "torch.py").write_text("__version__ = '2.14.1+cu130'\nclass version:\n    cuda = '13.0'\n")
+    mismatch = _doctor_without_writes(repo, doctor_checkout, "--profile", "dev-cpu")
     assert mismatch.returncode == 1
     assert "dev-cpu requires a different backend" in mismatch.stdout
-    marker.unlink()
-    unrecorded = run_doctor()
+    (repo / ".venv/.tennis-lab-profile").unlink()
+    unrecorded = _doctor_without_writes(repo, doctor_checkout)
     assert unrecorded.returncode == 1 and "no saved profile" in unrecorded.stdout
+
+
+def test_doctor_rejects_stale_uv_lock_without_writes(tmp_path: Path, doctor_checkout: dict[str, str]) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_text(project.read_text().replace('version = "1.0.0"', 'version = "2.0.0"'))
+    lock = tmp_path / "uv.lock"
+    original = lock.read_bytes()
+
+    result = _doctor_without_writes(tmp_path, doctor_checkout, "--profile", "dev-cpu")
+
+    assert result.returncode == 1 and "ERROR  Lockfile: uv lock --check exited 1" in result.stdout
+    assert "needs to be updated" in result.stdout
+    assert lock.read_bytes() == original
+
+
+@pytest.mark.parametrize(("available", "count"), [(False, 1), (True, 0)])
+def test_gpu_doctor_rejects_when_torch_cannot_see_devices(
+    tmp_path: Path, doctor_checkout: dict[str, str], available: bool, count: int,
+) -> None:
+    (tmp_path / ".venv/.tennis-lab-profile").write_text("dev-gpu\n")
+    _executable(tmp_path / "bin/nvidia-smi", """cat <<'EOF'
+<nvidia_smi_log><driver_version>610.88</driver_version><cuda_version>13.4</cuda_version><gpu/></nvidia_smi_log>
+EOF
+""")
+    (tmp_path / "torch.py").write_text(f"""__version__ = '2.14.1+cu130'
+class version:
+    cuda = '13.0'
+class cuda:
+    is_available = staticmethod(lambda: {available!r})
+    device_count = staticmethod(lambda: {count})
+""")
+    doctor_checkout.pop("CUDA_VISIBLE_DEVICES", None)
+
+    no_device = _doctor_without_writes(tmp_path, doctor_checkout, "--profile", "dev-gpu")
+    assert no_device.returncode == 1
+    assert "OK  NVIDIA driver" in no_device.stdout
+    assert f"Torch CUDA devices: torch.cuda.is_available()={available}, device_count()={count}" in no_device.stdout
+    hidden = _doctor_without_writes(tmp_path, {**doctor_checkout, "CUDA_VISIBLE_DEVICES": ""}, "--profile", "dev-gpu")
+    assert hidden.returncode == 1 and "CUDA_VISIBLE_DEVICES is empty" in hidden.stdout
 
 
 def test_help_lists_project_workflows() -> None:

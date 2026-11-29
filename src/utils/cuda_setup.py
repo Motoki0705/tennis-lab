@@ -62,6 +62,29 @@ def check_driver(torch_cuda: str | None) -> str:
     return f"nvidia-smi reports driver {driver}, CUDA {supported}, {len(info.findall('gpu'))} GPU(s)"
 
 
+def check_torch_devices() -> str:
+    """Enumerate the devices visible to Torch without launching kernels."""
+    if os.environ.get("CUDA_VISIBLE_DEVICES") == "":
+        raise RuntimeError(
+            "CUDA_VISIBLE_DEVICES is empty and hides all GPUs. Unset it or set it to the GPU IDs for this process."
+        )
+    try:
+        import torch
+
+        available = torch.cuda.is_available()
+        count = torch.cuda.device_count()
+    except (ImportError, OSError, RuntimeError) as error:
+        raise RuntimeError(
+            f"Torch could not enumerate CUDA devices: {error}"
+        ) from error
+    detail = f"torch.cuda.is_available()={available}, device_count()={count}"
+    if not available or count < 1:
+        raise RuntimeError(
+            f"{detail}. Check the NVIDIA driver and CUDA_VISIBLE_DEVICES."
+        )
+    return detail
+
+
 def _select_home(explicit: Path | None) -> tuple[Path, str]:
     if explicit is not None:
         return explicit.resolve(), "--cuda-home"
@@ -82,29 +105,63 @@ def _select_home(explicit: Path | None) -> tuple[Path, str]:
     return candidates.pop(), "nvcc in PATH or /usr/local/cuda*"
 
 
+def _compute_capability(value: str) -> tuple[int, int]:
+    if re.fullmatch(r"[0-9]+\.[0-9]+", value) is None:
+        raise RuntimeError(
+            f"Invalid GPU compute capability {value!r}; use a numeric value such as 8.6."
+        )
+    major, minor = value.split(".")
+    return int(major), int(minor)
+
+
+def _can_run(device: tuple[int, int], target: str) -> bool:
+    capability = _compute_capability(target.removesuffix("+PTX"))
+    if target.endswith("+PTX"):
+        # Generic PTX can be JIT-compiled for the same or a newer capability.
+        return device >= capability
+    # Compiled SASS runs within the same major at the target minor or higher.
+    return device[0] == capability[0] and device >= capability
+
+
 def _select_arch(explicit: str | None) -> tuple[str, str]:
+    capabilities = sorted(
+        set(
+            _probe(
+                "nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader,nounits"
+            ).split()
+        )
+    )
+    if not capabilities:
+        raise RuntimeError(
+            "nvidia-smi reported no GPU compute capabilities. Check the NVIDIA driver."
+        )
+    devices = [(value, _compute_capability(value)) for value in capabilities]
     if explicit is not None:
         value, source = explicit, "--cuda-arch"
     elif configured := os.environ.get("TORCH_CUDA_ARCH_LIST"):
         value, source = configured, "TORCH_CUDA_ARCH_LIST"
     else:
-        capabilities = set(
-            _probe(
-                "nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader,nounits"
-            ).split()
-        )
         if len(capabilities) != 1:
-            found = ", ".join(sorted(capabilities)) or "none"
             raise RuntimeError(
-                f"GPU compute capabilities: {found}; choose the target with --cuda-arch or TORCH_CUDA_ARCH_LIST."
+                f"GPU compute capabilities: {', '.join(capabilities)}; choose the targets with --cuda-arch or TORCH_CUDA_ARCH_LIST."
             )
-        value, source = capabilities.pop(), "nvidia-smi compute capability"
+        value, source = capabilities[0], "nvidia-smi compute capability"
     arches = value.replace(";", " ").split()
     if not arches or any(
-        re.fullmatch(r"[0-9]+\.[0-9]+[af]?(?:\+PTX)?", item) is None for item in arches
+        re.fullmatch(r"[0-9]+\.[0-9]+(?:\+PTX)?", item) is None for item in arches
     ):
         raise RuntimeError(
-            f"Invalid CUDA architecture list {value!r}; use numeric values such as --cuda-arch 8.6."
+            f"Invalid CUDA architecture list {value!r}; use generic numeric values, optionally with +PTX."
+        )
+    missing = [
+        name
+        for name, device in devices
+        if not any(_can_run(device, arch) for arch in arches)
+    ]
+    if missing:
+        raise RuntimeError(
+            f"CUDA architecture list {value!r} has no compatible code for GPU compute capability {', '.join(missing)}. "
+            "Use --cuda-arch or TORCH_CUDA_ARCH_LIST to cover every GPU reported by nvidia-smi."
         )
     return ";".join(arches), source
 
