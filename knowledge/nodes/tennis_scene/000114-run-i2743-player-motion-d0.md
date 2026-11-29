@@ -2,7 +2,7 @@
 id: run-i2743-player-motion-d0
 type: run
 task: tennis_scene
-sequence: 113
+sequence: 114
 recorded_at: '2026-11-29'
 title: 明治4カメラの人物heading・欠落と表示経路の診断
 issue: [2743, 2852]
