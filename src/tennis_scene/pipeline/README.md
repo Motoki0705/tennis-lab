@@ -640,8 +640,11 @@ tracklet生成は各開始frameで、延長候補をscoreと局所残差で順�
 `smoothing.accepted/rejected` は `source_observed` を分割する。開始点のmaskは `current` では
 線形gate後の実観測、候補方式ではscore閾値を通った候補が1個以上あるframeになる。
 
-3方式で同じconfidence重み付きの頑健な2次LOESSを使う。現行出力との等価性を保つため、
-LOESSには従来のsource frame/FPS軸を使う。局所支持の少ない実観測は元の座標と `smoothed=false` を保持する。
+3方式で同じconfidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
+候補方式の `selection.track_start` は、初回捕捉と再捕捉で新しい軌道を始める採用フレームを示すbool配列。
+LOESSはselectorが記録した境界で区間を分け、再捕捉の前後で座標補正と補間をまたがせない。
+selectorが接続した短い欠測や方向転換は同じ軌道に含まれる。`current` の `track_start` は `null`。
+局所支持の少ない実観測は元の座標と `smoothed=false` を保持する。
 短い区間の補間は `smoothing.coordinates` と `smoothing.interpolated` に保存する。
 `observed` は採用した実検出だけで、side・alignment・三角測量へ渡す欠測の `uv_px/confidence` はゼロになる。
 有効な観測が2view未満の時刻は3Dでも欠測。 `ball_smoothing.enabled=false` で座標補正を止められ、

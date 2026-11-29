@@ -33,3 +33,5 @@ def test_wasb_initializes_and_uses_real_time_across_one_missing_frame() -> None:
             SelectionReason.WASB_INITIALIZED, SelectionReason.WASB_INITIALIZED, SelectionReason.WASB_INITIALIZED,
             SelectionReason.NO_CANDIDATE, fourth_reason, SelectionReason.WASB_REACQUIRED,
         ]
+        assert result.track_start is not None
+        assert np.flatnonzero(result.track_start).tolist() == [0, 5]

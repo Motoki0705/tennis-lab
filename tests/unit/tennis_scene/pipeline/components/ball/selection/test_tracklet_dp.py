@@ -51,6 +51,9 @@ def test_direction_change_edge_keeps_the_supported_bounce() -> None:
     assert np.flatnonzero(on.reason == SelectionReason.TRACKLET_TURN).tolist() in ([20], [21])
     assert np.flatnonzero(off.indices < 0).tolist() == [20]
     assert off.reason[20:22].tolist() == [SelectionReason.TRACKLET_NULL, SelectionReason.TRACKLET_REACQUIRED]
+    assert on.track_start is not None and off.track_start is not None
+    assert np.flatnonzero(on.track_start).tolist() == [0]
+    assert np.flatnonzero(off.track_start).tolist() == [0, 21]
 
 
 def test_null_links_obey_both_time_and_frame_bounds() -> None:
@@ -65,6 +68,8 @@ def test_null_links_obey_both_time_and_frame_bounds() -> None:
     np.testing.assert_array_equal(result.indices >= 0, scores[:, 0] > 0)
     assert np.flatnonzero(result.reason == SelectionReason.TRACKLET_GAP).tolist() == [11]
     assert np.flatnonzero(result.reason == SelectionReason.TRACKLET_REACQUIRED).tolist() == [29, 38]
+    assert result.track_start is not None
+    assert np.flatnonzero(result.track_start).tolist() == [0, 29, 38]
 
 
 def test_pruning_bounds_and_counts_on_dense_eligible_tracks() -> None:

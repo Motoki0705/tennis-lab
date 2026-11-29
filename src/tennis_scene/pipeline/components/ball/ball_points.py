@@ -121,6 +121,7 @@ class BallSelectionDiagnostics:
     before_loess_uv_px: NDArray[np.float32]
     timestamps_s: NDArray[np.float64] | None
     search: TrackletSearchCounts | None
+    track_start: NDArray[np.bool_] | None  # Initial acquisition and reacquisition for candidate selectors.
 
     def __post_init__(self) -> None:
         if self.method not in ("current", "wasb", "tracklet_dp"):
@@ -144,6 +145,14 @@ class BallSelectionDiagnostics:
             raise ValueError("Evidence-based selection diagnostics require candidates and source timestamps")
         if (self.search is not None) != (self.method == "tracklet_dp"):
             raise ValueError("Tracklet selection diagnostics require search counts")
+        if (self.track_start is not None) != (self.method != "current"):
+            raise ValueError("Track starts are required only for evidence-based selection")
+        if self.track_start is not None:
+            selected = self.selected_index >= 0
+            if (self.track_start.shape != (n,) or self.track_start.dtype != np.bool_
+                    or np.any(self.track_start & ~selected)
+                    or (selected.any() and not self.track_start[selected.argmax()])):
+                raise ValueError("Track starts must mark selected observations including the first one")
 
 
 @dataclass(frozen=True)
@@ -228,8 +237,10 @@ class BallPointsModule:
         uv: NDArray[np.float32] = np.zeros((len(times), 2), np.float32)
         scores: NDArray[np.float32] = np.zeros(len(times), np.float32)
         uv[accepted], scores[accepted] = table.uv_px[frames, slots], table.scores[frames, slots]
-        coordinates = smooth_2d_coordinates(uv, scores, accepted, fps=inputs.fps,
-                                            image_size_wh=inputs.source_size_wh, config=self.config)
+        coordinates = smooth_2d_coordinates(
+            uv, scores, accepted, fps=inputs.fps, image_size_wh=inputs.source_size_wh,
+            config=self.config, segment_starts=choice.track_start,
+        )
         source_observed = table.eligible.any(axis=1)
         no_consensus: NDArray[np.bool_] = np.zeros(len(times), bool)
         smoothing = TemporalSmoothingResult(
@@ -257,5 +268,5 @@ class BallPointsModule:
             row.camera_id, inputs.source_size_wh, row.frame_indices.copy(),
             np.where(observed[:, None], smoothing.coordinates, 0), scores, observed.copy(), smoothing,
             BallSelectionDiagnostics(method, table, choice.indices, choice.indices + 1, choice.indices > 0,
-                                     choice.reason, before_loess, inputs.timestamps_s, choice.search),
+                                     choice.reason, before_loess, inputs.timestamps_s, choice.search, choice.track_start),
         )

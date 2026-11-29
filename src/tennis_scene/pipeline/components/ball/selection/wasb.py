@@ -46,6 +46,7 @@ def select_wasb(
     validate_timestamps(timestamps_s, count)
     indices: NDArray[np.int64] = np.full(count, -1, np.int64)
     reason = missing_reasons(candidates)
+    track_start: NDArray[np.bool_] = np.zeros(count, bool)
     history: deque[int] = deque(maxlen=3)
     had_track = False
     radius = config.radius_diagonal * hypot(*image_size_wh)
@@ -69,9 +70,11 @@ def select_wasb(
         else:
             reason[frame] = (SelectionReason.WASB_REACQUIRED if had_track and not history
                              else SelectionReason.WASB_INITIALIZED)
+        track_start[frame] = not history
         if history and frame != history[-1] + 1:
+            # A bounded gap keeps the track, but breaks the consecutive prediction anchors.
             history.clear()
         indices[frame] = eligible[0]  # Descending scores with a stable raw-first tie break.
         history.append(frame)
         had_track = True
-    return CandidateSelection(indices, reason)
+    return CandidateSelection(indices, reason, track_start=track_start)

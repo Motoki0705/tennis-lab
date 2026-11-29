@@ -259,10 +259,12 @@ def select_tracklet_dp(
     reason = missing_reasons(candidates)
     reason[candidates.eligible.any(axis=1)] = SelectionReason.TRACKLET_NULL
     indices: NDArray[np.int64] = np.full(count, -1, np.int64)
+    track_start: NDArray[np.bool_] = np.zeros(count, bool)
     while path is not None:
         piece = path.tracklet
         indices[piece.first:piece.last + 1] = piece.indices
         reason[piece.first:piece.last + 1] = SelectionReason.TRACKLET_SUPPORT
         reason[piece.first] = path.reason
+        track_start[piece.first] = path.reason in (SelectionReason.TRACKLET_START, SelectionReason.TRACKLET_REACQUIRED)
         path = path.previous
-    return CandidateSelection(indices, reason, search)
+    return CandidateSelection(indices, reason, search, track_start=track_start)

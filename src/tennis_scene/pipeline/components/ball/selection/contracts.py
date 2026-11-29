@@ -109,6 +109,7 @@ class CandidateSelection:
     indices: NDArray[np.int64]  # -1 for null
     reason: NDArray[np.uint8]
     search: TrackletSearchCounts | None = None
+    track_start: NDArray[np.bool_] | None = None  # First observation of each selected track.
 
 
 def missing_reasons(candidates: BallCandidateSet) -> NDArray[np.uint8]:
