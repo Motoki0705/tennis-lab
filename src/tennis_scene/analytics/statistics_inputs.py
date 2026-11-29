@@ -1,0 +1,509 @@
+"""Canonical point and contact inputs for metric populations."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import TypeVar
+
+from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.metrics import MatchPointId
+from src.tennis_scene.analytics.statistics_attribution import (
+    AttributionReader,
+    Row,
+    Tables,
+    group_rows,
+    only_known,
+)
+from src.tennis_scene.analytics.statistics_outcomes import (
+    OUT_CAUSES,
+    PointFacts,
+    ShotFacts,
+    bind_point,
+    unassigned_shot,
+)
+from src.utils.tennis_scoring import Side
+
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class Contact:
+    views: tuple[ShotFacts, ...]
+    point_id: int | None
+    point_reason: str | None
+    geometry: Row | None
+    geometry_ids: tuple[int, ...] = ()
+    identity_conflict: bool = False
+    bins: dict[str, str] = field(default_factory=dict)
+    bin_reasons: dict[str, str] = field(default_factory=dict)
+    landing_call: str | None = None
+
+    @property
+    def id(self) -> int:
+        return self.views[0].id
+
+    @property
+    def role(self) -> str | None:
+        return only_known(view.role for view in self.views)
+
+    @property
+    def immediate(self) -> str | None:
+        return only_known(view.immediate for view in self.views)
+
+    @property
+    def exclusion(self) -> str | None:
+        return (
+            only_known(view.excluded for view in self.views) or "excluded_annotation"
+            if all(view.excluded is not None for view in self.views)
+            else None
+        )
+
+    @property
+    def subtype(self) -> str | None:
+        return only_known(view.event["subtype"] for view in self.views)
+
+    @property
+    def evidence_ids(self) -> tuple[int, ...]:
+        return tuple(
+            sorted(
+                {
+                    event_id
+                    for view in self.views
+                    for event_id in view.evidence_event_ids
+                }
+            )
+        )
+
+    @property
+    def serve_number(self) -> int | None:
+        return only_known(
+            view.attempt["serve_number"]
+            for view in self.views
+            if view.attempt is not None
+        )
+
+    @property
+    def eligibility_reason(self) -> str | None:
+        if self.identity_conflict:
+            return "overlapping_contact_conflict"
+        if self.point_reason is not None:
+            return self.point_reason
+        if not any(
+            view.event["status"] == "certain" and view.excluded is None
+            for view in self.views
+        ):
+            return "contact_not_certain"
+        if any(view.excluded == "service_let" for view in self.views):
+            return "service_let_conflict"
+        return None
+
+
+@dataclass(frozen=True)
+class CanonicalPoint:
+    local: tuple[PointFacts, ...]
+    key: MatchPointId | None
+    clip_id: int
+    reason: str | None
+    shots: tuple[Contact, ...] = ()
+    serve_attempt_id: int | None = None
+    serve_attempt_ids: tuple[int, ...] = ()
+    return_evidence_ids: tuple[int, ...] = ()
+    unreturned_shot_id: int | None = None
+    unreturned: bool | None = None
+    rally_contact_ids: tuple[int, ...] | None = None
+    rally_completed_ids: tuple[int, ...] | None = None
+
+    @property
+    def id(self) -> int | None:
+        return self.local[0].id if self.local else None
+
+    @property
+    def winner(self) -> Side | None:
+        return only_known(point.winner for point in self.local)
+
+    @property
+    def server(self) -> Side | None:
+        return only_known(point.server for point in self.local)
+
+    @property
+    def pairs(self) -> dict[str, Side | None]:
+        return {
+            pair: only_known(point.pairs.get(pair) for point in self.local)
+            for pair in sorted({pair for point in self.local for pair in point.pairs})
+        }
+
+    @property
+    def first_in(self) -> bool | None:
+        result = only_known(
+            attempt["result"]
+            for point in self.local
+            for attempt in point.attempts
+            if attempt["serve_number"] == 1 and attempt["result"] in ("in", "fault")
+        )
+        return None if result is None else result == "in"
+
+    @property
+    def second_required(self) -> bool | None:
+        candidates = [
+            True
+            for point in self.local
+            for attempt in point.attempts
+            if attempt["serve_number"] == 2
+        ]
+        if self.first_in is not None:
+            candidates.append(not self.first_in)
+        candidates.extend(True for point in self.local if point.double_fault is True)
+        return only_known(candidates)
+
+
+@dataclass(frozen=True)
+class StatisticsInput:
+    points: tuple[CanonicalPoint, ...]
+    contacts: tuple[Contact, ...]
+    local_points: dict[int, PointFacts]
+    orphan_shot_groups: tuple[CanonicalPoint, ...]
+    pairs: tuple[str, ...]
+    players: tuple[str, ...]
+
+
+def _clip_key(clip: Row) -> tuple[float, float, str]:
+    return clip["global_start_sec"], clip["global_end_sec"], clip["clip_id"]
+
+
+def _geometry(tables: Tables) -> dict[int, Row]:
+    rows = [
+        row
+        for row in tables["shot_geometry_features"]
+        if row["definition_version"] == DEFINITION_VERSION
+        and row["bin_version"] == BIN_VERSION
+    ]
+    grouped = group_rows(rows, "ball_event_id")
+    if any(len(group) > 1 for group in grouped.values()):
+        raise ValueError(
+            "Statistics require a single current S4 profile per ball event"
+        )
+    return {event_id: group[0] for event_id, group in grouped.items()}
+
+
+def _belongs(event: Row, point: Row, clip_point_count: int) -> bool:
+    start, end = point["start_frame"], point["end_frame"]
+    if (start is not None and event["frame"] < start) or (
+        end is not None and event["frame"] > end
+    ):
+        return False
+    if event["point_id"] == point["id"]:
+        return True
+    if event["point_id"] is not None:
+        return False
+    return (clip_point_count == 1 or (start is not None and end is not None)) and (
+        not event["adopted_in_v4"]
+        or event["kind"] == "unknown"
+        or (
+            event["kind"] == "shot"
+            and event["provenance_json"].get("v4_point_eligibility") is True
+        )
+    )
+
+
+def _source_order(shot: ShotFacts, clips: dict[int, Row]) -> tuple[float, int]:
+    clip = clips[shot.event["clip_id"]]
+    return clip["global_start_sec"] + shot.event["frame"] / clip["fps"], shot.id
+
+
+def _physical_contacts(
+    shots: Iterable[ShotFacts], clips: dict[int, Row]
+) -> list[list[ShotFacts]]:
+    """Group cross-clip copies using the S1 source-time sampling tolerance."""
+    ordered = sorted(shots, key=lambda shot: _source_order(shot, clips))
+    groups: list[list[ShotFacts]] = []
+    for shot in ordered:
+        clip = clips[shot.event["clip_id"]]
+        time, _ = _source_order(shot, clips)
+        matched = []
+        for group in groups:
+            for previous in group:
+                other = clips[previous.event["clip_id"]]
+                if (
+                    clip["id"] != other["id"]
+                    and max(clip["global_start_sec"], other["global_start_sec"])
+                    < min(clip["global_end_sec"], other["global_end_sec"])
+                    and abs(time - _source_order(previous, clips)[0])
+                    <= 0.5 / clip["fps"] + 0.5 / other["fps"] + 1e-9
+                ):
+                    matched.append(group)
+                    break
+        for group in matched:
+            groups.remove(group)
+        groups.append([*(previous for group in matched for previous in group), shot])
+    return groups
+
+
+def _contact(
+    group: list[ShotFacts],
+    clips: dict[int, Row],
+    geometry: dict[int, Row],
+    point_id: int | None,
+    reason: str | None,
+) -> Contact:
+    group.sort(
+        key=lambda shot: (
+            shot.excluded is not None,
+            shot.event["status"] != "certain",
+            _clip_key(clips[shot.event["clip_id"]]),
+            shot.id,
+        )
+    )
+    measured = [
+        geometry[shot.id]
+        for shot in group
+        if shot.id in geometry and shot.excluded is None
+    ]
+    # Prefer an observed landing in an overlapping clip. Conflicting views of an
+    # assigned bin are held rather than using either clip's bin silently.
+    measured.sort(key=lambda row: row["landing_source_kind"] != "observed")
+    axes = {axis for row in measured for axis in row["bins_json"]}
+    bins = {}
+    reasons = {}
+    for axis in sorted(axes):
+        candidates = [
+            row["bins_json"].get(axis)
+            for row in measured
+            if not axis.startswith("landing_")
+            or row["landing_source_kind"] == "observed"
+        ]
+        value = only_known(candidates)
+        if value is not None:
+            bins[axis] = value
+        elif len({value for value in candidates if value is not None}) > 1:
+            reasons[axis] = "overlapping_geometry_conflict"
+    identity_conflict = (
+        len({shot.event["clip_id"] for shot in group}) != len(group)
+        or len({shot.event["subtype"] for shot in group if shot.event["subtype"]}) > 1
+    )
+    landing_calls = [
+        row["landing_result"]
+        for row in measured
+        if row["landing_source_kind"] == "observed"
+        and row["landing_result"] in ("in", *OUT_CAUSES)
+    ]
+    return Contact(
+        tuple(group),
+        point_id,
+        reason,
+        measured[0] if measured else None,
+        tuple(sorted(row["id"] for row in measured)),
+        identity_conflict,
+        bins,
+        reasons,
+        only_known(landing_calls),
+    )
+
+
+def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
+    if not any(point.row["score_status"] == "confirmed" for point in local):
+        return "score_not_confirmed"
+    if key is None:
+        return "point_identity_unknown"
+    for name in ("winner", "server"):
+        values = {getattr(point, name) for point in local} - {None}
+        if len(values) > 1:
+            return "conflicting_confirmed_scores"
+    return None
+
+
+def _agreed_ids(
+    sequences: Iterable[tuple[int, ...] | None],
+    aliases: dict[int, int],
+) -> tuple[int, ...] | None:
+    return only_known(
+        tuple(sorted({aliases[shot_id] for shot_id in sequence}))
+        for sequence in sequences
+        if sequence is not None
+    )
+
+
+def _canonical(
+    local: list[PointFacts],
+    key: MatchPointId | None,
+    clips: dict[int, Row],
+    geometry: dict[int, Row],
+) -> CanonicalPoint:
+    local.sort(
+        key=lambda point: (
+            point.row["score_status"] != "confirmed",
+            _clip_key(point.clip),
+            point.id,
+        )
+    )
+    root = local[0]
+    reason = _point_reason(local, key)
+    contacts = tuple(
+        sorted(
+            (
+                _contact(group, clips, geometry, root.id, reason)
+                for group in _physical_contacts(
+                    (shot for point in local for shot in point.shots), clips
+                )
+            ),
+            key=lambda contact: _source_order(contact.views[0], clips),
+        )
+    )
+    aliases = {shot.id: contact.id for contact in contacts for shot in contact.views}
+    legal = [
+        attempt
+        for point in local
+        for attempt in point.attempts
+        if attempt["result"] == "in"
+    ]
+    linked_serves = {
+        aliases[attempt["ball_event_id"]]
+        for attempt in legal
+        if attempt["ball_event_id"] in aliases
+    }
+    if len(linked_serves) > 1 or any(
+        sum(attempt["result"] == "in" for attempt in point.attempts) > 1
+        for point in local
+    ):
+        legal = []
+    if legal:
+        legal.sort(
+            key=lambda attempt: (
+                attempt["ball_event_id"] is None,
+                attempt["source_kind"] != "manual_confirmed",
+                attempt["id"],
+            )
+        )
+    unreturned = only_known(point.unreturned for point in local)
+    unreturned_shot = only_known(
+        aliases[point.unreturned_shot_id]
+        for point in local
+        if point.unreturned_shot_id is not None
+    )
+    if unreturned_shot is None and unreturned is True:
+        unreturned = None
+    return CanonicalPoint(
+        tuple(local),
+        key,
+        root.clip["id"],
+        reason,
+        contacts,
+        legal[0]["id"] if legal else None,
+        tuple(sorted(attempt["id"] for attempt in legal)),
+        tuple(
+            sorted(
+                {event_id for point in local for event_id in point.return_evidence_ids}
+            )
+        ),
+        unreturned_shot,
+        unreturned,
+        _agreed_ids((point.rally_contact_ids for point in local), aliases),
+        _agreed_ids((point.rally_completed_ids for point in local), aliases),
+    )
+
+
+def statistics_input(tables: Tables) -> StatisticsInput:
+    clips = {row["id"]: row for row in tables["clips"]}
+    reader = AttributionReader(tables)
+    geometry = _geometry(tables)
+    events = group_rows(tables["ball_events"], "clip_id")
+    attempts = group_rows(tables["serve_attempts"], "point_id")
+    points = group_rows(tables["points"], "clip_id")
+    groups: dict[MatchPointId | int, list[PointFacts]] = {}
+    placeholders = []
+    linked_ids: set[int] = set()
+    for clip in sorted(clips.values(), key=_clip_key):
+        in_clip = points.get(clip["id"], [])
+        ordered = sorted(
+            events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
+        )
+        for point in in_clip:
+            relevant = []
+            for event in ordered:
+                if _belongs(event, point, len(in_clip)):
+                    if event["kind"] == "shot" and event["point_id"] is None:
+                        event = {**event, "in_point": False}
+                    relevant.append(event)
+            bound = bind_point(
+                point,
+                clip,
+                relevant,
+                sorted(
+                    attempts.get(point["id"], ()), key=lambda row: row["attempt_index"]
+                ),
+                reader,
+                geometry,
+            )
+            bound = replace(
+                bound,
+                shots=tuple(
+                    shot
+                    for shot in bound.shots
+                    if shot.event["point_id"] is not None
+                    or (len(in_clip) == 1 and not shot.event["adopted_in_v4"])
+                ),
+            )
+            linked_ids.update(shot.id for shot in bound.shots)
+            key = point["match_point_key"]
+            identity = (
+                MatchPointId(point["match_context_id"], key)
+                if key is not None
+                else point["id"]
+            )
+            groups.setdefault(identity, []).append(bound)
+        if not in_clip:
+            status = (clip["metadata_json"].get("clip_studio_score") or {}).get(
+                "status"
+            )
+            reason = f"score_{status}" if status else "score_missing"
+            placeholders.append(CanonicalPoint((), None, clip["id"], reason))
+    canonical = [
+        _canonical(
+            local, key if isinstance(key, MatchPointId) else None, clips, geometry
+        )
+        for key, local in groups.items()
+    ]
+    canonical.extend(placeholders)
+    canonical.sort(
+        key=lambda point: (
+            _clip_key(clips[point.clip_id]),
+            point.local[0].row["start_frame"] or 0 if point.local else 0,
+            point.id or 0,
+        )
+    )
+    contacts = [shot for point in canonical for shot in point.shots]
+    orphans: dict[int, list[Contact]] = {}
+    for event in tables["ball_events"]:
+        if event["kind"] == "shot" and event["id"] not in linked_ids:
+            shot = unassigned_shot(event, reader.shot(event))
+            if event["point_id"] is not None:
+                shot = replace(shot, excluded="outside_point_bounds")
+            contact = _contact(
+                [shot],
+                clips,
+                geometry,
+                None,
+                "point_assignment_unknown",
+            )
+            contacts.append(contact)
+            orphans.setdefault(event["clip_id"], []).append(contact)
+    orphan_groups = tuple(
+        CanonicalPoint((), None, clip_id, "point_assignment_unknown", tuple(shots))
+        for clip_id, shots in sorted(orphans.items())
+    )
+    return StatisticsInput(
+        tuple(canonical),
+        tuple(sorted(contacts, key=lambda shot: shot.id)),
+        {point.id: point for group in groups.values() for point in group},
+        orphan_groups,
+        tuple(
+            sorted(
+                {
+                    row["pair_key"]
+                    for row in tables["team_pair_assignments"]
+                    if row["pair_key"]
+                }
+            )
+        ),
+        tuple(sorted(reader.players)),
+    )

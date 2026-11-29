@@ -1,0 +1,686 @@
+"""Build every dictionary metric from canonical points and physical contacts."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
+from src.tennis_scene.analytics.metrics import (
+    METRIC_DEFINITIONS,
+    MetricDefinition,
+    MetricRecord,
+    SourceId,
+    SubjectType,
+    metric_status,
+)
+from src.tennis_scene.analytics.statistics_attribution import Tables, only_known
+from src.tennis_scene.analytics.statistics_inputs import (
+    CanonicalPoint,
+    Contact,
+    StatisticsInput,
+    statistics_input,
+)
+from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_scoring import (
+    Game,
+    ScoreOpportunity,
+    score_populations,
+)
+from src.tennis_scene.ball_event_labels import (
+    EVENT_SUBTYPES_BY_KIND_V4,
+    EVENT_SUBTYPES_V4,
+)
+from src.utils.tennis_scoring import Side, other_side, require_side
+
+SHOT_SUBTYPES = tuple(
+    EVENT_SUBTYPES_V4[index] for index in EVENT_SUBTYPES_BY_KIND_V4[0]
+)
+SHOT_ROLES = ("serve", "return", "rally")
+CAUSES = (*SHOT_ERRORS, "double_fault", "unreturned", "other")
+
+
+@dataclass(frozen=True)
+class Sample:
+    id: int | None
+    numerator_ids: tuple[int, ...] | None = None
+    reason: str | None = None
+    excluded: bool = False
+    shots: tuple[int, ...] = ()
+    points: tuple[int, ...] = ()
+    attempts: tuple[int, ...] = ()
+
+
+def _result(event_id: int, value: bool, **evidence: Any) -> Sample:
+    return Sample(event_id, (event_id,) if value else (), **evidence)
+
+
+def _unknown(event_id: int | None, reason: str) -> Sample:
+    return Sample(event_id, reason=reason)
+
+
+def _excluded(event_id: int | None, reason: str) -> Sample:
+    return Sample(event_id, reason=reason, excluded=True)
+
+
+@dataclass(frozen=True)
+class Subject:
+    kind: SubjectType
+    id: str
+
+
+@dataclass(frozen=True)
+class Cell:
+    record: MetricRecord
+    unknown_by_reason: dict[str, int]
+
+
+def _cell(
+    definition: MetricDefinition,
+    subject: Subject,
+    samples: Iterable[Sample],
+    filters: dict[str, Any],
+) -> Cell:
+    population = tuple(samples)
+    resolved = [sample for sample in population if sample.numerator_ids is not None]
+    numerator = sorted(
+        {item for sample in resolved for item in sample.numerator_ids or ()}
+    )
+    denominator = sorted(sample.id for sample in resolved if sample.id is not None)
+    unknown = Counter(
+        sample.reason for sample in population if sample.reason and not sample.excluded
+    )
+    excluded = Counter(
+        sample.reason for sample in population if sample.reason and sample.excluded
+    )
+    keys = definition.evidence_keys
+    source_ids: dict[str, list[SourceId]] = {
+        keys["numerator"]: list(numerator),
+        keys["denominator"]: list(denominator),
+    }
+    for purpose, rows in (
+        ("numerator", [sample for sample in resolved if sample.numerator_ids]),
+        ("denominator", resolved),
+    ):
+        for suffix, ids in (
+            ("ball_event_ids", {item for sample in rows for item in sample.shots}),
+            ("point_ids", {item for sample in rows for item in sample.points}),
+            (
+                "serve_attempt_ids",
+                {item for sample in rows for item in sample.attempts},
+            ),
+        ):
+            if ids:
+                source_ids[f"{purpose}_support_{suffix}"] = sorted(ids)
+
+    n, d = len(numerator), len(denominator)
+    unknown_count = sum(unknown.values())
+    value = None
+    if d:
+        value = n / d if definition.value_kind == "rate" else float(n)
+    return Cell(
+        MetricRecord(
+            definition.metric_id,
+            definition.definition_version,
+            subject.kind,
+            subject.id,
+            filters,
+            BIN_VERSION if definition.bin_axes else None,
+            n,
+            d,
+            value,
+            len(population),
+            d,
+            unknown_count,
+            dict(sorted(excluded.items())),
+            metric_status(d, unknown_count),
+            source_ids,
+        ),
+        dict(sorted(unknown.items())),
+    )
+
+
+def _point_base(point: CanonicalPoint) -> Sample | None:
+    if point.reason == "score_not_point":
+        return _excluded(point.id, point.reason)
+    return _unknown(point.id, point.reason) if point.reason else None
+
+
+def _point_team(point: CanonicalPoint, subject: Subject) -> Side | None:
+    if subject.kind == "team":
+        return require_side(subject.id, "statistics team")
+    return point.pairs.get(subject.id)
+
+
+def _point_role(metric_id: str) -> str | None:
+    if metric_id.startswith("serve.") or metric_id == "score.break_point_saved_rate":
+        return "serve"
+    if (
+        metric_id.startswith("return.")
+        or metric_id == "score.break_point_conversion_rate"
+    ):
+        return "return"
+    return None
+
+
+def _point_role_team(point: CanonicalPoint, role: str) -> Side | None:
+    if point.server is None:
+        return None
+    return point.server if role == "serve" else other_side(point.server)
+
+
+def _point_opportunity(
+    point: CanonicalPoint,
+    side: Side,
+    metric_id: str,
+    score: ScoreOpportunity | None,
+) -> Sample:
+    assert point.id is not None
+    if score is None:
+        return _unknown(point.id, "game_boundaries_or_score_unavailable")
+    if "break_point" in metric_id:
+        if not score.regular_game:
+            return _excluded(point.id, "final_game_or_tiebreak")
+        if point.server is None:
+            return _unknown(point.id, "server_unknown")
+        eligible = score.break_point is not None
+    else:
+        opportunities = (
+            score.game_point
+            if metric_id == "score.game_point_conversion_rate"
+            else score.match_point
+        )
+        eligible = side in opportunities
+    if not eligible:
+        return _excluded(point.id, "not_a_played_opportunity")
+    if point.winner is None:
+        return _unknown(point.id, "winner_unknown")
+    return _result(point.id, point.winner == side, points=score.point_ids)
+
+
+def _point_result(
+    metric_id: str,
+    subject: Subject,
+    point: CanonicalPoint,
+    filters: dict[str, Any],
+    opportunities: dict[int, ScoreOpportunity],
+) -> Sample:
+    if (hold := _point_base(point)) is not None:
+        return hold
+    event_id = point.id
+    assert event_id is not None
+    role = _point_role(metric_id)
+    side = _point_team(point, subject)
+    if subject.kind == "pair" and subject.id not in point.pairs:
+        return _unknown(event_id, "pair_participation_unknown")
+    if metric_id == "point.played_count":
+        return _result(event_id, True)
+
+    if role is not None:
+        role_team = _point_role_team(point, role)
+        if role_team is None:
+            return _unknown(event_id, "server_unknown")
+        if subject.kind == "player":
+            player = only_known(
+                view.server_player if role == "serve" else view.receiver_player
+                for view in point.local
+            )
+            if player is None:
+                return _unknown(
+                    event_id,
+                    "server_player_unknown"
+                    if role == "serve"
+                    else "designated_receiver_unknown",
+                )
+            if player != subject.id:
+                return _excluded(event_id, "other_player")
+            side = role_team
+        elif side is not None and side != role_team:
+            return _excluded(event_id, "other_point_role")
+    if side is None:
+        return _unknown(event_id, "scoring_team_unknown")
+    if metric_id.startswith("score."):
+        return _point_opportunity(point, side, metric_id, opportunities.get(event_id))
+
+    attempts = tuple(
+        attempt["id"] for local in point.local for attempt in local.attempts
+    )
+    if metric_id == "serve.first_in_rate":
+        first = point.first_in
+        return (
+            _unknown(event_id, "first_serve_result_unknown")
+            if first is None
+            else _result(event_id, first, attempts=attempts)
+        )
+    if metric_id in ("serve.first_point_win_rate", "serve.second_point_win_rate"):
+        first = metric_id == "serve.first_point_win_rate"
+        eligible = point.first_in if first else point.second_required
+        if eligible is None:
+            return _unknown(event_id, "serve_number_or_result_unknown")
+        if not eligible:
+            return _excluded(event_id, "other_serve_number")
+        if point.winner is None:
+            return _unknown(event_id, "winner_unknown")
+        return _result(event_id, point.winner == side, attempts=attempts)
+    if metric_id in (
+        "serve.double_fault_count",
+        "serve.double_fault_rate",
+        "serve.ace_count",
+        "serve.ace_rate",
+    ):
+        double_fault = "double_fault" in metric_id
+        result = only_known(
+            view.double_fault if double_fault else view.ace for view in point.local
+        )
+        if result is None:
+            return _unknown(
+                event_id,
+                "double_fault_status_unknown" if double_fault else "ace_status_unknown",
+            )
+        return _result(
+            event_id, result, attempts=attempts, shots=point.return_evidence_ids
+        )
+    if point.winner is None:
+        return _unknown(event_id, "winner_unknown")
+    if metric_id in ("point.win_rate", "serve.point_win_rate", "return.point_win_rate"):
+        return _result(
+            event_id,
+            point.winner == side,
+            attempts=attempts if subject.kind == "player" else (),
+        )
+    if point.winner == side:
+        return _excluded(event_id, "point_won")
+    if metric_id == "point.terminal_cause_count":
+        cause = only_known(view.cause for view in point.local)
+        return (
+            _unknown(event_id, "terminal_cause_unknown")
+            if cause is None
+            else _result(event_id, cause == filters["terminal_cause"])
+        )
+    assessment = only_known(view.assessment for view in point.local)
+    if assessment is None:
+        return _unknown(event_id, "error_assessment_undetermined")
+    expected = "forced" if metric_id == "point.forced_error_count" else "unforced"
+    return _result(event_id, assessment == expected)
+
+
+def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
+    attempt_id = point.serve_attempt_id
+    if point.reason == "score_not_point":
+        return _excluded(attempt_id, point.reason)
+    if point.reason:
+        return _unknown(attempt_id, point.reason)
+    receiver = _point_role_team(point, "return")
+    if receiver is None:
+        return _unknown(attempt_id, "server_unknown")
+    if subject.kind == "player":
+        player = only_known(view.receiver_player for view in point.local)
+        if player is not None and player != subject.id:
+            return _excluded(attempt_id, "other_player")
+    else:
+        side = _point_team(point, subject)
+        if side is not None and side != receiver:
+            return _excluded(attempt_id, "other_point_role")
+    if only_known(view.double_fault for view in point.local) is True:
+        return _excluded(attempt_id, "double_fault")
+    if attempt_id is None:
+        return _unknown(None, "legal_serve_unknown")
+    if subject.kind == "player" and player is None:
+        return _unknown(attempt_id, "designated_receiver_unknown")
+    if subject.kind != "player" and side is None:
+        return _unknown(attempt_id, "scoring_team_unknown")
+    result = only_known(view.return_in_play for view in point.local)
+    if result is None:
+        return _unknown(attempt_id, "return_result_unknown")
+    assert point.id is not None
+    return _result(
+        attempt_id,
+        result,
+        points=(point.id,),
+        shots=point.return_evidence_ids,
+        attempts=point.serve_attempt_ids,
+    )
+
+
+def _game_sample(
+    metric_id: str, subject: Subject, game: Game, points: dict[int, CanonicalPoint]
+) -> Sample:
+    event_id = game.id
+    if not game.regular:
+        return _excluded(event_id, "final_game_or_tiebreak")
+    if game.reason is not None:
+        return _unknown(event_id, game.reason)
+    if game.server is None or game.winner is None or event_id is None:
+        return _unknown(event_id, "game_server_or_winner_unknown")
+    sides = [_point_team(points[point_id], subject) for point_id in game.point_ids]
+    side = only_known(sides)
+    if side is None or None in sides:
+        return _unknown(event_id, "game_subject_unknown")
+    eligible = (
+        game.server if metric_id == "game.service_win_rate" else other_side(game.server)
+    )
+    if eligible != side:
+        return _excluded(event_id, "other_game_role")
+    return _result(event_id, game.winner == side, points=game.point_ids)
+
+
+def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:
+    if (hold := _point_base(point)) is not None:
+        return hold
+    values = (
+        point.rally_contact_ids
+        if metric_id == "rally.contact_count"
+        else point.rally_completed_ids
+    )
+    if values is None:
+        return _unknown(point.id, "rally_boundaries_or_contacts_unknown")
+    return Sample(point.id, values)
+
+
+def _shot_bins(shot: Contact) -> dict[str, str]:
+    bins = dict(shot.bins)
+    if shot.role is not None:
+        bins["shot_role"] = shot.role
+    if shot.subtype is not None:
+        bins["shot_subtype"] = shot.subtype
+    return bins
+
+
+def _missing_bin(shot: Contact, axis: str) -> str:
+    if axis in ("shot_role", "shot_subtype"):
+        return f"{axis}_unknown"
+    if axis in shot.bin_reasons:
+        return shot.bin_reasons[axis]
+    if shot.geometry is None:
+        return "geometry_missing"
+    quality = shot.geometry["quality_json"]
+    if axis == "contact_height":
+        if quality.get("contact_height_bin_ambiguous"):
+            return "contact_height_boundary_spanned"
+        return "contact_height_bin_unassigned"
+    return (
+        quality.get("landing_bin_evidence", {}).get(axis, {}).get("held_reason")
+        or f"{axis}_unassigned"
+    )
+
+
+def _shot_owner(shot: Contact, subject: Subject) -> tuple[str | None, Side | None]:
+    team = only_known(
+        view.attribution.team for view in shot.views if view.excluded is None
+    )
+    if subject.kind == "team":
+        return team, team
+    field = "pair" if subject.kind == "pair" else "player"
+    actor = only_known(
+        getattr(view.attribution, field) for view in shot.views if view.excluded is None
+    )
+    # Team credit for a player's or pair's point requires consistent team
+    # evidence among the copies in which that subject is attributed.
+    actor_team = (
+        only_known(
+            view.attribution.team
+            for view in shot.views
+            if view.excluded is None and getattr(view.attribution, field) == actor
+        )
+        if actor is not None
+        else None
+    )
+    return actor, actor_team
+
+
+def _shot_population(
+    shot: Contact, subject: Subject, metric_id: str, filters: dict[str, Any]
+) -> Sample | None:
+    if shot.exclusion is not None:
+        return _excluded(shot.id, shot.exclusion)
+    role = shot.role
+    required_role = filters.get("shot_role")
+    if metric_id == "shot.terminal_error_rate":
+        required_role = "non_serve"
+    if required_role == "non_serve" and role == "serve":
+        return _excluded(shot.id, "serve_attempt")
+    if required_role in SHOT_ROLES and role is not None and role != required_role:
+        return _excluded(shot.id, "other_shot_role")
+    if metric_id.startswith("conditional.landing_") and shot.geometry is not None:
+        source = shot.geometry["landing_source_kind"]
+        if source is None:
+            return _excluded(shot.id, shot.geometry["landing_missing_reason"])
+        if source != "observed":
+            return _excluded(shot.id, "estimated_landing")
+    actual = _shot_bins(shot)
+    bins = filters.get("bins", {})
+    if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
+        return _excluded(shot.id, "other_bin")
+    actor, _ = _shot_owner(shot, subject)
+    if actor is not None and actor != subject.id:
+        return _excluded(shot.id, "other_shot_subject")
+    if (reason := shot.eligibility_reason) is not None:
+        return _unknown(shot.id, reason)
+    requires_role = metric_id not in (
+        "conditional.point_win_rate",
+        "conditional.landing_point_win_rate",
+        "conditional.landing_out_rate",
+    )
+    if role is None and requires_role:
+        return _unknown(shot.id, "shot_role_unknown")
+    for axis in bins:
+        if axis not in actual:
+            return _unknown(shot.id, _missing_bin(shot, axis))
+    if actor is None:
+        reason = only_known(
+            getattr(view.attribution, f"{subject.kind}_missing_reason")
+            for view in shot.views
+            if view.excluded is None
+        )
+        return _unknown(shot.id, reason or f"shot_{subject.kind}_unknown")
+    return None
+
+
+def _shot_sample(
+    metric_id: str, subject: Subject, shot: Contact, filters: dict[str, Any]
+) -> Sample:
+    if (hold := _shot_population(shot, subject, metric_id, filters)) is not None:
+        return hold
+    if metric_id == "shot.count":
+        return _result(shot.id, True)
+    if metric_id == "shot.type_share":
+        if shot.subtype is None:
+            return _unknown(shot.id, "shot_subtype_unknown")
+        return _result(shot.id, shot.subtype == filters["shot_subtype"])
+    if metric_id == "conditional.landing_out_rate":
+        line = shot.landing_call
+        if line not in ("in", *OUT_CAUSES):
+            return _unknown(shot.id, "landing_line_call_unknown")
+        requested = filters.get("landing_result")
+        return _result(
+            shot.id, line in OUT_CAUSES if requested is None else line == requested
+        )
+    immediate = shot.immediate
+    if shot.role == "serve":
+        if shot.serve_number is None:
+            return _unknown(shot.id, "serve_number_unknown")
+        if immediate not in ("in", "fault"):
+            return _unknown(shot.id, "serve_result_unknown")
+        return _result(shot.id, immediate == "fault")
+    if immediate not in ("legal", *SHOT_ERRORS):
+        return _unknown(shot.id, "immediate_result_unknown")
+    return _result(shot.id, immediate in SHOT_ERRORS)
+
+
+def _shot_point_sample(
+    metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
+) -> Sample | None:
+    if not point.shots:
+        return None
+    eligible = []
+    holds = []
+    for shot in point.shots:
+        hold = _shot_population(shot, subject, metric_id, filters)
+        if hold is None:
+            eligible.append(shot)
+        else:
+            holds.append(hold)
+    if not eligible:
+        reasons = sorted(
+            {sample.reason for sample in holds if sample.reason and not sample.excluded}
+        )
+        if reasons:
+            return _unknown(
+                point.id,
+                reasons[0] if len(reasons) == 1 else "multiple_unresolved_shots",
+            )
+        excluded = sorted({sample.reason for sample in holds if sample.reason})
+        return _excluded(
+            point.id, excluded[0] if len(excluded) == 1 else "no_qualifying_shot"
+        )
+    assert point.id is not None
+    if metric_id == "shot.unreturned_point_count":
+        if only_known(view.double_fault for view in point.local) is True:
+            return _excluded(point.id, "double_fault")
+        if not point.unreturned or point.unreturned_shot_id is None:
+            return _unknown(point.id, "unreturned_shot_unknown")
+        credit = next(
+            shot for shot in point.shots if shot.id == point.unreturned_shot_id
+        )
+        actor, _ = _shot_owner(credit, subject)
+        if actor is None or credit.eligibility_reason is not None:
+            return _unknown(point.id, "unreturned_attribution_unknown")
+        return _result(
+            point.id,
+            actor == subject.id,
+            shots=tuple(sorted({credit.id, *(shot.id for shot in eligible)})),
+        )
+    sides = {_shot_owner(shot, subject)[1] for shot in eligible} - {None}
+    if point.winner is None:
+        return _unknown(point.id, "winner_unknown")
+    if len(sides) != 1:
+        return _unknown(point.id, "shot_scoring_team_unknown")
+    side = next(iter(sides))
+    return _result(
+        point.id,
+        point.winner == side,
+        shots=tuple(
+            shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
+        ),
+    )
+
+
+def _filters(
+    definition: MetricDefinition, contacts: tuple[Contact, ...]
+) -> Iterable[dict[str, Any]]:
+    metric_id = definition.metric_id
+    if metric_id == "point.terminal_cause_count":
+        yield from ({"terminal_cause": cause} for cause in CAUSES)
+    elif metric_id == "shot.type_share":
+        yield from ({"shot_subtype": subtype} for subtype in SHOT_SUBTYPES)
+    elif definition.bin_axes:
+        bins: dict[str, set[str]] = defaultdict(set)
+        bins.update(
+            {
+                "shot_role": set(SHOT_ROLES),
+                "shot_subtype": set(SHOT_SUBTYPES),
+                "landing_lane": set(LANES),
+                "landing_depth": set(DEPTH_BINS),
+            }
+        )
+        for shot in contacts:
+            for axis, key in _shot_bins(shot).items():
+                bins[axis].add(key)
+            if shot.geometry:
+                bins["contact_height"].update(
+                    shot.geometry["quality_json"].get(
+                        "contact_height_bin_candidates", ()
+                    )
+                )
+        for axis in definition.bin_axes:
+            for bin_id in sorted(bins.get(axis, ())):
+                condition = {"bins": {axis: bin_id}}
+                if metric_id == "conditional.shot_error_rate":
+                    for role in (*SHOT_ROLES, "non_serve"):
+                        yield {**condition, "shot_role": role}
+                elif metric_id == "conditional.landing_out_rate":
+                    yield condition
+                    for result in OUT_CAUSES:
+                        yield {**condition, "landing_result": result}
+                else:
+                    yield condition
+    else:
+        yield {}
+
+
+_SHOT_POINT_METRICS = {
+    "conditional.point_win_rate",
+    "conditional.landing_point_win_rate",
+    "shot.unreturned_point_count",
+}
+
+
+def aggregate_statistics(
+    tables: Tables, *, generation: str
+) -> tuple[StatisticsInput, list[Cell]]:
+    data = statistics_input(tables)
+    games, opportunities = score_populations(data.points, tables["match_contexts"][0])
+    points = {point.id: point for point in data.points if point.id is not None}
+    subjects = (
+        Subject("team", "A"),
+        Subject("team", "B"),
+        *(Subject("pair", pair) for pair in data.pairs),
+        *(Subject("player", player) for player in data.players),
+    )
+    cells = []
+    for definition in METRIC_DEFINITIONS.values():
+        metric_id = definition.metric_id
+        if metric_id.startswith("rally."):
+            for point_id, point in points.items():
+                cells.append(
+                    _cell(
+                        definition,
+                        Subject("point", str(point_id)),
+                        [_rally_sample(metric_id, point)],
+                        {"generation": generation},
+                    )
+                )
+            continue
+        for filters in _filters(definition, data.contacts):
+            for subject in subjects:
+                if subject.kind not in definition.subject_types:
+                    continue
+                samples: Iterable[Sample]
+                if definition.unit == "shot_attempt":
+                    samples = (
+                        _shot_sample(metric_id, subject, shot, filters)
+                        for shot in data.contacts
+                    )
+                elif definition.unit == "game":
+                    samples = (
+                        _game_sample(metric_id, subject, game, points) for game in games
+                    )
+                elif definition.unit == "serve_attempt":
+                    samples = (_return_sample(subject, point) for point in data.points)
+                elif metric_id in _SHOT_POINT_METRICS:
+                    samples = (
+                        sample
+                        for point in (*data.points, *data.orphan_shot_groups)
+                        if (
+                            sample := _shot_point_sample(
+                                metric_id, subject, point, filters
+                            )
+                        )
+                        is not None
+                    )
+                else:
+                    samples = (
+                        _point_result(metric_id, subject, point, filters, opportunities)
+                        for point in data.points
+                    )
+                cells.append(
+                    _cell(
+                        definition,
+                        subject,
+                        samples,
+                        {**filters, "generation": generation},
+                    )
+                )
+    return data, cells

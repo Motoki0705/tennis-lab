@@ -54,7 +54,7 @@ inputs=(--data-root "$data_root" --v4-root "$meiji/benchmarks/multiview-v4" --pr
 - The audit reports `reached_match_end` when a confirmed score reaches the end under the scoring rules. `match_complete` requires a continuous ledger from the opening score, with connected points, resolved identities and a confirmed final score.
 - A certain terminal `net_fault` linked to a certain non-serve contact can establish `net_error` when the contact side and the confirmed winner agree. A receiver win with two explicit certain service faults can establish `double_fault`. Service lets replay the same attempt and their bounces stay outside the point. The audit reports unresolved terminal causes as `unknown` and unresolved error assessments as `undetermined`.
 - The availability denominator is the full clip inventory. An observed zero for an event count is available. CSV contains the same summary, column and clip records as JSON, with `section`, `key` and `data` columns. Structured `data` cells are JSON.
-- Repeating the same input hashes for the same team and ingest definition returns the existing run. Different input hashes or a new ingest definition create a run with its own export. Ingest definition `2` versions the normalized rows and audit contract.
+- Repeating the same input hashes for the same team and ingest definition returns the existing run. Different input hashes or a new ingest definition create a run with its own export. Ingest definition `3` saves the verified camera origins in clip metadata for original-frame lookup. Reingest older releases to populate those origins.
 
 ### Manual supplement
 
@@ -79,7 +79,7 @@ Pass `--manual-supplement` to `audit` or `ingest`. JSON uses `{"version": 1, "po
 }
 ```
 
-`clip_id`, `point_key` and `reviewer` are required. Provide at least one cause, assessment or attempt. A manual terminal cause uses one of the known values in the [metric dictionary](metrics.py). Error assessments use `forced`, `unforced` or `undetermined`. Enter one review per canonical match point. A reviewed cause or assessment applies to all of its clip copies with `manual_confirmed` provenance.
+`clip_id`, `point_key` and `reviewer` are required. Provide at least one cause, assessment, point bound or attempt. A manual terminal cause uses one of the known values in the [metric dictionary](metrics.py). Error assessments use `forced`, `unforced` or `undetermined`. Enter one review per canonical match point. A reviewed cause or assessment applies to all of its clip copies with `manual_confirmed` provenance. Optional `start_frame` and `end_frame` give inclusive clip-local point bounds and apply to the reviewed clip. They must contain its in-point V4 events. A confirmed end frame gives the statistics generator a boundary for checking the terminal contact and its coverage.
 
 List consecutive serve attempts in chronological order. Each attempt requires a `result` of `in`, `fault`, `let` or `unknown`. Optional fields are `serve_number` (1 or 2), `replay_index` (starting at 0), `source_event_id` (an in-point V4 serve from that clip) and `fault_cause` (text for a fault). A let keeps the serve number and advances the replay index. Use null or omit an optional field when its value is unresolved. Confirmed attempts are stored against the reviewed clip and point.
 
@@ -138,6 +138,25 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 - Positions remain in court XYZ. Analysis positions and heading rotate both X and Y by 180 degrees when the hitter is on +Y. Heading is measured from the opponent-facing axis toward positive analysis X. Landing depth is the signed distance from the opponent baseline. Left and right refer to the hitter's analysis frame.
 - Landing uses the first annotated bounce before another hit. A self-court or dead-ball bounce can retain its event evidence in quality metadata with NULL landing measurements. A tracking or annotation gap before the first bounce also leaves landing missing. Line margin uses a projected ball disk and distance to the region boundary, including the net plane at Y=0. The service box is diagonal to the contact side inferred from ball X. Timing windows that allow multiple line calls produce `uncertain`. A geometric line call supplies no point outcome.
 - Version `s4_bins.v2` uses 0.5 m contact-height bins, three equal court-width lanes and depth bins below 0 m, [0, 2) m, [2, 4) m and [4, ∞) m. An incomplete or boundary-spanning timing window withholds the affected bin. Landing retains the measured position and nominal depth, and quality metadata records the candidate bins and reasons for withholding. The report includes unassigned counts and the height bins seen in train/val.
+
+## Regenerate statistics and inspect a cell
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics metrics generate \
+  --owner-team 1 --match-context 1 --manifest-sha256 "$event_manifest_sha256" > statistics.json
+.venv/bin/python -m src.tennis_scene.analytics metrics evidence --id 42 --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics metrics evidence --id 42 --owner-team 1 --format csv > evidence.csv
+```
+
+Pass the ingest manifest SHA-256 for the selected match. When the match has S3 identity inputs, also pass their `--identity-manifest-sha256`. The two pins identify the event release and the associated identity release. The generation report returns both pins, the score and supplement hashes, availability by column and clip, outcome bindings, missing reasons, and the persisted snapshot IDs. The same scoped input rows, IDs and definitions reuse the same snapshot IDs. Changes in evidence produce a new generation. A cell's evidence query verifies that its generation matches the current inputs before reading them.
+
+Metrics enumerate A/B and the persisted pair and player keys where the dictionary permits them. Point-only rally metrics use the representative point row ID as subject. A pair uses its verified A/B assignment for scoring. A player uses their verified service, designated receive, or contact role. For doubles without a designated receiver the individual return denominator remains unresolved. The game ID is the last point row of a completed regular game. Its support includes the confirmed sequence from the game's opening score. Game and match point opportunities use the recorded rules and confirmed game bounds.
+
+Results use confirmed point scores and the terminal provenance recorded by ingest. An explicitly bound termination or a covered, confirmed point end can link a net/out loss to the terminal shot. An ace requires a legal serve, a confirmed unreturned win and evidence covering the remaining point. Geometry line calls produce conflict diagnostics when they disagree with the linked result. A double fault links to the second fault when the attempt is available. Service lets stay out of contact and first-serve populations.
+
+Conditional cells use the stored `s4_bins.v2` bins. The report includes one-dimensional bins for available shot conditions, and separate landing out and point win populations for observed landings. Coverage includes unassigned bins and reasons for absent landings. The same canonical point may support several bins, and a bin counts it once even if several shots contribute. Shot cells count each distinct physical attempt. Cross-clip copies of a contact use source time within the combined sampling tolerance, scoped to the same `MatchPointId`. Conflicting attribution, timing or bins leave the affected inputs unresolved.
+
+Cell evidence contains the numerator and denominator source rows plus supporting rows such as the contacts that qualified a point for a bin. It includes the clip and V4 asset references, original source frames using the camera offsets and original frame rates, and the available annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
 
 ## Tests
 

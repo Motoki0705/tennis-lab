@@ -12,7 +12,7 @@ from typing import Any, Literal, Self, TypeAlias, get_args
 DEFINITION_VERSION = "1"
 
 MetricStatus = Literal["complete", "partial", "unavailable"]
-SubjectType = Literal["team", "player", "point"]
+SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
 TerminalCause = Literal[
@@ -63,8 +63,8 @@ class MatchPointId:
 
 PointBinKey: TypeAlias = tuple[MatchPointId, SourceId, str]
 
-_TEAM: tuple[SubjectType, ...] = ("team",)
-_PLAYER_TEAM: tuple[SubjectType, ...] = ("player", "team")
+_TEAM: tuple[SubjectType, ...] = ("team", "pair")
+_PLAYER_TEAM: tuple[SubjectType, ...] = ("player", "team", "pair")
 _POINT: tuple[SubjectType, ...] = ("point",)
 _SHOT_AXES = (
     "contact_height",
@@ -451,8 +451,8 @@ _DEFINITIONS = (
     ),
     MetricDefinition(
         "point.terminal_cause_count",
-        "Points that ended with the selected confirmed or derived terminal cause.",
-        "Points with a known terminal cause.",
+        "Points lost by the scoring side with the selected confirmed or derived terminal cause.",
+        "Points lost by the scoring side with a known terminal cause.",
         "point",
         _TEAM,
         count_relation="subset_count",

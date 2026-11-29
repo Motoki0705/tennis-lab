@@ -175,8 +175,8 @@ def _create_clip(
                     "source_path": "/capture/tennis_multiview/raw/meiji_4cam/video_000/cam0.mp4",
                     "offset_sec": 1.25,
                     "source_fps": 30.0,
-                    "source_frame_start": 0,
-                    "source_frame_end": 35,
+                    "source_frame_start": round((start + 1.25) * 30),
+                    "source_frame_end": round((start + 35 / 30 + 1.25) * 30),
                     "letterbox": None,
                 }
             ],

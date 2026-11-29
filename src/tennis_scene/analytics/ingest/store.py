@@ -35,8 +35,23 @@ def _store_clip(
     scored = item.scored
     clip = scored.v4
     score = scored.confirmed
+    local_review = item.manual_attempts
     metadata = {
         **clip.provenance,
+        "camera_origins": [
+            {
+                key: camera[key]
+                for key in (
+                    "camera_id",
+                    "offset_sec",
+                    "source_fps",
+                    "source_frame_start",
+                    "source_frame_end",
+                )
+                if key in camera
+            }
+            for camera in clip.clip.cameras
+        ],
         "clip_studio_score": scored.recorded_score.to_dict()
         if scored.recorded_score is not None
         else None,
@@ -57,6 +72,8 @@ def _store_clip(
             "note": item.manual_point.note,
             "terminal_cause": item.manual_point.terminal_cause,
             "error_assessment": item.manual_point.error_assessment,
+            "start_frame": item.manual_point.start_frame,
+            "end_frame": item.manual_point.end_frame,
         }
     clip_pk = _insert(
         connection,
@@ -82,6 +99,8 @@ def _store_clip(
     point_pk = None
     if score is not None:
         assert score.before is not None and scored.score_after is not None
+        start = local_review.start_frame if local_review else None
+        end = local_review.end_frame if local_review else None
         point_pk = _insert(
             connection,
             _TABLES["points"],
@@ -91,6 +110,11 @@ def _store_clip(
                 "match_context_id": match_id,
                 "point_key": POINT_KEY,
                 "match_point_key": scored.match_point_key,
+                "start_frame": start,
+                "end_frame": end,
+                "completeness": "complete"
+                if start is not None and end is not None
+                else "unknown",
                 "score_status": score.status,
                 "score_before_json": count_to_dict(score.before),
                 "score_after_json": count_to_dict(scored.score_after),

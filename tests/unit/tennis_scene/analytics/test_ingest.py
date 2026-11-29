@@ -442,6 +442,8 @@ def test_manual_point_supplement_overrides_only_reviewed_fields(
         "reviewer": "Reviewer",
         "terminal_cause": "out_wide",
         "error_assessment": "forced",
+        "start_frame": 0,
+        "end_frame": 30,
         "note": "Checked clip",
         "serve_attempts": [
             {
@@ -484,6 +486,14 @@ def test_manual_point_supplement_overrides_only_reviewed_fields(
         first.manual_attempts is not None
         and first.manual_attempts.serve_attempts[1].replay_index == 1
     )
+    assert (first.manual_attempts.start_frame, first.manual_attempts.end_frame) == (
+        0,
+        30,
+    )
+    row["end_frame"] = 20
+    write_json(path.with_suffix(".json"), {"version": 1, "points": [row]})
+    with pytest.raises(ValueError, match="bound excludes an in-point V4 event"):
+        prepare_ingest(_scores(inputs), *read_supplement(path.with_suffix(".json")))
 
 
 @pytest.mark.parametrize(
