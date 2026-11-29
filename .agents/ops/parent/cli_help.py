@@ -33,6 +33,8 @@ TOPICS = {
         "照合と復旧",
         "reconcile stop-worker cancel-worker-launch refresh-worker-plan record-worker-run record-worker-ended evidence evidence-close worker-log-status publish-worker-log decision-log-status retry-decision-capture publish-decision-log state-migrate",
     ),
+    "board": ("親同士の掲示板", "board"),
+    "display": ("Herdrの担当表示", "display"),
 }
 
 # Example suffixes follow the common prefix printed by the top-level help.
@@ -117,6 +119,8 @@ def configure(
         "実行例  PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1216 status",
         "操作の詳細  PYTHONPATH=.agents/ops .venv/bin/python -m parent delegate --help",
         "--spec / --*-file の入力は1つだけ - で標準入力から読める。",
+        "board / display は共通引数を付けず、操作名の後へ掲示板・表示の引数を渡す（例 parent board inbox --unread）。",
+        "引数・出力・終了コードは各CLIと同じ。操作の説明は parent board --help / parent display --help。",
         "日次jobのimprovement-expireはcheckout_job.py経由で実行する（helpを含む）。.agents/ops/parent/README.md「改善提案の期限」参照。",
         "",
     ]

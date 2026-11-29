@@ -22,12 +22,16 @@ from .service import agents, whoami
 
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
-        raise BoardError("invalid board arguments; use board --help")
+        raise BoardError("invalid board arguments; use parent board --help")
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        parser = Parser(prog="board", description=__doc__)
+        parser = Parser(
+            prog="parent board",
+            description=__doc__,
+            epilog="手順  .agents/skills/parent-session/references/board.md",
+        )
         commands = parser.add_subparsers(dest="command", required=True)
         commands.add_parser("whoami", help="show the caller's active parent name")
         commands.add_parser("agents", help="list registered active parents")
