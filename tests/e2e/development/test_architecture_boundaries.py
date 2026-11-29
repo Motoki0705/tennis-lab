@@ -17,6 +17,8 @@ from typing import TypeVar, cast
 import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+TENNIS_SCENE_ROOT = REPOSITORY_ROOT / "src/tennis_scene"
+TENNIS_SCENE_MODULE = "src.tennis_scene"
 BoundaryIdentityT = TypeVar("BoundaryIdentityT", bound=Hashable)
 BASE_REVISION = "4a307dbdfaafa16229347bf29c29ae027998a363"
 CONFIG_MERGE_REVISION = "aa57e9e1d2371587765c8032680c584625745d7e"
@@ -353,6 +355,9 @@ COURT_OFFLINE_TARGET_REMOVED_MODULES = (
     "src.tasks.court_detection.data.target_generation.store",
 )
 TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES = {
+    "src.tennis_scene.configuration": (
+        "blender", "clip_studio", "common", "dataset", "pipeline", "visualization",
+    ),
     "src.tennis_scene.pipeline.recipes": ("registry", "assets", "standard"),
 }
 TENNIS_SCENE_REMOVED_MODULES = (
@@ -1431,6 +1436,47 @@ def _absolute_import_module(
     return ".".join([*package_parts[:keep], *suffix])
 
 
+SceneImport = tuple[ast.Import | ast.ImportFrom, tuple[str, ...]]
+
+
+def _in_module(name: str, module: str) -> bool:
+    return name == module or name.startswith(f"{module}.")
+
+
+def _tennis_scene_imports(path: Path, tree: ast.Module) -> Iterator[SceneImport]:
+    current_module = _source_module_name(path)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = tuple(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = _absolute_import_module(
+                current_module=current_module,
+                current_path=path,
+                imported_module=node.module,
+                level=node.level,
+            )
+            # Include each named member so that `from .. import recipes` and
+            # grouped imports cannot hide a dependency behind a parent package.
+            names = (module, *(f"{module}.{alias.name}" for alias in node.names))
+        else:
+            continue
+        scene_names = tuple(
+            name for name in names if _in_module(name, TENNIS_SCENE_MODULE)
+        )
+        if scene_names:
+            yield node, scene_names
+
+
+@pytest.fixture(scope="module")
+def tennis_scene_imports(
+    repository_snapshot: _RepositorySnapshot,
+) -> Mapping[Path, tuple[SceneImport, ...]]:
+    return {
+        path: tuple(_tennis_scene_imports(path, repository_snapshot.trees[path]))
+        for path in repository_snapshot.reference_python_files
+    }
+
+
 def _repository_function_index(
     repository_snapshot: _RepositorySnapshot,
 ) -> tuple[
@@ -1844,17 +1890,145 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
     assert not stale, "stale removed-module references:\n" + "\n".join(stale)
 
 
+def test_tennis_scene_removed_modules_have_no_static_imports(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+) -> None:
+    removed = frozenset(TENNIS_SCENE_REMOVED_MODULES)
+    violations = [
+        f"{_source_reference(path, node)}: {name}"
+        for path, imports in tennis_scene_imports.items()
+        for node, names in imports
+        for name in names
+        if name in removed
+    ]
+    assert not violations, "removed tennis-scene imports:\n" + "\n".join(violations)
+
+
 def test_tennis_scene_components_are_grouped_by_domain() -> None:
-    components = REPOSITORY_ROOT / "src/tennis_scene/pipeline/components"
+    components = TENNIS_SCENE_ROOT / "pipeline/components"
     assert sorted(path.name for path in components.glob("*.py")) == ["__init__.py"]
 
 
-def test_tennis_scene_recipe_package_declares_no_exports(
+@pytest.mark.parametrize("directory", ["configuration", "pipeline/recipes"])
+def test_tennis_scene_package_declares_no_exports(
     repository_snapshot: _RepositorySnapshot,
+    directory: str,
 ) -> None:
-    package = REPOSITORY_ROOT / "src/tennis_scene/pipeline/recipes/__init__.py"
+    package = TENNIS_SCENE_ROOT / directory / "__init__.py"
     tree = repository_snapshot.trees[package]
-    assert len(tree.body) == 1 and ast.get_docstring(tree)
+    assert len(tree.body) == 1 and ast.get_docstring(tree), (
+        f"{package} must contain only a docstring"
+    )
+
+
+@pytest.mark.parametrize(
+    ("directory", "forbidden", "allowed"),
+    [
+        (
+            "pipeline/runtime",
+            ("pipeline.components", "pipeline.recipes", "clip_studio", "visualization"),
+            (),
+        ),
+        ("pipeline/components", ("clip_studio", "visualization"), ()),
+        (
+            "ground_truth",
+            ("pipeline", "multiview_pose", "multiview_tracking", "multiview_scene"),
+            (),
+        ),
+        (
+            "analytics",
+            ("pipeline.runtime", "pipeline.components", "pipeline.recipes", "configuration"),
+            (),
+        ),
+        ("clip_studio", ("generate_dataset",), ("generate_dataset.manifest",)),
+        ("generate_dataset", ("clip_studio",), ()),
+    ],
+    ids=["runtime", "components", "ground-truth", "analytics", "clip-studio", "dataset"],
+)
+def test_tennis_scene_dependency_boundaries(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+    directory: str,
+    forbidden: tuple[str, ...],
+    allowed: tuple[str, ...],
+) -> None:
+    source = TENNIS_SCENE_ROOT / directory
+    forbidden_modules = tuple(f"{TENNIS_SCENE_MODULE}.{name}" for name in forbidden)
+    allowed_modules = tuple(f"{TENNIS_SCENE_MODULE}.{name}" for name in allowed)
+    violations: list[str] = []
+    for path, imports in tennis_scene_imports.items():
+        if not path.is_relative_to(source):
+            continue
+        for node, names in imports:
+            target = next(
+                (
+                    name
+                    for name in names
+                    if any(_in_module(name, module) for module in forbidden_modules)
+                    and not any(_in_module(name, module) for module in allowed_modules)
+                ),
+                None,
+            )
+            if target is not None:
+                violations.append(f"{_source_reference(path, node)}: {target}")
+    assert not violations, "forbidden tennis-scene dependencies:\n" + "\n".join(violations)
+
+
+def _is_tennis_scene_cli(module: str) -> bool:
+    return _in_module(module, f"{TENNIS_SCENE_MODULE}.scripts") or (
+        "__main__" in module.split(".")
+    )
+
+
+def test_tennis_scene_libraries_do_not_import_cli(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+) -> None:
+    violations = [
+        f"{_source_reference(path, node)}: {name}"
+        for path, imports in tennis_scene_imports.items()
+        if path.is_relative_to(TENNIS_SCENE_ROOT)
+        and not _is_tennis_scene_cli(_source_module_name(path))
+        for node, names in imports
+        for name in names
+        if _is_tennis_scene_cli(name)
+    ]
+    assert not violations, "tennis-scene libraries importing CLI modules:\n" + "\n".join(violations)
+
+
+@pytest.mark.parametrize(
+    ("reader", "forbidden"),
+    [
+        (
+            "analytics.ingest.score_adapter",
+            (
+                "pipeline.runtime", "pipeline.components", "pipeline.recipes",
+                "configuration", "clip_studio.export", "clip_studio.web",
+                "generate_dataset.pseudo_annotation",
+            ),
+        ),
+        ("analytics.hitter_audit", ("visualization.blender.export.bundle",)),
+    ],
+)
+def test_tennis_scene_shared_readers_do_not_load_application_code(
+    reader: str, forbidden: tuple[str, ...],
+) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", (
+            "import importlib, sys\n"
+            "importlib.import_module(sys.argv[1])\n"
+            "print(*sorted(sys.modules), sep='\\n')"
+        ), f"{TENNIS_SCENE_MODULE}.{reader}"],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    modules = result.stdout.splitlines()
+    unexpected = [
+        name for name in modules
+        if any(_in_module(name, f"{TENNIS_SCENE_MODULE}.{target}") for target in forbidden)
+    ]
+    assert not unexpected, f"{reader} loaded unexpected modules: {unexpected}"
 
 
 def test_task_local_generation_and_chunk_consumers_remain_supported() -> None:

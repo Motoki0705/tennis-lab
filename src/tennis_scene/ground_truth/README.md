@@ -1,8 +1,8 @@
 # 人間提供の評価用正解 reader
 
 `tennis_lab_ball3d_user_reference.v1` の統合 JSON を、再構成 pipeline と独立して読みます。
-正解は前半の調整・採点・評価可視化にだけ使います。検出結果、heatmap evidence、
-再構成方式の入力への変換や接続は提供しません。採点処理への接続は #1556 の担当範囲です。
+正解は調整・採点・評価可視化に使います。採点用配列への変換は
+[`evaluation.ball3d.annotations`](../evaluation/ball3d/annotations.py) が担当し、このreaderは再構成pipelineから独立しています。
 
 ## 公開 API
 

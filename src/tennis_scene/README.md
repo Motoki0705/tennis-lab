@@ -43,13 +43,19 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 
 ## モジュールと成果物
 
-componentのIO宣言、入力組立、runner、clip store、保存形式とexecute/loadの正本は
-[pipeline/README.md](pipeline/README.md)です。
-storeの採用済みartifactは、推論もstoreへの書き込みもせずにHTML galleryで確認できます。
+| 場所 | 責務 |
+|---|---|
+| [scripts/](scripts/) | 単一clip・video batch・dataset生成、モデル資産の [preflight](scripts/preflight.py)、アプリ操作のCLI |
+| [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Clip Studioは [`clip_studio`](configuration/clip_studio.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
+| [pipeline/](pipeline/README.md) | `standard`、`fasthmr`、`ecpose` のrecipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
+| [schema.py](schema.py)・[archive.py](archive.py) | `SceneResult` の定義と保存・読み込み。`load_scene_result` は archive、`scene.json`、clip storeを受け付ける |
+| [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | v5の選手同一性サイドカー、明治4カメラ派生版の生成・検証、SceneResultの同一性フィールドの検証 |
 
-全人物の3D再構成を試すCPU入口は、[フレーム別の候補生成](multiview_pose/README.md)と
-[時間追跡・選手選別](multiview_tracking/README.md)にあります。
-統合済みの3D IDから身体とSceneResultを生成するrecipeは [multiview_scene](multiview_scene/README.md) を参照してください。
+保存済み観測から出発する多視点経路は [候補生成](multiview_pose/README.md) →
+[時間追跡・選手選別](multiview_tracking/README.md) → [身体とSceneResultの生成](multiview_scene/README.md) の順に実行します。
+候補生成と追跡はCPUで動き、最終段は検証済みのカメラとボールを固定して身体を再構成します。
+
+storeの採用済みartifactは読み取り専用のHTML galleryで確認できます。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.visualize_component_store --store <clip>/annotations/tennis_scene --output <dir> [--videos]
@@ -371,14 +377,13 @@ exportと描画に使う `scene_assembly`・カメラの版を照合します。
 
 ## Blenderアニメーション
 
-保存済みSceneResult v2・v3と元動画から、入力映像がコート・選手・ボールの3Dシーンへ
+有効性maskを持つ保存済みSceneResultと元動画から、入力映像がコート・選手・ボールの3Dシーンへ
 切り替わるアニメーションを生成できます。書き出し・Blenderでの撮影・動画化は
 [visualization/blender/export](visualization/blender/export/README.md)を参照してください。
 
 ## 他の入口
 
 - PostgreSQL の分析用スキーマ、指標辞書、照会・エクスポート CLI は [analytics](analytics/README.md) を参照してください。
-- [multiview_pose](multiview_pose/README.md): 全人物のDINO・ViTPoseと固定した動画共有sideから、フレーム別3D骨格と排他的な観測割当を作るCPU入口。
 - [player_view](visualization/player_view/README.ja.md): 元動画なしで保存済みv2の人物・球・時刻・mask・頭部姿勢用資産を共通bundleへ書き出す。
 - [evaluation](evaluation/README.md): 固定入力でのball 3D CPU replay・LOVO採点・比較可視化。
 - [ball_events](ball_events/README.md): 保存済みSceneResult v2・v3から打球・バウンド・ネット接触を規則で検出。

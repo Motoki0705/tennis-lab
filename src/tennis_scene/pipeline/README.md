@@ -3,8 +3,27 @@
 各componentは、自身のInput/Output型と必要な成果物schemaを`ComponentIO`で宣言する。
 `process(input)`は組み立て済みのInputを受け取る。runnerにモデル名・配列key・カメラ選択を実装しない。
 
+```mermaid
+flowchart TD
+    CLI["CLI・アプリ入口"] --> Configuration["configuration/"]
+    CLI --> Orchestration["orchestration/"]
+    Orchestration --> Recipes["recipes/"]
+    Orchestration --> Runtime["runtime/"]
+    Recipes --> Components["components/"]
+    Recipes --> Assembly["input_assembly/"]
+    Recipes --> Runtime
+    Components --> Runtime
+    Runtime --> Provenance["provenance/"]
+    Runtime --> Storage["storage/"]
+```
+
+recipeが具体的なcomponent・入力組立と依存を宣言し、runtimeが共通の宣言を実行する。
+runtimeは具体的なcomponent・recipe・UI・CLIから独立し、pipelineのモジュールはCLIから呼び出す。
+`recipes` と `configuration` のシンボルはそれぞれの定義元モジュールからimportする。
+
 | 場所 | 責務 |
 |---|---|
+| [`contracts.py`](contracts.py) | `ComponentIO`、入力portの宣言、標準component名 |
 | `components/court/` | コート検出と資産、校正、コート向き、カメラ幾何・整列の実装とIO契約 |
 | `components/ball/` | ボール検出、観測・注釈、2D点処理、ボール三角測量の実装とIO契約 |
 | `components/people/` | 人物検出・特徴抽出・追跡・選手選別・pose・カメラ間対応・骨格三角測量の実装とIO契約 |
@@ -15,12 +34,12 @@
 | [`recipes/registry.py`](recipes/registry.py) | recipe名の検証と出力パスの解決 |
 | [`recipes/assets.py`](recipes/assets.py) | モデルcomponentの選択と、計画・公開・preflightが使う資産の束縛 |
 | [`recipes/standard.py`](recipes/standard.py) | standard系のDAG、入力portとproducerの接続、component overrideの検証 |
-| `runtime/execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
+| `runtime/execution_plan.py` | `ComponentNode`、複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
 | `runtime/runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの入口 |
 | `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
 | `runtime/inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
 | `runtime/model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
-| `provenance/` | source digestと互換manifest、成果物・外観media・固定動画観測のidentity |
+| [`provenance/`](provenance/) | source digestと互換manifest、成果物・外観media・固定動画観測のidentity |
 | `orchestration/clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
 | `orchestration/dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
 | `storage/codec.py` | componentが宣言したOutput型をJSONと数値配列へ保存・復元。pickleや動的class importは使わない |
@@ -101,6 +120,7 @@ dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manif
 
 `recipe=fasthmr` の入力、必要な資産、実行可能条件は [FastHMR](FASTHMR.md) を参照。
 `recipe=ecpose` の人物検出・COCO17出力の契約と設定は [ECPose](ECPOSE.md) を参照。
+[保存済み3D追跡を使う入口](../multiview_scene/README.md)は、別の入力契約で身体を再構成し、共通のruntimeとstoreを利用する。
 
 ## 横断バッチの設定
 
@@ -695,11 +715,12 @@ camera scopeはnode名（例`ball_detection/cam0`）と実行identityに含む�
 中断途中の出力を下流へ渡さず、既存の完成artifactを上書きしない。
 `scene.json`の`artifacts`は採用版、`exports.scene`は完成した統合出力とその生成元を指す。
 v2では`scene_assembly`、v3・v4では`scene_assembly`に依存する`event_detection`を生成元とする。
+[明治4カメラのv5派生版](../README.md#明治4カメラの選手同一性注釈版)はv4のcomponent参照を引き継ぎ、exportを差し替える。
 採用componentが差し替わった時点で旧exportへの公開参照を外す。既存のimmutableなexportファイルは保持し、
 `scene.json`から統合sceneを読む際にも上流artifactの依存鎖が現採用版と一致するか検証する。
 `scene.npz`は派生した統合結果で、component間の受け渡しには使わない。
-`load_scene_result(scene.json)`またはstore directoryを指定すると、checksum検証後にその統合結果を読める。
-datasetの完成marker（`annotation.json`）は`dataset_publication.py`が公開し、
+[`archive.load_scene_result`](../archive.py)に`scene.json`またはstore directoryを指定すると、checksum検証後にその統合結果を読める。
+datasetの完成marker（`annotation.json`）は[`orchestration/dataset_publication.py`](orchestration/dataset_publication.py)が公開し、
 [generate_dataset](../generate_dataset/README.md)がclipごとの呼出しと結果を管理する。
 公開・復元で二つの参照を切り替える共通の入口は `storage.scene_pointers` の
 `replace_scene_pointers(root, *, scene, annotation, receipt, recovery)`。
@@ -714,14 +735,13 @@ datasetの完成marker（`annotation.json`）は`dataset_publication.py`が公�
 採用参照・checksumとclip/人物/segment/frameの対応を検証する。旧身体成果物は明示的に拒否する。
 
 モデル/設定/上流artifact/入力組立の変更は再計算を必要とする。実行キーの実装識別と公開識別の
-`code_sha256` は、`src` 全体のPythonソースのSHA-256を `source_identity.py` の互換表で
+`code_sha256` は、`src` 全体のPythonソースのSHA-256を [`provenance/source_identity.py`](provenance/source_identity.py) の互換表で
 正規化して求める。互換表は対象ファイルの全ハッシュが一致する変更だけを基準版へ対応づける。
 ソース識別が変わると全componentが無効になり、設定・checkpointだけの変更はそのcomponentと依存先を無効にする。
 同じソース識別・設定・入力ならcheckoutのcommitをまたいで再利用できる。`event_detection` の
 `metadata.ball_events.provenance.code_commit` は計算時のcommitを記録し、cache/loadによる再利用時も保持する。
 設定に `code_commit` を含む旧実行キーの `event_detection` には、一度 `execute` が必要になる。
 旧公開識別の完成markerを更新するdatasetでは `overwrite=true` を使う。
-配布済みのSceneResult v3は `load_scene_result` で引き続き読み込める。
 新しい実装を差す場合は`ComponentNode`へ実装、IO、assembler、bindings、設定を登録する。runner変更は不要。
 
 ## execute / load

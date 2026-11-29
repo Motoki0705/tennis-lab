@@ -2,12 +2,15 @@
 
 clip_studioの同期clipを標準TennisSceneOrchestratorへ渡し、SceneResult v3と品質maskを
 保存します。モデル・座標・欠測契約は[tennis_scene README](../README.md)が正本です。
-`generate_pseudo_annotations`は対象clipの列挙、runnerの呼出し、成功/skip/失敗の集約、
+[`pseudo_annotation.generate_pseudo_annotations`](pseudo_annotation.py)は対象clipの列挙、runnerの呼出し、成功/skip/失敗の集約、
 `continue_on_error`による継続を担当します。実行計画・cache/load・scene exportと
 入力検証・marker公開の共通関数は[pipeline](../pipeline/README.md#実行計画と入口)が所有します。
 この入口は各clipについて1clipの計画を使います。
 生成設定は[generate_dataset.yaml](../configs/generate_dataset.yaml)、stage設定は
 [pipeline.yaml](../configs/pipeline.yaml)を使います。
+
+[`generate_dataset.manifest`](manifest.py) が `dataset.json` と `clip.json` の読み書きを所有します。
+Clip Studioの書き出しと保存済みclipの照合はこの契約を直接使います。
 
 ```bash
 # GPU実行は共有training queueへ登録する。
