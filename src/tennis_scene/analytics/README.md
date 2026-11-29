@@ -45,7 +45,7 @@ inputs=(--data-root "$data_root" --v4-root "$meiji/benchmarks/multiview-v4" --pr
 .venv/bin/python -m src.tennis_scene.analytics ingest "${inputs[@]}" --owner-team 1
 ```
 
-`audit` can run without a configured `DATABASE_URL`. `ingest` requires a migrated database and an existing owner team. It returns the ingest-run and match-context database IDs. Both commands require the pinned Meiji V4 manifest and SHA256SUMS by default. To load an alternate V4 release, explicitly pass its `--manifest-sha256`. Use `--projects-sha256` to pin the score file as well. The audit records both input digests, the SHA256SUMS digest and the manual supplement digest when supplied.
+`audit` can run without a configured `DATABASE_URL`. `ingest` requires a migrated database and an existing owner team. It returns the ingest-run and match-context database IDs. Both commands default to the pinned Meiji V4 manifest and SHA256SUMS. Pass `--release-root` and the release's `--manifest-sha256` for an alternate V4 or SceneResult v5 release with detailed V4 annotations. `--v4-root` remains an alias. The existing `v4_manifest_sha256` field stores the pinned annotation release and `clips.scene_schema_version` identifies the exported scene format. Use `--projects-sha256` to pin the score file. The audit records the input digests, the SHA256SUMS digest and the manual supplement digest when supplied.
 
 - S1 verifies the manifest, each `clip.json`, the adopted scene index, its NPZ and metadata, and the event component descriptor and sparse arrays against the release's SHA256SUMS. Camera media references are checked against the manifest, scene index and checksum inventory. `checksum_verification` reports how many files were read and hashed. Clip metadata retains release-relative paths and digests for the verified scene and event component.
 - The selected Clip Studio video must contain the same clip IDs, camera origins and clip bounds as V4. Time and camera-offset comparisons use an absolute tolerance of 1 ns for floating-point representation. Confirmed points use the existing scoring rules and service order. Unconfirmed score statuses stay visible in the audit and in clip metadata. A missing, auto, unknown or multiple-point score breaks the chain. A confirmed clip after such a break needs an anchor. A `not_point` clip passes the previous score through.
@@ -118,9 +118,25 @@ The rule scores each player's root and COCO17 wrists over the uncertainty window
 
 The [rule version and thresholds](hitter.py) are tied to the [V4 visual audit and evaluation](../../../knowledge/runs/run-i2759-v4-hitter-rule-eval/README.md). Update the rule revision when changing the scoring or decision logic.
 
+For a rebuilt SceneResult v5 release, set `identity_manifest_sha256` to its expected manifest hash. Create an ingest run with the same release pin used by S2 and S3. Each stage uses a common annotation timeline and the scene and event component verified at ingest. After ingest, set `ingest_run_id` to the returned run ID.
+
+```bash
+identity_benchmark="$meiji/benchmarks/multiview-v6"
+.venv/bin/python -m src.tennis_scene.analytics ingest \
+  --release-root "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
+  --data-root "$data_root" --projects "$meiji/projects.json" --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics hitter \
+  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
+  --ingest-run "$ingest_run_id" --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics identity \
+  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
+  --ingest-run "$ingest_run_id" --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run "$ingest_run_id" --owner-team 1
+```
+
 ## Resolve identities, pairs and serve attempts
 
-After running V4 ingest and the hitter rule, set `identity_manifest_sha256` to the expected SHA-256 of the identity release's manifest.
+For an identity-only promotion sharing the adopted V4 event component, run V4 ingest and hitter with the V4 release. Set `identity_manifest_sha256` to the expected SHA-256 of the identity release's manifest.
 
 ```bash
 identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5
@@ -130,12 +146,12 @@ identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multivi
 .venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run 1 --owner-team 1 --format csv
 ```
 
-- The identity command checks the pinned manifest, both video sidecars, the adopted scene index, metadata and NPZ for each clip. The links file's `base_manifest_sha256` must match the run's V4 pin. Clip inventory, split, timeline, annotation hash and original event IDs and labels must agree. Source `annotation` and source `auto_link` use the same SceneResult v5 contract.
+- The identity command checks the pinned manifest, both video sidecars, the adopted scene index, metadata and NPZ for each clip. An identity-only promotion uses the V4 ingest named by `base_manifest_sha256`. A rebuilt release uses its own ingest pin and exact scene and event component digests. Clip inventory, split, source time bounds, FPS, frame count, annotation hash, coverage mask and original event IDs and labels must agree with the selected ingest. Source `annotation` and source `auto_link` use the same SceneResult v5 contract.
 - `player_identity_maps.local_player_id` is `player_track_id`. The evidence records the P-axis index, identity scope, original sidecar row and interval, source, method, margin kind and input hashes. Bounds are half-open in clip frames. Mixed tracks retain each annotated span and any intervening unassigned spans. Unassigned frame IDs have a NULL global ID.
 - `team_pair_assignments` covers the clip with half-open intervals. The doubles rule requires two distinct global IDs on each side with valid 3D roots at least 0.35 m from the net for a continuous 0.25 s and at least two frames. The pair key is a compact JSON array of the two global IDs in sorted order. Singles uses one player per side and the player's global ID as the key. Interpret these keys within their identity scope. Court changes preserve the keys. Unstable, incomplete, duplicate and conflicting rosters have a NULL pair key and a reason.
-- The confirmed score's server and a certain V4 serve side at a stable pair interval anchor A/B. The opening score is checked against `match.first_server` and compatible S2 serve-hitter evidence corroborates the pairing when available. The match propagates agreeing anchors to the same pair keys across clips. A non-NULL key with NULL `scoring_team` retains the geometry and records the scoring hold independently. `resolution_status='resolved'` indicates both the scoring team and pair are available.
-- For a canonical point with a manual sequence, the rows from ingest retain their original IDs and provenance. Otherwise S3 uses the clip with the most numbered attempts, then the most known results, then the longest observed sequence and earliest source start. Copies keep the same `MatchPointId`. A canonical point with no observed serve and a score record with unresolved point identity remain visible in the report.
-- Derived attempts use certain annotated service lets and net faults connected to a serve by covered frames. A certain opposing in-point return after one certain bounce establishes a legal serve. A bounce by itself supplies no line call. A confirmed point start or a forced transition through an observed fault establishes a serve number. A let keeps that number and increments a known replay index within continuous coverage. Missing or contradictory evidence preserves NULL numbers or replays and `result='unknown'` where applicable. S3 reads the confirmed score and any manual terminal evidence already stored by S1.
+- The confirmed score's server and a certain V4 serve side at a stable pair interval anchor A/B. The serve must pass the same point-context checks used for attempts. A confirmed clip with competing serve-and-rally sequences holds the anchors and reports the reason. The opening score is checked against `match.first_server` and compatible S2 evidence corroborates the pairing when available. Agreeing anchors propagate to the same pair keys across clips. A non-NULL key with NULL `scoring_team` retains the geometry and records the scoring hold independently. `resolution_status='resolved'` indicates both the scoring team and pair are available.
+- Within a `MatchPointId`, match overlapping serve contacts by source time within the combined half-frame sampling tolerance. Each physical attempt can retain number evidence from one clip and result evidence from another. Conflicts are held with their contributing evidence. Manual rows keep their IDs, reviewed values and provenance. Linked reviews can establish a transition, and any additional observed attempts can supply their own rows. Unlinked reviews join only when the available number and replay evidence identifies a unique attempt. An unresolved match to a review holds potential duplicates. The row's point and optional event remain clip-local. `evidence_json.canonical_attempt_index` gives the order across matched clips when the source time is available.
+- Derived results use certain annotated service lets and net faults connected to a serve by covered frames. A certain opposing in-point return after one certain bounce establishes a legal serve. A bounce by itself supplies no line call. A confirmed point start or a forced transition through a fault establishes a serve number. A let keeps that number and increments a known replay index within continuous coverage. Confirmed dead-ball events keep the transition. Unclassified contacts and unexplained outcomes interrupt the number and replay evidence. Missing or contradictory evidence preserves NULL numbers or replays and `result='unknown'` where applicable. The report retains points without a usable sequence.
 
 Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve_attempts`. The writer replaces the run's derived evidence in one transaction and retains the IDs and timestamps of unchanged rows on identical retries. `identity --format csv` reports the same match summary and clip diagnostics as JSON.
 

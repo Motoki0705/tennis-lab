@@ -8,7 +8,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, RowMapping, Table, delete, insert, select
+from sqlalchemy import (
+    Connection,
+    RowMapping,
+    Table,
+    delete,
+    func,
+    insert,
+    select,
+    update,
+)
 
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -31,13 +40,18 @@ from src.tennis_scene.analytics.identity.pairs import (
     resolve_teams,
     stable_court_spans,
 )
+from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 from src.tennis_scene.analytics.identity.serves import (
     ATTEMPT_SOURCE,
-    ATTEMPT_VERSION,
+    ATTEMPT_VERSIONS,
     ServeEvent,
     derive_serve_attempts,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.supplement import ManualServe
+from src.tennis_scene.analytics.ingest.v4_reader import (
+    SERVE_SUBTYPES,
+    validate_annotation_coverage,
+)
 from src.tennis_scene.analytics.metrics import MatchPointId
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
@@ -56,6 +70,7 @@ class _Clip:
     spans: list[CourtSpan]
     events: dict[int, list[RowMapping]]
     points: list[RowMapping]
+    outside_events: tuple[RowMapping, ...] = ()
 
 
 def _load_clip(
@@ -65,16 +80,18 @@ def _load_clip(
     events: list[RowMapping],
     points: list[RowMapping],
 ) -> _Clip:
-    if (row["split"], row["num_frames"], row["fps"], row["annotation_sha256"]) != (
-        clip.split,
-        clip.frames,
-        clip.fps,
-        clip.annotation_sha256,
-    ):
-        raise ValueError(
-            f"{clip.clip_id}: ingest and identity benchmark timeline or annotation mismatch"
-        )
+    clip.validate_ingest(row)
     scene, signatures = clip.read_scene(benchmark.sidecars)
+    coverage = scene.ball_event_coverage
+    assert coverage is not None
+    try:
+        validate_annotation_coverage(
+            coverage, row["metadata_json"]["unlabelable_intervals"]
+        )
+    except ValueError as error:
+        raise ValueError(
+            f"{clip.clip_id}: identity annotation coverage differs from ingest: {error}"
+        ) from error
     adopted = [
         tuple(
             event[name]
@@ -106,10 +123,7 @@ def _load_clip(
     # The identity-only promotion shares the adopted V4 event component
     # (including its player, ball and pose inputs). Rebuilt components require
     # hitter estimates produced from the new export.
-    if (
-        row["metadata_json"].get("event_detection", {}).get("sha256")
-        == clip.component.sha256
-    ):
+    if row["scene_schema_version"] == 4:
         hitter_sources.append(
             {
                 "scene_npz_sha256": row["scene_npz_sha256"],
@@ -148,6 +162,11 @@ def _load_clip(
         stable_court_spans(scene, identities),
         by_point,
         points,
+        tuple(
+            event
+            for event in events
+            if event["event_source"] == "annotation" and event["point_id"] is None
+        ),
     )
 
 
@@ -169,6 +188,60 @@ def _point_events(clip: _Clip, point: RowMapping) -> list[RowMapping]:
     ]
 
 
+def _point_serve_rows(
+    clip: _Clip,
+    point: RowMapping,
+    manual: Sequence[RowMapping] = (),
+) -> Records:
+    events = _point_events(clip, point)
+    if not events:
+        return []
+    with_context = [(event, False) for event in events]
+    for event in clip.outside_events:
+        if events[0]["frame"] <= event["frame"] <= events[-1]["frame"]:
+            provenance = event["provenance_json"]
+            dead_ball = (
+                provenance["outside_point_reason"] == "post_service_let_bounce"
+                or provenance["event_evidence"]["old_in_point"] is False
+            )
+            with_context.append((event, dead_ball))
+    inputs = [
+        ServeEvent(
+            event["id"],
+            event["source_event_id"],
+            event["frame"],
+            event["kind"],
+            event["subtype"],
+            event["status"],
+            event["court_side"],
+            dead_ball,
+        )
+        for event, dead_ball in with_context
+    ]
+    coverage = clip.scene.ball_event_coverage
+    assert coverage is not None
+    return derive_serve_attempts(
+        sorted(inputs, key=lambda event: (event.frame, event.source_event_id)),
+        coverage,
+        known_start_frame=point["start_frame"]
+        if point["completeness"] in ("complete", "truncated_end")
+        else None,
+        receiver_won=point["server_team"] != point["winner_team"],
+        terminal_cause=point["terminal_cause"],
+        reviews={
+            row["ball_event_id"]: ManualServe(
+                serve_number=row["serve_number"],
+                replay_index=row["replay_index"],
+                result=row["result"],
+                fault_cause=row["fault_cause"],
+                source_event_id=row["evidence_json"].get("source_event_id"),
+            )
+            for row in manual
+            if row["ball_event_id"] is not None
+        },
+    )
+
+
 def _opening_point(point: RowMapping) -> bool:
     if point["score_before_json"] is None:
         return False
@@ -181,14 +254,24 @@ def _scoring_anchors(
     match: RowMapping,
     run: RowMapping,
     hitters: dict[int, RowMapping],
+    manual_by_point: dict[int, list[RowMapping]] | None = None,
 ) -> tuple[list[TeamAnchor], Counter[str]]:
     anchors = []
     holds: Counter[str] = Counter()
     for point in clip.points:
         if not _confirmed(point) or point["match_point_key"] is None:
             continue
+        contexts = {
+            attempt["ball_event_id"]: attempt["evidence_json"]["point_context_reason"]
+            for attempt in _point_serve_rows(
+                clip, point, (manual_by_point or {}).get(point["id"], ())
+            )
+        }
         for event in _point_events(clip, point):
             if event["subtype"] not in SERVE_SUBTYPES:
+                continue
+            if (context := contexts[event["id"]]) is not None:
+                holds[context] += 1
                 continue
             side, frame = event["court_side"], event["frame"]
             if event["status"] != "certain" or side not in (-1, 1):
@@ -277,12 +360,10 @@ def _serve_rows(
     manual_by_point: dict[int, list[RowMapping]],
     run: RowMapping,
 ) -> tuple[dict[int, Records], dict[int, str]]:
-    """Select one evidence clip per canonical point and retain existing reviews."""
-    by_point: dict[MatchPointId, list[tuple[RowMapping, Records]]] = defaultdict(list)
-    reasons = {}
+    by_point: dict[MatchPointId, list[ServeView]] = defaultdict(list)
+    copies: dict[MatchPointId, list[int]] = defaultdict(list)
+    reasons: dict[int, str] = {}
     for clip in clips:
-        coverage = clip.scene.ball_event_coverage
-        assert coverage is not None
         for point in clip.points:
             pid = point["id"]
             if not _confirmed(point) or point["match_point_key"] is None:
@@ -293,73 +374,64 @@ def _serve_rows(
                 )
                 continue
             key = MatchPointId(point["match_context_id"], point["match_point_key"])
-            derived = derive_serve_attempts(
-                [
-                    ServeEvent(
-                        *(
-                            event[field]
-                            for field in (
-                                "id",
-                                "source_event_id",
-                                "frame",
-                                "kind",
-                                "subtype",
-                                "status",
-                                "court_side",
-                            )
-                        )
-                    )
-                    for event in _point_events(clip, point)
-                ],
-                coverage,
-                known_start_frame=point["start_frame"]
-                if point["completeness"] in ("complete", "truncated_end")
-                else None,
-                receiver_won=point["server_team"] != point["winner_team"],
-                terminal_cause=point["terminal_cause"],
-            )
-            by_point[key].append((point, derived))
-
-    result = {}
-    for alternatives in by_point.values():
-
-        def priority(item: tuple[RowMapping, Records]) -> tuple[int, int, int, int]:
-            point, rows = item
-            known_numbers = sum(row["serve_number"] is not None for row in rows)
-            known_results = sum(row["result"] != "unknown" for row in rows)
-            return (
-                int(bool(manual_by_point.get(point["id"]))),
-                known_numbers,
-                known_results,
-                len(rows),
-            )
-
-        chosen, rows = max(alternatives, key=priority)
-        pid = chosen["id"]
-        for alternate, _ in alternatives:
-            if alternate["id"] != pid:
-                reasons[alternate["id"]] = "canonical_point_attempts_on_another_clip"
-        if manual_by_point.get(pid):
-            continue
-        if not rows:
-            reasons[pid] = "no_in_point_serve"
-            continue
-        result[pid] = [
-            {
-                **row,
-                "clip_id": chosen["clip_id"],
-                "point_id": pid,
-                "owner_team_id": chosen["owner_team_id"],
-                "visibility": chosen["visibility"],
-                "evidence_json": {
-                    **row["evidence_json"],
-                    "match_point_key": chosen["match_point_key"],
-                    "projects_json_sha256": run["projects_json_sha256"],
-                    "v4_manifest_sha256": run["v4_manifest_sha256"],
-                },
+            copies[key].append(pid)
+            frames = {
+                event["id"]: event["frame"] for event in _point_events(clip, point)
             }
-            for row in rows
-        ]
+            start, end, fps = (
+                clip.row[name] for name in ("global_start_sec", "global_end_sec", "fps")
+            )
+            for derived in _point_serve_rows(clip, point, manual_by_point.get(pid, ())):
+                record = {
+                    **derived,
+                    "clip_id": point["clip_id"],
+                    "point_id": pid,
+                    "owner_team_id": point["owner_team_id"],
+                    "visibility": point["visibility"],
+                    "evidence_json": {
+                        **derived["evidence_json"],
+                        "match_point_key": point["match_point_key"],
+                        "projects_json_sha256": run["projects_json_sha256"],
+                        "v4_manifest_sha256": run["v4_manifest_sha256"],
+                    },
+                }
+                by_point[key].append(
+                    ServeView(
+                        record,
+                        start + frames[record["ball_event_id"]] / fps,
+                        start,
+                        end,
+                        fps,
+                    )
+                )
+            for manual in manual_by_point.get(pid, []):
+                frame = frames.get(manual["ball_event_id"])
+                by_point[key].append(
+                    ServeView(
+                        dict(manual),
+                        None if frame is None else start + frame / fps,
+                        start,
+                        end,
+                        fps,
+                    )
+                )
+
+    result: dict[int, Records] = defaultdict(list)
+    for key, point_ids in copies.items():
+        rows, alignment_holds = merge_serve_views(by_point[key])
+        for row in rows:
+            local = result[row["point_id"]]
+            row["attempt_index"] = len(local)
+            local.append(row)
+        for pid in point_ids:
+            if pid in alignment_holds:
+                reasons[pid] = "manual_attempt_alignment_unresolved"
+            elif not result[pid]:
+                reasons[pid] = (
+                    "canonical_point_attempts_on_another_clip"
+                    if rows
+                    else "no_in_point_serve"
+                )
     return result, reasons
 
 
@@ -401,6 +473,53 @@ def _delete_rows(connection: Connection, table: Table, rows: list[RowMapping]) -
         )
 
 
+def _write_attempts(
+    connection: Connection,
+    old_derived: list[RowMapping],
+    old_manual: list[RowMapping],
+    rows: Records,
+) -> Sequence[RowMapping | dict[str, Any]]:
+    table = _TABLES["serve_attempts"]
+    derived = [row for row in rows if "id" not in row]
+    reviewed = {row["id"]: row for row in rows if "id" in row}
+    changed = [
+        (old, reviewed[old["id"]])
+        for old in old_manual
+        if old["id"] in reviewed
+        and any(
+            old[key] != reviewed[old["id"]][key]
+            for key in ("attempt_index", "evidence_json")
+        )
+    ]
+    rewritten = bool(changed) or not _same_rows(old_derived, derived)
+    if rewritten:
+        _delete_rows(connection, table, old_derived)
+        moved = [
+            old for old, new in changed if old["attempt_index"] != new["attempt_index"]
+        ]
+        if moved:
+            # Keep the existing manual IDs while its clip-local order changes.
+            offset = max(old["attempt_index"] for old in old_manual) + len(rows) + 1
+            connection.execute(
+                update(table)
+                .where(table.c.id.in_([old["id"] for old in moved]))
+                .values(attempt_index=table.c.attempt_index + offset)
+            )
+        for old, new in changed:
+            connection.execute(
+                update(table)
+                .where(table.c.id == old["id"])
+                .values(
+                    attempt_index=new["attempt_index"],
+                    evidence_json=new["evidence_json"],
+                    updated_at=func.now(),
+                )
+            )
+        if derived:
+            connection.execute(insert(table), derived)
+    return [*(reviewed.get(old["id"], old) for old in old_manual), *derived]
+
+
 def _mapping_rows(clip: _Clip) -> Records:
     row = clip.row
     return [
@@ -431,7 +550,7 @@ def _pair_rows(
         reason = span.reason
         if resolution.reason == "conflicting_match_rosters":
             reason = reason or resolution.reason
-        sides = (
+        sides: tuple[tuple[int | None, tuple[int, ...]], ...] = (
             ((None, ()),)
             if reason
             else (
@@ -529,7 +648,9 @@ def _clip_report(
         "clip_id": clip.row["clip_id"],
         "split": clip.row["split"],
         "frames": clip.row["num_frames"],
-        "score_status": (clip.row["metadata_json"].get("clip_studio_score") or {}).get("status"),
+        "score_status": (clip.row["metadata_json"].get("clip_studio_score") or {}).get(
+            "status"
+        ),
         "identity_maps": len(clip.identities),
         "identity_unresolved_intervals": sum(
             i.global_id is None for i in clip.identities
@@ -539,7 +660,9 @@ def _clip_report(
         "anchor_holds": dict(holds),
         "serve_attempts": len(attempts),
         "serve_context_missing_reason": (
-            None if any(_confirmed(point) for point in clip.points) else "score_not_confirmed"
+            None
+            if any(_confirmed(point) for point in clip.points)
+            else "score_not_confirmed"
         ),
         "serve_results": dict(Counter(row["result"] for row in attempts)),
         "serve_unknown_results": dict(
@@ -594,7 +717,12 @@ def store_identity(
             f"No complete ingest run {ingest_run_id} for owner team {owner_team_id}"
         )
     benchmark = IdentityBenchmark.load(root, manifest_sha256)
-    if run["v4_manifest_sha256"] != benchmark.sidecars.links["base_manifest_sha256"]:
+    ingest_pin = run["v4_manifest_sha256"]
+    native_scene = ingest_pin == benchmark.manifest_sha256
+    if (
+        not native_scene
+        and ingest_pin != benchmark.sidecars.links["base_manifest_sha256"]
+    ):
         raise ValueError(
             "Identity links base_manifest_sha256 differs from the V4 ingest run"
         )
@@ -624,6 +752,10 @@ def store_identity(
     if not expected or {row["clip_id"] for row in clip_rows} != expected:
         raise ValueError(
             "Ingest clips differ from the identity benchmark's video inventory"
+        )
+    if {row["scene_schema_version"] for row in clip_rows} != {5 if native_scene else 4}:
+        raise ValueError(
+            "Ingest scene version disagrees with the identity benchmark lineage"
         )
     clip_ids = [row["id"] for row in clip_rows]
     point_rows = _owned_rows(connection, "points", owner_team_id, "clip_id", clip_ids)
@@ -656,10 +788,17 @@ def store_identity(
     ]
     if len({clip.scene.metadata["players_per_side"] for clip in loaded}) != 1:
         raise ValueError("Identity benchmark clips disagree on singles or doubles")
+    attempt_rows = _owned_rows(
+        connection, "serve_attempts", owner_team_id, "clip_id", clip_ids
+    )
+    manual = _group_rows(
+        [row for row in attempt_rows if row["source_kind"] == "manual_confirmed"],
+        "point_id",
+    )
     anchors = []
     anchor_holds = {}
     for clip in loaded:
-        observations, holds = _scoring_anchors(clip, match, run, hitters)
+        observations, holds = _scoring_anchors(clip, match, run, hitters, manual)
         anchors.extend(observations)
         anchor_holds[clip.row["id"]] = holds
     partitions = {
@@ -690,26 +829,18 @@ def store_identity(
         ],
         "clip_id",
     )
-    attempt_rows = _owned_rows(
-        connection, "serve_attempts", owner_team_id, "clip_id", clip_ids
-    )
     derived = _group_rows(
         [
             row
             for row in attempt_rows
             if row["source_kind"] == ATTEMPT_SOURCE
-            and row["evidence_json"].get("definition_version") == ATTEMPT_VERSION
+            and row["evidence_json"].get("definition_version") in ATTEMPT_VERSIONS
         ],
-        "point_id",
-    )
-    manual = _group_rows(
-        [row for row in attempt_rows if row["source_kind"] == "manual_confirmed"],
         "point_id",
     )
     requested, serve_holds = _serve_rows(loaded, manual, run)
 
     reports = []
-    attempts = _TABLES["serve_attempts"]
     for clip in loaded:
         cid = clip.row["id"]
         pairs = _write_clip(connection, clip, resolution, old_maps[cid], old_pairs[cid])
@@ -717,12 +848,9 @@ def store_identity(
         for point in clip.points:
             pid = point["id"]
             rows = requested.get(pid, [])
-            if not _same_rows(derived[pid], rows):
-                _delete_rows(connection, attempts, derived[pid])
-                if rows:
-                    connection.execute(insert(attempts), rows)
-            current_attempts.extend(manual[pid])
-            current_attempts.extend(rows)
+            current_attempts.extend(
+                _write_attempts(connection, derived[pid], manual[pid], rows)
+            )
         reports.append(
             _clip_report(clip, pairs, current_attempts, anchor_holds[cid], serve_holds)
         )

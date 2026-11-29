@@ -260,3 +260,191 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
     )
     assert _call(capsys, ["export", *scope]) == snapshot
     _call(capsys, ["db", "check"])
+
+
+@pytest.mark.parametrize("damage", ["coverage", "timeline"])
+def test_identity_rejects_repinned_clip_002_with_changed_source_evidence(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: str,
+) -> None:
+    _call(capsys, ["db", "upgrade"])
+    owner = _setup_owner(postgres_db)
+    inputs = make_ingest_fixture(tmp_path, clip_002_coverage=True)
+    run = json.loads(
+        _call(capsys, ["ingest", *inputs.cli_args(), "--owner-team", owner])
+    )
+    release = make_identity_fixture(inputs, damage=damage)
+    scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
+    error = _call(
+        capsys,
+        [
+            "identity",
+            "--benchmark",
+            str(release),
+            "--manifest-sha256",
+            digest(release / "manifest.json"),
+            *scope,
+        ],
+        expected=1,
+    )
+    assert "clip_002" in error and damage in error
+    assert json.loads(_call(capsys, ["export", *scope]))["player_identity_maps"] == []
+
+
+@pytest.mark.parametrize(
+    "manual_prefix", [False, True], ids=["shared_second", "manual_first"]
+)
+def test_duplicate_point_combines_the_two_clips_at_the_shared_serve(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    manual_prefix: bool,
+) -> None:
+    _call(capsys, ["db", "upgrade"])
+    owner = _setup_owner(postgres_db)
+    inputs = make_ingest_fixture(tmp_path, duplicate="split_serves")
+    arguments = ["ingest", *inputs.cli_args(), "--owner-team", owner]
+    if manual_prefix:
+        manual = tmp_path / "manual.json"
+        write_json(
+            manual,
+            {
+                "version": 1,
+                "points": [
+                    {
+                        "clip_id": "video_000/clip_009",
+                        "point_key": "point",
+                        "reviewer": "courtside",
+                        "serve_attempts": [
+                            {
+                                "source_event_id": "e5",
+                                "serve_number": 1,
+                                "replay_index": 0,
+                                "result": "fault",
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        arguments.extend(("--manual-supplement", str(manual)))
+    run = json.loads(_call(capsys, arguments))
+    scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
+    original = json.loads(_call(capsys, ["export", *scope]))
+    release = make_identity_fixture(inputs)
+    command = [
+        "identity",
+        "--benchmark",
+        str(release),
+        "--manifest-sha256",
+        digest(release / "manifest.json"),
+        *scope,
+    ]
+    _call(capsys, command)
+    snapshot = _call(capsys, ["export", *scope])
+    saved = json.loads(snapshot)
+    clips = {row["id"]: row["clip_id"] for row in saved["clips"]}
+    points = [
+        p
+        for p in saved["points"]
+        if clips[p["clip_id"]].endswith(("clip_009", "clip_010"))
+    ]
+    assert points[0]["match_point_key"] == points[1]["match_point_key"]
+    point_ids = {p["id"] for p in points}
+    attempts = sorted(
+        (a for a in saved["serve_attempts"] if a["point_id"] in point_ids),
+        key=lambda a: a["serve_number"],
+    )
+    assert [(a["serve_number"], a["result"]) for a in attempts] == [
+        (1, "fault"),
+        (2, "in"),
+    ]
+    if manual_prefix:
+        assert attempts[0]["id"] == original["serve_attempts"][0]["id"]
+        assert attempts[0]["evidence_json"]["reviewer"] == "courtside"
+        assert attempts[0]["source_kind"] == "manual_confirmed"
+    events = {row["id"]: row["source_event_id"] for row in saved["ball_events"]}
+    assert {
+        events[eid] for eid in attempts[1]["evidence_json"]["evidence_ball_event_ids"]
+    } == {"e20", "e2", "e4", "e7"}
+    _call(capsys, command)
+    assert _call(capsys, ["export", *scope]) == snapshot
+
+
+def test_rebuilt_auto_link_uses_public_ingest_hitter_and_attribution(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, ["db", "upgrade"])
+    owner = _setup_owner(postgres_db)
+    inputs = make_ingest_fixture(tmp_path)
+    release = make_identity_fixture(inputs, rebuilt=True)
+    pin = digest(release / "manifest.json")
+    run = json.loads(
+        _call(
+            capsys,
+            [
+                "ingest",
+                "--v4-root",
+                str(release),
+                "--manifest-sha256",
+                pin,
+                "--projects",
+                str(inputs.projects),
+                "--data-root",
+                str(inputs.data_root),
+                "--owner-team",
+                owner,
+            ],
+        )
+    )
+    scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
+    pinned = ["--benchmark", str(release), "--manifest-sha256", pin, *scope]
+    _call(capsys, ["hitter", *pinned])
+    _call(capsys, ["identity", *pinned])
+    rows = json.loads(_call(capsys, ["attributions", *scope]))
+    shot = next(row for row in rows if row["source_event_id"] == "e001")
+    assert (
+        shot["local_player_id"],
+        shot["global_player_id"],
+        shot["scoring_team"],
+    ) == (115, "p1", "A")
+    export = json.loads(_call(capsys, ["export", *scope]))
+    clip = next(row for row in export["clips"] if row["id"] == shot["clip_id"])
+    assert clip["scene_schema_version"] == 5
+    assert clip["metadata_json"]["unlabelable_intervals"][-1]["start"] == 35
+    estimate = next(
+        row
+        for row in export["shot_hitter_estimates"]
+        if row["id"] == shot["hitter_estimate_id"]
+    )
+    assert estimate["evidence_json"]["scene_npz_sha256"] == clip["scene_npz_sha256"]
+    assert (
+        estimate["evidence_json"]["event_component_sha256"]
+        == clip["metadata_json"]["event_detection"]["sha256"]
+    )
+
+    old_doc = json.loads((inputs.root / "manifest.json").read_bytes())
+    old = next(row for row in old_doc["clips"] if row["clip_id"] == clip["clip_id"])
+    with postgres_db.begin() as conn:
+        conn.execute(
+            Base.metadata.tables["shot_hitter_estimates"]
+            .update()
+            .where(Base.metadata.tables["shot_hitter_estimates"].c.id == estimate["id"])
+            .values(
+                evidence_json={
+                    **estimate["evidence_json"],
+                    "scene_npz_sha256": old["exports"]["scene/scene"]["sha256"],
+                    "event_component_sha256": old["ball_events"]["component"]["sha256"],
+                }
+            )
+        )
+    rows = json.loads(_call(capsys, ["attributions", *scope]))
+    stale = next(row for row in rows if row["source_event_id"] == "e001")
+    assert (
+        stale["global_player_id"] is None
+        and stale["identity_missing_reason"] == "hitter_scene_lineage_mismatch"
+    )

@@ -19,6 +19,7 @@ from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
     write_json,
+    write_sums,
 )
 
 REGISTRY_IDS = ["p1", "p2", "p3", "p4"]
@@ -62,12 +63,24 @@ def _write_archive_and_index(
     clip: dict[str, Any],
     identity: dict[str, Any],
     rows: list[dict[str, Any]],
+    *,
+    rebuilt: bool,
+    damage: str | None,
 ) -> None:
     archive = root / clip["exports"]["scene/scene"]["path"]
     metadata = root / clip["exports"]["scene/metadata"]["path"]
     index = root / clip["scene"]["path"]
     with np.load(archive, allow_pickle=False) as source:
         arrays = dict(source)
+    if damage == "coverage" and clip["clip_id"].endswith("clip_002"):
+        arrays["ball_event_coverage"][:] = True
+    if damage == "timeline" and clip["clip_id"].endswith("clip_002"):
+        clip_path = root / clip["clip_json"]["path"]
+        clip_doc = json.loads(clip_path.read_bytes())
+        for which in ("global_start_sec", "global_end_sec"):
+            clip_doc[which] += 0.25
+        write_json(clip_path, clip_doc)
+        clip["clip_json"] = _ref(root, clip_path)
     frames = int(arrays["num_frames"])
     track_slots = np.asarray(
         [
@@ -87,12 +100,26 @@ def _write_archive_and_index(
     positions: NDArray[np.float32] = np.zeros((4, frames, 3), dtype=np.float32)
     side = 1 if clip["clip_id"].endswith("clip_012") else -1
     positions[:, :, 1] = (side * np.asarray([6, -4, 2, -8]))[:, None]
+    index_doc = json.loads(index.read_bytes())
+    if rebuilt:
+        positions[:, :, 1] *= 1.1
+        ball = positions[0].copy()
+        ball[:, 1] += np.linspace(0, 0.7, frames, dtype=np.float32)
+        arrays.update(
+            player_kp_3d=np.repeat(positions[:, :, None, :], 17, axis=2),
+            player_kp_3d_vis=np.ones((4, frames, 17), dtype=np.bool_),
+            ball_3d=ball,
+            ball_3d_valid=np.ones(frames, dtype=np.bool_),
+        )
+        _rebuild_event_component(index, index_doc, clip, arrays)
     np.savez(
         archive,
         **arrays,
         player_position=positions,
         player_valid=np.ones((4, frames), dtype=np.bool_),
-        player_track_ids=np.asarray(TRACK_IDS, dtype=np.int32),
+        player_track_ids=np.asarray(
+            [row["player_track_id"] for row in rows], dtype=np.int32
+        ),
         player_yaw=np.zeros((4, frames), dtype=np.float32),
         court_kp=np.zeros((1, frames, 14, 2), dtype=np.float32),
         court_vis=np.ones((1, frames, 14), dtype=np.float32),
@@ -114,7 +141,6 @@ def _write_archive_and_index(
             "player_identities": {**identity, "version": 1, "per_player": rows},
         },
     )
-    index_doc = json.loads(index.read_bytes())
     for name, path in (("scene", archive), ("metadata", metadata)):
         clip["exports"][f"scene/{name}"] = _ref(root, path)
         index_doc["exports"]["scene"]["files"][name] = _ref(index.parent, path)
@@ -122,11 +148,38 @@ def _write_archive_and_index(
     clip["scene"]["sha256"] = digest(index)
 
 
+def _rebuild_event_component(
+    index: Path,
+    index_doc: dict[str, Any],
+    clip: dict[str, Any],
+    arrays: dict[str, Any],
+) -> None:
+    component = clip["ball_events"]["component"]
+    path = index.parent / component["path"]
+    document = json.loads(path.read_bytes())
+    document["artifact_id"] = component["artifact_id"] = "6" * 64
+    coverage = arrays["ball_event_coverage"]
+    coverage[-1] = False
+    document["payload"]["event_evidence"]["unlabelable"].append(
+        {"start": len(coverage) - 1, "end": len(coverage) - 1, "reason": "rebuilt tail"}
+    )
+    member = document["payload"]["ball_event_coverage"]["array"]
+    np.save(path.parent / member, coverage, allow_pickle=False)
+    document["arrays"][member]["sha256"] = digest(path.parent / member)
+    write_json(path, document)
+    component["sha256"] = digest(path)
+    index_doc["artifacts"]["event_detection"] = component
+    index_doc["exports"]["scene"]["inputs"]["event_detection"] = component
+    clip["ball_events"]["unlabelable_frames"] = int((~coverage).sum())
+
+
 def make_identity_fixture(
     inputs: IngestFixture,
     *,
     bad_order: bool = False,
     base_digest: str | None = None,
+    rebuilt: bool = False,
+    damage: str | None = None,
 ) -> Path:
     root: Path = inputs.root.with_name("identity-release")
     copytree(inputs.root, root)
@@ -152,6 +205,10 @@ def make_identity_fixture(
     rows_by_clip = {
         clip["clip_id"]: _rows(clip["clip_id"]) for clip in manifest["clips"]
     }
+    if rebuilt:
+        for rows in rows_by_clip.values():
+            for row in rows:
+                row["player_track_id"] += 100
     sidecar_rows = [
         {"clip_id": cid, **row}
         for cid, rows in rows_by_clip.items()
@@ -174,6 +231,12 @@ def make_identity_fixture(
             clip,
             {**identity, "links_manifest_sha256": digest(links)},
             rows_by_clip[clip["clip_id"]],
+            rebuilt=rebuilt,
+            damage=damage,
+        )
+    if rebuilt:
+        manifest["ball_events"]["unlabelable_frames"] = sum(
+            clip["ball_events"]["unlabelable_frames"] for clip in manifest["clips"]
         )
     manifest.update(
         benchmark_id="meiji_4cam/multiview-v6",
@@ -184,4 +247,5 @@ def make_identity_fixture(
         },
     )
     write_json(manifest_path, manifest)
+    write_sums(root)
     return root

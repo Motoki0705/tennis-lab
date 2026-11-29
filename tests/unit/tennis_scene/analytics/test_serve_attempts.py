@@ -134,3 +134,96 @@ def test_conflicting_point_context_withholds_derived_attempts(
         row["serve_number"] is None and row["result"] == "unknown" for row in rows
     )
     assert {row["evidence_json"]["result_reason"] for row in rows} == {reason}
+
+
+def test_let_with_unclassified_contact_and_net_fault_holds_the_restart() -> None:
+    events = [
+        _serve(5),
+        _event(8, "service_let"),
+        ServeEvent(12, "e12", 12, "unknown", "unknown", "certain", 0),
+        _event(15, "net_fault"),
+        _serve(20),
+        _event(23, "bounce"),
+        _event(29, "groundstroke_backhand", 1),
+    ]
+    first, restart = derive_serve_attempts(
+        events,
+        np.ones(50, dtype=np.bool_),
+        known_start_frame=0,
+        receiver_won=True,
+        terminal_cause="unknown",
+    )
+    assert (first["serve_number"], first["replay_index"], first["result"]) == (
+        1,
+        0,
+        "let",
+    )
+    assert (restart["serve_number"], restart["replay_index"], restart["result"]) == (
+        None,
+        None,
+        "in",
+    )
+    assert restart["evidence_json"]["restart_interrupting_ball_event_ids"] == [12, 15]
+
+
+def test_let_with_only_the_dead_ball_bounce_keeps_the_number_and_replay() -> None:
+    first, restart = derive_serve_attempts(
+        [
+            _serve(5),
+            _event(8, "service_let"),
+            _event(12, "bounce"),
+            _serve(20),
+            _event(23, "bounce"),
+            _event(29, "groundstroke_backhand", 1),
+        ],
+        np.ones(50, dtype=np.bool_),
+        known_start_frame=0,
+        receiver_won=True,
+        terminal_cause="unknown",
+    )
+    assert (first["serve_number"], first["replay_index"], first["result"]) == (
+        1,
+        0,
+        "let",
+    )
+    assert (restart["serve_number"], restart["replay_index"], restart["result"]) == (
+        1,
+        1,
+        "in",
+    )
+
+
+def test_linked_manual_first_fault_can_supply_the_number_for_an_observed_return() -> (
+    None
+):
+    from src.tennis_scene.analytics.ingest.supplement import ManualServe
+
+    first, second = derive_serve_attempts(
+        [
+            _serve(5),
+            _event(8, "bounce"),
+            _serve(20),
+            _event(23, "bounce"),
+            _event(29, "groundstroke_backhand", 1),
+        ],
+        np.ones(50, dtype=np.bool_),
+        known_start_frame=None,
+        receiver_won=True,
+        terminal_cause="unknown",
+        reviews={
+            5: ManualServe(
+                serve_number=1,
+                replay_index=0,
+                result="fault",
+                source_event_id="e5",
+                fault_cause=None,
+            )
+        },
+    )
+    assert first["result"] == "unknown"  # The derived row does not assert a V4 fault.
+    assert (second["serve_number"], second["replay_index"], second["result"]) == (
+        2,
+        0,
+        "in",
+    )
+    assert second["evidence_json"]["number_reason"] == "manual_serve_transition"

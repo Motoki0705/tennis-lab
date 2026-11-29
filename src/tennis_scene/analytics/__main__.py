@@ -121,8 +121,11 @@ def _parser() -> argparse.ArgumentParser:
 
     ingest_cli.add_commands(commands, _positive_int)
 
-    hitter = commands.add_parser("hitter", help="store V4 shot hitter estimates")
+    hitter = commands.add_parser("hitter", help="store hitter estimates for a pinned ingest")
     hitter.add_argument("--benchmark", required=True, type=Path)
+    hitter.add_argument(
+        "--manifest-sha256", help="required for an ingested SceneResult v5 release"
+    )
     hitter.add_argument("--ingest-run", required=True, type=_positive_int)
     hitter.add_argument("--owner-team", required=True, type=_positive_int)
 
@@ -194,14 +197,15 @@ def _run(args: argparse.Namespace) -> None:
                 write_records(sys.stdout, ("section", "key", "data"), rows, args.format)
             return
         if args.command == "hitter":
-            from src.tennis_scene.analytics.db.hitters import store_v4_hitters
+            from src.tennis_scene.analytics.db.hitters import store_hitters
 
             with engine.begin() as transaction:
-                report = store_v4_hitters(
+                report = store_hitters(
                     transaction,
                     args.benchmark,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
+                    manifest_sha256=args.manifest_sha256,
                 )
             write_json(sys.stdout, report)
             return

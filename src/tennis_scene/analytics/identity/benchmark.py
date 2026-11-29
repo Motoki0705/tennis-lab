@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import file_digest
-from math import isfinite
+from math import isclose, isfinite
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ import numpy as np
 
 from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
+from src.tennis_scene.analytics.ingest.score_adapter import TIME_TOLERANCE_SEC
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
@@ -39,25 +42,45 @@ class IdentityClip:
     split: str
     frames: int
     fps: float
+    source_start_s: float
+    source_end_s: float
     scene_index: FileRef
     scene: FileRef
     metadata: FileRef
     component: FileRef
     annotation_sha256: str
 
-    def read_scene(
-        self, sidecars: PlayerIdentitySidecars
-    ) -> tuple[SceneResult, tuple[EventSignature, ...]]:
-        metadata = self.metadata.read_json()
-        events = metadata["ball_events"]
+    def validate_ingest(self, row: Mapping[str, Any]) -> None:
         if (
-            events["source"] != "annotation"
-            or events["version"] != 2
-            or events["provenance"]["annotation_sha256"] != self.annotation_sha256
+            (row["split"], row["num_frames"], row["fps"], row["annotation_sha256"])
+            != (self.split, self.frames, self.fps, self.annotation_sha256)
+            or not isclose(
+                row["global_start_sec"],
+                self.source_start_s,
+                rel_tol=0,
+                abs_tol=TIME_TOLERANCE_SEC,
+            )
+            or not isclose(
+                row["global_end_sec"],
+                self.source_end_s,
+                rel_tol=0,
+                abs_tol=TIME_TOLERANCE_SEC,
+            )
         ):
-            raise ValueError(f"{self.clip_id}: expected matching V4 event annotations")
-        # Read the identity, event and root arrays only. A scene can contain
-        # hundreds of MB of meshes that neither validation nor S3 needs.
+            raise ValueError(
+                f"{self.clip_id}: ingest and identity benchmark timeline or annotation mismatch"
+            )
+        component = row["metadata_json"]["event_detection"]["sha256"]
+        if component != self.component.sha256 or (
+            row["scene_schema_version"] == 5
+            and row["scene_npz_sha256"] != self.scene.sha256
+        ):
+            raise ValueError(
+                f"{self.clip_id}: component or scene differs from ingest; ingest the rebuilt release by its own pin"
+            )
+
+    @contextmanager
+    def open_archive(self) -> Iterator[np.lib.npyio.NpzFile]:
         with self.scene.path.open("rb") as handle:
             if file_digest(handle, "sha256").hexdigest() != self.scene.sha256:
                 raise ValueError(f"{self.clip_id}: v5 scene archive SHA-256 mismatch")
@@ -72,44 +95,60 @@ class IdentityClip:
                     raise ValueError(
                         f"{self.clip_id}: v5 archive timeline disagrees with the manifest"
                     )
-                root, valid = archive["player_position"], archive["player_valid"]
-                if (
-                    root.ndim != 3
-                    or root.shape[1:] != (self.frames, 3)
-                    or root.dtype != np.float32
-                    or not np.isfinite(root).all()
-                    or valid.dtype != np.bool_
-                    or valid.shape != root.shape[:2]
-                ):
-                    raise ValueError(
-                        f"{self.clip_id}: invalid v5 player roots or validity mask"
-                    )
-                arrays = {
-                    name: archive[name]
-                    for name in BALL_EVENT_FIELDS
-                    if name in archive.files
-                }
-                scene = SceneResult(
-                    num_frames=self.frames,
-                    fps=self.fps,
-                    width=int(archive["width"]),
-                    height=int(archive["height"]),
-                    court_kp=archive["court_kp"],
-                    court_vis=archive["court_vis"],
-                    player_position=root,
-                    player_yaw=archive["player_yaw"],
-                    player_valid=valid,
-                    player_track_ids=archive["player_track_ids"],
-                    metadata=metadata,
-                    **arrays,
-                    **{name: archive[name] for name in PLAYER_IDENTITY_FIELDS},
+                yield archive
+
+    def read_scene(
+        self, sidecars: PlayerIdentitySidecars
+    ) -> tuple[SceneResult, tuple[EventSignature, ...]]:
+        metadata = self.metadata.read_json()
+        events = metadata["ball_events"]
+        if (
+            events["source"] != "annotation"
+            or events["version"] != 2
+            or events["provenance"]["annotation_sha256"] != self.annotation_sha256
+        ):
+            raise ValueError(f"{self.clip_id}: expected matching V4 event annotations")
+        # Read the identity, event and root arrays only. A scene can contain
+        # hundreds of MB of meshes that neither validation nor S3 needs.
+        with self.open_archive() as archive:
+            root, valid = archive["player_position"], archive["player_valid"]
+            if (
+                root.ndim != 3
+                or root.shape[1:] != (self.frames, 3)
+                or root.dtype != np.float32
+                or not np.isfinite(root).all()
+                or valid.dtype != np.bool_
+                or valid.shape != root.shape[:2]
+            ):
+                raise ValueError(
+                    f"{self.clip_id}: invalid v5 player roots or validity mask"
                 )
+            arrays = {
+                name: archive[name]
+                for name in BALL_EVENT_FIELDS
+                if name in archive.files
+            }
+            scene = SceneResult(
+                num_frames=self.frames,
+                fps=self.fps,
+                width=int(archive["width"]),
+                height=int(archive["height"]),
+                court_kp=archive["court_kp"],
+                court_vis=archive["court_vis"],
+                player_position=root,
+                player_yaw=archive["player_yaw"],
+                player_valid=valid,
+                player_track_ids=archive["player_track_ids"],
+                metadata=metadata,
+                **arrays,
+                **{name: archive[name] for name in PLAYER_IDENTITY_FIELDS},
+            )
         sidecars.validate_scene(self.clip_id, scene)
         validate_ball_event_columns(metadata, self.frames, arrays, version=5)
-        signatures = self._event_signatures(arrays)
+        signatures = self.event_signatures(arrays)
         return scene, signatures
 
-    def _event_signatures(self, arrays: dict[str, Any]) -> tuple[EventSignature, ...]:
+    def event_signatures(self, arrays: Mapping[str, Any]) -> tuple[EventSignature, ...]:
         evidence = self.component.read_json()["payload"]["event_evidence"]["events"]
         columns = [
             arrays[f"ball_event_{name}"]
@@ -213,6 +252,18 @@ def _clip(root: Path, row: dict[str, Any], splits: dict[str, str]) -> IdentityCl
     split_clip_id(clip_id)
     if type(frames) is not int or frames < 1 or not isfinite(fps) or fps <= 0:
         raise ValueError(f"{clip_id}: invalid identity benchmark clip timeline")
+    source = FileRef.from_manifest(root, row["clip_json"]).read_json()
+    start, end = source["global_start_sec"], source["global_end_sec"]
+    if (
+        (source["clip_id"], source["num_frames"], source["fps"])
+        != (clip_id, frames, fps)
+        or any(
+            type(value) not in (int, float) or not isfinite(value)
+            for value in (start, end)
+        )
+        or not 0 <= start < end
+    ):
+        raise ValueError(f"{clip_id}: invalid clip.json source timeline")
     index = FileRef.from_manifest(root, row["scene"])
     index_doc = index.read_json()
     export = index_doc["exports"]["scene"]
@@ -243,6 +294,8 @@ def _clip(root: Path, row: dict[str, Any], splits: dict[str, str]) -> IdentityCl
         splits[clip_id],
         frames,
         fps,
+        float(start),
+        float(end),
         index,
         scene,
         metadata,
