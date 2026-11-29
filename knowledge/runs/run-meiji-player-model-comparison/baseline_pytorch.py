@@ -29,7 +29,7 @@ from src.tennis_scene.evaluation.player_pose.bundle import (
     pinned_file,
 )
 from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 from src.utils.checksum import dual_sha256
 from src.utils.video.reader import RandomAccessVideoReader
 
