@@ -18,7 +18,7 @@ from src.tennis_scene.multiview_scene.inputs import (
     FrozenInputs,
     read_payload,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput
 from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerSkeleton,
     PlayerTriangulationOutput,

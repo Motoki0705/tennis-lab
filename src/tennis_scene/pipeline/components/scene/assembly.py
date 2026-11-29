@@ -12,14 +12,14 @@ from src.tasks.base.model_io import write_model_artifact_court_keypoint_contract
 from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
+from src.tennis_scene.pipeline.components.body.reconstruction import (
+    ReconstructedPlayers,
+)
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryResult,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
-from src.tennis_scene.pipeline.components.player_reconstruction import (
-    ReconstructedPlayers,
-)
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.tennis_scene.schema import (
     SceneResult,

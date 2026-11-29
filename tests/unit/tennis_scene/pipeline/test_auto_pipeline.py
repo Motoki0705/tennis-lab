@@ -362,12 +362,15 @@ def test_v2_missing_mask_rejected_before_archive_write(tmp_path: Path, monkeypat
 def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_hips: bool) -> None:
     from scipy.spatial.transform import Rotation
 
-    from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-    from src.tennis_scene.pipeline.components.gvhmr import (
+    from src.tennis_scene.pipeline.components.body.gvhmr import (
         GVHMRModule,
         GVHMROutput,
         RecoveredBody,
         RecoveredBodySegment,
+    )
+    from src.tennis_scene.pipeline.components.body.types import (
+        BodyGeometry,
+        BodyParameters,
     )
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     if missing_hips:
@@ -417,7 +420,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
                 tuple(RecoveredBodySegment(request.source_frames, body.recover(request), count)
                     for request, count in zip(selected.requests, selected.observed_samples, strict=True)))
                 for selected in inputs.selection.selections))
-    from src.tennis_scene.pipeline.components.hmr2_features import (
+    from src.tennis_scene.pipeline.components.body.hmr2_features import (
         HMR2FeaturesModule,
         HMR2FeaturesOutput,
     )
@@ -429,7 +432,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
             return HMR2FeaturesOutput(inputs.source.clip_id, ())
     stages["hmr2_features"] = KnownFeatures()
     stages["gvhmr"] = KnownGVHMR()
-    monkeypatch.setattr("src.tennis_scene.pipeline.components.body_placement.SmplGeometry", lambda config: body)
+    monkeypatch.setattr("src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry", lambda config: body)
     config = replace(pipeline.config, enabled={**pipeline.config.enabled, "gvhmr": True}, processing_settings={**pipeline.config.processing_settings, "gvhmr": {"enabled": True}})
     materialize_assets(config.people.body_assets().values(), tmp_path)  # identity inputs of the real body_placement
     pipeline = TennisSceneOrchestrator(config, components=stages)

@@ -22,19 +22,21 @@ from src.submodules.models.fasthmr.assets import (
 )
 from src.submodules.models.fasthmr.inference import FastHMR, FastHMRPrediction
 from src.submodules.models.fasthmr.upstream import OfficialSMPL
-from src.tennis_scene.pipeline.body_types import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
+    BodyViewSelectionOutput,
+)
+from src.tennis_scene.pipeline.components.body.gvhmr import (
+    RecoveredBody,
+    RecoveredBodySegment,
+)
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
+    validate_body_selection,
+)
+from src.tennis_scene.pipeline.components.body.types import (
     BodyGeometry,
     BodyParameters,
     NativeSMPLParameters,
 )
-from src.tennis_scene.pipeline.components.body_view_selection import (
-    BodyViewSelectionOutput,
-)
-from src.tennis_scene.pipeline.components.gvhmr import (
-    RecoveredBody,
-    RecoveredBodySegment,
-)
-from src.tennis_scene.pipeline.components.hmr2_features import validate_body_selection
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.recipes import FASTHMR_RECIPE
 from src.tennis_scene.pipeline.runtime.inference_runtime import (

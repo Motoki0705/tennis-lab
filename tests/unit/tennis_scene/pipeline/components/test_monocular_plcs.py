@@ -35,7 +35,7 @@ from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.components.monocular_plcs import (
+from src.tennis_scene.pipeline.components.scene.monocular_plcs import (
     MonocularPLCSConfig,
     MonocularPLCSPlayerInput,
     MonocularPLCSReconstructionModule,
@@ -46,7 +46,7 @@ from src.tennis_scene.pipeline.components.monocular_plcs import (
     reconstruct_players_monocular_plcs,
     reconstruct_single_view_monocular_scene,
 )
-from src.tennis_scene.pipeline.components.scene_assembly import (
+from src.tennis_scene.pipeline.components.scene.scene_assembly import (
     SceneAssemblyInput,
     SceneAssemblyModule,
 )
@@ -296,9 +296,15 @@ class TestMonocularPLCSPipelineComponent:
         # Verify monocular_plcs.py has zero HMR2 / GVHMR / SMPL-X dependencies in its source imports.
         src_text = (
             Path(__file__).resolve().parents[5]
-            / "src/tennis_scene/pipeline/components/monocular_plcs.py"
+            / "src/tennis_scene/pipeline/components/scene/monocular_plcs.py"
         ).read_text(encoding="utf-8")
-        for forbidden in ("hmr2_features", "smpl_assets", "SmplVertexReconstructor", "SmplCoco17Reconstructor", "components.gvhmr"):
+        for forbidden in (
+            "hmr2_features",
+            "smpl_assets",
+            "SmplVertexReconstructor",
+            "SmplCoco17Reconstructor",
+            "components.body.gvhmr",
+        ):
             assert forbidden not in src_text
         scene = reconstruct_single_view_monocular_scene(
             source=source,
@@ -470,7 +476,7 @@ class TestMonocularPLCSPipelineComponent:
     def test_artifact_codec_roundtrip_and_model_specs_declare_only_plcs_checkpoint(
         self, tmp_path: Path
     ) -> None:
-        from src.tennis_scene.pipeline.components.body_placement import (
+        from src.tennis_scene.pipeline.components.body.body_placement import (
             BodyPlacementOutput,
         )
         from src.tennis_scene.pipeline.components.people.triangulation import (

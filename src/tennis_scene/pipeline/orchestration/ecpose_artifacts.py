@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.pipeline.components.ecpose import (
+from src.tennis_scene.pipeline.components.body.ecpose import (
     ECPoseDetectionsModule,
     ECPoseFeaturesModule,
     ECPoseModule,
