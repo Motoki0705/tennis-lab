@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+from runtime.context import git_cwd, git_env
+
 from .consistency import Issue, check_consistency, gpu_load_label_error
 from .evidence import EVIDENCE_LABEL, require_work_issue
 from .format import (
@@ -180,6 +182,8 @@ def local_repository() -> str:
         try:
             result = subprocess.run(
                 ["git", *args],
+                cwd=git_cwd(),
+                env=git_env(),
                 text=True,
                 capture_output=True,
                 timeout=60,

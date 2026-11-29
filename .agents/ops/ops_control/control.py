@@ -15,6 +15,7 @@ from lib.checkout_lock import (
     common_directory,
     state_root,
 )
+from runtime.context import child_command
 
 from .systemd import ControlError, ManagerUnavailable, Systemd
 from .targets import Step, Target, failure_notify_instance
@@ -42,7 +43,9 @@ class Controller:
         environment.update(inherited.pop("env", {}))
         environment["PYTHONPATH"] = str(self.repo_root / ".agents/ops")
         result = subprocess.run(
-            [sys.executable, "-m", "dispatcher", command],
+            child_command(
+                "dispatcher", command, checkout=[sys.executable, "-m", "dispatcher"]
+            ),
             cwd=self.repo_root,
             env=environment,
             capture_output=True,

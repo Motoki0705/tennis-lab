@@ -36,9 +36,12 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
             if line.strip() and not line.lstrip().startswith("#")
         ]
         assert commands[0] == "{" and commands[-1] == "}"
-        assert sum(command.startswith("exec ") for command in commands) == 1
+        assert sum(command.startswith("exec ") for command in commands) == 3
         assert all(
-            command in {"{", "}"} or command.startswith(("set ", "lib_dir=", "exec "))
+            command in {"{", "}", "fi"}
+            or command.startswith(
+                ("set ", "lib_dir=", "launcher=", "if ", "elif ", "exec ")
+            )
             for command in commands
         )
         assert '"$lib_dir/agent_runtime.py" "$@"' in text

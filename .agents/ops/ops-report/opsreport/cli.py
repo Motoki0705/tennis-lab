@@ -15,6 +15,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from runtime.context import HOME_ENV, child_command, current, ops_root, repo_root
+
 from . import (
     agent,
     audit,
@@ -35,8 +37,7 @@ from .retrieval import strict_json
 from .shell import CommandError
 
 JST = schedule.JST
-OPS_DIR = Path(__file__).resolve().parents[2]  # .agents/ops
-REPO_ROOT = OPS_DIR.parents[1]
+OPS_DIR = ops_root()
 PROMPT_FILE = OPS_DIR / "ops-report" / "prompt.md"
 LOG = logging.getLogger("ops_report")
 
@@ -87,7 +88,7 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--dry-run", action="store_true", help="do not create/edit issues"
         )
-        p.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+        p.add_argument("--repo-root", type=Path, default=repo_root())
         p.add_argument("--log-dir", type=Path, default=None)
     migrate = sub.choices["migrate-checkpoint"]
     migrate.add_argument("--slot", required=True, help="original YYYYMMDD slot")
@@ -133,7 +134,7 @@ def _parser() -> argparse.ArgumentParser:
         action.add_argument(
             "--now", default=None, help="timezone-aware ISO datetime (testing)"
         )
-        action.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+        action.add_argument("--repo-root", type=Path, default=repo_root())
         action.add_argument("--log-dir", type=Path, default=None)
         action.set_defaults(dry_run=False)
     return parser
@@ -540,26 +541,30 @@ def _generate_report(
         ending_path = run_dir / "ending.json"
         snapshot_path = audit.worktree_path(repo_root, run_dir.name)
         with audit.checkout(repo_root, base.sha, snapshot_path) as snapshot:
+            mcp_command = child_command(
+                "ops-report-mcp",
+                "--repo",
+                str(snapshot),
+                "--base-sha",
+                base.sha,
+                "--repository",
+                collected["meta"]["repository"],
+                "--round-id",
+                tag,
+                "--journal-dir",
+                str(round_dir / "sources"),
+                "--ops-memory-sha",
+                collected["ops_memory"].get("base_sha", base.sha),
+                checkout=[sys.executable, "-B", "-m", "opsreport.mcp_server"],
+            )
+            context = current()
             connection: dict[str, Any] = {
-                "command": sys.executable,
-                "args": [
-                    "-B",
-                    "-m",
-                    "opsreport.mcp_server",
-                    "--repo",
-                    str(snapshot),
-                    "--base-sha",
-                    base.sha,
-                    "--repository",
-                    collected["meta"]["repository"],
-                    "--round-id",
-                    tag,
-                    "--journal-dir",
-                    str(round_dir / "sources"),
-                    "--ops-memory-sha",
-                    collected["ops_memory"].get("base_sha", base.sha),
-                ],
-                "env": {"PYTHONPATH": str(PROMPT_FILE.parent)},
+                "command": mcp_command[0],
+                "args": mcp_command[1:],
+                "env": {
+                    "PYTHONPATH": str(PROMPT_FILE.parent),
+                    **({HOME_ENV: str(context.runtime_home)} if context.mode != "checkout" else {}),
+                },
             }
             # Scouts share the pinned retrieval journal and have no ledger,
             # launch, or CPU-test tools in their MCP configuration.
@@ -870,3 +875,10 @@ def main(argv: list[str] | None = None) -> int:
             "%s failed with an unexpected error; logs: %s", args.command, run_dir
         )
         return 1
+
+
+if __name__ == "__main__":
+    from lib.checkout_lock import require_checkout_job
+
+    require_checkout_job()
+    raise SystemExit(main())

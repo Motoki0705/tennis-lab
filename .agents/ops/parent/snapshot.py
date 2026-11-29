@@ -11,12 +11,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from runtime.context import child_command, git_cwd, git_env, launcher_active, ops_root
+
 
 def git(
     *args: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
 ) -> bytes:
     result = subprocess.run(
-        ["git", *args], cwd=cwd, env=env, capture_output=True, timeout=60, check=False
+        ["git", *args],
+        cwd=git_cwd() if cwd is None else cwd,
+        env=git_env(env),
+        capture_output=True,
+        timeout=60,
+        check=False,
     )
     if result.returncode:
         raise ValueError(
@@ -73,23 +80,26 @@ def prepare_worker_tree(
         or git("status", "--porcelain", cwd=tree).strip()
     ):
         raise ValueError("worker setup checkout differs from its reserved base")
-    ops = Path(__file__).resolve().parents[1]
+    ops = ops_root()
     main = tree.parents[2]
     prepared = subprocess.run(
-        [
-            sys.executable,
-            str(ops / "checkout_job.py"),
-            "--repo",
-            str(main),
-            "--",
-            sys.executable,
-            "-m",
-            "storage_tier",
+        child_command(
+            "storage-tier",
             "--repo",
             str(main),
             "prepare-worktree",
             str(tree),
-        ],
+            checkout=[
+                sys.executable,
+                str(ops / "checkout_job.py"),
+                "--repo",
+                str(main),
+                "--",
+                sys.executable,
+                "-m",
+                "storage_tier",
+            ],
+        ),
         env={**os.environ, "PYTHONPATH": str(ops)},
         check=False,
         stdout=subprocess.DEVNULL,
@@ -101,7 +111,6 @@ def prepare_worker_tree(
 
 
 def validate_worktree(worktree: Path, branch: str) -> None:
-    root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     common = Path(
         git("rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
     )
@@ -129,7 +138,12 @@ def validate_worktree(worktree: Path, branch: str) -> None:
         or git("branch", "--show-current", cwd=resolved).decode().strip() != branch
     ):
         raise ValueError("worker must belong to this repository and requested branch")
-    if resolved == root.resolve():
+    same_worktree = (
+        Path.cwd().resolve().is_relative_to(resolved)
+        if launcher_active()
+        else resolved == Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()
+    )
+    if same_worktree:
         raise ValueError("a child requires its own worktree, separate from the parent")
 
 
@@ -143,6 +157,8 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     for sha in (head, base):
         available = subprocess.run(
             ["git", "cat-file", "-e", sha + "^{commit}"],
+            cwd=git_cwd(),
+            env=git_env(),
             capture_output=True,
             timeout=60,
             check=False,

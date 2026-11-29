@@ -141,6 +141,68 @@ def new_state(
     }
 
 
+def validate_state(state: dict[str, Any]) -> bool:
+    """Validate a saved progression before a controller can consume it."""
+    if type(state.get("schema_version")) is not int or state["schema_version"] != 1:
+        raise ValueError("unknown progression state version")
+    numbers = [p["number"] for p in state["request"]["prs"]]
+    if (
+        not numbers
+        or len(numbers) != len(set(numbers))
+        or set(state["targets"]) != {str(n) for n in numbers}
+    ):
+        raise ValueError("progression targets differ from request")
+    if state["review"].get("stage") not in {
+        "requested",
+        "running",
+        "accepted",
+        "parent_wait",
+        "not_required",
+    }:
+        raise ValueError("unknown review stage")
+    knowledge = state["request"].get("kind") == KNOWLEDGE_MERGE
+    for n, target in state["targets"].items():
+        stage = target["stage"]
+        if (
+            str(target["number"]) != n
+            or stage
+            not in INACTIVE_STAGES
+            | {
+                "ci_wait",
+                "dependency_wait",
+                "repair_pending",
+                "merge_pending",
+                "post_merge_wait",
+            }
+            or (
+                stage == "transferred"
+                and not (knowledge or target.get("transferred_to"))
+            )
+        ):
+            raise ValueError("unknown progression target or stage")
+    confirmation = state["request"].get("kind") == "post_merge_confirmation"
+    if (state["review"]["stage"] == "not_required") != (
+        confirmation or knowledge
+    ):
+        raise ValueError("unexpected review omission")
+    if confirmation and any(
+        t["stage"] not in {"post_merge_wait", "parent_wait", "completed"}
+        for t in state["targets"].values()
+    ):
+        raise ValueError("confirmation cannot authorize review, repair or merge")
+    if knowledge and (
+        not state["request"].get("evidence", "").strip()
+        or any(
+            t["stage"] == "repair_pending" or t["attempts"]
+            for t in state["targets"].values()
+        )
+    ):
+        raise ValueError(
+            "knowledge merge requires evidence and forbids repair runs"
+        )
+    return knowledge
+
+
 class Engine:
     def __init__(
         self,
@@ -153,63 +215,7 @@ class Engine:
     ) -> None:
         self.path, self.backend, self.clock, self.sleep = path, backend, clock, sleep
         self.state = read(path) if state is None else state
-        if self.state.get("schema_version") != 1:
-            raise ValueError("unknown progression state version")
-        numbers = [p["number"] for p in self.state["request"]["prs"]]
-        if (
-            not numbers
-            or len(numbers) != len(set(numbers))
-            or set(self.state["targets"]) != {str(n) for n in numbers}
-        ):
-            raise ValueError("progression targets differ from request")
-        if self.state["review"].get("stage") not in {
-            "requested",
-            "running",
-            "accepted",
-            "parent_wait",
-            "not_required",
-        }:
-            raise ValueError("unknown review stage")
-        self.knowledge = self.state["request"].get("kind") == KNOWLEDGE_MERGE
-        for n, target in self.state["targets"].items():
-            stage = target["stage"]
-            if (
-                str(target["number"]) != n
-                or stage
-                not in INACTIVE_STAGES
-                | {
-                    "ci_wait",
-                    "dependency_wait",
-                    "repair_pending",
-                    "merge_pending",
-                    "post_merge_wait",
-                }
-                or (
-                    stage == "transferred"
-                    and not (self.knowledge or target.get("transferred_to"))
-                )
-            ):
-                raise ValueError("unknown progression target or stage")
-        confirmation = self.state["request"].get("kind") == "post_merge_confirmation"
-        if (self.state["review"]["stage"] == "not_required") != (
-            confirmation or self.knowledge
-        ):
-            raise ValueError("unexpected review omission")
-        if confirmation and any(
-            t["stage"] not in {"post_merge_wait", "parent_wait", "completed"}
-            for t in self.state["targets"].values()
-        ):
-            raise ValueError("confirmation cannot authorize review, repair or merge")
-        if self.knowledge and (
-            not self.state["request"].get("evidence", "").strip()
-            or any(
-                t["stage"] == "repair_pending" or t["attempts"]
-                for t in self.state["targets"].values()
-            )
-        ):
-            raise ValueError(
-                "knowledge merge requires evidence and forbids repair runs"
-            )
+        self.knowledge = validate_state(self.state)
 
     def save(self) -> None:
         save(self.path, self.state)

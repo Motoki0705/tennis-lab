@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -17,6 +18,7 @@ from herdr_labels.service import VerifiedSessionStartError, registry, sync  # no
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__).parse_args()
     event = None
     identity = None
     env = dict(os.environ)

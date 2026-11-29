@@ -682,9 +682,8 @@ def guarded_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterato
         check=True,
     )
     checkout = importlib.import_module("lib.checkout_lock")
-    monkeypatch.setattr(
-        checkout, "__file__", str(root / ".agents/ops/lib/checkout_lock.py")
-    )
+    context = importlib.import_module("runtime.context")
+    monkeypatch.setattr(context, "_CHECKOUT_ROOT", root)
     checkout.guard_interactive_cli()
     try:
         yield root / ".git/ops-code.lock"

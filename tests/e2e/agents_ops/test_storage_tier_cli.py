@@ -58,6 +58,11 @@ def cli(tmp_path: Path) -> Cli:
     shutil.copy(ROOT / ".agents/ops/checkout_job.py", ops)
     shutil.copy(ROOT / ".agents/ops/lib/checkout_lock.py", ops / "lib")
     shutil.copytree(
+        ROOT / ".agents/ops/runtime",
+        ops / "runtime",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    shutil.copytree(
         ROOT / ".agents/ops/storage_tier",
         ops / "storage_tier",
         ignore=shutil.ignore_patterns("__pycache__"),

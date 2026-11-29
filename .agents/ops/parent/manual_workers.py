@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from dispatcher.runtime import Runtime, capacity_refusal, load, process_identity
+from dispatcher.runtime import Runtime, capacity_refusal, load, process_identity, runner_command
 from lib.agent_settings import (
     DEFAULT_CONFIG,
     check_saved_implementation_model,
@@ -28,6 +28,7 @@ from lib.d_capacity import REFUSED
 from lib.repair_turn import instruction as repair_instruction
 from lib.repair_turn import validate_contract as validate_repair_contract
 from lib.repair_turn import validate_request as validate_repair_request
+from runtime.context import code_root, current, ops_root
 from worker_logs import service as worker_logs
 from worker_logs.ownership import publication_owner
 from worker_logs.sources import original as original_text
@@ -43,10 +44,10 @@ from .snapshot import git, validate_worktree
 from .state import RegistryConflict, Store, unique_object
 from .worker_instruction import PreparedInstruction, prepare_instruction
 
-RUNNER_LIB = Path(__file__).resolve().parents[1] / "lib"
+RUNNER_LIB = ops_root() / "lib"
 RUNNER = RUNNER_LIB / "agent_exec.sh"
 # agent_exec.sh uses the interpreter beside its own checkout, regardless of --cwd.
-RUNNER_PYTHON = RUNNER_LIB.parents[2] / ".venv/bin/python"
+RUNNER_PYTHON = code_root() / ".venv/bin/python"
 MANUAL_REPAIR_TIMEOUT = 1800
 SUMMARY_KEYS = {
     "schema_version",
@@ -69,7 +70,11 @@ class RunnerEnvironmentUnavailable(ValueError):
 
 
 def require_runner_environment() -> None:
-    for file in (RUNNER, RUNNER_PYTHON):
+    context = current()
+    executable = (
+        RUNNER_PYTHON if context.mode == "checkout" else context.runtime_home / "bin/tl"
+    )
+    for file in (RUNNER, executable):
         if not file.is_file() or not os.access(file, os.X_OK):
             raise RunnerEnvironmentUnavailable(
                 f"common runner requires an executable file: {file}"
@@ -755,7 +760,7 @@ def prepare_run(
         / task["delegation_id"]
         / uuid.uuid4().hex
     )
-    command = [str(RUNNER)]
+    command = runner_command(RUNNER)
     if previous is not None:
         command += ["resume", "--resume-from", str(previous)]
     command += [

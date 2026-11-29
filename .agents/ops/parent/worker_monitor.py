@@ -22,6 +22,7 @@ from lib.ops_review.progression import CI_TIMEOUT, RateWait
 from lib.ops_review.progression_backend import LiveBackend
 from lib.ops_review.review_locks import pr_lease
 from lib.worktree_service import OPS_SOURCE_PATHS, worktree_properties
+from runtime.context import HOME_ENV, child_command, code_root, current, launcher_active
 
 from . import worker_followup, worker_slots
 from .github import GitHub
@@ -46,15 +47,11 @@ def _monitor_checkout(store: Store, chain: str) -> Path:
     return store.directory.resolve() / "worker-monitor-checkouts" / chain
 
 
-def start(
-    store: Store, repo: str, parent: int, child: int, worker: str, chain: str
-) -> None:
-    checkout = _monitor_checkout(store, chain)
-    source = Path(__file__).resolve().parents[3]
+def _checkout_setup(checkout: Path) -> list[str]:
+    source = code_root()
     head = git("rev-parse", "--verify", "HEAD^{commit}", cwd=source).decode().strip()
     if git("status", "--porcelain", "--", *OPS_SOURCE_PATHS, cwd=source).strip():
         raise ValueError("commit the worker monitor source before starting a follow-up")
-    directory = store.directory.resolve()
     # The service owns the pin from setup to cleanup. A linked worktree shares
     # the registry's Git common lock for short transactions and loads its own
     # code throughout the wait, including when it starts the next runner.
@@ -64,7 +61,27 @@ def start(
         head=head,
         venv=Path(sys.prefix).resolve(),
     )
-    ops = checkout / ".agents/ops"
+    return [
+        f"--setenv=PYTHONPATH={checkout / '.agents/ops'}{os.pathsep}{checkout}",
+        *setup,
+    ]
+
+
+def start(
+    store: Store, repo: str, parent: int, child: int, worker: str, chain: str
+) -> None:
+    checkout = _monitor_checkout(store, chain)
+    context = current()
+    directory = store.directory.resolve()
+    if launcher_active():
+        working_directory = context.repo_root
+        setup = [f"--setenv={HOME_ENV}={context.runtime_home}"]
+    else:
+        working_directory = checkout
+        setup = _checkout_setup(checkout)
+    command = child_command(
+        "parent-worker-monitor", str(directory), repo, str(parent), str(child), worker, chain
+    )
     # A transient service is forked by the user manager. setsid alone would
     # still leave a descendant of an agent runner subject to subreaper cleanup.
     options = [f"--setenv={name}" for name in FORWARDED_ENV if name in os.environ]
@@ -82,20 +99,11 @@ def start(
             "--property=TimeoutStartSec=30s",
             "--property=UMask=0077",
             # ExecStartPre creates this directory before the monitor imports.
-            f"--property=WorkingDirectory=-{checkout}",
-            f"--setenv=PYTHONPATH={ops}{os.pathsep}{checkout}",
+            f"--property=WorkingDirectory=-{working_directory}",
             *setup,
             *options,
             "--",
-            sys.executable,
-            "-m",
-            "parent.worker_monitor",
-            str(directory),
-            repo,
-            str(parent),
-            str(child),
-            worker,
-            chain,
+            *command,
         ],
         capture_output=True,
         text=True,
@@ -429,21 +437,14 @@ def main() -> int:
     parser.add_argument("chain")
     args = parser.parse_args()
     store = Store(args.state_dir)
-    source = Path(__file__).resolve().parents[3]
     try:
-        if source != _monitor_checkout(store, args.chain):
-            raise ValueError("start the follow-up service from its pinned worktree")
-        git_dir, common, head = git(
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-dir",
-            "--git-common-dir",
-            "--abbrev-ref",
-            "HEAD",
-            cwd=source,
-        ).splitlines()
-        if git_dir == common or head != b"HEAD":
-            raise ValueError("worker follow-up checkout must be a detached worktree")
+        checkout = _monitor_checkout(store, args.chain)
+        context = current()
+        if launcher_active():
+            if not os.environ.get("NOTIFY_SOCKET") or Path.cwd() != context.repo_root.resolve():
+                raise ValueError("worker follow-up requires its configured repository and service socket")
+        else:
+            _require_checkout(checkout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"worker follow-up checkout refused: {exc}", file=sys.stderr)
         return 75
@@ -471,6 +472,23 @@ def main() -> int:
         print(f"worker follow-up: {exc}", file=sys.stderr)
         return 2
     return 0
+
+
+def _require_checkout(checkout: Path) -> None:
+    source = code_root()
+    if source != checkout:
+        raise ValueError("start the follow-up service from its pinned worktree")
+    git_dir, common, head = git(
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-dir",
+        "--git-common-dir",
+        "--abbrev-ref",
+        "HEAD",
+        cwd=source,
+    ).splitlines()
+    if git_dir == common or head != b"HEAD":
+        raise ValueError("worker follow-up checkout must be a detached worktree")
 
 
 if __name__ == "__main__":

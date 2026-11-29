@@ -1,0 +1,14 @@
+# Python 運用 runtime
+
+[契約 v1](https://github.com/Motoki0705/tennis-lab/issues/2903#issuecomment-7257738991) に従い、`runtime.context` は `TL_RUNTIME_ROOT` を実行コード、`TL_REPO_ROOT` を Git 操作の基点に使う。移行期間中の直接起動は従来の checkout を使う。呼出元 cwd は相対入力ファイルの解決に使える。
+
+- [entries.json](entries.json) に `tl` の入口と Python module を登録する。入口を追加したら `--help` が外部操作を行う前に完了するようにする。
+- [generation.json](generation.json) に archive の対象を列挙する。prompt、schema、設定などの実行資産は世代のパスから読む。
+- `child_command(entry, *args)` は同じ世代 ID を指定する。明示開発モードでは同じ `--dev` ソースを指定する。常駐処理は処理の区切りで `active_changed()` を呼べる。
+- 親CLIの `runtime` は実行モードを返す。世代起動では世代 ID、source SHA、操作開始時の `status.json` の `pending` も返す。初回更新前などでファイルが無いときの `pending` は `null`。読み取り不能や不正な JSON は `runtime_status_invalid` で報告する。
+
+`python -P -m runtime.verify --json` は候補の起動環境で実行する。終了値は合格が 0、入口・コード・検査自体の異常が 1、運用 state の非互換が 3、共有 Python 環境と依存の不一致が 4。
+
+依存検査は Python の版と、`dependencies.py` に列挙した運用依存および現在の環境で有効な推移依存の版を、候補の `uv.lock` と照合する。運用モジュールが依存を追加したときはこの列挙も見直す。
+
+State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。SQLite は一時コピーを使う。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。

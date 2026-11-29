@@ -15,14 +15,27 @@ from lib.checkout_lock import checkout_subprocess_options
 from lib.d_capacity import REFUSED
 from lib.state_files import open_state_lock
 from parent.policy import object_value
+from runtime.context import child_command, current, ops_root
 
 from .records import read_json
 
-OPS = Path(__file__).resolve().parents[1]
+OPS = ops_root()
 sys.path.insert(0, str(OPS / "lib"))
 from opsproc import process_identity  # noqa: E402
 
 INSPECT_TIMEOUT = 60
+
+
+def runner_command(runner: Path) -> list[str]:
+    """Use the selected generation for the repository's common runner."""
+    context = current()
+    relative = Path(".agents/ops/lib/agent_exec.sh")
+    if context.mode != "checkout" and runner in {
+        (context.repo_root / relative).resolve(),
+        (context.code_root / relative).resolve(),
+    }:
+        return child_command("agent-runtime")
+    return [str(runner)]
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -94,7 +107,7 @@ class Runtime:
         before = load(directory / "result.json")
         proc = subprocess.run(
             [
-                str(self.runner),
+                *runner_command(self.runner),
                 "stop" if stop else "status",
                 "--run-dir",
                 str(directory),
@@ -150,9 +163,8 @@ class Runtime:
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (directory / "worker.log").open("ab") as log:
             subprocess.Popen(
-                [
-                    sys.executable,
-                    str(OPS / "dispatcher/worker.py"),
+                child_command(
+                    "dispatcher-worker",
                     "--store",
                     str(store_dir),
                     "--state-dir",
@@ -161,7 +173,8 @@ class Runtime:
                     key,
                     "--job",
                     job_id,
-                ],
+                    checkout=[sys.executable, str(OPS / "dispatcher/worker.py")],
+                ),
                 stdout=log,
                 stderr=log,
                 stdin=subprocess.DEVNULL,
@@ -172,7 +185,7 @@ class Runtime:
         if self.stop_requested():
             return 143
         directory = Path(job["directory"])
-        cmd = [str(self.runner)]
+        cmd = runner_command(self.runner)
         if job["resume_from"] is not None:
             cmd += ["resume", "--resume-from", job["resume_from"]]
         cmd += [

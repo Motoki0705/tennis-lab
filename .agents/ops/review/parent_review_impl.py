@@ -10,7 +10,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager, nullco
 from pathlib import Path
 from typing import Any, Literal
 
-from dispatcher.runtime import Runtime, alive, capacity_refusal, gate
+from dispatcher.runtime import Runtime, alive, capacity_refusal, gate, runner_command
 from lib.agent_events import runtime_errors_failed
 from lib.d_capacity import CapacityError
 from lib.ops_review.parent_review_policy import marker, parse_output
@@ -33,6 +33,7 @@ from parent.policy import closing_issues, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
 from parent.state import Store
+from runtime.context import HOME_ENV, child_command, current
 
 HERE = Path(__file__).resolve().parent
 OPS = HERE.parent
@@ -508,19 +509,26 @@ def run_review(
     runtime = launch / "agent-runtime"
     operation, runtime_env = start_review(directory.parents[1], state, runtime)
     mcp = launch / "mcp-config.json"
+    mcp_command = child_command(
+        "review-mcp",
+        "--config",
+        str(launch / "retrieval-config.json"),
+        checkout=[sys.executable, "-m", "lib.review_tools.review_server"],
+    )
+    runtime_context = current()
     save(
         mcp,
         {
             "review": {
-                "command": sys.executable,
-                "args": [
-                    "-m",
-                    "lib.review_tools.review_server",
-                    "--config",
-                    str(launch / "retrieval-config.json"),
-                ],
+                "command": mcp_command[0],
+                "args": mcp_command[1:],
                 "env": {
                     "PYTHONPATH": str(OPS),
+                    **(
+                        {HOME_ENV: str(runtime_context.runtime_home)}
+                        if runtime_context.mode != "checkout"
+                        else {}
+                    ),
                     **(
                         {"DECISION_LOG_RETRIEVAL": str(operation.path)}
                         if operation
@@ -553,7 +561,7 @@ def run_review(
             save_execution(execution_path, "running", attempt, guarded=True)
         cwd = lifetime.enter_context(workspace(scratch, materials, context, diffs))
         command = [
-            str(runner.runner),
+            *runner_command(runner.runner),
             "--agent",
             "codex",
             "--profile",

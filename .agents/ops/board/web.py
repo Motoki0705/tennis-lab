@@ -118,13 +118,13 @@ def create_app(
         else:
             # An updater stops this resident while holding checkout exclusively.
             # Never leave an in-flight HTTP worker waiting on that same lock.
-            with registry_checkout_lock(blocking=False) as code_fd:
+            with registry_checkout_lock(blocking=False) as available:
                 response = (
                     JSONResponse(
                         {"detail": "Board maintenance in progress; retry shortly."},
                         status_code=503,
                     )
-                    if code_fd is None
+                    if not available
                     else await call_next(request)
                 )
         response.headers.update(

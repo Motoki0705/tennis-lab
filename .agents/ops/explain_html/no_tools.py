@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -15,6 +16,11 @@ from agent_output import OutputSchema  # noqa: E402
 
 
 def main() -> None:
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argparse.ArgumentParser(
+            description=__doc__, usage="%(prog)s AUDIT_FILE SCHEMA SHA256"
+        ).print_help()
+        return
     raw = sys.stdin.read()
     decision = "deny"
     reason = (

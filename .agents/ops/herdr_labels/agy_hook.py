@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -70,7 +71,9 @@ def _event(
 
 
 def main() -> int:
-    mode = sys.argv[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("pre-invocation", "status-line"))
+    mode = parser.parse_args().mode
     env = dict(os.environ)
     reply: dict[str, Any] = {}
     try:

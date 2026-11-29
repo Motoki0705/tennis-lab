@@ -21,6 +21,7 @@ from typing import Any
 
 from lib.checkout_lock import interactive_checkout_is_pinned
 from lib.opsproc import pidfd_open, pidfd_send_signal, process_identity
+from runtime.context import child_command
 
 from .paths import SafeDirectory
 from .schema import ContractError, ErrorResponse, Identifier, Model, parse
@@ -205,10 +206,8 @@ def _start(arguments: argparse.Namespace) -> None:
             "private/service.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND
         ) as log:
             read_fd, write_fd = os.pipe()
-            command = [
-                sys.executable,
-                "-m",
-                "explain_html",
+            command = child_command(
+                "explain-html",
                 "serve",
                 "--root",
                 str(arguments.root),
@@ -218,7 +217,8 @@ def _start(arguments: argparse.Namespace) -> None:
                 arguments.validator,
                 "--ready-fd",
                 str(write_fd),
-            ]
+                checkout=[sys.executable, "-m", "explain_html"],
+            )
             for name in ("agy", "prepare", "ui", "document", "compiler"):
                 value = getattr(arguments, name)
                 if value:

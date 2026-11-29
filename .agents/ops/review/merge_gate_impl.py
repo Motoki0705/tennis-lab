@@ -16,6 +16,8 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from runtime.context import git_cwd
+
 from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
@@ -150,7 +152,7 @@ def register(
         ):
             raise ValueError("review requires same-repository PRs")
         with session.gh.io_scope():
-            scope, _ = knowledge_records.assess(Path.cwd(), session.gh.repo, pr)
+            scope, _ = knowledge_records.assess(git_cwd(), session.gh.repo, pr)
             if scope.records_only:
                 raise ValueError(
                     f"PR #{n}: knowledge records only; use merge-knowledge --prs {n}"
@@ -214,7 +216,7 @@ def register(
         owner=nonempty(session.session, "parent identity"),
         generation=row["generation"],
     )
-    state.update(checkout=str(Path.cwd()), options=options)
+    state.update(checkout=str(git_cwd()), options=options)
     # Parent registration serializes new requests. Existing legacy rows remain
     # untouched and can be inspected, but cannot authorize this progression.
     for entry in entries:

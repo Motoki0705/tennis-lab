@@ -25,6 +25,7 @@ from lib.state_files import (
     create_state_directory,
     open_state_directory,
 )
+from runtime.context import CALLER_PYTHONPATH_ENV, HOME_ENV, child_command, current, ops_root
 
 from .state import state_directory, unique_object
 from .worker_result import is_valid_local_job_id
@@ -287,7 +288,8 @@ def _resolve_cwd(raw: str | None) -> Path:
 
 
 def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
-    ops_dir = str(Path(__file__).resolve().parents[1])
+    context = current()
+    ops_dir = str(ops_root())
 
     def absolutize_pythonpath(value: str) -> list[str]:
         items: list[str] = []
@@ -302,8 +304,13 @@ def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
                 items.append(resolved)
         return items
 
-    caller_pythonpath = os.environ.get("PYTHONPATH", "")
-    runner_entries = absolutize_pythonpath(caller_pythonpath)
+    runtime_pythonpath = os.environ.get("PYTHONPATH", "")
+    caller_pythonpath = (
+        runtime_pythonpath
+        if context.mode == "checkout"
+        else os.environ.get(CALLER_PYTHONPATH_ENV, "")
+    )
+    runner_entries = absolutize_pythonpath(runtime_pythonpath)
     if ops_dir not in runner_entries:
         runner_entries.insert(0, ops_dir)
     runner_pythonpath = os.pathsep.join(runner_entries)
@@ -313,6 +320,11 @@ def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
         for key, value in os.environ.items()
         if key not in STRIPPED_SYSTEMD_ENV
     }
+    if context.mode != "checkout":
+        child_env.pop("PYTHONPATH", None)
+        for name in tuple(child_env):
+            if name.startswith("TL_RUNTIME_") or name == "TL_REPO_ROOT":
+                del child_env[name]
     if caller_pythonpath:
         child_env["PYTHONPATH"] = os.pathsep.join(
             absolutize_pythonpath(caller_pythonpath)
@@ -397,6 +409,9 @@ def start_job(
     write_json_atomic(env_path, {"schema_version": SCHEMA_VERSION, "env": child_env})
 
     env_options = [f"--setenv={key}" for key in FORWARDED_ENV if key in os.environ]
+    context = current()
+    if context.mode != "checkout":
+        env_options.append(f"--setenv={HOME_ENV}={context.runtime_home}")
     for var in (LOCAL_JOB_ENV_VAR, "TRAINING_QUEUE_DIR"):
         if value := os.environ.get(var):
             env_options.append(f"--setenv={var}={Path(value).resolve()}")
@@ -414,12 +429,13 @@ def start_job(
         f"--setenv=PYTHONPATH={runner_pythonpath}",
         *env_options,
         "--",
-        sys.executable,
-        "-m",
-        "parent.local_jobs",
-        "_run",
-        str(storage_root),
-        job_id,
+        *child_command(
+            "parent-local-jobs",
+            "_run",
+            str(storage_root),
+            job_id,
+            checkout=[sys.executable, "-m", "parent.local_jobs"],
+        ),
     ]
     try:
         result = subprocess.run(

@@ -12,9 +12,11 @@ from lib.agent_events import runtime_errors_failed
 from parent.policy import object_value
 
 from .records import read_json
-from .runtime import Runtime, load
+from runtime.context import repo_root
 
-RUNNER = Path(__file__).resolve().parents[1] / "lib/agent_exec.sh"
+from .runtime import Runtime, load, runner_command
+
+RUNNER = repo_root() / ".agents/ops/lib/agent_exec.sh"
 OUTPUT_SCHEMA = Path(__file__).with_name("judgement.schema.json").resolve()
 
 
@@ -29,7 +31,7 @@ class StopRequest:
 
 
 def _execute(
-    command: list[str], runtime_dir: Path, stop: StopRequest | None
+    command: list[str], runtime_dir: Path, stop: StopRequest | None, runner: Path
 ) -> subprocess.CompletedProcess[str]:
     if stop is not None:
         stop.check()
@@ -57,7 +59,7 @@ def _execute(
                         record.get("agent_spawned") is True
                         and record.get("result") == "running"
                     ):
-                        Runtime(Path(command[0])).inspect(runtime_dir, stop=True)
+                        Runtime(runner).inspect(runtime_dir, stop=True)
                         sent_stop = True
 
 
@@ -80,7 +82,7 @@ def judge(
     schema_sha256 = hashlib.sha256(OUTPUT_SCHEMA.read_bytes()).hexdigest()
     result = _execute(
         [
-            str(runner),
+            *runner_command(runner),
             "--agent",
             "codex",
             "--profile",
@@ -104,6 +106,7 @@ def judge(
         ],
         runtime_dir,
         stop,
+        runner,
     )
     (run_dir / "runner.stdout").write_text(result.stdout, encoding="utf-8")
     (run_dir / "runner.stderr").write_text(result.stderr, encoding="utf-8")

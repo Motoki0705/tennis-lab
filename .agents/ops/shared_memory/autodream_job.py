@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import signal
 import sys
 from pathlib import Path
@@ -17,7 +16,7 @@ if __name__ == "__main__":
 
     require_checkout_job()
 
-from lib.checkout_lock import CHECKOUT_ROOT_ENV, state_root  # noqa: E402
+from lib.checkout_lock import required_job_repo, state_root  # noqa: E402
 
 from shared_memory.autodream import DEFAULT_THRESHOLDS, Thresholds, run  # noqa: E402
 from shared_memory.autodream_plan import DEFAULT_RUNNER_TIMEOUT  # noqa: E402
@@ -52,7 +51,7 @@ def main() -> int:
     }
     try:
         result = run(
-            Path(os.environ[CHECKOUT_ROOT_ENV]),
+            required_job_repo(),
             state_dir=args.state_dir or state_root() / "shared-memory",
             remote=args.remote,
             thresholds=Thresholds(

@@ -9,6 +9,8 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from runtime.context import git_cwd
+
 from lib.ops_review.progression import new_state, read, save
 from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
@@ -94,7 +96,7 @@ def register(session: ParentSession, numbers: list[int]) -> dict[str, Any]:
         "prs": targets,
     }
     state = new_state(request, owner=row["session"], generation=row["generation"])
-    state.update(checkout=str(Path.cwd()), options={})
+    state.update(checkout=str(git_cwd()), options={})
     state["review"] = {"stage": "not_required", "round": 0}
     for target in state["targets"].values():
         # The wait deadline starts when confirmation is first attempted, not at
