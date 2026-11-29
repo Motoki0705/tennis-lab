@@ -25,8 +25,8 @@ from src.tennis_scene.configuration.pipeline import (
     pipeline_asset_configuration,
 )
 from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
-from src.tennis_scene.pipeline.definition import enabled_model_assets
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,

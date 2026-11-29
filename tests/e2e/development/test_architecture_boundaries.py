@@ -352,6 +352,9 @@ COURT_OFFLINE_TARGET_REMOVED_MODULES = (
     "src.tasks.court_detection.data.target_generation.materializer",
     "src.tasks.court_detection.data.target_generation.store",
 )
+TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES = {
+    "src.tennis_scene.pipeline.recipes": ("registry", "assets", "standard"),
+}
 TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.blender_export",
     "src.tennis_scene.blender_export.bundle",
@@ -425,6 +428,8 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.assembly",
     "src.tennis_scene.pipeline.components.scene_assembly",
     "src.tennis_scene.pipeline.components.monocular_plcs",
+    "src.tennis_scene.pipeline.definition",
+    *TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES,
     "src.tennis_scene.clip_studio.migration",
     "src.tennis_scene.dataset_pipeline",
     "src.tennis_scene.dataset_pipeline.assemble",
@@ -1276,13 +1281,13 @@ def _is_main_guard(node: ast.If) -> bool:
     )
 
 
-def _module_path(module: str) -> Path | None:
+def _module_path(module: str, *, include_package: bool = True) -> Path | None:
     relative = Path(*module.split("."))
     module_file = REPOSITORY_ROOT / relative.with_suffix(".py")
     if module_file.is_file():
         return module_file
     package_file = REPOSITORY_ROOT / relative / "__init__.py"
-    if package_file.is_file():
+    if include_package and package_file.is_file():
         return package_file
     return None
 
@@ -1796,20 +1801,38 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
     }
     assert not unexpected, f"deletions outside the canonical migration: {unexpected}"
 
-    missing = [module for module in removed if _module_path(module) is not None]
+    missing = [
+        module
+        for module in removed
+        if _module_path(
+            module, include_package=module not in TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES,
+        ) is not None
+    ]
     assert not missing, f"removed modules still exist: {missing}"
 
     # Compiling inside the file/module Cartesian product thrashes re's bounded
     # cache. Keep the same two spellings and token boundary, compiled once.
-    reference_patterns = {
-        module: re.compile(
+    reference_patterns = {}
+    for module in removed:
+        path_spelling = re.escape(module.replace(".", "/"))
+        package_children = TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES.get(module)
+        if package_children is not None:
+            # The retired module and its file are gone; its named submodules
+            # now supply the public symbols and dynamic targets.
+            children = "|".join(map(re.escape, package_children))
+            parent, _, leaf = module.rpartition(".")
+            reference_patterns[module] = re.compile(
+                rf"{re.escape(module)}(?![A-Za-z0-9_]|\.(?:{children})\b)"
+                rf"|{path_spelling}\.py\b"
+                rf"|\bfrom\s+{re.escape(parent)}\s+import\s+\(?\s*{leaf}\b"
+            )
+            continue
+        reference_patterns[module] = re.compile(
             "|".join(
                 re.escape(reference) + r"(?![A-Za-z0-9_])"
                 for reference in (module, module.replace(".", "/"))
             )
         )
-        for module in removed
-    }
     stale: list[str] = []
     for path in repository_snapshot.consumer_files:
         if path.resolve() == Path(__file__).resolve():
@@ -1824,6 +1847,14 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
 def test_tennis_scene_components_are_grouped_by_domain() -> None:
     components = REPOSITORY_ROOT / "src/tennis_scene/pipeline/components"
     assert sorted(path.name for path in components.glob("*.py")) == ["__init__.py"]
+
+
+def test_tennis_scene_recipe_package_declares_no_exports(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    package = REPOSITORY_ROOT / "src/tennis_scene/pipeline/recipes/__init__.py"
+    tree = repository_snapshot.trees[package]
+    assert len(tree.body) == 1 and ast.get_docstring(tree)
 
 
 def test_task_local_generation_and_chunk_consumers_remain_supported() -> None:

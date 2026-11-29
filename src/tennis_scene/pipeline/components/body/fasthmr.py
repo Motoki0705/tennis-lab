@@ -38,7 +38,7 @@ from src.tennis_scene.pipeline.components.body.types import (
     NativeSMPLParameters,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.recipes import FASTHMR_RECIPE
+from src.tennis_scene.pipeline.recipes.registry import FASTHMR_RECIPE
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,

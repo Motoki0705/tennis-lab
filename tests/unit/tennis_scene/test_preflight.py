@@ -14,7 +14,7 @@ from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256
 from src.tennis_scene import preflight
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
-from src.tennis_scene.pipeline.definition import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.preflight import (
     AssetRequirement,
     check_assets,

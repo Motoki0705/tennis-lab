@@ -39,11 +39,11 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     PersonPoseFeaturesOutput,
 )
-from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.people_artifacts import (
     require_current_people_artifacts,
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import publish_document
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
@@ -170,7 +170,7 @@ def test_cli_writes_candidates_from_only_raw_ports_and_pinned_side(
 
 
 def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
-    saved_inputs, tmp_path, monkeypatch
+    saved_inputs, tmp_path, monkeypatch, capsys
 ):
     store, source, _, _, _, side = saved_inputs
     inputs = read_saved_inputs(store.root, side)
@@ -192,6 +192,8 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
             str(output),
             "--players-per-side",
             "1",
+            "--observations-store",
+            str(store.root),
         ],
     )
     tracking_main()
@@ -202,6 +204,10 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
     assert (ref.schema, ref.version) == ("multiview_pose_tracks", 1)
     provenance = tracking.descriptor(ref)["provenance"]
     assert provenance["frame_pose_candidates"] == json_value(pose_ref)
+    reassignment = provenance["observation_reassignment"]
+    assert reassignment["reprojection_evidence"] == "provided"
+    assert len(reassignment["reprojection_identity"]) == 64
+    assert not capsys.readouterr().err
     assert provenance["fragment_integration"] == {
         "first_stage_track_count": 1,
         "slots": [
@@ -235,6 +241,7 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
             output,
             TrackingConfig(1),
             expected_artifact_id=pose_ref.artifact_id,
+            observations=store.root,
         )
         == ref
     )
@@ -243,6 +250,37 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
         track_store(upstream, output, TrackingConfig(1), expected_artifact_id="0" * 64)
     assert tracking.index_path.read_bytes() == before
     assert (upstream / "scene.json").read_bytes() == input_index
+
+    legacy_input_only = tmp_path / "candidate-only"
+    candidate_only = track_store(upstream, legacy_input_only, TrackingConfig(1))
+    assert candidate_only.artifact_id != ref.artifact_id
+    candidate_only_store = ClipStore(legacy_input_only, json_value(source))
+    receipt = candidate_only_store.descriptor(candidate_only)["provenance"][
+        "observation_reassignment"
+    ]
+    assert receipt["reprojection_evidence"] == "unavailable"
+    assert receipt["reprojection_identity"] is None
+    assert receipt["core_sections"] == reassignment["core_sections"]
+
+    legacy_root = tmp_path / "legacy"
+    legacy = track_store(
+        upstream,
+        legacy_root,
+        TrackingConfig(1),
+        expected_artifact_id=pose_ref.artifact_id,
+        reassign_overlaps=False,
+    )
+    assert legacy.execution_key != candidate_only.execution_key
+    assert legacy.artifact_id != candidate_only.artifact_id
+    np.testing.assert_array_equal(
+        read_tracks(legacy_root).track_ids, read_tracks(legacy_input_only).track_ids
+    )
+
+    wrong_observations = tmp_path / "wrong-observations"
+    wrong_observations.mkdir()
+    with pytest.raises(ValueError, match="Component descriptor path/checksum mismatch"):
+        track_store(upstream, output, TrackingConfig(1), observations=wrong_observations)
+    assert tracking.index_path.read_bytes() == before
 
 
 def test_republishing_legacy_candidates_preserves_the_pinned_identity(

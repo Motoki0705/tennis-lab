@@ -29,11 +29,6 @@ from src.tennis_scene.pipeline.components.body.reconstruction import (
 )
 from src.tennis_scene.pipeline.components.body.types import NativeSMPLParameters
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    publication_model_identities,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.imports.publish import (
     BoundImport,
     bind_import,
@@ -51,6 +46,11 @@ from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
 from src.tennis_scene.pipeline.provenance.source_identity import (
     compatible_source_digests,
 )
+from src.tennis_scene.pipeline.recipes.assets import (
+    enabled_model_assets,
+    publication_model_identities,
+)
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
@@ -184,7 +184,7 @@ def test_only_the_exact_standard_recipe_patch_preserves_previous_source_identity
         **{path: entry["before"] for path, entry in records.items() if entry["before"] is not None},
     }
     assert compatible_source_digests(reviewed, standard_recipe=True, tensorrt=True) == baseline
-    local_edit = {**fast_sources, "tennis_scene/pipeline/definition.py": "a" * 64}
+    local_edit = {**fast_sources, "submodules/models/fasthmr/inference.py": "a" * 64}
     assert compatible_source_digests(local_edit, standard_recipe=True, tensorrt=True) == local_edit
     people_edit = {"submodules/models/ecpose/runtime.py": "b" * 64}
     assert compatible_source_digests(reviewed | people_edit, standard_recipe=True, tensorrt=True) == before_pose | people_edit

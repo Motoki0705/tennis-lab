@@ -1,0 +1,908 @@
+{
+  "clips": {
+    "clip_013": {
+      "T0": {
+        "artifact_refs": {
+          "body_placement": {
+            "artifact_id": "7204ddc77bb1650f56dd16b91a1b1fdbf6e9fa2c3091fa553d837af45a43cd3b",
+            "execution_key": "aa0d89cc16efbeb7f380bbca5bf48d24e9f36a5b9ec7e955d0058c97f961daba",
+            "path": "components/body_placement/7204ddc77bb1650f56dd16b91a1b1fdbf6e9fa2c3091fa553d837af45a43cd3b/body_placement.json",
+            "schema": "placed_bodies",
+            "sha256": "c31041ed801f73c0e4587f83e328f417333ceeb32f0b8eda2d571cdae7a8caa2",
+            "version": 1
+          },
+          "body_view_selection": {
+            "artifact_id": "deda394a9759707d003e0a97927a94efbf0ba2a22ee340667de26769cc4f7735",
+            "execution_key": "e839a8121eea9c0d42b5714c267c80eb9e25e96cadc0587a8a04430306ef8cb2",
+            "path": "components/body_view_selection/deda394a9759707d003e0a97927a94efbf0ba2a22ee340667de26769cc4f7735/body_view_selection.json",
+            "schema": "body_view_selection",
+            "sha256": "d45301ebfcaab000836cba5c9ede3a0e803b25b47116a8983fbd1c84cee6952d",
+            "version": 1
+          },
+          "gvhmr": {
+            "artifact_id": "83759db81f4c6f1995f6af4c1719f77d114a5a0a27d5d6ca77714b06bd7d38f9",
+            "execution_key": "cdfcec1f30ca8f26a34e4bdefadec876bb659f02ea98d062290fdedce0cf2777",
+            "path": "components/gvhmr/83759db81f4c6f1995f6af4c1719f77d114a5a0a27d5d6ca77714b06bd7d38f9/gvhmr.json",
+            "schema": "body_parameters",
+            "sha256": "c1925bd4dae733a399752c21b6b781c21d96944e0f2e3ab6eae34b686ffa679f",
+            "version": 2
+          },
+          "hmr2_features": {
+            "artifact_id": "ef79ddc8febb28d38eac2a117bbd67ee89a2d5000101e4d4df2d333a5a478c43",
+            "execution_key": "304965def8c36cbae5b3f9747db92b5986793ec77ae472b6e35403b840c9d7d7",
+            "path": "components/hmr2_features/ef79ddc8febb28d38eac2a117bbd67ee89a2d5000101e4d4df2d333a5a478c43/hmr2_features.json",
+            "schema": "hmr2_features",
+            "sha256": "265c0912e1f551f0d36b27482693a4936f5fdecaf9ed4ae767eefd2ef030d6e8",
+            "version": 1
+          },
+          "multiview_scene_inputs": {
+            "artifact_id": "37bde4ea2cbcd3ac8e60617a41c7c9064c852cb848258160754aa146b6e9ed0c",
+            "execution_key": "8813bba26a629c1355747025fa28a0d9483cf9440a8d58abbd015d69dfcf4ccb",
+            "path": "components/multiview_scene_inputs/37bde4ea2cbcd3ac8e60617a41c7c9064c852cb848258160754aa146b6e9ed0c/multiview_scene_inputs.json",
+            "schema": "multiview_scene_inputs",
+            "sha256": "99d30ca58d8fb812a5c908d0b1f6d3471e2b674c771ef812b618f72d5c650687",
+            "version": 1
+          },
+          "scene_assembly": {
+            "artifact_id": "d47147487efa35b2206f767bf6d23cdea446881a1a5a1cd1bf35f52c43ba24ab",
+            "execution_key": "2362450840a03570ea3b13e5ecb22bcc696bf0efceee79863c541f85e602545e",
+            "path": "components/scene_assembly/d47147487efa35b2206f767bf6d23cdea446881a1a5a1cd1bf35f52c43ba24ab/scene_assembly.json",
+            "schema": "scene_result",
+            "sha256": "73a3c6fcc0bce41714e92cf97d642b1fa6727393adaf18f26a66041a9a7f3dcd",
+            "version": 2
+          }
+        },
+        "independent_readback": {
+          "inference_sha256": "43b1cf4e269573464eb122f624ea4abd088baffe75edab10f4304134d8c5ab98",
+          "inference_status": "complete",
+          "queue_job": "0-8204076303465129578_2026-11-29T03-41-36-534870421Z_2126715_i2749-clip013-029-gvhmr-t0-t2",
+          "recomputed": [
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly"
+          ],
+          "scene_sha256": "fad741f62988d875225c8cae8f11896f96a896d85247835f554b6e04e4dfef59",
+          "wall_seconds": 248.232031695
+        },
+        "mask_counts": {
+          "heading_valid": 1602,
+          "heading_without_mesh": 13,
+          "mesh_valid": 1589,
+          "observed": 1605,
+          "observed_without_root": 3,
+          "root_valid": 1602,
+          "root_without_heading": 0
+        },
+        "report": {
+          "all_gvhmr_frames": 98,
+          "all_gvhmr_ratio": 0.208955223880597,
+          "all_placed_frames": 195,
+          "all_placed_ratio": 0.4157782515991471,
+          "ball_3d_frames": 469,
+          "ball_3d_ratio": 1.0,
+          "clip_id": "video_000/clip_013",
+          "complete": true,
+          "gvhmr_frames_by_id": "{\"0\": 235, \"2\": 235, \"5\": 127, \"10\": 206}",
+          "joint_coverage_ratio": 0.855543710021322,
+          "joint_player_frames": 1605,
+          "players_per_side": 2,
+          "reason": "",
+          "selected_ids_negative": "[2, 10]",
+          "selected_ids_positive": "[0, 5]",
+          "selected_negative": 2,
+          "selected_positive": 2,
+          "source_frames": 469,
+          "unused_view_median_px": 19.49487954270798,
+          "unused_view_p95_px": 43.12757203668804,
+          "unused_view_points": 985,
+          "valid_placement_frames_by_id": "{\"0\": 469, \"2\": 456, \"5\": 253, \"10\": 411}",
+          "valid_root_frames_by_id": "{\"0\": 469, \"2\": 469, \"5\": 253, \"10\": 411}"
+        },
+        "root_rejection_codes": {
+          "0": 1602,
+          "1": 274
+        },
+        "root_steps_m": {
+          "max": 0.050178349018096924,
+          "p95": 0.03016331046819687,
+          "pairs": 1598
+        },
+        "scene_path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2749-issue-2749-primary/i2749_multiview_tracking/dev/downstream/T0/video_000/clip_013/exports/d47147487efa35b2206f767bf6d23cdea446881a1a5a1cd1bf35f52c43ba24ab/scene.npz",
+        "scene_sha256": "fad741f62988d875225c8cae8f11896f96a896d85247835f554b6e04e4dfef59",
+        "timing": {
+          "body_placement": {
+            "seconds": 31.332937027997104,
+            "status": "executed"
+          },
+          "body_view_selection": {
+            "seconds": 0.7501882509968709,
+            "status": "executed"
+          },
+          "gvhmr": {
+            "seconds": 27.08869556800346,
+            "status": "executed"
+          },
+          "hmr2_features": {
+            "seconds": 181.35575692600105,
+            "status": "executed"
+          },
+          "multiview_scene_inputs": {
+            "seconds": 5.1734040189912776,
+            "status": "loaded"
+          },
+          "scene_assembly": {
+            "seconds": 2.478914266001084,
+            "status": "executed"
+          }
+        },
+        "tracking": {
+          "artifact_id": "e39934b75db4231fc14b7e3d7dcb5771011e2aa0c1b5673988c20badb746b2f2",
+          "execution_key": "4a93e06530d859b1ae124d0f8d884856fe29d90e925d5dd1fb0dc8c5f763eea8",
+          "path": "components/multiview_tracking/e39934b75db4231fc14b7e3d7dcb5771011e2aa0c1b5673988c20badb746b2f2/multiview_tracking.json",
+          "schema": "multiview_pose_tracks",
+          "sha256": "18582336d6ba02b5f79675ecd68979f7afb9153c6187d9445d9af75ca786dd47",
+          "version": 1
+        },
+        "v5_index_sha256": "ac2fc1c34b4246f032f734405d43ea643846f1ec9778fcc431446b1e6d5c146c"
+      },
+      "T2": {
+        "artifact_refs": {
+          "body_placement": {
+            "artifact_id": "ce54f9de9aaee0aaab10c3020dc476a8d39ff0a6fa1e2cdc4f7bafee9333f090",
+            "execution_key": "7b5a337a176c4d76dbd6435c188c3baf442a05a6825b683a7fd2d0a6be4de748",
+            "path": "components/body_placement/ce54f9de9aaee0aaab10c3020dc476a8d39ff0a6fa1e2cdc4f7bafee9333f090/body_placement.json",
+            "schema": "placed_bodies",
+            "sha256": "efdf64883e177dbe2fac564047136a9b018b92e6fb1737b24d1b41617af271c4",
+            "version": 1
+          },
+          "body_view_selection": {
+            "artifact_id": "86ce8a17a3c0dbf4c57fd506503764f89dcff5f45ba04e94f0cd4fa250c9badd",
+            "execution_key": "0044b17f73f95d620bde81f0ba387dd872a61c79bbbf08eceba2a46a5d9af25f",
+            "path": "components/body_view_selection/86ce8a17a3c0dbf4c57fd506503764f89dcff5f45ba04e94f0cd4fa250c9badd/body_view_selection.json",
+            "schema": "body_view_selection",
+            "sha256": "a281a52d220f059f6cded41552dd15a70b8dee5e8a901e0899f5f58984b506c5",
+            "version": 1
+          },
+          "gvhmr": {
+            "artifact_id": "fd0b74e8fc9b5aa6770a318346870eeb3c17b9288c2da08d0108e5af69d42802",
+            "execution_key": "cedd72ca87e900ea1b1e319f0ea01589cb4662b03eda3f910167a58292c6b69d",
+            "path": "components/gvhmr/fd0b74e8fc9b5aa6770a318346870eeb3c17b9288c2da08d0108e5af69d42802/gvhmr.json",
+            "schema": "body_parameters",
+            "sha256": "9384ed09d15bf00de3397207a7580021727ea7be4f5bd0033aabed8f9ef23083",
+            "version": 2
+          },
+          "hmr2_features": {
+            "artifact_id": "46294b9da63fc6951acbc83238f6ab3682d6d71969b7515ddf9c44527d96c7cb",
+            "execution_key": "c92d69a106cdee95d69685bea8f36bbe2ea0ed452598f1b2bca989788c43ec28",
+            "path": "components/hmr2_features/46294b9da63fc6951acbc83238f6ab3682d6d71969b7515ddf9c44527d96c7cb/hmr2_features.json",
+            "schema": "hmr2_features",
+            "sha256": "451a5c4caa52d13aacdd34a2f795d4c30b54615b6b87ad6b80305479a09c8c05",
+            "version": 1
+          },
+          "multiview_scene_inputs": {
+            "artifact_id": "e43d31ed12433c4f51cfac8e7ebc76d71d82d426b56046f1a3f657fb7480ec34",
+            "execution_key": "513bdefc3e3233c1372bdcd403c692313becdee923287bcbcd2d0b44dac56e75",
+            "path": "components/multiview_scene_inputs/e43d31ed12433c4f51cfac8e7ebc76d71d82d426b56046f1a3f657fb7480ec34/multiview_scene_inputs.json",
+            "schema": "multiview_scene_inputs",
+            "sha256": "b41949f5245fca914cdbc29b7be78b84e6e6dbc6584c015d680b5db2ac695172",
+            "version": 1
+          },
+          "scene_assembly": {
+            "artifact_id": "22a56715e10622b94b89e34ea8cc6beefc9c03123614e56d6d7165d3c47233d8",
+            "execution_key": "662295eaed747d6d3e49487417bfa484e6c1b75b66a755c0ad28a3076a84984a",
+            "path": "components/scene_assembly/22a56715e10622b94b89e34ea8cc6beefc9c03123614e56d6d7165d3c47233d8/scene_assembly.json",
+            "schema": "scene_result",
+            "sha256": "ff5089005619ad0d67f9de9957689c4e0f582f26cf05434af84c55f327546cd4",
+            "version": 2
+          }
+        },
+        "independent_readback": {
+          "inference_sha256": "bd960b479f480cabf55313a8c37b3bbf895341fe39a5142ff6443c1ec4cde044",
+          "inference_status": "complete",
+          "queue_job": "0-8204076303465129578_2026-11-29T03-41-36-534870421Z_2126715_i2749-clip013-029-gvhmr-t0-t2",
+          "recomputed": [
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly"
+          ],
+          "scene_sha256": "bf4340f7e8ccaf272bc6530487bec9dca27c88730db78904d9b3f1bbe95b29b7",
+          "wall_seconds": 212.946152537
+        },
+        "mask_counts": {
+          "heading_valid": 1873,
+          "heading_without_mesh": 13,
+          "mesh_valid": 1860,
+          "observed": 1874,
+          "observed_without_root": 1,
+          "root_valid": 1873,
+          "root_without_heading": 0
+        },
+        "report": {
+          "all_gvhmr_frames": 234,
+          "all_gvhmr_ratio": 0.4989339019189765,
+          "all_placed_frames": 453,
+          "all_placed_ratio": 0.9658848614072495,
+          "ball_3d_frames": 469,
+          "ball_3d_ratio": 1.0,
+          "clip_id": "video_000/clip_013",
+          "complete": true,
+          "gvhmr_frames_by_id": "{\"0\": 235, \"1\": 234, \"2\": 235, \"5\": 235}",
+          "joint_coverage_ratio": 0.9989339019189766,
+          "joint_player_frames": 1874,
+          "players_per_side": 2,
+          "reason": "",
+          "selected_ids_negative": "[1, 2]",
+          "selected_ids_positive": "[0, 5]",
+          "selected_negative": 2,
+          "selected_positive": 2,
+          "source_frames": 469,
+          "unused_view_median_px": 20.015835914712223,
+          "unused_view_p95_px": 42.137396232488726,
+          "unused_view_points": 1101,
+          "valid_placement_frames_by_id": "{\"0\": 469, \"1\": 466, \"2\": 456, \"5\": 469}",
+          "valid_root_frames_by_id": "{\"0\": 469, \"1\": 466, \"2\": 469, \"5\": 469}"
+        },
+        "root_rejection_codes": {
+          "0": 1873,
+          "1": 3
+        },
+        "root_steps_m": {
+          "max": 0.050178349018096924,
+          "p95": 0.0302188228815794,
+          "pairs": 1868
+        },
+        "scene_path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2749-issue-2749-primary/i2749_multiview_tracking/dev/downstream/T2/video_000/clip_013/exports/22a56715e10622b94b89e34ea8cc6beefc9c03123614e56d6d7165d3c47233d8/scene.npz",
+        "scene_sha256": "bf4340f7e8ccaf272bc6530487bec9dca27c88730db78904d9b3f1bbe95b29b7",
+        "timing": {
+          "body_placement": {
+            "seconds": 36.97553930700815,
+            "status": "executed"
+          },
+          "body_view_selection": {
+            "seconds": 0.2747196039999835,
+            "status": "executed"
+          },
+          "gvhmr": {
+            "seconds": 21.835503128007986,
+            "status": "executed"
+          },
+          "hmr2_features": {
+            "seconds": 146.86866492599074,
+            "status": "executed"
+          },
+          "multiview_scene_inputs": {
+            "seconds": 0.08653673599474132,
+            "status": "loaded"
+          },
+          "scene_assembly": {
+            "seconds": 6.825852281996049,
+            "status": "executed"
+          }
+        },
+        "tracking": {
+          "artifact_id": "5a9d1b808eb50c50fe71ed34a370ab25c7d123413a77e78c1bdef757d1602e65",
+          "execution_key": "3d48737856b43fc03668214a097db6d0ca0be86dca088217d0a0de6f2467f811",
+          "path": "components/multiview_tracking/5a9d1b808eb50c50fe71ed34a370ab25c7d123413a77e78c1bdef757d1602e65/multiview_tracking.json",
+          "schema": "multiview_pose_tracks",
+          "sha256": "7fc16feb6e9de154021346e42bfaba6ee8f4b4efe3bb1c0c654cf7a74add7256",
+          "version": 1
+        },
+        "v5_index_sha256": "ac2fc1c34b4246f032f734405d43ea643846f1ec9778fcc431446b1e6d5c146c"
+      }
+    },
+    "clip_014": {
+      "T0": {
+        "artifact_refs": {
+          "body_placement": {
+            "artifact_id": "5864b24208aa1f81360eaaa38105625d12305a6c10456efc470b09cb0653feb7",
+            "execution_key": "0b59d67f5e4059595745e0436b43f6f5618bbecd4990b673bb2ffe8973c0a8d3",
+            "path": "components/body_placement/5864b24208aa1f81360eaaa38105625d12305a6c10456efc470b09cb0653feb7/body_placement.json",
+            "schema": "placed_bodies",
+            "sha256": "9b82252b7d82a78b8d2a1ea42808c757bf0ec64aa5e6da06991bcbb58e35e9fd",
+            "version": 1
+          },
+          "body_view_selection": {
+            "artifact_id": "51ecf1670c3ab71c0a3992da4630167a3d997a5f709869821036ee998fc0aa7c",
+            "execution_key": "fa8c66dc160818aa904be6c91e195d198c876b0076552c4633c64976c3877e56",
+            "path": "components/body_view_selection/51ecf1670c3ab71c0a3992da4630167a3d997a5f709869821036ee998fc0aa7c/body_view_selection.json",
+            "schema": "body_view_selection",
+            "sha256": "6e10f4896ab73cc20585bcad4f62b3bf0c5a3769e09dc19073d2ee3c54affe14",
+            "version": 1
+          },
+          "gvhmr": {
+            "artifact_id": "730a414447bc08cb17ca6ba4318ada35b9f1e31ce37a0cb2e8ac688b8d231c2c",
+            "execution_key": "fcd6e8ea318f7d6119a6ef24a78e2f8ef0f2ee05d5826750406873e7a121a6c5",
+            "path": "components/gvhmr/730a414447bc08cb17ca6ba4318ada35b9f1e31ce37a0cb2e8ac688b8d231c2c/gvhmr.json",
+            "schema": "body_parameters",
+            "sha256": "9729f45ca73dbf0c5c3d41d0d300fb29e820bd6ee629ca9683b28adeeeee2180",
+            "version": 2
+          },
+          "hmr2_features": {
+            "artifact_id": "d5d8cea87965428556adbe7e9b080d310258268d0ae7206df909bed019092108",
+            "execution_key": "0d05aba9f0f042477bff2ba62519c3cd532b79b5692035c8e2f67e09c5e16d44",
+            "path": "components/hmr2_features/d5d8cea87965428556adbe7e9b080d310258268d0ae7206df909bed019092108/hmr2_features.json",
+            "schema": "hmr2_features",
+            "sha256": "ddadf9f217a161b4998e0232ac453c876608bbfa2566c598d59a088d7538fd30",
+            "version": 1
+          },
+          "multiview_scene_inputs": {
+            "artifact_id": "5defcf22746897e46b3eb44460376fd14ef90bc88f25fd22a4cf971c319db2d3",
+            "execution_key": "5bcfec382faffb0c9a82b6c1d30693a0f3db27aaa91538f1cc2bfb6c0ca92eff",
+            "path": "components/multiview_scene_inputs/5defcf22746897e46b3eb44460376fd14ef90bc88f25fd22a4cf971c319db2d3/multiview_scene_inputs.json",
+            "schema": "multiview_scene_inputs",
+            "sha256": "e1dbdb4ba67adaa87bdc77e5fc001230e84b544fdd621bef935b0009fbdeb08f",
+            "version": 1
+          },
+          "scene_assembly": {
+            "artifact_id": "78f836dc458cae557673476c6a81b954eeb765c84d25c718fc4de6f21ae148a2",
+            "execution_key": "dae7a76e5dded6da6f12ab52b2a0e1290014b339f0fd17ea3173125529044c8d",
+            "path": "components/scene_assembly/78f836dc458cae557673476c6a81b954eeb765c84d25c718fc4de6f21ae148a2/scene_assembly.json",
+            "schema": "scene_result",
+            "sha256": "36c2a732e4c564d1c751c8dd5cd07cda0e9abb757bb6b7557d85d9070270896a",
+            "version": 2
+          }
+        },
+        "independent_readback": {
+          "inference_sha256": "d0ee146dcfda7cdb1a61ae3438a64e658420199ad5ed94e1ccb22c0baeabcb88",
+          "inference_status": "complete",
+          "queue_job": "0-8204078709720824037_2026-11-29T03-01-30-279175962Z_1866513_i2749-clip014-gvhmr-t0-t2",
+          "recomputed": [
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly"
+          ],
+          "scene_sha256": "84cb3ae6aa87c92c105f94c878a4601f6fdaad1a643dbb6bfcb86584e8e8fb6a",
+          "wall_seconds": 132.858998206
+        },
+        "mask_counts": {
+          "heading_valid": 1642,
+          "heading_without_mesh": 0,
+          "mesh_valid": 1642,
+          "observed": 1644,
+          "observed_without_root": 2,
+          "root_valid": 1642,
+          "root_without_heading": 0
+        },
+        "report": {
+          "all_gvhmr_frames": 127,
+          "all_gvhmr_ratio": 0.27429805615550756,
+          "all_placed_frames": 253,
+          "all_placed_ratio": 0.5464362850971922,
+          "ball_3d_frames": 463,
+          "ball_3d_ratio": 1.0,
+          "clip_id": "video_000/clip_014",
+          "complete": true,
+          "gvhmr_frames_by_id": "{\"0\": 127, \"1\": 232, \"2\": 232, \"6\": 232}",
+          "joint_coverage_ratio": 0.8876889848812095,
+          "joint_player_frames": 1644,
+          "players_per_side": 2,
+          "reason": "",
+          "selected_ids_negative": "[0, 1]",
+          "selected_ids_positive": "[2, 6]",
+          "selected_negative": 2,
+          "selected_positive": 2,
+          "source_frames": 463,
+          "unused_view_median_px": 24.171355704200028,
+          "unused_view_p95_px": 41.203041279104696,
+          "unused_view_points": 1207,
+          "valid_placement_frames_by_id": "{\"0\": 253, \"1\": 463, \"2\": 463, \"6\": 463}",
+          "valid_root_frames_by_id": "{\"0\": 253, \"1\": 463, \"2\": 463, \"6\": 463}"
+        },
+        "root_rejection_codes": {
+          "0": 1642,
+          "1": 210
+        },
+        "root_steps_m": {
+          "max": 0.06589211523532867,
+          "p95": 0.050354864448308945,
+          "pairs": 1638
+        },
+        "scene_path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2749-issue-2749-primary/i2749_multiview_tracking/diagnostic/downstream/T0/video_000/clip_014/exports/78f836dc458cae557673476c6a81b954eeb765c84d25c718fc4de6f21ae148a2/scene.npz",
+        "scene_sha256": "84cb3ae6aa87c92c105f94c878a4601f6fdaad1a643dbb6bfcb86584e8e8fb6a",
+        "timing": {
+          "body_placement": {
+            "seconds": 13.804351735991077,
+            "status": "executed"
+          },
+          "body_view_selection": {
+            "seconds": 0.17742544499924406,
+            "status": "executed"
+          },
+          "gvhmr": {
+            "seconds": 17.98881736099429,
+            "status": "executed"
+          },
+          "hmr2_features": {
+            "seconds": 98.80832523098798,
+            "status": "executed"
+          },
+          "multiview_scene_inputs": {
+            "seconds": 0.12499484900035895,
+            "status": "loaded"
+          },
+          "scene_assembly": {
+            "seconds": 1.9311252570041688,
+            "status": "executed"
+          }
+        },
+        "tracking": {
+          "artifact_id": "3694a47fbbbd13c373f4f7bce4559c7f4d5371dc30fa9484443c214144e02c08",
+          "execution_key": "42bcba5cf320cfecdf0306f2f3a4a66fab7b16e12cb4c7317ef2eb0ac1fce6d4",
+          "path": "components/multiview_tracking/3694a47fbbbd13c373f4f7bce4559c7f4d5371dc30fa9484443c214144e02c08/multiview_tracking.json",
+          "schema": "multiview_pose_tracks",
+          "sha256": "342975cb2684fac9dc602f6d3d3d1833bb70c403a8c2dfcbb3749ba406b5e0a6",
+          "version": 1
+        },
+        "v5_index_sha256": "598f9fd5c1d396215ebfa36083d40144515e73d9055d8971a4c3287d0799c2f4"
+      },
+      "T2": {
+        "artifact_refs": {
+          "body_placement": {
+            "artifact_id": "c3d9e01e764413270647cb8f37014d2f82a7e5a4193b1c5e10f834a3746d06d0",
+            "execution_key": "8afd7c6f2938cd569bf2acb6c290a6438620ca4835c13b44b6971160a21ab796",
+            "path": "components/body_placement/c3d9e01e764413270647cb8f37014d2f82a7e5a4193b1c5e10f834a3746d06d0/body_placement.json",
+            "schema": "placed_bodies",
+            "sha256": "414dd771e3d625d1b60b7119f2c14951ca528ed9ce4976241e2cf9df436c6002",
+            "version": 1
+          },
+          "body_view_selection": {
+            "artifact_id": "63c4947fa54dfa9e85fba3bf7a9fd9c4f7217767d7bdc5bab1a1f7c27c254fcc",
+            "execution_key": "278cc898aa302cc7d8c7ee32198035f64f940fe9b4d312f176a38b140311dcee",
+            "path": "components/body_view_selection/63c4947fa54dfa9e85fba3bf7a9fd9c4f7217767d7bdc5bab1a1f7c27c254fcc/body_view_selection.json",
+            "schema": "body_view_selection",
+            "sha256": "a7fdad519a1fc24cdcc14052433d0b6890cc9e2cbbd54d6acd30c2fde11ef1d6",
+            "version": 1
+          },
+          "gvhmr": {
+            "artifact_id": "a85ee5b0e269e620125ae75e960cf907f55afcb022f06c954a35cdde868093a8",
+            "execution_key": "4850d4da3ed1c465cfc87d0a914c1305e20b057a0893761d642e56857841088e",
+            "path": "components/gvhmr/a85ee5b0e269e620125ae75e960cf907f55afcb022f06c954a35cdde868093a8/gvhmr.json",
+            "schema": "body_parameters",
+            "sha256": "93cbea8193771975994cade9462a67ba5d0654cd4efa66ffefcb1054cf5e7381",
+            "version": 2
+          },
+          "hmr2_features": {
+            "artifact_id": "986c160846f6eb764a8486be2e7424ebac87139747c297328f9b710e03d3dbcb",
+            "execution_key": "281abb414bab9d7d51683db9552210800234f003693ff6feeb68c677ffabf1a7",
+            "path": "components/hmr2_features/986c160846f6eb764a8486be2e7424ebac87139747c297328f9b710e03d3dbcb/hmr2_features.json",
+            "schema": "hmr2_features",
+            "sha256": "15dc1b7bc68c52d6caa6394b2693e714b6898ce7cc52c1dd1aabaf666f94e117",
+            "version": 1
+          },
+          "multiview_scene_inputs": {
+            "artifact_id": "e70d3c57e1a3f1b49716970f3e16d33c1ab323c546c5ecc328cb725a1d3da2ea",
+            "execution_key": "bb8d897cf77b062086c2d333101ae6d133baf7d1e05909291c2b3b863c1195b8",
+            "path": "components/multiview_scene_inputs/e70d3c57e1a3f1b49716970f3e16d33c1ab323c546c5ecc328cb725a1d3da2ea/multiview_scene_inputs.json",
+            "schema": "multiview_scene_inputs",
+            "sha256": "47026c3f6c04db04c748ba1806a38642e116a5c60013f3187be2737d84a79b28",
+            "version": 1
+          },
+          "scene_assembly": {
+            "artifact_id": "534372c2e0b3c01b8d3f96db476c9918114dae41d5cbaa07b749bfc89ba7b7a0",
+            "execution_key": "fa0dbdd1dd79009520b17be2958f9f9fd92fd3410c8eba9296ddc2cab2d309ef",
+            "path": "components/scene_assembly/534372c2e0b3c01b8d3f96db476c9918114dae41d5cbaa07b749bfc89ba7b7a0/scene_assembly.json",
+            "schema": "scene_result",
+            "sha256": "c88be8c19962e59ec5d93aa959d091de1cbcbef29f677b13adbc284e6de184af",
+            "version": 2
+          }
+        },
+        "independent_readback": {
+          "inference_sha256": "7731c5cb5fc95f82e6cf452a8c76153b37fb3ce255646890e78e3a3ff0bd988b",
+          "inference_status": "complete",
+          "queue_job": "0-8204078709720824037_2026-11-29T03-01-30-279175962Z_1866513_i2749-clip014-gvhmr-t0-t2",
+          "recomputed": [
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly"
+          ],
+          "scene_sha256": "102b10ef843ec393386ef157efc525ea465c2ba93b2529dcf4b73849882597cf",
+          "wall_seconds": 130.18958003
+        },
+        "mask_counts": {
+          "heading_valid": 1849,
+          "heading_without_mesh": 0,
+          "mesh_valid": 1849,
+          "observed": 1852,
+          "observed_without_root": 3,
+          "root_valid": 1849,
+          "root_without_heading": 0
+        },
+        "report": {
+          "all_gvhmr_frames": 231,
+          "all_gvhmr_ratio": 0.49892008639308855,
+          "all_placed_frames": 460,
+          "all_placed_ratio": 0.9935205183585313,
+          "ball_3d_frames": 463,
+          "ball_3d_ratio": 1.0,
+          "clip_id": "video_000/clip_014",
+          "complete": true,
+          "gvhmr_frames_by_id": "{\"0\": 231, \"1\": 232, \"2\": 232, \"6\": 232}",
+          "joint_coverage_ratio": 1.0,
+          "joint_player_frames": 1852,
+          "players_per_side": 2,
+          "reason": "",
+          "selected_ids_negative": "[0, 1]",
+          "selected_ids_positive": "[2, 6]",
+          "selected_negative": 2,
+          "selected_positive": 2,
+          "source_frames": 463,
+          "unused_view_median_px": 24.54788278714262,
+          "unused_view_p95_px": 40.42529657642829,
+          "unused_view_points": 1538,
+          "valid_placement_frames_by_id": "{\"0\": 460, \"1\": 463, \"2\": 463, \"6\": 463}",
+          "valid_root_frames_by_id": "{\"0\": 460, \"1\": 463, \"2\": 463, \"6\": 463}"
+        },
+        "root_rejection_codes": {
+          "0": 1849,
+          "1": 3
+        },
+        "root_steps_m": {
+          "max": 0.06589211523532867,
+          "p95": 0.0516684390604496,
+          "pairs": 1844
+        },
+        "scene_path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2749-issue-2749-primary/i2749_multiview_tracking/diagnostic/downstream/T2/video_000/clip_014/exports/534372c2e0b3c01b8d3f96db476c9918114dae41d5cbaa07b749bfc89ba7b7a0/scene.npz",
+        "scene_sha256": "102b10ef843ec393386ef157efc525ea465c2ba93b2529dcf4b73849882597cf",
+        "timing": {
+          "body_placement": {
+            "seconds": 12.92160366900498,
+            "status": "executed"
+          },
+          "body_view_selection": {
+            "seconds": 0.3116858540015528,
+            "status": "executed"
+          },
+          "gvhmr": {
+            "seconds": 12.566402424999978,
+            "status": "executed"
+          },
+          "hmr2_features": {
+            "seconds": 102.4046981010033,
+            "status": "executed"
+          },
+          "multiview_scene_inputs": {
+            "seconds": 0.06467509899812285,
+            "status": "loaded"
+          },
+          "scene_assembly": {
+            "seconds": 1.910325800999999,
+            "status": "executed"
+          }
+        },
+        "tracking": {
+          "artifact_id": "9eb4f6011d30c11641953f643955b77ca9c62138be96c2d5787396a883960132",
+          "execution_key": "d88b5957c9aabcf48c6bb59691a3c0ad812db05f2c568ad5812f10ced26331be",
+          "path": "components/multiview_tracking/9eb4f6011d30c11641953f643955b77ca9c62138be96c2d5787396a883960132/multiview_tracking.json",
+          "schema": "multiview_pose_tracks",
+          "sha256": "19d646a45e70b9a974289f9403c3574dc9d767df647a3800c3ba7e225b0ee983",
+          "version": 1
+        },
+        "v5_index_sha256": "598f9fd5c1d396215ebfa36083d40144515e73d9055d8971a4c3287d0799c2f4"
+      }
+    },
+    "clip_029": {
+      "T0": {
+        "artifact_refs": {
+          "body_placement": {
+            "artifact_id": "365d6c5249da93290ef8520dd8e42bdb9af1ee7071237146bab3cb241dfc7337",
+            "execution_key": "bf76e02a1c79af62ff94c7b6ca3be0f8361a338fef2a4633842af73765cadbf2",
+            "path": "components/body_placement/365d6c5249da93290ef8520dd8e42bdb9af1ee7071237146bab3cb241dfc7337/body_placement.json",
+            "schema": "placed_bodies",
+            "sha256": "62750b8704979c3f6a5c6fcb6fc7511382e48010fdba79b775956a04eadf862f",
+            "version": 1
+          },
+          "body_view_selection": {
+            "artifact_id": "7cf1fec699a7e4a6e1442e9f567003aa6c3d08cfb7a7b41266fd2aaa20546607",
+            "execution_key": "e0845eb7e75b43fd4cb2692641bd998df4b4c54052439432583c58bf85771ec8",
+            "path": "components/body_view_selection/7cf1fec699a7e4a6e1442e9f567003aa6c3d08cfb7a7b41266fd2aaa20546607/body_view_selection.json",
+            "schema": "body_view_selection",
+            "sha256": "1a4c2ed895f9eff3969f6538aa1d9414bb31b8ba05dfb768ae92256bc32ed06d",
+            "version": 1
+          },
+          "gvhmr": {
+            "artifact_id": "534be689be71293a8580098c0e46d9db65e9890aa4747d9d5a3093d215e1379d",
+            "execution_key": "cdcdca01106cfcdb22eb6b2951e0536c2c716a33cd693a86a034b299fde3d92f",
+            "path": "components/gvhmr/534be689be71293a8580098c0e46d9db65e9890aa4747d9d5a3093d215e1379d/gvhmr.json",
+            "schema": "body_parameters",
+            "sha256": "c14e4238e835831434e0fa584f8de712f0d425f3a6135a52d5a9460160b10274",
+            "version": 2
+          },
+          "hmr2_features": {
+            "artifact_id": "c5fceb53112c6977e586f7694fc5d855c2b96f7cfc31e1835ae3472ae29d7e44",
+            "execution_key": "01595616ad61f51dad6ec4ffcdfd7203615fdab689445a5820a9a26906e43e43",
+            "path": "components/hmr2_features/c5fceb53112c6977e586f7694fc5d855c2b96f7cfc31e1835ae3472ae29d7e44/hmr2_features.json",
+            "schema": "hmr2_features",
+            "sha256": "85200909733ee83764d10dcc6291f5b65f198bc587311164f0ec07d376aa1459",
+            "version": 1
+          },
+          "multiview_scene_inputs": {
+            "artifact_id": "be55ab5de5c5323340d508e08c6ab085c3fb874e8051d29349b4110ef032f3f8",
+            "execution_key": "2b8890f71f47daafe608e98b9bcc446a52b0a5e82854b3174e39b9290c7259bd",
+            "path": "components/multiview_scene_inputs/be55ab5de5c5323340d508e08c6ab085c3fb874e8051d29349b4110ef032f3f8/multiview_scene_inputs.json",
+            "schema": "multiview_scene_inputs",
+            "sha256": "cea4c7bf3762f21c37b2b3a4c2f7fc002300f11e20356872648d410856130dc1",
+            "version": 1
+          },
+          "scene_assembly": {
+            "artifact_id": "7c0a2c7be6692da393ae20549be40a73523441ccabb7ad079d26e51aae3826fa",
+            "execution_key": "95b31eaca60ff81cf0acf26751e51e3e839543f852a9f32aa5a3ccac8f85d6b5",
+            "path": "components/scene_assembly/7c0a2c7be6692da393ae20549be40a73523441ccabb7ad079d26e51aae3826fa/scene_assembly.json",
+            "schema": "scene_result",
+            "sha256": "474c56d93c36f4d35bbfd241f2fd25838bf304963256a346e28e3c3a9d104700",
+            "version": 2
+          }
+        },
+        "independent_readback": {
+          "inference_sha256": "53db8212cb57fb08d3b5283ac7d316cfb0f440a4c3c1259366c90fd8763c50d6",
+          "inference_status": "complete",
+          "queue_job": "0-8204076303465129578_2026-11-29T03-41-36-534870421Z_2126715_i2749-clip013-029-gvhmr-t0-t2",
+          "recomputed": [
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly"
+          ],
+          "scene_sha256": "f0f8b6c9962bc49bcdbc0c55846ad5e9dc8fa604e102a5565038a9b9a399608e",
+          "wall_seconds": 394.400577917
+        },
+        "mask_counts": {
+          "heading_valid": 3696,
+          "heading_without_mesh": 0,
+          "mesh_valid": 3696,
+          "observed": 3697,
+          "observed_without_root": 1,
+          "root_valid": 3696,
+          "root_without_heading": 0
+        },
+        "report": {
+          "all_gvhmr_frames": 365,
+          "all_gvhmr_ratio": 0.3686868686868687,
+          "all_placed_frames": 726,
+          "all_placed_ratio": 0.7333333333333333,
+          "ball_3d_frames": 990,
+          "ball_3d_ratio": 1.0,
+          "clip_id": "video_000/clip_029",
+          "complete": true,
+          "gvhmr_frames_by_id": "{\"0\": 496, \"1\": 496, \"6\": 365, \"7\": 496}",
+          "joint_coverage_ratio": 0.9335858585858586,
+          "joint_player_frames": 3697,
+          "players_per_side": 2,
+          "reason": "",
+          "selected_ids_negative": "[0, 1]",
+          "selected_ids_positive": "[6, 7]",
+          "selected_negative": 2,
+          "selected_positive": 2,
+          "source_frames": 990,
+          "unused_view_median_px": 22.802355382803093,
+          "unused_view_p95_px": 37.38538060966693,
+          "unused_view_points": 1652,
+          "valid_placement_frames_by_id": "{\"0\": 989, \"1\": 990, \"6\": 727, \"7\": 990}",
+          "valid_root_frames_by_id": "{\"0\": 989, \"1\": 990, \"6\": 727, \"7\": 990}"
+        },
+        "root_rejection_codes": {
+          "0": 3696,
+          "1": 262,
+          "101": 2
+        },
+        "root_steps_m": {
+          "max": 0.07642378658056259,
+          "p95": 0.05871923267841339,
+          "pairs": 3690
+        },
+        "scene_path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2749-issue-2749-primary/i2749_multiview_tracking/dev/downstream/T0/video_000/clip_029/exports/7c0a2c7be6692da393ae20549be40a73523441ccabb7ad079d26e51aae3826fa/scene.npz",
+        "scene_sha256": "f0f8b6c9962bc49bcdbc0c55846ad5e9dc8fa604e102a5565038a9b9a399608e",
+        "timing": {
+          "body_placement": {
+            "seconds": 83.65245322599367,
+            "status": "executed"
+          },
+          "body_view_selection": {
+            "seconds": 0.3502520289912354,
+            "status": "executed"
+          },
+          "gvhmr": {
+            "seconds": 38.58702952900785,
+            "status": "executed"
+          },
+          "hmr2_features": {
+            "seconds": 259.1667877680011,
+            "status": "executed"
+          },
+          "multiview_scene_inputs": {
+            "seconds": 0.24657082300109323,
+            "status": "loaded"
+          },
+          "scene_assembly": {
+            "seconds": 12.168141981004737,
+            "status": "executed"
+          }
+        },
+        "tracking": {
+          "artifact_id": "b65c026dbacbc557acb74f627f0f145a1787c89dfe98507248fcf43b7d9d7901",
+          "execution_key": "e1d5748b366bb39c2809b5cac758109de1a6296b50ff0a6795ec2e8bb2683bfe",
+          "path": "components/multiview_tracking/b65c026dbacbc557acb74f627f0f145a1787c89dfe98507248fcf43b7d9d7901/multiview_tracking.json",
+          "schema": "multiview_pose_tracks",
+          "sha256": "afcbf530c71a15d8b4a3913ac9c94bf7bbad09a450fcfd10d1d2e5dc5bfc677c",
+          "version": 1
+        },
+        "v5_index_sha256": "f954a4abd5a286cefc13d2b8b9f25c9d5117e166d93c438e9d8733962721fee8"
+      },
+      "T2": {
+        "artifact_refs": {
+          "body_placement": {
+            "artifact_id": "be1a718ced296b1b018545cb1b696e17ac6a3c0e68279fe911c167644ae34947",
+            "execution_key": "6b7c3f4bfa95a38256ed3400460cbaff53f17a66cdfdbb7b20c8afda41a8297a",
+            "path": "components/body_placement/be1a718ced296b1b018545cb1b696e17ac6a3c0e68279fe911c167644ae34947/body_placement.json",
+            "schema": "placed_bodies",
+            "sha256": "6dd8e3d0f23120d8cdb464298c2db9d6154b0941e9caeaebd2b3f17e5ba5bb67",
+            "version": 1
+          },
+          "body_view_selection": {
+            "artifact_id": "2b5c74e0bb4488f4badf39c8f4ce232ed49d8cb03d47803f1aaa927964e16f71",
+            "execution_key": "abbabd0349838abe21c3297c651b9f717c8fc34e554cb966d86561402c6eeda3",
+            "path": "components/body_view_selection/2b5c74e0bb4488f4badf39c8f4ce232ed49d8cb03d47803f1aaa927964e16f71/body_view_selection.json",
+            "schema": "body_view_selection",
+            "sha256": "71582b5d949e1adf8964a9ed66cd7a25ddd11fbb683c85df76d4f81440398276",
+            "version": 1
+          },
+          "gvhmr": {
+            "artifact_id": "03db526882f4f346697d854efc9e60135c311ea7b84bf76972f8b834d8908a7a",
+            "execution_key": "fb9d47b0bc26236e57737b9f6d35f66394cc71ed327386907cc8b920e405c850",
+            "path": "components/gvhmr/03db526882f4f346697d854efc9e60135c311ea7b84bf76972f8b834d8908a7a/gvhmr.json",
+            "schema": "body_parameters",
+            "sha256": "fc39cb2fa0d91308d3e0eaa3b84438a2583d84c585c6caf97396f07435efc258",
+            "version": 2
+          },
+          "hmr2_features": {
+            "artifact_id": "8c02c13005c350f74d7822346258c65b5f9eb5fa8164ca818076fd2f8eaf4585",
+            "execution_key": "a088487f1cc711a9a4401a7cd16416763575635e6071d0d2e83e8f4dd350c933",
+            "path": "components/hmr2_features/8c02c13005c350f74d7822346258c65b5f9eb5fa8164ca818076fd2f8eaf4585/hmr2_features.json",
+            "schema": "hmr2_features",
+            "sha256": "f91f0dd05c9336cb619844a4d50c87fd5e04a0ac660dad44f8b4e7e87cf531a0",
+            "version": 1
+          },
+          "multiview_scene_inputs": {
+            "artifact_id": "04ba088d734a25dfefbf1a5b6c8728d4786bdcf30e2d6c9b2aa545bd40c52493",
+            "execution_key": "4bf8fafd091982179650133f15db61224c14bc9f0de5a9b45844b00232c18ca8",
+            "path": "components/multiview_scene_inputs/04ba088d734a25dfefbf1a5b6c8728d4786bdcf30e2d6c9b2aa545bd40c52493/multiview_scene_inputs.json",
+            "schema": "multiview_scene_inputs",
+            "sha256": "8e57a0e956c759c52faf09fdee8e538bf0d3e53094078e8d08ade25e0b393ed3",
+            "version": 1
+          },
+          "scene_assembly": {
+            "artifact_id": "a1d132709610f1448081e39671ba426891633a63f67f9cce87c79e8b19f837ab",
+            "execution_key": "1713cecd5d779b8fc2ac87f37f7c889a427f45016445288a19644f167ea8593b",
+            "path": "components/scene_assembly/a1d132709610f1448081e39671ba426891633a63f67f9cce87c79e8b19f837ab/scene_assembly.json",
+            "schema": "scene_result",
+            "sha256": "b3130027659e55134f4857a3f2773c514d479b6e435ca129bf61882f728540f6",
+            "version": 2
+          }
+        },
+        "independent_readback": {
+          "inference_sha256": "c2c2373c36562dc41c9fa1488c4b5d5e975647555cf95aa84f9ae52869384ea8",
+          "inference_status": "complete",
+          "queue_job": "0-8204076303465129578_2026-11-29T03-41-36-534870421Z_2126715_i2749-clip013-029-gvhmr-t0-t2",
+          "recomputed": [
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly"
+          ],
+          "scene_sha256": "2d096668ef730b58b763881445727bdc684e58a3d756e3f7a28f70adf0d4ac5c",
+          "wall_seconds": 343.718291918
+        },
+        "mask_counts": {
+          "heading_valid": 3958,
+          "heading_without_mesh": 0,
+          "mesh_valid": 3958,
+          "observed": 3959,
+          "observed_without_root": 1,
+          "root_valid": 3958,
+          "root_without_heading": 0
+        },
+        "report": {
+          "all_gvhmr_frames": 496,
+          "all_gvhmr_ratio": 0.501010101010101,
+          "all_placed_frames": 988,
+          "all_placed_ratio": 0.997979797979798,
+          "ball_3d_frames": 990,
+          "ball_3d_ratio": 1.0,
+          "clip_id": "video_000/clip_029",
+          "complete": true,
+          "gvhmr_frames_by_id": "{\"0\": 496, \"1\": 496, \"6\": 496, \"7\": 496}",
+          "joint_coverage_ratio": 0.9997474747474747,
+          "joint_player_frames": 3959,
+          "players_per_side": 2,
+          "reason": "",
+          "selected_ids_negative": "[0, 1]",
+          "selected_ids_positive": "[6, 7]",
+          "selected_negative": 2,
+          "selected_positive": 2,
+          "source_frames": 990,
+          "unused_view_median_px": 24.603717383968583,
+          "unused_view_p95_px": 39.37969064071912,
+          "unused_view_points": 1873,
+          "valid_placement_frames_by_id": "{\"0\": 989, \"1\": 990, \"6\": 989, \"7\": 990}",
+          "valid_root_frames_by_id": "{\"0\": 989, \"1\": 990, \"6\": 989, \"7\": 990}"
+        },
+        "root_rejection_codes": {
+          "0": 3958,
+          "101": 2
+        },
+        "root_steps_m": {
+          "max": 0.07653937488794327,
+          "p95": 0.05797313153743744,
+          "pairs": 3952
+        },
+        "scene_path": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2749-issue-2749-primary/i2749_multiview_tracking/dev/downstream/T2/video_000/clip_029/exports/a1d132709610f1448081e39671ba426891633a63f67f9cce87c79e8b19f837ab/scene.npz",
+        "scene_sha256": "2d096668ef730b58b763881445727bdc684e58a3d756e3f7a28f70adf0d4ac5c",
+        "timing": {
+          "body_placement": {
+            "seconds": 47.744415267996374,
+            "status": "executed"
+          },
+          "body_view_selection": {
+            "seconds": 1.7555679059878457,
+            "status": "executed"
+          },
+          "gvhmr": {
+            "seconds": 25.554222735008807,
+            "status": "executed"
+          },
+          "hmr2_features": {
+            "seconds": 261.6513570310053,
+            "status": "executed"
+          },
+          "multiview_scene_inputs": {
+            "seconds": 0.2324477670044871,
+            "status": "loaded"
+          },
+          "scene_assembly": {
+            "seconds": 6.693600658996729,
+            "status": "executed"
+          }
+        },
+        "tracking": {
+          "artifact_id": "32925f932568f418db33663fd4c68e78a7f9dfa4289097da0d1e819950386fe5",
+          "execution_key": "22fa3b094110718b01239a0944780e3cd3f894e61054f3b3f8f81c16940449d4",
+          "path": "components/multiview_tracking/32925f932568f418db33663fd4c68e78a7f9dfa4289097da0d1e819950386fe5/multiview_tracking.json",
+          "schema": "multiview_pose_tracks",
+          "sha256": "bdd649b8f50c4ec522d055d96d338e492c6d0139c23d4b1957ac5cd5dcb85c74",
+          "version": 1
+        },
+        "v5_index_sha256": "f954a4abd5a286cefc13d2b8b9f25c9d5117e166d93c438e9d8733962721fee8"
+      }
+    }
+  },
+  "input": "multiview-v5",
+  "queue_commands": {
+    "dev": {
+      "head_at_launch": "eb4d5f81fa0e0277e82dfb188b5a0dd8aebdcf92",
+      "implementation_digest": "494193e38fbd557fcb852d5f77fc0b554ea1f02b2d9afcf168b879b6c27f38c9",
+      "job": "0-8204076303465129578_2026-11-29T03-41-36-534870421Z_2126715_i2749-clip013-029-gvhmr-t0-t2.job",
+      "progress_sha256": "4686dc79649d7b16b9cc33fd13c6a9ad36776adf515796153886ddcecc95f426",
+      "receipt_sha256": "0565c5235b7c0ac5637fb9ecc9d6da7a65a55e40b8b274d9bbaefe57f4597b52",
+      "verification_sha256": "18f8ecbbe7808add3979a1d6e7b34fcf5eecbc63fba080cef6a2a3ed101bdf39",
+      "wrapper_error": "The shell read a live edit of repro.sh at exit after all body stages and result export.",
+      "wrapper_exit_code": 2
+    },
+    "diagnostic": {
+      "implementation_digest": "82635bfc4e6357d70fdb4e35908a39aa48734c3bd8ba08110d8917d74508aa80",
+      "job": "0-8204078709720824037_2026-11-29T03-01-30-279175962Z_1866513_i2749-clip014-gvhmr-t0-t2.job",
+      "progress_sha256": "4686dc79649d7b16b9cc33fd13c6a9ad36776adf515796153886ddcecc95f426",
+      "receipt_sha256": "317cf038ada05eedf7288242b16f785cffb3d09843311858c7b31a612d1fabdd",
+      "verification_sha256": "cfca480d37d6eaec6890c7e90401c512c6f6f9712cb71f83ff1806326e5d0655",
+      "wrapper_exit_code": 0
+    }
+  }
+}

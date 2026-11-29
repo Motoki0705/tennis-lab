@@ -23,11 +23,6 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ComponentIO
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-    standard_model_components,
-)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
@@ -39,6 +34,11 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import (
+    enabled_model_assets,
+    standard_model_components,
+)
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
