@@ -1,5 +1,5 @@
 {
-  "baseline_commit": "d54ff4d559cbfb182e2fc28a456f0a3d781f5e56",
+  "baseline_commit": "d648f56c911a523e465aa224d767ef00ebb12e95",
   "files": {
     "tennis_scene/archive.py": {
       "before": "3015501e06c33af3ca7376b1de6b37fafa85f1372f300d1ead2ab8495ad36444",
@@ -50,8 +50,8 @@
       "after": "ed4eae1e3606faf4a784a0f1175351769d6c875359da7c0fed023178ed4998b7"
     },
     "tennis_scene/pipeline/recipes/standard.py": {
-      "before": "bd2834ffaf30789cfd76eea0c7597b7172c95f4d98051d54b3229af880f58c00",
-      "after": "a7869aa49377d62a246e71e9ce371f535076385fd11112a9d4df4d76d89b68ec"
+      "before": "957364340edf1ca7393e3b4c903ba90c544a288d045d0e5aa2729bfce4c37943",
+      "after": "920ca16fe6a7b5658c3e2b7ffb0e5efc312655010267bba07501dfbfe3ce2b53"
     },
     "tennis_scene/pipeline/runtime/execution_plan.py": {
       "before": "2be4575ed71e22f649f6afd28cf5e68b023e90a252b827dfe12f7c7c04ab9d7c",

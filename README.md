@@ -91,6 +91,7 @@ If the official GVHMR Drive reports a download quota error for ViTPose-H or HMR2
 
 ## 3. How to Run Locally
 
+From a fresh clone, run `bash .spin/bootstrap.sh --profile dev-cpu` for CPU development.
 Follow the **[installation guide](docs/installation/README.md)** for requirements, setup and sample execution.
 
 For development environment checks, linting, type checking and tests, see the [spin README](.spin/README.md).

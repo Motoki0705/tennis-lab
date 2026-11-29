@@ -24,6 +24,8 @@ MANIFEST
 
 # Virtual environments
 .venv/
+/.venv.tennis-lab-setup.lock
+/.spin/scene.env
 venv/
 env/
 ENV/

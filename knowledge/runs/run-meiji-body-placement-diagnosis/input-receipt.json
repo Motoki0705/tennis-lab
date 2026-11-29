@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "meiji_4cam/multiview-v5",
+  "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "sha256sums_sha256": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b",
+  "verified_benchmark_files": 21412,
+  "original_recording_sha256": {
+    "cam0.mp4": "c4df264f85d249c68250cb073cd8e2aa0e07cdf7e9e9bbde5b334a017ee6aa22",
+    "cam1.mp4": "cc038f75ab5d938ef99e69e78efcf0a65b4532f3385f0f6b38d6007535c9e2a5",
+    "cam2.mp4": "63f4ace62370aed78e3045a8838aaa3644e45efb2668efa0c0aef897fee7e463",
+    "cam3.mp4": "f6ad0465adf70d9d5a38639b1f4daff6114cae6f58fcdf18ede4e7850f4c9364"
+  },
+  "v1_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45",
+  "v1_code_commit": "01421ac96bbf9472258a930d42c8688c1d546ae0",
+  "replay_base_commit": "2f06668923c493c0b3899dcaa8305916bed3e42a",
+  "pin_code_commit": "3f81fda3a8c7055cfe440226a5e155e47cf00cda",
+  "split_sha256": "2298103b54759eae32a8a4ac2bfdd4af2374f42d7615a2bc20fcc95f29fa8acd",
+  "split": {
+    "schema_version": 1,
+    "benchmark_id": "meiji_4cam/multiview-v5",
+    "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "benchmark_split_seed": 42,
+    "selection": "From the pinned val/test pools, take four early val clips and four later test clips spanning overhead/underhand serves, groundstrokes and volleys, with a >100 s cross-split time buffer. Selection uses only clip timing and existing ball event metadata. Diagnosis of jumps, normal intervals and recovery uses separate clips. No orientation labels are used.",
+    "limits": "One original four-camera recording. Early and later time blocks do not overlap, but this is not an independent-recording holdout. clip_064 is removed from the evaluation test cohort despite its pinned test membership.",
+    "validation": [
+      "video_000/clip_002",
+      "video_000/clip_012",
+      "video_000/clip_022",
+      "video_000/clip_023"
+    ],
+    "test": [
+      "video_000/clip_028",
+      "video_000/clip_040",
+      "video_000/clip_048",
+      "video_000/clip_056"
+    ],
+    "diagnostic": [
+      "video_000/clip_016",
+      "video_000/clip_064"
+    ],
+    "pilot": "video_000/clip_000",
+    "diagnostic_sampling_seed": 2742
+  },
+  "body_assets": {
+    "body_model": {
+      "relative_path": "smplx/SMPLX_NEUTRAL.npz",
+      "sha256": "376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992"
+    },
+    "smpl_hmr2_mean_params": {
+      "relative_path": "gvhmr/smpl_mean_params.npz",
+      "sha256": "6fd6dd687800da946d0a0492383f973b92ec20f166a0b829775882868c35fcdd"
+    },
+    "smpl_smplx_to_smpl": {
+      "relative_path": "gvhmr/smplx2smpl_sparse.pt",
+      "sha256": "0fc821a9e79ec3e76d6a9796b96d5bef8cd67055e18497bbe370d8aed9e07e06"
+    },
+    "smpl_smpl_coco17_regressor": {
+      "relative_path": "gvhmr/smpl_coco17_J_regressor.pt",
+      "sha256": "bacdaf756629493994cc869f4c27d179f5e4a5d06b8797ee3dcb94571522079f"
+    },
+    "smpl_smplx_verts437": {
+      "relative_path": "gvhmr/smplx_verts437.pt",
+      "sha256": "ef0ea64c470a1fea80adb5e4b866c78a792a04f5f98744c9367b15e57bfb4a4d"
+    },
+    "smpl_smpl_neutral_joint_regressor": {
+      "relative_path": "gvhmr/smpl_neutral_J_regressor.pt",
+      "sha256": "70e3213bd30fe8d8ce37b54675282745e406f915a51511a003aeff99b6da04cf"
+    }
+  },
+  "v1_v5_equal_person_component_clips": 69,
+  "v1_v5_relinked_component_clips": [
+    "video_000/clip_012",
+    "video_000/clip_015",
+    "video_000/clip_026"
+  ],
+  "pin_manifest_sha256": "4dad8faee31e02bdb927db32f3b0ad92b9c3097dc2a34c2a2f0379cf326dbfda"
+}

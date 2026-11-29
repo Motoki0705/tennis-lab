@@ -419,6 +419,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.gvhmr_tensorrt_qualification",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.scripts.setup_installation": (
+        "tennis_scene.setup_installation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.scripts.import_external_ball": (
         "tennis_scene.external_ball_import",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -590,6 +594,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.meiji_event_benchmark",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.player_motion_refinement.__main__": (
+        "tennis_scene.player_motion_refinement",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.visualization.pose_comparison.__main__": (
         "tennis_scene.pose_comparison",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -690,6 +698,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "src.tennis_scene.scripts.qualify_gvhmr_tensorrt", "main",
         domain="tennis_scene", executable_module=True,
         optional_policy="each supplied video progress receipt is an existing artifact input",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.setup_installation", "main",
+        domain="tennis_scene", executable_module=True,
+        optional_policy="scene asset directory and CUDA toolkit are explicit input roots when supplied; bootstrap creates the checkout-scoped log directory",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.import_external_ball", "main",
@@ -905,6 +918,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.build_meiji_event_benchmark",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.player_motion_refinement.__main__",
         "main",
         domain="tennis_scene",
         executable_module=True,
