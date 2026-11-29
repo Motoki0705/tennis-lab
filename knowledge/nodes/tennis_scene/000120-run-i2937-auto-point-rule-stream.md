@@ -44,6 +44,8 @@ metrics:
   winner_team_correct: 29
   observed_overpartitioned_clips: 9
   observed_played_count: 78
+  observed_v2_played_count: 69
+  observed_v2_clips_differing_from_oracle: 0
   c3_auto_cells_reported: 110
   c2_auto_cells_reported: 8
   auto_ingest_seconds_oracle: 18
@@ -56,6 +58,7 @@ artifacts:
   metrics: knowledge/runs/run-i2937-auto-point-rule-stream/metrics.json
   evaluation_oracle: knowledge/runs/run-i2937-auto-point-rule-stream/evaluation-oracle.json
   evaluation_observed: knowledge/runs/run-i2937-auto-point-rule-stream/evaluation-observed.json
+  evaluation_observed_v2: knowledge/runs/run-i2937-auto-point-rule-stream/evaluation-observed-v2.json
   cell_comparison: knowledge/runs/run-i2937-auto-point-rule-stream/comparison.json
 parents:
 - run-i2753-point-outcome-score-eval
@@ -84,7 +87,7 @@ tags:
 
 観測として、C2の仮置き設定 `team_a_court_side: -1` では、サーブ側チームが63/63で `pair_mapping_wrong` になった。試合の事実（先サーブのAが+1側）を与えると63が正解になり、点・試行・原因・セル状態は2つの設定で一致した。
 
-未分割動画向けの `observed` 境界では、9本が2点に分かれ、`point.played_count` は78（実際は69）になった。2つ目の区間はラリーの途中から始まる。区切りの規則上、4.0 s以上ショットが検出されなかったことになる。ショットの検出漏れとサーブ候補判定の重なりが原因という仮説を立てた。
+未分割動画向けの `observed` 境界では、9本が2点に分かれ、`point.played_count` は78（実際は69）になった。2つ目の区間はラリーの途中から始まる。区切りの規則上、4.0 s以上ショットが検出されなかったことになる。ショットの検出漏れとサーブ候補判定の重なりが原因という仮説を立てた。段階Bでtrain/valの8本を調べると、2つ目の区間はどれも、faultかletの後に同じエンド・同じサービスコートから打たれたサーブで始まっており、この仮説は当たらなかった。勝者が未決の点をそのまま続ける規則（`7eb80aced`、`analytics.point_rule.v2`）にすると、69本すべてが1点になり、`point.played_count` は69/69、点の行はoracleと全項目で一致した。
 
 全長動画の段階Bでは、標準pipelineの長さの上限（約68 s）のため、全長を1シーンにする案は成り立たない。ボール先行で窓を切る2段の案（GPU約14〜17 h）を推奨し、固定チャンク案（約33 h）と人物先行案（約21 h）と比較した。
 
