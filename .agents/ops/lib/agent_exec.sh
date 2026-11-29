@@ -5,5 +5,12 @@
 {
     set -euo pipefail
     lib_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ ${TL_RUNTIME_GENERATION+x}${TL_RUNTIME_ROOT+x} ]]; then
+        launcher="${TL_RUNTIME_HOME:-$HOME/.local/state/tennis-lab-agents/runtime}/bin/tl"
+        if [[ ${TL_RUNTIME_GENERATION+x} ]]; then
+            exec "$launcher" --generation "$TL_RUNTIME_GENERATION" agent-runtime "$@"
+        fi
+        exec "$launcher" --dev "$TL_RUNTIME_ROOT" agent-runtime "$@"
+    fi
     exec "$lib_dir/../../../.venv/bin/python" "$lib_dir/agent_runtime.py" "$@"
 }

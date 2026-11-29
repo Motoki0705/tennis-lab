@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / ".agents/ops/ops-report"))
+sys.path.insert(0, str(ROOT / ".agents/ops"))
 
 # The ops tooling lives outside src/; import it like other .agents script tests.
 agent: Any = importlib.import_module("opsreport.agent")

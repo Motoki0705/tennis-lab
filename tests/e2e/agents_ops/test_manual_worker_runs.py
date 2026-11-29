@@ -1027,7 +1027,7 @@ def test_admission_failure_cancels_only_reserved_run_without_github(
     calls_after_preparation: list[int] = []
 
     def failed_admission(*args: Any, **kwargs: Any) -> Any:
-        command = args[5]
+        command = args[5].argv
         reserved_path.append(Path(command[command.index("--run-dir") + 1]))
         calls_after_preparation.append(len(p.calls()))
         # A concurrent stop/evidence update must survive targeted cancellation.

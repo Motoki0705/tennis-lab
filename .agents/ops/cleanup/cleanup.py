@@ -37,13 +37,15 @@ from pathlib import Path
 from typing import Any
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
     from lib.checkout_lock import require_checkout_job
 
     require_checkout_job()
 
-from classify import BranchFacts, WorktreeFacts
-from inventory import (
+from runtime.context import git_cwd
+
+from cleanup.classify import BranchFacts, WorktreeFacts
+from cleanup.inventory import (
     DISPOSABLE_SYMLINK,
     CleanupError,
     Config,
@@ -521,7 +523,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_config(args.config)
-        repo = (args.repo or main_checkout(Path.cwd())).resolve()
+        repo = (args.repo or main_checkout(git_cwd())).resolve()
         if main_checkout(repo).resolve() != repo:
             raise CleanupError(f"--repo must be the main checkout, got {repo}")
         handler = {

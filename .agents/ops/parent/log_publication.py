@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from runtime.context import git_cwd
+
 from worker_logs.journal import PublicationError, require
 from worker_logs.lifecycle import (
     capture_exit,
@@ -427,7 +429,7 @@ class Continuation:
                 self.generation,
                 event,
                 state_dir=self.store.directory,
-                root=Path.cwd(),
+                root=git_cwd(),
                 publication_actor=self.parent
                 if owner.get("status") == "active"
                 else "unassigned",
@@ -445,7 +447,7 @@ class Continuation:
                     self.repo,
                     self.parent,
                     state_dir=self.store.directory,
-                    root=Path.cwd(),
+                    root=git_cwd(),
                     owner_check=lambda: self._same_owner(self._publication_owner()),
                 )
                 self.error = self.error or published.get("error")
@@ -471,7 +473,7 @@ class Continuation:
                 self.generation,
                 event,
                 state_dir=self.store.directory,
-                root=Path.cwd(),
+                root=git_cwd(),
                 publication_actor=self.parent
                 if owner.get("status") == "active"
                 else "unassigned",

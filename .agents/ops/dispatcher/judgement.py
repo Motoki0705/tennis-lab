@@ -19,6 +19,7 @@ from parent.policy import digest, nonempty, number, object_value
 from parent.record_writer import write_record
 from parent.session import ParentSession
 from parent.state import RegistryStateError, Store, state_directory
+from runtime.context import git_cwd
 
 from .agent import RUNNER, StopRequest, judge
 from .agent_input import write_agent_input
@@ -388,7 +389,7 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help="owner/repo; default: gh repo view")
-    parser.add_argument("--cwd", type=Path, default=Path.cwd())
+    parser.add_argument("--cwd", type=Path, default=git_cwd())
     parser.add_argument(
         "--run-dir", type=Path, required=True, help="new private artifact directory"
     )

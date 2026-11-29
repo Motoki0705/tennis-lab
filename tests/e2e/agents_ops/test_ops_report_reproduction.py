@@ -26,7 +26,7 @@ import pytest
 from tests.e2e.agents_ops.fake_managed_audit_cli import pidfd_open
 
 ROOT = Path(__file__).resolve().parents[3]
-PACKAGE = ROOT / ".agents/ops/ops-report"
+PACKAGE = ROOT / ".agents/ops"
 sys.path.insert(0, str(PACKAGE))
 repro: Any = importlib.import_module("opsreport.reproduction")
 isolation: Any = importlib.import_module("opsreport.repro_isolation")

@@ -16,6 +16,8 @@ import shlex
 import stat
 import subprocess
 import sys
+
+from runtime.context import ops_root
 import tempfile
 import time
 from dataclasses import asdict, dataclass
@@ -24,7 +26,7 @@ from threading import Event
 from typing import Any
 from uuid import uuid4
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+sys.path.insert(0, str(ops_root() / "lib"))
 
 from agent_events import parse_json  # noqa: E402
 from agent_output import OutputSchema  # noqa: E402

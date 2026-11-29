@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from runtime.context import current, launcher_active
+
 from . import messages
 from .errors import BoardError
 from .notifiers import configured, receipts
@@ -92,6 +94,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "web":
             if not 1 <= args.port <= 65535:
                 raise BoardError("board web port must be between 1 and 65535")
+            if launcher_active():
+                from .web import serve
+
+                current()
+                serve(env, port=args.port)
+                return 0
             print(
                 "board web: use checkout_job.py --repo <main> --board-web-port PORT",
                 file=sys.stderr,

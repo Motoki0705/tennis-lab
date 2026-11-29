@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from lib.git_environment import git_environment
+
 WORKFLOW_PATH = ".github/workflows/knowledge.yml"
 RESULT_FILENAME = "knowledge-records.json"
 RECORD_DIRECTORIES = (
@@ -51,6 +53,7 @@ def _git(root: Path, *args: str) -> bytes:
     return subprocess.run(
         ["git", "--no-replace-objects", *args],
         cwd=root,
+        env=git_environment(),
         capture_output=True,
         check=True,
         timeout=30,

@@ -21,6 +21,7 @@ from typing import Any
 
 from lib.checkout_lock import interactive_checkout_is_pinned
 from lib.opsproc import pidfd_open, pidfd_send_signal, process_identity
+from runtime.context import child_command
 
 from .paths import SafeDirectory
 from .schema import ContractError, ErrorResponse, Identifier, Model, parse
@@ -205,49 +206,51 @@ def _start(arguments: argparse.Namespace) -> None:
             "private/service.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND
         ) as log:
             read_fd, write_fd = os.pipe()
-            command = [
-                sys.executable,
-                "-m",
-                "explain_html",
-                "serve",
-                "--root",
-                str(arguments.root),
-                "--port",
-                str(arguments.port),
-                "--validator",
-                arguments.validator,
-                "--ready-fd",
-                str(write_fd),
-            ]
-            for name in ("agy", "prepare", "ui", "document", "compiler"):
-                value = getattr(arguments, name)
-                if value:
-                    command.extend([f"--{name}", str(value)])
             try:
-                child = subprocess.Popen(
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    pass_fds=(write_fd,),
-                    start_new_session=True,
-                )
-            finally:
-                os.close(write_fd)
-            try:
-                if not select.select([read_fd], [], [], 10)[0]:
-                    raise ContractError("timeout")
-                value = json.loads(os.read(read_fd, 65536))
-                if "error" in value:
-                    raise ContractError("storage_error")
-                session = _session(arguments.root)
-                if not _live(session) or session is None or session.pid != child.pid:
-                    raise ContractError("storage_error")
-                print(json.dumps(value), flush=True)
-            except BaseException:
-                child.terminate()
-                child.wait(timeout=10)
-                raise
+                try:
+                    options = [
+                        option
+                        for name in ("agy", "prepare", "ui", "document", "compiler")
+                        if (value := getattr(arguments, name))
+                        for option in (f"--{name}", str(value))
+                    ]
+                    command = child_command(
+                        "explain-html",
+                        "serve",
+                        "--root",
+                        str(arguments.root),
+                        "--port",
+                        str(arguments.port),
+                        "--validator",
+                        arguments.validator,
+                        "--ready-fd",
+                        str(write_fd),
+                        *options,
+                        checkout=[sys.executable, "-m", "explain_html"],
+                    )
+                    child = command.popen(
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        pass_fds=(write_fd,),
+                        start_new_session=True,
+                    )
+                finally:
+                    os.close(write_fd)
+                try:
+                    if not select.select([read_fd], [], [], 10)[0]:
+                        raise ContractError("timeout")
+                    value = json.loads(os.read(read_fd, 65536))
+                    if "error" in value:
+                        raise ContractError("storage_error")
+                    session = _session(arguments.root)
+                    if not _live(session) or session is None or session.pid != child.pid:
+                        raise ContractError("storage_error")
+                    print(json.dumps(value), flush=True)
+                except BaseException:
+                    child.terminate()
+                    child.wait(timeout=10)
+                    raise
             finally:
                 os.close(read_fd)
 

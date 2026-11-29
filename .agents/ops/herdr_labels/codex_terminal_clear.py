@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -11,7 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not __package__:
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
 
 from parent.state import Store  # noqa: E402
 
@@ -20,6 +22,7 @@ from herdr_labels.service import sync  # noqa: E402
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__).parse_args()
     env = dict(os.environ)
     try:
         payload = json.load(sys.stdin)

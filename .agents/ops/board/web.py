@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -21,7 +20,9 @@ from .errors import BoardError
 from .execution_data import ExecutionReader
 from .web_data import BoardReader, InvalidQuery, MissingPost
 
-STATIC = Path(__file__).parent / "static"
+from runtime.context import ops_root
+
+STATIC = ops_root() / "board/static"
 ASSETS = {
     "app.js",
     "execution.js",
@@ -118,13 +119,13 @@ def create_app(
         else:
             # An updater stops this resident while holding checkout exclusively.
             # Never leave an in-flight HTTP worker waiting on that same lock.
-            with registry_checkout_lock(blocking=False) as code_fd:
+            with registry_checkout_lock(blocking=False) as available:
                 response = (
                     JSONResponse(
                         {"detail": "Board maintenance in progress; retry shortly."},
                         status_code=503,
                     )
-                    if code_fd is None
+                    if not available
                     else await call_next(request)
                 )
         response.headers.update(
