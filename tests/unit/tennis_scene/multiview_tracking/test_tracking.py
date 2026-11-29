@@ -1,17 +1,36 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates, RowRejection
+from src.tennis_scene.multiview_tracking import tracking
+from src.tennis_scene.multiview_tracking.appearance import (
+    Calibration,
+    CameraAppearance,
+    CandidateAppearance,
+    PoolingConfig,
+)
+from src.tennis_scene.multiview_tracking.association import Association
+from src.tennis_scene.multiview_tracking.reassignment import ReprojectionViews
 from src.tennis_scene.multiview_tracking.schema import (
     SampleEvent,
     TrackEnd,
     TrackingConfig,
 )
-from src.tennis_scene.multiview_tracking.tracking import track, track_with_diagnostics
-from src.utils.geometry.triangulation import PointRejection
+from src.tennis_scene.multiview_tracking.storage import publish_tracks, read_tracks
+from src.tennis_scene.multiview_tracking.tracking import (
+    prepare_reassignment,
+    prepare_tracking,
+    solve_tracking,
+    track,
+    track_with_diagnostics,
+)
+from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+from src.utils.geometry.triangulation import PinholeCamera, PointRejection
 
 
 @dataclass(frozen=True)
@@ -266,7 +285,9 @@ def test_compatible_fragments_share_one_doubles_slot(include_partner: bool) -> N
         if decision.side == -1 and decision.reason == "selected"
     ] == [12, 12]
 
-    result, integration = track_with_diagnostics(inputs, fps=10, config=TrackingConfig(2))
+    result, integration = track_with_diagnostics(
+        inputs, fps=10, config=TrackingConfig(2)
+    )
     assert integration is not None
     roster = [(first, 24), (partner, 14)] if include_partner else [(first, 24)]
     assert result.selection.minimum_residence_frames == 10
@@ -308,3 +329,178 @@ def test_fragments_require_compatible_body_size_and_court_side(other: Person):
     assert result.selection.selected_track_ids == ()
     assert result.observed.all()
     assert len(result.end_frames) == 2
+
+
+def _projected_source_rows(inputs: FramePoseCandidates) -> ReprojectionViews:
+    intrinsic = np.array([[1000.0, 0.0, 600.0], [0.0, 1000.0, 400.0], [0.0, 0.0, 1.0]])
+    cameras = tuple(
+        PinholeCamera(cid, intrinsic, np.eye(3), np.array([0.0, 0.0, 10.0]))
+        for cid in inputs.camera_ids
+    )
+    boxes = []
+    poses = []
+    for cam in cameras:
+        uv, _ = cam.project(inputs.positions_m)
+        poses.append(
+            np.concatenate((uv, inputs.joint_valid[..., None]), axis=-1).astype(
+                np.float32
+            )
+        )
+        xy = uv[:, [5, 6, 11, 12]].mean(axis=1)
+        boxes.append(
+            np.concatenate((xy - [29, 50], xy + [29, 50]), axis=-1).astype(np.float32)
+        )
+    return ReprojectionViews(cameras, tuple(boxes), tuple(poses), "4" * 64)
+
+
+def _fixed_stage_one(monkeypatch: pytest.MonkeyPatch, ids: list[int]) -> None:
+    # Freeze the deliberately fragmented geometry result while retaining the
+    # ordinary Stage-2 and public artifact code.
+    predecessors: NDArray[np.int64] = np.full(len(ids), -1, dtype=np.int64)
+    last: dict[int, int] = {}
+    for i, identity in enumerate(ids):
+        predecessors[i] = last.get(identity, -1)
+        last[identity] = i
+    margins: NDArray[np.float64] = np.where(predecessors < 0, -1.0, 0.25)
+    assoc = Association(predecessors, margins, 4, 2)
+    monkeypatch.setattr(tracking, "associate", lambda *_: assoc)
+
+
+def test_reassigned_tail_keeps_raw_rows_and_frozen_core(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = []
+    identity = []
+    for frame in range(20):
+        people = []
+        if frame <= 10:
+            people.append(Person(0, -6))
+            identity.append(0)
+        if 10 <= frame <= 17 and frame != 12:
+            people.append(Person(0.03, -6))
+            identity.append(1)
+        timeline.append(people)
+    inputs = candidates(timeline)
+    _fixed_stage_one(monkeypatch, identity)
+    stage = prepare_tracking(inputs, fps=10, config=TrackingConfig(1))
+    assert stage.graphs[0].cores == (0,)
+    baseline, _ = solve_tracking(stage)
+    plan = prepare_reassignment(stage, _projected_source_rows(inputs))
+    (hypothesis,) = plan.hypotheses
+    assert (hypothesis.status, hypothesis.frame) == ("duplicate", 10)
+    assert plan.rows[1].tolist() == [11]
+    assert plan.rows[2].tolist() == list(range(12, 18))
+    assert plan.graph.exclusive_groups == ((0, 1),)
+
+    # Seven tail observations originally receive one nonlinear dwell reward.
+    # Transforming the entire tail into its two sections must preserve its gain.
+    assert len(plan.graph.rewards) == 3
+    assert plan.graph.rewards[1] == pytest.approx(stage.graphs[0].rewards[1] / 7)
+    assert plan.graph.rewards[1] + plan.graph.rewards[2] == pytest.approx(
+        stage.graphs[0].rewards[1]
+    )
+    continuation = next(edge for edge in plan.graph.links if edge.split_continuation)
+    assert (continuation.before, continuation.after, continuation.cost) == (1, 2, 0)
+    assert plan.max_split_objective_difference == pytest.approx(0)
+
+    result, diagnostics = solve_tracking(stage, reassignment=plan)
+    assert diagnostics is not None and diagnostics.reassignment is not None
+    assert baseline.selection.decisions[0].observed_frames == 11
+    assert result.selection.selected_track_ids == (0,)
+    selected = result.track_ids == 0
+    assert result.candidate_indices[selected & result.observed].tolist() == [
+        *range(11),
+        *range(12, 18),
+    ]
+    assert result.candidate_indices[selected & ~result.observed].tolist() == [-1]
+    assert result.predicted_joints[selected & ~result.observed].sum() == 5
+    assert not result.measured_joints[selected & ~result.observed].any()
+    original = result.candidate_indices[result.observed]
+    np.testing.assert_array_equal(np.sort(original), np.arange(18))
+    np.testing.assert_array_equal(
+        result.source_rows[result.observed], inputs.source_rows[original]
+    )
+    np.testing.assert_array_equal(
+        result.positions_m[result.observed], inputs.positions_m[original]
+    )
+
+    missing = CandidateAppearance(
+        tuple(
+            CameraAppearance(
+                None,
+                np.zeros(18, np.float64),
+                {"status": "artifact_absent", "camera": camera},
+            )
+            for camera in inputs.camera_ids
+        )
+    )
+    matching, with_appearance = solve_tracking(
+        stage,
+        reassignment=plan,
+        appearance=missing,
+        calibration=Calibration((4.0, -2.0), (2.0, -1.0), 0.2),
+        pooling=PoolingConfig(),
+    )
+    assert with_appearance is not None and with_appearance.reassignment is not None
+    assert (
+        with_appearance.reassignment["graph_sha256"]
+        == diagnostics.reassignment["graph_sha256"]
+    )
+    data = with_appearance.appearance
+    assert data is not None
+    assert data["links"][0]["applied"] == 0
+    assert data["links"][0]["missing_prototype"] == 1
+    assert sum(view["artifact_absent"] for view in data["views"]) == 54
+    np.testing.assert_array_equal(matching.track_ids, result.track_ids)
+    np.testing.assert_array_equal(matching.candidate_indices, result.candidate_indices)
+
+    source = ClipSource(
+        "video_000/clip_000",
+        tuple(
+            SourceVideo(c, tmp_path / f"{c}.mp4", "2" * 64, 20, 10.0, 1200, 800)
+            for c in inputs.camera_ids
+        ),
+    )
+    candidate_ref = ArtifactRef(
+        "3" * 64, "4" * 64, "components/raw.json", "frame_pose_candidates", "5" * 64, 1
+    )
+    first = publish_tracks(
+        tmp_path / "T2", source, candidate_ref, stage.config, result, diagnostics
+    )
+    second = publish_tracks(
+        tmp_path / "T3", source, candidate_ref, stage.config, matching, with_appearance
+    )
+    assert first.artifact_id != second.artifact_id
+    restored = read_tracks(tmp_path / "T3", expected_artifact_id=second.artifact_id)
+    np.testing.assert_array_equal(restored.candidate_indices, result.candidate_indices)
+    np.testing.assert_array_equal(restored.measured_joints, result.measured_joints)
+    np.testing.assert_array_equal(restored.predicted_joints, result.predicted_joints)
+
+
+@pytest.mark.parametrize("offset,is_conflict", [(0.03, True), (0.39, False)])
+def test_core_conflict_is_distinct_from_two_close_people(
+    offset: float,
+    is_conflict: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inputs = candidates([[Person(0, -4), Person(offset, -4)] for _ in range(10)])
+    _fixed_stage_one(monkeypatch, [0, 1] * 10)
+    stage = prepare_tracking(inputs, fps=10, config=TrackingConfig(2))
+    plan = prepare_reassignment(stage, _projected_source_rows(inputs))
+    assert len(plan.pieces) == 2
+    assert plan.graph.cores == (0, 1)
+    result, diagnostics = solve_tracking(stage, reassignment=plan)
+    assert diagnostics is not None
+    if is_conflict:
+        assert diagnostics.solver[0].status == "anchor_conflict"
+        assert diagnostics.solver[0].anchor_conflicts == ((0, 1),)
+        assert result.selection.selected_track_ids == ()
+    else:
+        assert {hyp.reason for hyp in plan.hypotheses} == {
+            "different_support_in_shared_view"
+        }
+        assert diagnostics.solver[0].status == "optimal"
+        assert result.selection.selected_track_ids == (0, 1)
+    assert result.observed.all()
+    assert len(result.candidate_indices) == 20

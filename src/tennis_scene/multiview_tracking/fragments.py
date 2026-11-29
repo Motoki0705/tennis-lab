@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import ceil, exp
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,8 +14,8 @@ from src.tennis_scene.multiview_tracking.association import Motion, Observations
 from src.tennis_scene.multiview_tracking.schema import FragmentConfig, PlayerSelection
 from src.tennis_scene.multiview_tracking.slot_assignment import (
     FragmentLink,
-    SlotAssignment,
-    assign_slots,
+    SolverDiagnostics,
+    SolverTiming,
     reachable_fragments,
 )
 from src.utils.schema.player import COCO17_BONE_LENGTH_EDGES
@@ -55,12 +56,16 @@ class FragmentJoin:
     gap_frames: int
     long_gap: bool
     confidence: float  # Bounded compatibility score.
-    objective_margin: float  # Global optimum loss when this slot link is forbidden.
+    objective_margin: (
+        float | None
+    )  # Proven optimum loss when this slot link is forbidden.
     ambiguous: bool
     position_residual_m: float
     velocity_difference_mps: float | None
     log_bone_difference: float
     shared_bones: int
+    geometry_cost: float = 0.0
+    appearance_cost: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,18 @@ class PlayerSlot:
 class FragmentIntegration:
     first_stage_track_count: int
     slots: tuple[PlayerSlot, ...]
+    solver: tuple[SolverDiagnostics, ...] = ()
+    timing: tuple[SolverTiming, ...] = ()
+    appearance: dict[str, Any] | None = None
+    reassignment: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class FragmentGraph:
+    cores: tuple[int, ...]
+    rewards: dict[int, float]
+    links: tuple[FragmentLink, ...]
+    exclusive_groups: tuple[tuple[int, ...], ...] = ()
 
 
 def _endpoint(
@@ -241,17 +258,21 @@ def _link(
     )
 
 
-def player_slots(
+def fragment_graphs(
     fragments: tuple[Fragment, ...],
     selection: PlayerSelection,
     fps: float,
     config: FragmentConfig,
-) -> tuple[SlotAssignment, ...]:
-    assignments: list[SlotAssignment] = []
+) -> tuple[FragmentGraph, ...]:
+    graphs = []
     selected = set(selection.selected_track_ids)
     for side in (-1, 1):
         options = sorted(
-            (f for f in fragments if f.side == side and (f.eligible or f.index in selected)),
+            (
+                f
+                for f in fragments
+                if f.side == side and (f.eligible or f.index in selected)
+            ),
             key=lambda f: (f.start.frame, f.index),
         )
         if not options:
@@ -276,5 +297,5 @@ def player_slots(
                 if link is not None:
                     links.append(link)
         cores = _cores(options, selected, selection.players_per_side, links)
-        assignments.extend(assign_slots(cores, rewards, links))
-    return tuple(assignments)
+        graphs.append(FragmentGraph(cores, rewards, tuple(links)))
+    return tuple(graphs)

@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 NODE = "multiview_tracking"
 SCHEMA = "multiview_pose_tracks"
 VERSION = 1
+DEFAULT_SLOT_TIME_LIMIT_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class FragmentConfig:
     endpoint_span_seconds: float = 0.20
     max_log_bone_difference: float = 0.35
     ambiguity_margin: float = 0.08
+    slot_time_limit_seconds: float = DEFAULT_SLOT_TIME_LIMIT_SECONDS
 
     def __post_init__(self) -> None:
         if (
@@ -33,6 +35,7 @@ class FragmentConfig:
                     self.endpoint_span_seconds,
                     self.max_log_bone_difference,
                     self.ambiguity_margin,
+                    self.slot_time_limit_seconds,
                 )
             )
             or self.ambiguity_margin >= 1

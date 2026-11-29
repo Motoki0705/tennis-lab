@@ -1,0 +1,249 @@
+"""Recompute the current body and Scene recipe from the fixed v5 ball/cameras."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from benchmark import (
+    DIAGNOSIS,
+    Clip,
+    file_sha256,
+    input_options,
+    inputs_from_args,
+    read_json,
+    read_pinned,
+    require_sha256,
+    write_json,
+)
+
+from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
+from src.tennis_scene.multiview_scene.inputs import FrozenInputs, assemble_players
+from src.tennis_scene.multiview_scene.recipe import (
+    adapter_settings,
+    make_clip_execution,
+    prepare_store,
+)
+from src.tennis_scene.multiview_scene.report import report_clip
+from src.tennis_scene.multiview_tracking.storage import read_tracks
+from src.tennis_scene.pipeline.artifacts import document_digest
+from src.tennis_scene.pipeline.execution_plan import ExecutionPlan
+from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.source_identity import source_digests
+from src.tennis_scene.schema import SceneResult
+from src.tennis_scene.visualization.review.store import StoreReader
+from src.utils.inference_recording import InferenceRecorder
+
+
+def run_case(
+    clip: Clip,
+    input_receipt: dict[str, Any],
+    track_root: Path,
+    output: Path,
+    config: MultiviewSceneConfig,
+    implementation: str,
+    *,
+    prepare_only: bool,
+) -> dict[str, Any]:
+    if output.exists():
+        raise ValueError(f"Body comparison requires a fresh output store: {output}")
+    index_path = clip.videos[0].parents[1] / "scene" / "scene.json"
+    index = read_json(index_path)
+    ref = index["artifacts"]["multiview_scene_inputs"]
+    saved = read_pinned(index_path.parent, ref, clip.source_key, FrozenInputs)
+    if saved.pins != clip.pins:
+        raise ValueError("Frozen v5 Scene inputs disagree with descriptor provenance")
+    for fixed, recorded in zip(clip.videos, clip.source.videos, strict=True):
+        if not fixed.samefile(recorded.path):
+            require_sha256(recorded.path, recorded.sha256)
+    tracks = read_tracks(track_root, expected_artifact_id=input_receipt["artifact_id"])
+    track_reader = StoreReader(track_root / "scene.json")
+    if (
+        track_reader.source_sha256 != clip.source_key
+        or track_reader.references["multiview_tracking"] != input_receipt
+    ):
+        raise ValueError("Body comparison would use a different tracking artifact")
+    track_desc = track_reader.descriptor("multiview_tracking")
+    if track_desc["provenance"]["frame_pose_candidates"] != saved.pins["candidates"]:
+        raise ValueError("Body comparison would change the original 3D candidates")
+    candidates = clip.candidates()
+    detections, poses = zip(*clip.observations(candidates), strict=True)
+    people = assemble_players(
+        clip.source,
+        tracks,
+        candidates,
+        detections,
+        poses,
+        players_per_side=2,
+        threshold=config.human_vis_threshold,
+        crops=config.crops,
+    )
+    imported = replace(
+        saved, people=people, pins={**saved.pins, "tracking": input_receipt}
+    )
+    prepared = prepare_store(
+        output,
+        clip.source,
+        imported,
+        index_path,
+        adapter_settings(config, implementation),
+    )
+    execution = make_clip_execution(
+        prepared, config, implementation, prepare_only=prepare_only
+    )
+    plan = ExecutionPlan([execution])
+    executor = PlanExecutor(plan)
+    if not prepare_only:
+        with InferenceRecorder(
+            output / "inference.json",
+            metadata={
+                "clip_id": clip.source.clip_id,
+                "queue_job": os.environ["TENNIS_RUN_ID"],
+            },
+            devices=("cuda:0",),
+        ):
+            executor.run()
+    else:
+        executor.run()
+    timing = {
+        node: {"seconds": sec, "status": plan.statuses[(clip.source.clip_id, node)]}
+        for (_, node), sec in plan.seconds.items()
+    }
+    result: dict[str, Any] = {
+        "timing": timing,
+        "pins": imported.pins,
+        "v5_index_sha256": file_sha256(index_path),
+    }
+    if prepare_only:
+        return result
+    if any(
+        timing[node]["status"] != "executed"
+        for node in (
+            "body_view_selection",
+            "hmr2_features",
+            "gvhmr",
+            "body_placement",
+            "scene_assembly",
+        )
+    ):
+        raise ValueError("A body-dependent stage unexpectedly loaded a cached artifact")
+    scene, scene_path = executor.finalize_clip(clip.source.clip_id)
+    if not isinstance(scene, SceneResult):
+        raise TypeError("Current reconstruction did not produce a typed SceneResult")
+    source_export = index["exports"]["scene"]["files"]["scene"]
+    with np.load(index_path.parent / source_export["path"], allow_pickle=False) as old:
+        for key in (
+            "ball_uv",
+            "ball_vis",
+            "ball_3d",
+            "ball_3d_valid",
+            "ball_rejection_code",
+        ):
+            if not np.array_equal(getattr(scene, key), old[key]):
+                raise ValueError(f"Body comparison changed fixed v5 ball field {key}")
+    report = report_clip(
+        StoreReader(output / "scene.json"), players_per_side=2, new=True
+    )
+    observed, quality, heading, mesh = (
+        scene.player_observed,
+        scene.player_valid,
+        scene.player_heading_valid,
+        scene.player_smpl_valid,
+    )
+    if (
+        observed is None
+        or quality is None
+        or heading is None
+        or mesh is None
+        or scene.player_rejection_code is None
+    ):
+        raise ValueError(
+            "Recomputed scene has no explicit observed/root/heading/mesh masks"
+        )
+    if not np.array_equal(observed, people.skeleton.valid.any(axis=-1)):
+        raise ValueError("Scene counted a non-measured observation")
+    unique, counts = np.unique(scene.player_rejection_code, return_counts=True)
+    paired = quality[:, 1:] & quality[:, :-1]
+    steps = np.linalg.norm(np.diff(scene.player_position, axis=1), axis=-1)[paired]
+    scene_hash = file_sha256(scene_path)
+    result.update(
+        {
+            "scene_path": str(scene_path),
+            "scene_sha256": scene_hash,
+            "report": report,
+            "mask_counts": {
+                "observed": int(observed.sum()),
+                "root_valid": int(quality.sum()),
+                "heading_valid": int(heading.sum()),
+                "mesh_valid": int(mesh.sum()),
+                "observed_without_root": int((observed & ~quality).sum()),
+                "root_without_heading": int((quality & ~heading).sum()),
+                "heading_without_mesh": int((heading & ~mesh).sum()),
+            },
+            "root_rejection_codes": dict(
+                zip(unique.astype(str).tolist(), counts.tolist(), strict=True)
+            ),
+            "root_steps_m": {
+                "pairs": len(steps),
+                "p95": float(np.quantile(steps, 0.95)) if len(steps) else None,
+                "max": float(steps.max()) if len(steps) else None,
+            },
+            "artifact_refs": StoreReader(output / "scene.json").references,
+        }
+    )
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    input_options(parser)
+    parser.add_argument("--progress", type=Path, required=True)
+    parser.add_argument("--replay", type=Path, required=True)
+    parser.add_argument("--prepare-only", action="store_true")
+    args = parser.parse_args()
+    if not args.prepare_only and not (
+        os.environ.get("TENNIS_RUN_ID") and os.environ.get("TENNIS_GPU_RESOURCE")
+    ):
+        parser.error("Run body recomputation through the shared GPU queue")
+    config = MultiviewSceneConfig.from_batch_yaml(
+        read_json(args.progress)["pipeline_config_yaml"]
+    )
+    implementation = document_digest(source_digests(Path("src").resolve()))
+    receipt = read_json(args.replay / "replay.json")
+    clips = inputs_from_args(args).clips(names=DIAGNOSIS)
+    results = {}
+    for clip in clips:
+        variants = {}
+        for variant in ("T0", "T2"):
+            variants[variant] = run_case(
+                clip,
+                receipt[clip.name][variant]["tracks"],
+                args.replay / variant / clip.source.clip_id,
+                args.output / variant / clip.source.clip_id,
+                config,
+                implementation,
+                prepare_only=args.prepare_only,
+            )
+            print(
+                clip.name,
+                variant,
+                variants[variant].get("report", variants[variant].get("timing")),
+                flush=True,
+            )
+        results[clip.name] = variants
+    write_json(
+        args.output / "downstream.json",
+        {
+            "progress_sha256": file_sha256(args.progress),
+            "implementation": implementation,
+            "clips": results,
+        },
+    )
+
+
+if __name__ == "__main__":
+    main()
