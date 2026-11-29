@@ -1,0 +1,3619 @@
+{
+  "benchmark_id": "meiji_4cam/multiview-v5",
+  "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "sha256sums_sha256": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b",
+  "verified_release_files": 21412,
+  "verified_release_log_sha256": "f14266d2a4ce5329e9822581b0f13558f448dc9e15753b88a74d70f1b57df8e3",
+  "v1_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45",
+  "v1_code_commit": "01421ac96bbf9472258a930d42c8688c1d546ae0",
+  "person_components_equal_clips": 69,
+  "person_components_relinked_clips": [
+    "video_000/clip_012",
+    "video_000/clip_015",
+    "video_000/clip_026"
+  ],
+  "components_without_implementation_id": [
+    "multiview_scene_inputs"
+  ],
+  "body_assets_sha256": {
+    "body_model": "376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992",
+    "smpl_hmr2_mean_params": "6fd6dd687800da946d0a0492383f973b92ec20f166a0b829775882868c35fcdd",
+    "smpl_smplx_to_smpl": "0fc821a9e79ec3e76d6a9796b96d5bef8cd67055e18497bbe370d8aed9e07e06",
+    "smpl_smpl_coco17_regressor": "bacdaf756629493994cc869f4c27d179f5e4a5d06b8797ee3dcb94571522079f",
+    "smpl_smplx_verts437": "ef0ea64c470a1fea80adb5e4b866c78a792a04f5f98744c9367b15e57bfb4a4d",
+    "smpl_smpl_neutral_joint_regressor": "70e3213bd30fe8d8ce37b54675282745e406f915a51511a003aeff99b6da04cf"
+  },
+  "validation_to_test_gap_s": 109.92717500000003,
+  "protocol_sha256": "b1d52a4b9419bc13848fb23bec9eb7d3dbe5becad07a6ed20134b05bec97eace",
+  "code_commit": "2e138e886cfdcbd121da613e97c7cd2953b4e6df",
+  "clips": {
+    "clip_000": {
+      "frames": 356,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_000/scene/scene.json",
+        "revision": 17,
+        "sha256": "b2ecd99bce61e65acf7d01c8047ea7d885314bedfe4c6e2f3a4a57b425fde0ef",
+        "source_sha256": "3a4d16bf06c1471423a5cfab4a468ea369d12b78570518e29b7898772b9e27c4"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 356,
+          "path": "videos/video_000/clips/clip_000/media/cam0.mp4",
+          "sha256": "33823be69af8a6940e85f10876781f616d8054d95e4ba3cea35f20700d37a759"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 356,
+          "path": "videos/video_000/clips/clip_000/media/cam1.mp4",
+          "sha256": "49f70bef419efe8e75ed3275458fd86aa0a5832d19df04c3941e298b9eae148e"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 356,
+          "path": "videos/video_000/clips/clip_000/media/cam2.mp4",
+          "sha256": "0fdd6844265b1c796e066bffbbde76af2d87ee667ec7687bbf64cacc97de32e0"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 356,
+          "path": "videos/video_000/clips/clip_000/media/cam3.mp4",
+          "sha256": "1f2150db8799a2b33e089e40a9537b68e344e436512436308fbf0e9b16697c18"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "d6cbb0fbf377a367fc22c6def8310d956e723ed8344460a95c2c63ef055f23d6",
+        "body_view_selection": "330c39a0f80c11de1286ea718655c3f7b1a9fe6a42ff80977040ead61b3d3ba4",
+        "hmr2_features": "8887f0d01a4a538bba2045c6e5977a8fb01a02d3ab02e700743487b814dbe405",
+        "gvhmr": "d784f310897cc8f5e3bb9af3c55f3eda68fd8698ec8427aeed1a71a978254e38",
+        "body_placement": "c5f7caa51c8dbfed5a8e18759bc9c82e8d2154f47fe1a93049ffc87290e14564",
+        "scene_assembly": "e7ec0a22b5bf261e9523e2e09fd7bcb97c22a5e01b1a2596b7f04b8399a4d39a"
+      },
+      "source_time_range_s": [
+        154.417302,
+        160.35974399999998
+      ]
+    },
+    "clip_001": {
+      "frames": 561,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_001/scene/scene.json",
+        "revision": 14,
+        "sha256": "c56bd90b6ac4f009a973fc35826a9581aee19556261f8a57383fa61b4259d2c0",
+        "source_sha256": "6f0b796c8f3133d73fcb8a4a150c6eabca5f89394a1129d8980471cdc35e9ecd"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 561,
+          "path": "videos/video_000/clips/clip_001/media/cam0.mp4",
+          "sha256": "200921df6f780821098d514eea70a2f12d7da9ffcd650cc68441cced6b8ec29b"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 561,
+          "path": "videos/video_000/clips/clip_001/media/cam1.mp4",
+          "sha256": "2d0f829f4311d0f586d0e7f35adc821eadabbd8f908c4062a544b8a6b061beb2"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 561,
+          "path": "videos/video_000/clips/clip_001/media/cam2.mp4",
+          "sha256": "4349b4daa2e89bf2f53de95d1642bfb2c593c09323b513402602cb7b443af5e4"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 561,
+          "path": "videos/video_000/clips/clip_001/media/cam3.mp4",
+          "sha256": "c36459423e3ab66bb8d8170221943a94a65b929bb191410922485362c22a307c"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "8d9ac9689d83129b2e170966219a1aeb556e6542b27b5086d0abcef75cdbd5d1",
+        "body_view_selection": "c42b1d46623f9c2f42548f57ae0d1382efe8cc6e412128c441fabee40beae1f6",
+        "hmr2_features": "4f5de01709122b90f03dc96185fa2262497f9d46688c92285362375c06dd8d0d",
+        "gvhmr": "6467be9f0f47b0c54f1432119a57bf3879271f026c58ec35412322f0b93b0457",
+        "body_placement": "b9cbc3841f4b847523fcaa5f8d5315a4eb29ad22a070aa8ab901bbcc1cca493d",
+        "scene_assembly": "36c8e17b71b154f792402f2297f152f932b8b8d602fa00790a68ed16925bd12c"
+      },
+      "source_time_range_s": [
+        173.419483,
+        182.779709
+      ]
+    },
+    "clip_002": {
+      "frames": 1516,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_002/scene/scene.json",
+        "revision": 14,
+        "sha256": "dfd070c28052155761b0101ef4b19e76580fad56f55d4599189abf4975fd1cf2",
+        "source_sha256": "00887a96ad38980ef533a12c436600b2c2263c62a6bfc01e7f82a601ff7367b5"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1516,
+          "path": "videos/video_000/clips/clip_002/media/cam0.mp4",
+          "sha256": "467f44f38104b4134b9c1425f0022515c9f2b2fa3b8309116ebd1bee35585113"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1516,
+          "path": "videos/video_000/clips/clip_002/media/cam1.mp4",
+          "sha256": "bcb1df13e99605297a427e77db5e59bd53744b87146d31156e17b7a727787fc7"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1516,
+          "path": "videos/video_000/clips/clip_002/media/cam2.mp4",
+          "sha256": "f4a216010f607157ea14d3ab62f617460452c175c5ffcc697a79f63a19114a5d"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1516,
+          "path": "videos/video_000/clips/clip_002/media/cam3.mp4",
+          "sha256": "2de4983837d196d0aa8bc2d92f86b9f4642db36fa020d7eada34a318691ca274"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "4e56863317fd0784e440c0dbd26538ff2a5f87da33bd7fa50abe4faae442d5d5",
+        "body_view_selection": "2a75402d191aa6ad36206faea08278a74682184e1fac0310ee28a9285367f501",
+        "hmr2_features": "48f2cc80c847fa815628f6e719febaa791457bd847391f799977336880c18508",
+        "gvhmr": "d109275be8fe95d7178b2ab289f070523aac4d7804b5b1ba890db8ed0b1b23dc",
+        "body_placement": "6ea0ca9486ad2d15fb91cf6ffafcb0b8f6d5b7f1b945c8c2a0d2cb1046ea199b",
+        "scene_assembly": "41e2a729621d313d278d7b8fc7e0148eb61fb7bff0da7c99a322a562633aa44f"
+      },
+      "source_time_range_s": [
+        196.53901,
+        221.835543
+      ]
+    },
+    "clip_003": {
+      "frames": 369,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_003/scene/scene.json",
+        "revision": 14,
+        "sha256": "02dd685c0b695b0f5e8b18bb64ecccffadd64eccfccb2375455b4e39feb9eafa",
+        "source_sha256": "45ec89de63c680d9211c5bd2f01c62828846b4d695c39c04a30f1200fd1404af"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 369,
+          "path": "videos/video_000/clips/clip_003/media/cam0.mp4",
+          "sha256": "a91275dfed5bcc79a9bc32fce558c7b349210dce2f45d0bd97a6af95ba666d82"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 369,
+          "path": "videos/video_000/clips/clip_003/media/cam1.mp4",
+          "sha256": "7566d92bcc982227cff7e97dcf0ed90c82b5d60aff415ed1348647e8d4debd30"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 369,
+          "path": "videos/video_000/clips/clip_003/media/cam2.mp4",
+          "sha256": "1087ffd4396576eb92db0bd7e4bc638e2098b59c6befbeacc2f33d85394707ac"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 369,
+          "path": "videos/video_000/clips/clip_003/media/cam3.mp4",
+          "sha256": "37d4928b7b984a688416e92c83e3f082607839446db00299a926d6f334e75c9d"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "22c2aec570d4181067be182dd2a5bc897f2287541465dfd6e9180c64c2766120",
+        "body_view_selection": "7cd2858072bd0be1a4098f67707f76ea3a4bc24513dd77334c58fbc04b81f324",
+        "hmr2_features": "b3a272d817c5a3100de061d61ea2e5701f0ec6b81fde91ec5da9340711b190be",
+        "gvhmr": "6b1d8ef6e595f49a12eecec27b6a10c59cf48f7e31a35cc1d1161e5b1780e4de",
+        "body_placement": "8598379ccc81973dedea281c16741bf83d8699d2a2c9d3949e7ad6bc89111e28",
+        "scene_assembly": "0c7a881ca31ba45b113186923c23f401afa59e35d71c247a8d35f10c4012ca29"
+      },
+      "source_time_range_s": [
+        236.487796,
+        242.64123999999998
+      ]
+    },
+    "clip_004": {
+      "frames": 586,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_004/scene/scene.json",
+        "revision": 14,
+        "sha256": "a6c3a23c169bbb641a7a492cfb5dc52deb37dbbfe25a33544c80cc41f686f770",
+        "source_sha256": "3bff6731910403896ece149f9643d28c56382cbcc52094d90bd2f6e9ad8c38b0"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 586,
+          "path": "videos/video_000/clips/clip_004/media/cam0.mp4",
+          "sha256": "7c44f56b1588f973a8ae76bbc583631fab3c33fd3085d0cc09bfe680ae9e90e7"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 586,
+          "path": "videos/video_000/clips/clip_004/media/cam1.mp4",
+          "sha256": "8475e43b7b2459ca663ed2931a8084da3a3f4986e185fa3b07f96fef701f9162"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 586,
+          "path": "videos/video_000/clips/clip_004/media/cam2.mp4",
+          "sha256": "1b7c0357bafadbd0f4c78436c596c042dfebba5dc612ec0819e005f7aea3ee30"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 586,
+          "path": "videos/video_000/clips/clip_004/media/cam3.mp4",
+          "sha256": "2c0ca07ec45c641a055aabaffbb0753dfc4e82559443d19c3486269d8c9b25c6"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "2bc4274aa57b8218affa6c9a0c2687f75dd98a9b8af7e668832e590109bce895",
+        "body_view_selection": "c58dae8a5056bf4962e935d45d38ec1be86e95e5c1c9c9406548156f25bfdd0a",
+        "hmr2_features": "bda8b93cda43722362288ebd662bbb66bd3b37e3d60505b93ab9d39e0ed973e9",
+        "gvhmr": "7d2beab1753c0f6416af0b2ddfd5173877383e0dba7b6a4944966a9c38bbf475",
+        "body_placement": "292fa6b4b442daa799eac2159f3935169a086ae15ac02635a5864b268d278561",
+        "scene_assembly": "1556247d2dfcab925fa8d548dea2fd6bbfd80ef89755bfa0861975a57e359faf"
+      },
+      "source_time_range_s": [
+        252.130632,
+        261.91347
+      ]
+    },
+    "clip_005": {
+      "frames": 314,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_005/scene/scene.json",
+        "revision": 14,
+        "sha256": "116bcaa58c4d935c0034dc17d5fb0a0751a0938a730e7118a19b4f71adfd1afb",
+        "source_sha256": "97f026a71e1293082071578da546c41a896c89bc2c04ae826f0a7857682cfaf3"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 314,
+          "path": "videos/video_000/clips/clip_005/media/cam0.mp4",
+          "sha256": "c30e95fb121979a1cfe16e36ab6b802919f6f220deb714df01448ac6e11cba88"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 314,
+          "path": "videos/video_000/clips/clip_005/media/cam1.mp4",
+          "sha256": "71112b03616a4113837a724482871de8aaaf848a016ec2c665c748e209a52d1f"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 314,
+          "path": "videos/video_000/clips/clip_005/media/cam2.mp4",
+          "sha256": "e2b01022c64dbb38f67c6f4806a1c7b4603123f9e6af6297bafb9c64f50d9810"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 314,
+          "path": "videos/video_000/clips/clip_005/media/cam3.mp4",
+          "sha256": "4da2f9864589ef122cdfa7181c8af2768ce6d07697b9711630ecaf94640bf737"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "da01bc1dfb5122196b95e6ebf565ec1d148e83a9c7d34bcd1808095d330bad54",
+        "body_view_selection": "9d243185c6fd68375639f25c4774b731b3824e1846682dd81ee837b51c1dc032",
+        "hmr2_features": "aefa8d50d4b1155817e3f9ffadfd02d858e731ab6feededac6490c081f6445ee",
+        "gvhmr": "8302f5ba5f50c115d88713ef6f1476d8fe0fd3bc0b53caf38e1d0b0a77bbcda7",
+        "body_placement": "d0b3317fcdc12ca6e2e058df99bf25aabd7f781786f0c85dd861a9a4a0caaddf",
+        "scene_assembly": "abe195297f471da85851651c96381ba5c136511ea3a7d312f139f416708734f0"
+      },
+      "source_time_range_s": [
+        286.693507,
+        291.92693
+      ]
+    },
+    "clip_006": {
+      "frames": 867,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_006/scene/scene.json",
+        "revision": 14,
+        "sha256": "81eb6bdf4f38ec692fd542e9fbd832a51da64b7a59e88b43c485f4abc010eb70",
+        "source_sha256": "09a2dacc1321b8e5d1d53fddf9442d70c07fe9c3144f97d69868a87044d4831e"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 867,
+          "path": "videos/video_000/clips/clip_006/media/cam0.mp4",
+          "sha256": "fdc5b4c77d25a4afc1067c99893ec342f9df26efd5c83af1a1d2ef7fd2d5355f"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 867,
+          "path": "videos/video_000/clips/clip_006/media/cam1.mp4",
+          "sha256": "417c55ae1434d5826c0b62e1ce6ce9ba35c9fbb72814942f327f0d4746831693"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 867,
+          "path": "videos/video_000/clips/clip_006/media/cam2.mp4",
+          "sha256": "9bd56aa36512c72032908d05bee033b67c109e6af3e666167da1bc301d7cb036"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 867,
+          "path": "videos/video_000/clips/clip_006/media/cam3.mp4",
+          "sha256": "9ad4d7a1089852f379028b07a35611931b18ba1815a97c7d2958057038af9a92"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "8d1fdd7fe5532b028b7be655bf4a3cd060735318f9fd5b0a1ea1af96f41506f4",
+        "body_view_selection": "48bc81d56095b7a5845ab8a6f462913d9ae93fbd45376e0ce39cfc47ea99f4a3",
+        "hmr2_features": "dcfacc5d494f33ebb7ea8a142449404be27777ccaf25005e9958db4a7bd01207",
+        "gvhmr": "2366f25b3a40bc45e974bcc25c6af1c588867d4b8346e7b190450cf9334c5cbf",
+        "body_placement": "92901af84a6279e8b9a33e66fece44054ac69a375246b86cd7bdcf6a0d75f33c",
+        "scene_assembly": "581941a3f134a7251c4fc2c1f929fc833924b551fe7f39ac6f03ed4fee10f097"
+      },
+      "source_time_range_s": [
+        300.955613,
+        315.422867
+      ]
+    },
+    "clip_007": {
+      "frames": 401,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_007/scene/scene.json",
+        "revision": 14,
+        "sha256": "c09a9142cbe2977d463ca5f8653cb41734caf8a0f6d727d977504711d2430637",
+        "source_sha256": "d5fb9fed799ca41cf18e227d4a9e751a6a7dd8a98a19e0c3978f714e127c86fb"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 401,
+          "path": "videos/video_000/clips/clip_007/media/cam0.mp4",
+          "sha256": "54a80f1e0bd6fab77d580459bcd4b12d42fe2132eb4de2ee27f090983bc3f0ba"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 401,
+          "path": "videos/video_000/clips/clip_007/media/cam1.mp4",
+          "sha256": "3f5309422524672af13f0ccecfb992e9589435e9479047d355b3b5f00a4ba1fd"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 401,
+          "path": "videos/video_000/clips/clip_007/media/cam2.mp4",
+          "sha256": "82ca0669a36597c05d270c5d7094e7baf2521a205ab7a99d5cdc93c80e6b5b6c"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 401,
+          "path": "videos/video_000/clips/clip_007/media/cam3.mp4",
+          "sha256": "18a538ea3bae61fe82af3fe1721d6f75907ab69ef48885e9fc7286d3267f9eac"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "295fc7e2ed6c05010ba232654dd3baad47709773eb79068d8946c161ae185dc3",
+        "body_view_selection": "cde1264d606fb9c72f4ff34d9c9bb002900c35d2b72695110d0ba5f2c98e5eb7",
+        "hmr2_features": "cadeb14a2a30e0686c262db0124b790b1e0b3fb3611872be6ed384b93a302a13",
+        "gvhmr": "361f358722245dbb5455aae4dfa52a68e95a300c14e3be6974bde5587d127fd0",
+        "body_placement": "40be15094169f93717224a17d840de2d2ebec6c68cef6d2cfcb2a142a6be63ca",
+        "scene_assembly": "706212273b94b0019ce13c66db9339141b9d026720a4f59257a0c20079c612b2"
+      },
+      "source_time_range_s": [
+        329.221558,
+        335.905496
+      ]
+    },
+    "clip_008": {
+      "frames": 626,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_008/scene/scene.json",
+        "revision": 14,
+        "sha256": "629471ebd6113ec5143c8e13c070ce43ba415f7a37099a886d73040037b1406e",
+        "source_sha256": "5ed8cf305ca3c5fa7bb4b919cc55c21ef5f8da0f0b5a8b6c51eeb78c90e1dd52"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 626,
+          "path": "videos/video_000/clips/clip_008/media/cam0.mp4",
+          "sha256": "7ccea5d553c5de8de2e86c6e27071d437b600d152fe8b46cab10b40cec5d3528"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 626,
+          "path": "videos/video_000/clips/clip_008/media/cam1.mp4",
+          "sha256": "d736065aa689a5fce320a052416ca7d33c64604ffef6069bc08317900f2d589b"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 626,
+          "path": "videos/video_000/clips/clip_008/media/cam2.mp4",
+          "sha256": "55dc5be8498248ab19a388a9ba92c542f6b63a9ef5151c1a1658e7e18e3a8d9b"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 626,
+          "path": "videos/video_000/clips/clip_008/media/cam3.mp4",
+          "sha256": "2464b2597d79a53f7f605b236598cc55f16f302984bc088343244e9fa8ddd4af"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "682624811db734a83c018358d522d35dde21114dba649231a4082c673e15e11a",
+        "body_view_selection": "226dc9344159cf29c2c1bad9558861133b1db8712f0ba42a519220d217d03d15",
+        "hmr2_features": "b7dc8842796562e3043edb896fb4f2c55ce66fc875b2f14ba738cb224fc4fae7",
+        "gvhmr": "18f9a5669d2332db6a7a9364d93b9c19e4c632771cf47847819e6e7ab864c3ec",
+        "body_placement": "e4ab1d5a748ec51f2d1ca6dd44a4097beb6dced05cc6ce1cbad644d044d8002b",
+        "scene_assembly": "07f8482b429a25b1ad8be9a694796c1c8090567566fec8d06c12bfdce37f007b"
+      },
+      "source_time_range_s": [
+        345.374526,
+        355.824749
+      ]
+    },
+    "clip_009": {
+      "frames": 974,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_009/scene/scene.json",
+        "revision": 14,
+        "sha256": "8186f540a4dcd9fd0a9554e340aa7f032dcb3557ba70454626a41ef3131de40b",
+        "source_sha256": "31efb744f821caa0c50ca0974aed31b209533433d449dc0a55d47ff5c057df08"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 974,
+          "path": "videos/video_000/clips/clip_009/media/cam0.mp4",
+          "sha256": "34ff5f274639dfc9be4177be46097b0b080053c06c17ff7c46d377050c8c41a6"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 974,
+          "path": "videos/video_000/clips/clip_009/media/cam1.mp4",
+          "sha256": "83e2d4813a2af9c8a66b2c042afb519beeff608545c5339ff0b45167b6315b3e"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 974,
+          "path": "videos/video_000/clips/clip_009/media/cam2.mp4",
+          "sha256": "50323be41cc40aaff12bd37f5438ba14d3636e34a57ab41504b4392bb7cb7551"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 974,
+          "path": "videos/video_000/clips/clip_009/media/cam3.mp4",
+          "sha256": "7282e79cf6ea41369961524715fa59f541950c117bdfaba02300b0a2b07c43dd"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "1a3a5d637e596163cb11694e8b429225c6750e3deea5daa0a002b3d66b130ea4",
+        "body_view_selection": "42dd39c87fe3890fe34b6f3369a79b5a4d0ce3bc730d4b77446a8f0a145e42aa",
+        "hmr2_features": "f227a65f7509ed73e0f6b8dad29c31982515f20c90ab22400e87857815899efc",
+        "gvhmr": "7a940dab6338a29f04d7bd30eaaf4f9edcede7e8eb65971fa0242560b2a30ac2",
+        "body_placement": "fa48534d37787fc3cb7766e06f3292b2569a85bb08afaa0b69c4c631a8a158a4",
+        "scene_assembly": "3ffd2d735193dc3a92fc412a1cefc099d87833c379d1ab4540e7daf447299292"
+      },
+      "source_time_range_s": [
+        368.941499,
+        385.185458
+      ]
+    },
+    "clip_010": {
+      "frames": 545,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_010/scene/scene.json",
+        "revision": 14,
+        "sha256": "961e33b28f8fc504ad5a7adf1565b70f42442ba7b71911a5b4a4ee6a166d35ef",
+        "source_sha256": "dbe847f8950487face2cde6bf1d2c1ffb4b1f10bb93f46f3a72adba4ccc00679"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 545,
+          "path": "videos/video_000/clips/clip_010/media/cam0.mp4",
+          "sha256": "115cf3a69a2065c97fc652d4a20e2fa35627399cd42cefddfd84d1ee6ab009f4"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 545,
+          "path": "videos/video_000/clips/clip_010/media/cam1.mp4",
+          "sha256": "96379c3780fd0052fcd8b1d53d5bc066f1cc18ae5ff4a93dcc675e14f61d1b34"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 545,
+          "path": "videos/video_000/clips/clip_010/media/cam2.mp4",
+          "sha256": "34f68c15f1fb6c3419a4f039021fdfa29c305218901d4f1d29920ad42782e4df"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 545,
+          "path": "videos/video_000/clips/clip_010/media/cam3.mp4",
+          "sha256": "83d71aa24fcc0a40097f65f7534240f28a0c1afef337587b822c751d6b93067a"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "ed50e647ef257766e60baaf3608601072a4e1d86779f997db61066419e64a679",
+        "body_view_selection": "7a618238b0cb661998d49cb52dc7e9fdc85c0a9ed37a549d61d4e9d677889c03",
+        "hmr2_features": "d13315d0e63fb6f3cb992f8f8e34376abe9f3e792bd0a10b78cf9fb4d926cdf6",
+        "gvhmr": "5b5035ece618c35ec7fe630666bd294447dee2e94512adcec3ba065aa8985893",
+        "body_placement": "09732b650ccdda27316ddc8ba2549658ebd0ac74ffdcd05e69f818371dda45b1",
+        "scene_assembly": "7c8e5ceb60f45eeeb6093ee9de7e17f244c4feec29d07fae894df25aec53c6d1"
+      },
+      "source_time_range_s": [
+        399.158157,
+        408.246432
+      ]
+    },
+    "clip_011": {
+      "frames": 1147,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_011/scene/scene.json",
+        "revision": 14,
+        "sha256": "8d31bf07fda2985211c3ea6c6cc77186496dff894857892db1433176e12c0658",
+        "source_sha256": "4478617aa02f714525f54982e1dd8ea9e12b87103f185a381189fea61d67fae6"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1147,
+          "path": "videos/video_000/clips/clip_011/media/cam0.mp4",
+          "sha256": "2abedcab0c4c65e587a1d0b0ca65030436fc8b1628796fd5683261343d2e5c45"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1147,
+          "path": "videos/video_000/clips/clip_011/media/cam1.mp4",
+          "sha256": "12647c73c1505c15a9bb2cf0eb8079865f81e3998f1cd74b14a444d063832d4e"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1147,
+          "path": "videos/video_000/clips/clip_011/media/cam2.mp4",
+          "sha256": "454bdb6ce33c4fd043290becf46897f73200cb5e4cfb360cc34a6d848745d03f"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1147,
+          "path": "videos/video_000/clips/clip_011/media/cam3.mp4",
+          "sha256": "d851422c8545727fe75626cc17838d27909e80bd416323bf8214c5816e9360c7"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "d253953a2f55e3b43fa5016c2290fc3c238dd159f784a64b6f60230a424a8994",
+        "body_view_selection": "b6007de524ed6710ec6348d3e8ad5617c8bc9071fc444d10a598f242b1f204a3",
+        "hmr2_features": "4ef2522624ae94be0b1bd0531c54dc96124aca7634c55d30e3d3bc5a2bfed5f2",
+        "gvhmr": "7e50a0ba0955de6850fa3c6f1bca8be519e111877272676aef3417f2966a1a0f",
+        "body_placement": "fd1606c4712647b0d9e97f687eb9e8d95e99e9c4a2fd8f642d833c06d79466b4",
+        "scene_assembly": "20e4c6c0997f19f4dc7e579e6740c6b049f342112c769194bcbbc4596c451f1f"
+      },
+      "source_time_range_s": [
+        419.824168,
+        438.958498
+      ]
+    },
+    "clip_012": {
+      "frames": 1017,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_012/scene/scene.json",
+        "revision": 12,
+        "sha256": "e793949c2f852fa25f671807e8d0f352486e9e76ae05de840cf7b188e1bee37a",
+        "source_sha256": "5e2ba351677203442e02fb1ca9f3ba66d86c5f2dcf9b96506a19f4b79f69aeaa"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1017,
+          "path": "videos/video_000/clips/clip_012/media/cam0.mp4",
+          "sha256": "b4b83f758fdec2dbab217044aca164e7a7978b11f809d4fb182954aa2367176f"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1017,
+          "path": "videos/video_000/clips/clip_012/media/cam1.mp4",
+          "sha256": "dca2c1c04e340b86f24a61ba19a7593614b296204e4b47457edbada79af8aa51"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1017,
+          "path": "videos/video_000/clips/clip_012/media/cam2.mp4",
+          "sha256": "0de314dcaf6d8208ae3d6c6c88d317587a104d296be8bda66a3d5a702834323a"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1017,
+          "path": "videos/video_000/clips/clip_012/media/cam3.mp4",
+          "sha256": "4792393a78685f9536c67cb9f2e8154c8976959dbdabf5d9814b4ae300262e46"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "ee0a177e33acd9f0ddb0dfb72491e74dab949ee6d0cf55883ded284c1d138407",
+        "body_view_selection": "ca2405955b4d0b8ed02fc89b13ff95d3209d29f9483d559cf9b39d995075e0fe",
+        "hmr2_features": "569e205e1151306eb409e7e4d7e24bc2800a5f7277df5a65eae38d8b7c9fbd25",
+        "gvhmr": "1e2e5cb964fffc79f66ac19824a563e28838d6978441afbc307738bc6b5e8788",
+        "body_placement": "4184466ee4dbda9e3cb1d64dda201a7c347d4fcd677d7bee349ee60694a7a7e9",
+        "scene_assembly": "142911d008dd125d41eda651f43d05fa14035aab1b91e176dd985f70d9cebe27"
+      },
+      "source_time_range_s": [
+        456.96531,
+        473.931999
+      ]
+    },
+    "clip_013": {
+      "frames": 469,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_013/scene/scene.json",
+        "revision": 14,
+        "sha256": "ac2fc1c34b4246f032f734405d43ea643846f1ec9778fcc431446b1e6d5c146c",
+        "source_sha256": "f0e252bd830560ad023d1649abe79b4b6228c1e6e878f72ed6f7f3c682648070"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 469,
+          "path": "videos/video_000/clips/clip_013/media/cam0.mp4",
+          "sha256": "a4b9856df4f864df8165f963a3437b60c18864705f982dea350cb6b726e2fdd0"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 469,
+          "path": "videos/video_000/clips/clip_013/media/cam1.mp4",
+          "sha256": "054ab3eb16fdd922799baa459d9589939abe89bb979867f7855662d8a37839a0"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 469,
+          "path": "videos/video_000/clips/clip_013/media/cam2.mp4",
+          "sha256": "fb61ea6da4a41e95b5e7f57ee0599f045255c4e3bd0f0884677441431d95e56f"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 469,
+          "path": "videos/video_000/clips/clip_013/media/cam3.mp4",
+          "sha256": "2f5618c0de078c8443f330f9351286cd23fde6984113cdf7824b3f5552d307f1"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "4f1520c211c1066b9a0074e5700805b149edd2bbe08f1303110a553d9522dfe9",
+        "body_view_selection": "f30939029ec2ada02a33d215acb2c83b33cca59b0bb82e639e93c24b1fc0f378",
+        "hmr2_features": "5dde5e672396f112fe849ca439834d2393a02ebb6ecb9a3d0e23803b55bc302e",
+        "gvhmr": "998a729c5437db645da4d3bc409c9619634ea59b4f2adc146ae11b6708e50f2f",
+        "body_placement": "6bf999ea00ef5d67ab2eb2134c582ddc5323c071793687e5d8bdeb329a8b0a33",
+        "scene_assembly": "362fc8dd0eeabe4e8f66dbd69c203bb4f346dab80434e1cb68b3427077b6e579"
+      },
+      "source_time_range_s": [
+        487.518113,
+        495.334806
+      ]
+    },
+    "clip_014": {
+      "frames": 463,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_014/scene/scene.json",
+        "revision": 14,
+        "sha256": "598f9fd5c1d396215ebfa36083d40144515e73d9055d8971a4c3287d0799c2f4",
+        "source_sha256": "aeb12ce0b762f754880caf948485c704dbf3d833e5a2e464d35f2396f38c26d6"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 463,
+          "path": "videos/video_000/clips/clip_014/media/cam0.mp4",
+          "sha256": "fb21028f63c3600672aaabd5c64cbbb76454abf6455c5d95a1a01a16c0547464"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 463,
+          "path": "videos/video_000/clips/clip_014/media/cam1.mp4",
+          "sha256": "04753c90b43f8485d26dff56034d370846cd5fe75bdae65710cdeddd749125f4"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 463,
+          "path": "videos/video_000/clips/clip_014/media/cam2.mp4",
+          "sha256": "82bb8c3b24cbb966b9627f144fb4f89d990c367d9daf2cec67ab1755d0b1f170"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 463,
+          "path": "videos/video_000/clips/clip_014/media/cam3.mp4",
+          "sha256": "00436ef798c93ce4c56625724fd0070f67c9cef04251ae6c91f795c1c2917fa4"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "fd08026783842e1e74a5d2aeb9b092698b7e07a45a89bda38f9dda2e183bc7c8",
+        "body_view_selection": "64b254a36caef34b338ac322126513df7f263e319c1dd451e81ccfddd685fb47",
+        "hmr2_features": "77eb18b4a6b47d6d29c635123bc42bc4134f5f71ddfb56317c4b976a88b4df60",
+        "gvhmr": "e0a4c35a8a34e13338d8f394ff5b5a8e1fde788d78a7d4edaa0ecec2a72899d8",
+        "body_placement": "b17d041e39ab433d304556a9886631e77c5f2bb162a79780c300d3ec2b2cded9",
+        "scene_assembly": "9d63f08c8863247579d71ffcccaa2b91267cb3a69561fa168889c25e463ee9ad"
+      },
+      "source_time_range_s": [
+        503.10862899999995,
+        510.825027
+      ]
+    },
+    "clip_015": {
+      "frames": 828,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_015/scene/scene.json",
+        "revision": 12,
+        "sha256": "9529765413d8202b244e70eb57cf96dcec0b94b60d18f6624d06aafff546c984",
+        "source_sha256": "d13c8110d55fe4a1c5016f22dc64da603458d13f4a844f65cced992a82826c8c"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 828,
+          "path": "videos/video_000/clips/clip_015/media/cam0.mp4",
+          "sha256": "f20e640e6eef8dec0e761352e089f9342a1e4ec0f200d175ae17d53a66983655"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 828,
+          "path": "videos/video_000/clips/clip_015/media/cam1.mp4",
+          "sha256": "799d1aab582f17f8781991fbaed2784b0fd8e7a9d0a969e349d25f90193d83b8"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 828,
+          "path": "videos/video_000/clips/clip_015/media/cam2.mp4",
+          "sha256": "3f7cdd7769ce586579b52bc25559c95c48faefc1fd991994f14af3dd0310b7ae"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 828,
+          "path": "videos/video_000/clips/clip_015/media/cam3.mp4",
+          "sha256": "19cc9f388bb32c6a6423ce7e00183232ccf521d26f0a173cccd75526bb10b062"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "23dc789867a94fa538cb10b3b3d24c5ff05f477145883beb4e5777250d9589f3",
+        "body_view_selection": "78ede30dd2e3383ac04cc6a122e77b3bada5dfd621d28b6f774ac070d7d3105e",
+        "hmr2_features": "1f8ccacad99af2efc08cf92ece08738bc39d75ee40e899b91b14a47d3963e88d",
+        "gvhmr": "7a7fbaa79f113ee9a9335bace5397388cc4a0bc57de585b8b547fd852bf9a1bf",
+        "body_placement": "4200c6dca8e57c66635aa6649f7461f4e29b4bd0686c787dd6b2c5d2466e93d2",
+        "scene_assembly": "a5e4f937d099aeb768af7f3251c572e30ccbea73684ffeb5445850f84337f333"
+      },
+      "source_time_range_s": [
+        529.87706,
+        543.693926
+      ]
+    },
+    "clip_016": {
+      "frames": 1214,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_016/scene/scene.json",
+        "revision": 14,
+        "sha256": "e7c2481bdd64bc0071226bdddc2370de9852640f392838c1a745c6a3b316b9f1",
+        "source_sha256": "5577756b4d3b00e5c18c15ac2c50aa491ae9fb7951532ec1ed834f715fc5b551"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1214,
+          "path": "videos/video_000/clips/clip_016/media/cam0.mp4",
+          "sha256": "c935ebedc1c5533066d5f752642f182012eab6711348921625fed30ec58da7a1"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1214,
+          "path": "videos/video_000/clips/clip_016/media/cam1.mp4",
+          "sha256": "18b68f24f47273e7fdad876b577650424a6e05927db7f92606ed391f96a8f12b"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1214,
+          "path": "videos/video_000/clips/clip_016/media/cam2.mp4",
+          "sha256": "6535b63b59e396f804fa8606c97fd8c4330dd176ecb5642191ca073ce71159cb"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1214,
+          "path": "videos/video_000/clips/clip_016/media/cam3.mp4",
+          "sha256": "eac1ff5e9240cd2c6b9c05a0e666722b30d2f72a0e0ecdd9745534110992eb09"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "17f1d24de0d6cb898a7c13077833fa4c494b8fa5de7971097024a5cbffb46d54",
+        "body_view_selection": "1861cd902086f79bcf1be1f94ed32787ca26e114a65bafe560be8b874ef6d525",
+        "hmr2_features": "df9a983b65e7c9798b9597867ec810b924789e31c8a3dc939f83b8b787d888b1",
+        "gvhmr": "f75dd538b9af9d234ab543c8366e512d8a41cd43b6798ed54a4a0bf9b3facc2a",
+        "body_placement": "ff80caf7bf5fdbb506eba2f39ed953d5ce8eea3e63d36d6beb1a997df61f16b3",
+        "scene_assembly": "a54fb6cb07dfa9e8d655c624274682588ed3ed964df6647fe2d74cb9085605bd"
+      },
+      "source_time_range_s": [
+        554.782993,
+        575.031893
+      ]
+    },
+    "clip_017": {
+      "frames": 364,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_017/scene/scene.json",
+        "revision": 14,
+        "sha256": "022e28a920aa9e9b053159025c4497d80fa76efe66bc5cba4a88607f65301916",
+        "source_sha256": "591e1a5a16e724f58d9c8f878b5d6edb4ad89ebc58e2760abd2edfceb80b465e"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 364,
+          "path": "videos/video_000/clips/clip_017/media/cam0.mp4",
+          "sha256": "754193f8f4191af8b72476ef934819a54e88efaacbcbb43598c6b1d7ddaefb26"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 364,
+          "path": "videos/video_000/clips/clip_017/media/cam1.mp4",
+          "sha256": "aef2fffd80e16fca59ce86c70b3a128c89112049f8acda48a7be692dcd3ee817"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 364,
+          "path": "videos/video_000/clips/clip_017/media/cam2.mp4",
+          "sha256": "0d0362c4588fd61941b78a53d40981f5b8d09a866ea3eebb1e9fadf77b2fdf4a"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 364,
+          "path": "videos/video_000/clips/clip_017/media/cam3.mp4",
+          "sha256": "ebd255f416954e7a6feb471ae67f2d5ab1d4dacf3ce9a3a77d004a01531023cd"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "a394b3495de46c8466a6643ca2677722246b8a4528f6096b9cc2f189a031369f",
+        "body_view_selection": "f271b6ffe8376646b0f14b903056d1dee684d1d51749414ebbec4d25981d4477",
+        "hmr2_features": "5d4a0dd42186c1b477c5914e16f7282be2b10d116d02016cfa006dfd1130fd97",
+        "gvhmr": "967465ed70340e574ab5a6959bf839783a21f7a30a218d4cda810206cd33de42",
+        "body_placement": "acf52095f70d88c451274bff6975a6a16d98800c36d2277e1072abe9646ac852",
+        "scene_assembly": "9217c74bd82dfa9a8ced1fa6e223c76af6e85ee54deeec470841418ef1e198b2"
+      },
+      "source_time_range_s": [
+        586.426799,
+        592.493675
+      ]
+    },
+    "clip_018": {
+      "frames": 386,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_018/scene/scene.json",
+        "revision": 14,
+        "sha256": "27f0a7824c100e35686ecdc34a1ea20e92d3bebad2656070a528bc3269bdf0e8",
+        "source_sha256": "0345db1ba495a719cdd44a243c2b09562e4d96edca579015e65fb35005ea36e3"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 386,
+          "path": "videos/video_000/clips/clip_018/media/cam0.mp4",
+          "sha256": "9ff94b61e3b258c1915c680cdbe161f753e01af890379a66d119a96314b984d0"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 386,
+          "path": "videos/video_000/clips/clip_018/media/cam1.mp4",
+          "sha256": "d90f83bff1d94a49980a46e6e769b30cd5d0de7d6cd6239e0e8079b248e83198"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 386,
+          "path": "videos/video_000/clips/clip_018/media/cam2.mp4",
+          "sha256": "089c80192d087a0d04ddefbb61e8856e2e3e27460cbd6d5b2dd023c35d7d7e5b"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 386,
+          "path": "videos/video_000/clips/clip_018/media/cam3.mp4",
+          "sha256": "6ee05bfb5c70758c0251d6b6deca66fab8f6dccc69edccc22187d58e05425f7a"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "e10f6cc66616446e1e130f419e755d3d11574dca545c0e4d35698a8149a97e8b",
+        "body_view_selection": "e3341dd9a47080dcd8f70098180e765aaf35e81abc84c2a482dc4de8e3d3aa3f",
+        "hmr2_features": "c080434a94601405baed364990a6623b1826b00263a10459795dffc81fab49bd",
+        "gvhmr": "cc2b2d9ecd8492181acc316ae060bc480a8fdad5a3a2b1aa50740fe6975e7fcd",
+        "body_placement": "a92b8352316faa0b8d5059ef1cb4d3e7ac76f0422f2d1da9afb0e5c792df9bd5",
+        "scene_assembly": "5623c5b6c08b8279ed557ec3ed69209955931de92be12bde782a0f49b17ae684"
+      },
+      "source_time_range_s": [
+        600.093739,
+        606.527996
+      ]
+    },
+    "clip_019": {
+      "frames": 569,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_019/scene/scene.json",
+        "revision": 14,
+        "sha256": "cb20b8db9fa340ea1030bfbaf206e1e4d28d655983340f3b351d3edb38059ae0",
+        "source_sha256": "f4a4edd422caf10a2ba6eb6852d6eca55fa4ff514befa0789c1a2c9da21b1bbd"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 569,
+          "path": "videos/video_000/clips/clip_019/media/cam0.mp4",
+          "sha256": "f7c3e544e937c5d49a6ae9cdc0561d09c98ef597b26549c6d09daa3e33587541"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 569,
+          "path": "videos/video_000/clips/clip_019/media/cam1.mp4",
+          "sha256": "ddcd80a7b0c356ebfad5aafe40b4477fd74160f0b98c7e02116bb1222a056020"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 569,
+          "path": "videos/video_000/clips/clip_019/media/cam2.mp4",
+          "sha256": "cd06d6743bb0a1764368db396d47624dab8a92c6fc23dd109fd5a9e7e5c2bf62"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 569,
+          "path": "videos/video_000/clips/clip_019/media/cam3.mp4",
+          "sha256": "f8b1c86ce1eb45288ad950fded280ad0b7521da4e11c779bb6915db54c54a284"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "a0ed8c2a98e7a7d794c5431e242345164c52667b095f9ff0b7992e150826a50a",
+        "body_view_selection": "4268a58ceee58c337f78bb36fdaab387a32b6de674f24459cb6e5a062317d5a3",
+        "hmr2_features": "912357f704476be18f051045b6a096446619148ff2f561f0bc11b27ce0767832",
+        "gvhmr": "648be3294ac505479e9c1156fe106bff444bbf2781f551293c0081e00a5b0709",
+        "body_placement": "4258850f736ae7d97c1a7fd8a3bc471339992fde1a7777824562abafa9fa0f64",
+        "scene_assembly": "20703d8cdaaa5298e80e3d66b8dfcb267bc0482a062ace61b656acb7dd1d32fb"
+      },
+      "source_time_range_s": [
+        647.878711,
+        657.375491
+      ]
+    },
+    "clip_020": {
+      "frames": 651,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_020/scene/scene.json",
+        "revision": 17,
+        "sha256": "1546e23127fc2fdbb2aedaff46b918562b9a64d8d9f9e9d098dae85081553d36",
+        "source_sha256": "f476c919fa95479ec874a366435e4d40460b7ed7274f2bdc6bdfe81424104e34"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 651,
+          "path": "videos/video_000/clips/clip_020/media/cam0.mp4",
+          "sha256": "003ca047f66aa8728edc34c2bb5b8fc24a9a008379a5785cefd0b16a68333aa7"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 651,
+          "path": "videos/video_000/clips/clip_020/media/cam1.mp4",
+          "sha256": "3d7c8770c2f5118d4c48e35e2327fc242d85ad965e3fd883fe398bb3fe45779a"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 651,
+          "path": "videos/video_000/clips/clip_020/media/cam2.mp4",
+          "sha256": "56ddb1d7550ec7a5ff2ba45167930253e27000cfb39153b896fa86a3c0b8d4a4"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 651,
+          "path": "videos/video_000/clips/clip_020/media/cam3.mp4",
+          "sha256": "0c850bcd7db6c0ef3740ac78b3dfb7fd57f1d9145443723e5f9a13eaf5dece08"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "62c3cf6cd1a38ef19289f534414d446d54fd1755ceaf0a35ae1c5b37dab1e891",
+        "body_view_selection": "dfb1170205c760a4ec40a1c62d828872b8f2d16bf3e6628634b977a6c192879f",
+        "hmr2_features": "b4a9e109af94a19c2fe80562a1b9aa4156b8821d7727f499cfc2c453735aa9be",
+        "gvhmr": "4bd8dd4efce0470452737a555797dcd7f305b0ee2258db8aabf91b087fe8ca28",
+        "body_placement": "237125b08f6db5dc9a22d1a665e4621e44f9a52ec6aa7f8d9f23e2758e260f3d",
+        "scene_assembly": "2a8f9539227b676a69d94558a11063e97180f039b2ab156ea6c3ca9e7db5285d"
+      },
+      "source_time_range_s": [
+        665.719009,
+        676.584445
+      ]
+    },
+    "clip_021": {
+      "frames": 513,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_021/scene/scene.json",
+        "revision": 14,
+        "sha256": "a254ed50972a445aa635b09d7f54aef92aa39e57e8c4c1a736435ad865989fa5",
+        "source_sha256": "5bc34f013e833eb1b55295486d88428a82d91f95b45dd87dda5c08692ed9cba1"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 513,
+          "path": "videos/video_000/clips/clip_021/media/cam0.mp4",
+          "sha256": "948192f5bcc586452654670a054d40b4f911a6d2cda45883fde1e11ba47c6723"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 513,
+          "path": "videos/video_000/clips/clip_021/media/cam1.mp4",
+          "sha256": "2008d9e8497b53356981cded62417ff4a3119aad326d98fe57009bcca1760413"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 513,
+          "path": "videos/video_000/clips/clip_021/media/cam2.mp4",
+          "sha256": "5a7eaedbf4d587b48c4be152603a8055ba1837842141bd6221735a1e08c274fc"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 513,
+          "path": "videos/video_000/clips/clip_021/media/cam3.mp4",
+          "sha256": "cb3a102629b903e9491c0ef2a4dc610da142a9debed396141b03d70eac877876"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "8151f923a77f9e7d4fc65d4d728c743480e836c0b8fe68f5950fc6919c3f399f",
+        "body_view_selection": "be8401a522784308abf0cb04f43734865384a14fb81b0ad6025686b7215732d9",
+        "hmr2_features": "d3b0f92a2cc03177b66c3d2cf5f87bdaf58e8760504b8aaf017d560d970f5e18",
+        "gvhmr": "49ddc76223589fe10b5a65a6fb33b864d1ff482fe9a71d661fd0ff71266bfef2",
+        "body_placement": "2ecb63d63a796283b7cb649e7bd3624884e0ed821536a8c220ca8d7bcebc651f",
+        "scene_assembly": "3626b49a39c3187bcdcc930b02c55931fcd77a279a61611740fc423e2933f60c"
+      },
+      "source_time_range_s": [
+        687.947169,
+        696.513797
+      ]
+    },
+    "clip_022": {
+      "frames": 1044,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_022/scene/scene.json",
+        "revision": 14,
+        "sha256": "4ceb68b86e761596cae10f415dbe155dc3092f549fc3df710ac25421d9ca1bb7",
+        "source_sha256": "be09b3b4bd8de6e735ad5e93340999689d90e14d3797e9de615123652959756e"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1044,
+          "path": "videos/video_000/clips/clip_022/media/cam0.mp4",
+          "sha256": "bff413d8f9084fa42512f8335b4511b1ea2d51ef06ce61cac7218060ffdc4224"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1044,
+          "path": "videos/video_000/clips/clip_022/media/cam1.mp4",
+          "sha256": "61a14c8cdde6330ff83bd567036eee56d01509296fc048f4ad83850f95b35ab0"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1044,
+          "path": "videos/video_000/clips/clip_022/media/cam2.mp4",
+          "sha256": "0bbf0028e06a476a04b0236adc047a36c90b86e84fe818ed9e6f48d0d55ba8e3"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1044,
+          "path": "videos/video_000/clips/clip_022/media/cam3.mp4",
+          "sha256": "5a9a8e4a9a4b32a973cf25843dae9098ed707e4195b7c1d170eded2eae18fdf3"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "9f271d4030b40021c7abc9945829146dba2f19f9a95b515eac02fc88f615f254",
+        "body_view_selection": "122ef896789ad93d6556480b285ce7191ac9dd70bddf64191f706e4bd308b071",
+        "hmr2_features": "2a7df53c35a9043f2750d28b8a7beef0d0d72e04f233997f931b92f5fa61275e",
+        "gvhmr": "0f6d14da9fdc1b3f8e38c33e726a5553e30d24748a29016cd571820991681a43",
+        "body_placement": "24d97f1a4c8fdb8674a2e8a064f9c157d1f9fe1de63b5ce10a67272ec92282f1",
+        "scene_assembly": "f51ea2861e544ba146f3409f6d74f3f9440de2f9c25148010be46a0f9ffcfc01"
+      },
+      "source_time_range_s": [
+        711.143276,
+        728.559987
+      ]
+    },
+    "clip_023": {
+      "frames": 1736,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_023/scene/scene.json",
+        "revision": 14,
+        "sha256": "ac1047f5a9df97b96307923d7004f5cfb9e78e75c13a8823779d91e6ce203ba8",
+        "source_sha256": "1a8b995b36d04c796f4e71075c6ae5b014e3fbc14e3aad53e9d762866dfb2096"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1736,
+          "path": "videos/video_000/clips/clip_023/media/cam0.mp4",
+          "sha256": "a171cc01ba975235689ee9e142830e139154723169599caab83e53096438f259"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1736,
+          "path": "videos/video_000/clips/clip_023/media/cam1.mp4",
+          "sha256": "7b95d134decd32593143566e630996599bc0030ba1abda58ee99bdf9ee3325ec"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1736,
+          "path": "videos/video_000/clips/clip_023/media/cam2.mp4",
+          "sha256": "65074af03a897b3717d922f2f850d8a7c3c51ff8ff2a98a0b719f72f3019841a"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1736,
+          "path": "videos/video_000/clips/clip_023/media/cam3.mp4",
+          "sha256": "4b7238a4c4e61d4d038437dc1ca597a093800952e8fec86af47190e3e500d3cd"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "a08ff849d0e884eb4f6713b6154f1fc5b5f3aa7b8b1127d6c8eaab637178acad",
+        "body_view_selection": "c4bc9373cf7be4a0eb0290d2caac52d720d85a63ce632eda9fa928b6276a4c97",
+        "hmr2_features": "a81b90e7d072e6e8806f77d0f6bab5a8a435ffa68405fd48ac628b824ab34b9e",
+        "gvhmr": "7361742355973fa93ee6ee3435f89668f2ad3d7fa7fb0ce617fcbbcdf0a885fc",
+        "body_placement": "66becf79e5f34af14220bf163ebd1b71b484d13e1416fdefb002d662ca624d5b",
+        "scene_assembly": "489fe2aa85f8353f87d8f40ddda24533f7f5ab7f7e85979a6c41e3c04c64a928"
+      },
+      "source_time_range_s": [
+        740.114742,
+        769.081385
+      ]
+    },
+    "clip_024": {
+      "frames": 397,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_024/scene/scene.json",
+        "revision": 14,
+        "sha256": "2fd5faf79166502819e8027f63ab8774ab46c576fe2d4d33f9e61d5068729d5d",
+        "source_sha256": "2515d4ee75cdb8534b816c739bf25965f638b92e5c6881d5bb8ab98975dfedfd"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 397,
+          "path": "videos/video_000/clips/clip_024/media/cam0.mp4",
+          "sha256": "4fea78f63d33e68f451d555fe2c5f11709e3be71f8615c95ab1f6d183cd57b7e"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 397,
+          "path": "videos/video_000/clips/clip_024/media/cam1.mp4",
+          "sha256": "2307495e0d5da698567f1ce6763148c4888b8adb849d11bb733a2b09d3c28721"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 397,
+          "path": "videos/video_000/clips/clip_024/media/cam2.mp4",
+          "sha256": "6a1801cfe728b6975f54e2334f9f414b2e5a3e5c2983a35e87d35f712a9f61a0"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 397,
+          "path": "videos/video_000/clips/clip_024/media/cam3.mp4",
+          "sha256": "960a9a05ed095c0eeacd3b52bbd1323baa24092e646fbf6034bc356937d8b786"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "33953adfa077d413708728fa36ce36f038c8e3e4921ff4c79024504116a64d42",
+        "body_view_selection": "864fb31ed4adf1a3db88ff0b218a3bdae483a4cd57a29db8c209343088d361b9",
+        "hmr2_features": "e3dd0a22eaf5e67f513d052a33815a0654a1ee419d388fc697a792ac34f33c82",
+        "gvhmr": "2e33044d60a936e871497a03b906138dcaa67834852d4cd31af3f9488a160d46",
+        "body_placement": "6d266118e1198a85ddaa770ce9aecaf103a17a2eb27d6f8fdb5e75dce35763ad",
+        "scene_assembly": "a98ceb4a00da09a0d14159090ea208abe67ae12b8e36ff4ad38781f1817ec584"
+      },
+      "source_time_range_s": [
+        783.516657,
+        790.133153
+      ]
+    },
+    "clip_025": {
+      "frames": 505,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_025/scene/scene.json",
+        "revision": 14,
+        "sha256": "a421e2d7fa1b32134bc7bcb1948c52ff3aa123214e64b2becedba522f4486815",
+        "source_sha256": "4b1c8a9cacff50df0034d648723857ae2f2c7483f69abf65ca5bebb4531cd70b"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 505,
+          "path": "videos/video_000/clips/clip_025/media/cam0.mp4",
+          "sha256": "948b00705713ebed8b5c42caad13192984d58d9dc92bd2a82800a62fe99c6496"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 505,
+          "path": "videos/video_000/clips/clip_025/media/cam1.mp4",
+          "sha256": "f7042aa866392d33ef5a9996f3f74f69b37fdd8e9156f7fcd5dd987f09ad8013"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 505,
+          "path": "videos/video_000/clips/clip_025/media/cam2.mp4",
+          "sha256": "e46ff30fc73f96da60268896d22c5bdb36da574fcba738453aa7cc23f699708e"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 505,
+          "path": "videos/video_000/clips/clip_025/media/cam3.mp4",
+          "sha256": "6624b41c1f7cf026ef409477df5d6215649c6f9375efa89a56a26dad7d0ef1fa"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "7aa3c244920a4588ab8c92ed9d8c93c203dd7367615a5c59fe09e26c88142d0f",
+        "body_view_selection": "7db8ff21bf3a28f5d6e5bb37a4441c4b5c920e18addadaef6807ebadabacf76d",
+        "hmr2_features": "e413892a3d92aa5b80b8c0bc81159aec5b124825505f65c33cf4b898d2dd9df2",
+        "gvhmr": "c95c3492814e600c0cc1409c70059d551c0c7d2fe1d2a8658fd79a3e7bda75ff",
+        "body_placement": "021c4f273e0c68eb5a7c7d6878a9209d2a4b63e2396585cea59e07c1e991ccd8",
+        "scene_assembly": "bde0ba820cd1cf9a5da62d40860aeb76e21cdc6bd37e6eeb2de5b32b300e823c"
+      },
+      "source_time_range_s": [
+        803.02312,
+        811.45638
+      ]
+    },
+    "clip_026": {
+      "frames": 1262,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_026/scene/scene.json",
+        "revision": 12,
+        "sha256": "27e494f11cdd5c49c2a3a35f5e7666136238daff12b5e293413c659747078b4c",
+        "source_sha256": "391bd7261006e0ffe72d2d2fbb142e305b8b45608185c055b49e707b277566d1"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1262,
+          "path": "videos/video_000/clips/clip_026/media/cam0.mp4",
+          "sha256": "291a29495ca4722eec8b7b4a91ab88668a38d568417e73ddceb76c8da3a0a8cb"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1262,
+          "path": "videos/video_000/clips/clip_026/media/cam1.mp4",
+          "sha256": "f7b7b62c32000068d41d2b2eb5ee8fe517f144bef296b6a0e1761f8b9b1f6510"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1262,
+          "path": "videos/video_000/clips/clip_026/media/cam2.mp4",
+          "sha256": "9b3e6b9d4b22994dce962ef26ef4f4bdf008e6be2e360c5500d89585543e50c2"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1262,
+          "path": "videos/video_000/clips/clip_026/media/cam3.mp4",
+          "sha256": "d965a400eff1303d2bab259bba1a276fe4878a78208743c5f8c0b278e03d8362"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "93b369a09b451b8f1913197543fc78655e34d8257a3a9a2b5200455bce0a2a42",
+        "body_view_selection": "5b39815978e81264bda71da3e535ba1155c6e53af8f47700014802d046843f40",
+        "hmr2_features": "b3923648d19c96d097e818e74bdde9111b8fc997d3f89d416ce1c1e316660ea8",
+        "gvhmr": "b8e939442728aa0b3d03204c4b40df224337b979fba57dfe7d03d5df7d8fccb7",
+        "body_placement": "4de88ccb1df1b96efb480ce77c841b5e7f67057aef5f26630ae9002a3d08557b",
+        "scene_assembly": "2ab8c161639e0ff01ad2d9f9de9117c7f91f22120346b20d8bd9ecaf22b40c4b"
+      },
+      "source_time_range_s": [
+        821.971684,
+        843.022755
+      ]
+    },
+    "clip_027": {
+      "frames": 235,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_027/scene/scene.json",
+        "revision": 14,
+        "sha256": "454a57f074fc508cee94da7012c24eb335edb386ed125189c241f8f86e01e1ca",
+        "source_sha256": "481ede2f979146bbab7d1c196c222183b566d9cb63abe3ba4402862e8ce5cc15"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 235,
+          "path": "videos/video_000/clips/clip_027/media/cam0.mp4",
+          "sha256": "e9c75fcdcabab57415b1be46b3dcec806534da0d4d33f212403ee87cbc8bc8e9"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 235,
+          "path": "videos/video_000/clips/clip_027/media/cam1.mp4",
+          "sha256": "de5b3f01b9a782231a0f054afe10600df0249b8162b42a97a5619f5b0426d976"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 235,
+          "path": "videos/video_000/clips/clip_027/media/cam2.mp4",
+          "sha256": "7bb142ef07b3b0d3a7f4239038713215d4f85d9554c82a79459241bb3a730978"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 235,
+          "path": "videos/video_000/clips/clip_027/media/cam3.mp4",
+          "sha256": "714595721a3d2d1242d76bd6bca3b514591574f8b1540fbad44aa795cd903cdb"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "73464b9f3ca91b02438d492e46fb4a9b4992a589e054e4838e3cfcb4027a25ff",
+        "body_view_selection": "2a8e9f1e8bbf3110fd1f4a2093add0fe38791689c620846ca99e700b1e00050e",
+        "hmr2_features": "8b886aa3be9a52c312d0a4841dd5e87d45022cae9bf69be3ca9de84c73ba2486",
+        "gvhmr": "ba2cde35c042841a9b8d77bc80bf705ffd741d1ad6671fb2a6feee126b9ce05f",
+        "body_placement": "f42fa454c1ae8f9ac10262824cc285072a841763401bac4ed5b332c0ff2b5a4c",
+        "scene_assembly": "4a1879696509c181709405bffe21d828552645256d3e446f4d7ed0cc3770e4d5"
+      },
+      "source_time_range_s": [
+        863.160406,
+        867.07891
+      ]
+    },
+    "clip_028": {
+      "frames": 1288,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_028/scene/scene.json",
+        "revision": 14,
+        "sha256": "52f84f9898abf7c11802737c3f22cb16430b603e50870d4bde7c05d71b94f21b",
+        "source_sha256": "9383a3d72963dcc41b07d53d5e7c3af6dc755093f6c19b3018732529fe8dff13"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1288,
+          "path": "videos/video_000/clips/clip_028/media/cam0.mp4",
+          "sha256": "b97d8a24f2a9eca7a73f6c3645ebcb8ee4fe952dcd7efb05a1050e393d916977"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1288,
+          "path": "videos/video_000/clips/clip_028/media/cam1.mp4",
+          "sha256": "d94de264f678f0a604452939dc74bfe6ecc4b2c2e2271e665552db23ca738900"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1288,
+          "path": "videos/video_000/clips/clip_028/media/cam2.mp4",
+          "sha256": "62e9f9273cfd631bd223474458a361306af659089fa2c4d48bccb43850f04ee4"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1288,
+          "path": "videos/video_000/clips/clip_028/media/cam3.mp4",
+          "sha256": "bd38c66dc3947cf6ae849b7a419190d11ab94ff98f77786ef54a46017cb4058e"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "23601975527df1acc69b02a55ca7d5c93aa63c55ad7412c26e508dc0bb7e9c8b",
+        "body_view_selection": "30004198e9717361a1b713cbef4e3ea4e2d93af7dce249eb11672d06fe83b437",
+        "hmr2_features": "1da024a9ed9b146d8eebb3e6cfdeaf4e285b8aa5b76cea30f1cd4605d2f898f2",
+        "gvhmr": "05981cfc78ca80882aa0b494ba5ee0182487a772165b080b826f6d4fc649ff3f",
+        "body_placement": "1306bd2023209ab02536ba895f5913f44f4a61a7b02b49f53a26b6a949b8acf0",
+        "scene_assembly": "204397972d2f8a94fac4b5f78d5397f331897657fd6cd8cc958cf66d97d8a055"
+      },
+      "source_time_range_s": [
+        879.00856,
+        900.492252
+      ]
+    },
+    "clip_029": {
+      "frames": 990,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_029/scene/scene.json",
+        "revision": 14,
+        "sha256": "f954a4abd5a286cefc13d2b8b9f25c9d5117e166d93c438e9d8733962721fee8",
+        "source_sha256": "5d399aa720716a00e14dd81d8fcab6b918f004008c33a4a0a3053a832e4ca8c5"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 990,
+          "path": "videos/video_000/clips/clip_029/media/cam0.mp4",
+          "sha256": "27d3a584f54d6c27390ae10c0af91890aeb7a9f3054cc4f6d20178b4b8a131fa"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 990,
+          "path": "videos/video_000/clips/clip_029/media/cam1.mp4",
+          "sha256": "549a7d6ef20986e872c1a0b4298c25689ba9179cd9111e19d9f22a5a4890fad2"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 990,
+          "path": "videos/video_000/clips/clip_029/media/cam2.mp4",
+          "sha256": "fe972fcbc29802da80c1ce01fee99cab92ffc5858dd18ba18f9a56b0a265247d"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 990,
+          "path": "videos/video_000/clips/clip_029/media/cam3.mp4",
+          "sha256": "9a45e98056e16af7cfcf1d46f78b8292a247e2565fdd7159a32a8fbcaf8c0fa9"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "10285887f084d5da2ebcd1df842f0f92678571758bca627e52dedea9bb0f3f41",
+        "body_view_selection": "f9fbffb9e22e69b97216cd5d68f77029ff928532beec1830b2c759d86e1ba944",
+        "hmr2_features": "fce75c19fa374e017a54270b48074e902db27bfb5e328bb499ba677c19a66beb",
+        "gvhmr": "72e2ea56576cc22d6aa82ae3479a253f6e03d52f80285bd1bcfd9e544af4f7df",
+        "body_placement": "9ab05aec70363c4dc5b27f59b973aac4b88a3e00230972961bf033b9037071c1",
+        "scene_assembly": "d04581cdb82b296db81ceaaf5d650a1c9faeb1eece3a67386c74a77a52857a3c"
+      },
+      "source_time_range_s": [
+        914.938442,
+        931.456215
+      ]
+    },
+    "clip_030": {
+      "frames": 515,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_030/scene/scene.json",
+        "revision": 14,
+        "sha256": "08d5a4362d62fd8fe1c218dde64d46f1e6aaed5f7eeee9b59e2b8fec4f388b6a",
+        "source_sha256": "e0e3d06be7976673b7a0af09083ba996efd81e730e6cef417edc0d2b71904895"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 515,
+          "path": "videos/video_000/clips/clip_030/media/cam0.mp4",
+          "sha256": "f75ac7b4b5f6aea3d60175ac256b2a818c646788faf1d3b7659aa48f33909931"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 515,
+          "path": "videos/video_000/clips/clip_030/media/cam1.mp4",
+          "sha256": "50608f9bddf65b99d7cfd127ddca563e0eb0dfef5e3b1b904760492da2f18d90"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 515,
+          "path": "videos/video_000/clips/clip_030/media/cam2.mp4",
+          "sha256": "6691883f3e0a6440ef14d6e159f5f2b1ba30ad905370e41ab21f471af78064c2"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 515,
+          "path": "videos/video_000/clips/clip_030/media/cam3.mp4",
+          "sha256": "b8e4c8451bc34a072db5d47767544f1f2d8d1d8cc26b7bfdeff2bdf299847747"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "d76eacd67d0337c0d910c53f7948dc9bbf8a507f3bb42d661ad16c103dc4739f",
+        "body_view_selection": "537c4ae5b06461c00c8d26b0842bef0d3fafa24f526093b9e8999ff33f2084d2",
+        "hmr2_features": "32c39b83723d71e37af1adbfc1402e3b69ecf58705c430f6e1e3bf37f87a52c8",
+        "gvhmr": "4502606e9dcba02e7feb8afe70f22574720645c37c4ff4d0537a0d66ff3f0bae",
+        "body_placement": "4fdccd3da685f3505a24d13772d781132eb3894c07fa75cc2eb9252856a6838a",
+        "scene_assembly": "296db721e622785bc8ec777bc1e233860314d91924fcd9cb66f1bfee4f762cce"
+      },
+      "source_time_range_s": [
+        943.902696,
+        952.500458
+      ]
+    },
+    "clip_031": {
+      "frames": 321,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_031/scene/scene.json",
+        "revision": 14,
+        "sha256": "ab5400321709f572dd26eb90584bc0de0ca655d5be87930a0b03dcdae9c0c29c",
+        "source_sha256": "ff39d88eb770616ca21f4398cae2e2916f5d6fffc806ed065ca3a28f5ce7bf02"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 321,
+          "path": "videos/video_000/clips/clip_031/media/cam0.mp4",
+          "sha256": "d91e09861d9a903990f8e068c92f1b08ac0cb0c54de43170be6f597e050ce99f"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 321,
+          "path": "videos/video_000/clips/clip_031/media/cam1.mp4",
+          "sha256": "d9ae9e657f3684d07a7dbadb21522814716f4cebecb3dea95e4c6d90db6627fa"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 321,
+          "path": "videos/video_000/clips/clip_031/media/cam2.mp4",
+          "sha256": "026d580826c1e00f8d2f95c985d13395935a697ed694e6c3ccddf2e04542f862"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 321,
+          "path": "videos/video_000/clips/clip_031/media/cam3.mp4",
+          "sha256": "b48776b0deae5c4811d674c69d8e518626070dd75ce132f0512258ac21e44529"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "979dab37398cd1339cef32e76ac3d7be3d25c341fd2925a0b6df1471e52510bb",
+        "body_view_selection": "8010ef8d2d054cea241696363c30ec2d9c85397f11c304bd09b26d53306952d2",
+        "hmr2_features": "40401df5960d9debab21bc276124da97094ed16964e540371128d7a342d92ea8",
+        "gvhmr": "53111be51bbb632c69ca9daccf31402fad510af685ee736283aad4b91b643317",
+        "body_placement": "5e86bdc4cbdc12d600374b40183abbd5fbfe4898e141f4aafe0fc3dcf86c92a1",
+        "scene_assembly": "aa67d91ef9577db7a48572c3e94b82609788e10e52aab7989530fb86405f94c6"
+      },
+      "source_time_range_s": [
+        960.980606,
+        966.331446
+      ]
+    },
+    "clip_032": {
+      "frames": 451,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_032/scene/scene.json",
+        "revision": 14,
+        "sha256": "5c42ae1db6e997e2d43d09ce816c882f6fac6d6d73142f1e9fd14bd185dfbd06",
+        "source_sha256": "862506a55511d4249cea4f6cc875169a8a51ae3cfbe7a3534471c2ce21b82af0"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 451,
+          "path": "videos/video_000/clips/clip_032/media/cam0.mp4",
+          "sha256": "80ecad1e296fadee1f159a330e7a740c63306ccccf1f1efd71cb93ff2b6a3f98"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 451,
+          "path": "videos/video_000/clips/clip_032/media/cam1.mp4",
+          "sha256": "501c2c78da5444b2418a1a19d18402eab475091a8be0b1163d5bdfd42d1e4f8a"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 451,
+          "path": "videos/video_000/clips/clip_032/media/cam2.mp4",
+          "sha256": "3034807fade07eddc9ba98a5a7b561ec55ac741f6ec2502ba367c4e702ae3ec6"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 451,
+          "path": "videos/video_000/clips/clip_032/media/cam3.mp4",
+          "sha256": "fd9b6acda62fa9611cdeed6704971c021570d0ef18cec894e82227a33379bc33"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "837cdd6308fdac97d6821f3d2b2ba82b8f9a3f31476b0a7f56f8682d933c2655",
+        "body_view_selection": "d2c01f2296bc6789ea59984d8c90c443a40904b96a077dbf8c05583b51eff223",
+        "hmr2_features": "5512eaca9241e78328df7624a9aa80c5743f77b8f79e37ff85e75b51ad56642c",
+        "gvhmr": "afde5f3344425bd4a39d63724cd4b15da9899cddf199f08169513726a2dd8b21",
+        "body_placement": "586076a376c283e6035b7b233f5c73e14964958096f11153b2ccbd9fdaa1469d",
+        "scene_assembly": "2cbd218d198ffeb3d81da3c1a9aa737a17cb6e0f79e254bea633b9e35f1bd7a6"
+      },
+      "source_time_range_s": [
+        973.669602,
+        981.202038
+      ]
+    },
+    "clip_033": {
+      "frames": 415,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_033/scene/scene.json",
+        "revision": 14,
+        "sha256": "b532d8b956500de43229142b5679ddd15b3534d7428a7592cf1825de2f10146d",
+        "source_sha256": "69edbcdca880b2c2f62c6a5973b1aaa16094a29814e63bba8bf1c1fda1227eb1"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 415,
+          "path": "videos/video_000/clips/clip_033/media/cam0.mp4",
+          "sha256": "34561f77ef94f8ac9a4efb47da7ddbc1e324b16ad0d2d4c42d543a6c4d50a8df"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 415,
+          "path": "videos/video_000/clips/clip_033/media/cam1.mp4",
+          "sha256": "95ea538d98f168ca880e70fbf1e62c08ab1ac0729cdd4eaf4f454c0feba6ae1d"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 415,
+          "path": "videos/video_000/clips/clip_033/media/cam2.mp4",
+          "sha256": "24ad0dcc2dcfb5cc5942c1f8753cb70b390939c151237904dc6fc7040041f45b"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 415,
+          "path": "videos/video_000/clips/clip_033/media/cam3.mp4",
+          "sha256": "265dd79fa1ba1892a8fe898d406a52d631285140f23f661aabb074da4567395e"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "67a3161e2eb08ee5c7fa3ae175fbdf625cae125d395bf62a3676914e35ead8a8",
+        "body_view_selection": "ce577cf0836d7c5919664797964c6ca4b599dfeeca096a4f8738568671234e11",
+        "hmr2_features": "59172dfe04d49e30d4128564a44a00f82b829af62e6d67c5b65fd1830736a3c3",
+        "gvhmr": "26db1b85b397b79bb9e65c7de28510a4493508ecae58fce09bcea67844ced972",
+        "body_placement": "d5dd713801f35f6a611e28ff3f5f844a5eb9e784dbb7bdb0ee3914997c2e470d",
+        "scene_assembly": "43d2647a69f3495ecd84cb51f675e91595c325785e86c65381aa22160c11e2a8"
+      },
+      "source_time_range_s": [
+        994.848901,
+        1001.766793
+      ]
+    },
+    "clip_034": {
+      "frames": 1124,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_034/scene/scene.json",
+        "revision": 14,
+        "sha256": "86dcabbc6ff95adbded119e4649660e7d3b9352d78570dcc2cf23eebf6b5af28",
+        "source_sha256": "20522ec072fbfad30d21a8b4e5bed88934e38e4e13c46121636385592302c451"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1124,
+          "path": "videos/video_000/clips/clip_034/media/cam0.mp4",
+          "sha256": "6bf3fd906fc40eecdb7903db01c3f4241719c34b210c47dad8ab423dbb6d79a2"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1124,
+          "path": "videos/video_000/clips/clip_034/media/cam1.mp4",
+          "sha256": "580299f13f50ce73c6a723692881d434a6aa5b55cd92c95da0c0fa20b9aa4f77"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1124,
+          "path": "videos/video_000/clips/clip_034/media/cam2.mp4",
+          "sha256": "41ab26a0e826601e3fa1ede06389896eda06ef401c332aa49d39916f90ab77f6"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1124,
+          "path": "videos/video_000/clips/clip_034/media/cam3.mp4",
+          "sha256": "f1bcbe05efa70564666bf6bd4a8f6868b83fc63b377028150fc2454b5aecd2fc"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "632aa853feabcc8ae66aa73ad2f7cba3cd925939bc4f917a8869577ccbd43dcc",
+        "body_view_selection": "7305e615d4d06bf65a930ac80e1e13c6700b97e143432dc86455120efbacedbb",
+        "hmr2_features": "774c089deb9b32969b3ad8112aca59a49bd5acda0bb562cb2ad52bf5b9bc1df4",
+        "gvhmr": "f5bf3fc3ee0751f74ea44cf5804b7a4a66676470e712379ee60d3504dd75a9e8",
+        "body_placement": "9e73ef529ccf7b801eb06936f40e08dc1e0de972a30942dd23573478aa0a2730",
+        "scene_assembly": "001a43f645e12ab38f55ddac2a71b35c0f790a745b38b68a885ffb02c0310037"
+      },
+      "source_time_range_s": [
+        1015.7575429999999,
+        1034.506597
+      ]
+    },
+    "clip_035": {
+      "frames": 2108,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_035/scene/scene.json",
+        "revision": 14,
+        "sha256": "882244a44495af8bc56666edc870abdd2181f9855617eaf4a2dfc8b79b8ed2c9",
+        "source_sha256": "dfa16cdb558595231ddf9537562e1c87dfab4011b2490b0a1bc42be1b2e0f2dd"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 2108,
+          "path": "videos/video_000/clips/clip_035/media/cam0.mp4",
+          "sha256": "dadbd3db21b8b34e600f9153a8203df7399774c9c276fc2d00ff7a53e49fb456"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 2108,
+          "path": "videos/video_000/clips/clip_035/media/cam1.mp4",
+          "sha256": "f4e84dbe56c7b1d47ad89747b090db9eb3ab33dfab65a787423f8d9645806ee1"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 2108,
+          "path": "videos/video_000/clips/clip_035/media/cam2.mp4",
+          "sha256": "ef02b4e4eb838b9084b8254f3af9690280d98c72a3ed3c2df829d9a213f4a572"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 2108,
+          "path": "videos/video_000/clips/clip_035/media/cam3.mp4",
+          "sha256": "5fc85ed417f69ae446a1b088381399dcdd5ea720c93646cc0ab34c68e469eaa1"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "f0db3cdbceac1089e00e294e8351e2e90aa7b4c573f7392b6ec712accecea3cb",
+        "body_view_selection": "426da44db5e3bd625818743a6f784590b3a7aeda5053a2b1492d48b843980f4b",
+        "hmr2_features": "bf9d8a32c78a38a0a54b8b1286089175d4f433b33d758b8b2c66f3db91ff0e66",
+        "gvhmr": "f04d55e82920499d550237fb86c7cffc9530b8c41ed2be911c3aae4fb9258d33",
+        "body_placement": "daa0d63108871f8bcc8f0e35ee63cdf341d8cec407207356265254172e77e4a5",
+        "scene_assembly": "05070ac22e839423aab6af73445913c94fa2f06abfd5089af5675ff2960f6d81"
+      },
+      "source_time_range_s": [
+        1047.785237,
+        1082.951617
+      ]
+    },
+    "clip_036": {
+      "frames": 405,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_036/scene/scene.json",
+        "revision": 14,
+        "sha256": "8b50af3bc539fb3f5404e3bc84b6d535e1b277334245c618cb17435326988ff0",
+        "source_sha256": "4943404122138de47a53bc1e159dfe4edbdb3fe6fb61a96f8dcc2fd6fbe2d03c"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 405,
+          "path": "videos/video_000/clips/clip_036/media/cam0.mp4",
+          "sha256": "63a416731f65b5c8bbdd228184e657238a912fcdf3b026de1b9461ccbc2cb4d1"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 405,
+          "path": "videos/video_000/clips/clip_036/media/cam1.mp4",
+          "sha256": "603875ed995457a8d3115fdde95b85067b0de8028409cdb8376a5c4305b8bec6"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 405,
+          "path": "videos/video_000/clips/clip_036/media/cam2.mp4",
+          "sha256": "961db0e106a83791a11b2fc1aa5b8c99c1cc8c72405cb50fbdf99ed5544da68c"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 405,
+          "path": "videos/video_000/clips/clip_036/media/cam3.mp4",
+          "sha256": "5cabde4a18eb404983d6c26bc40641f566192f4098800ddc38537429ce10d337"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "4cf25a914105c377afc11f238317159e7ef55af02c5c621e1960543ef3cf1de7",
+        "body_view_selection": "b10c45121873d740d1963a53bf1d0a8ce2b9d70b3d7c45084b32a75f197355e1",
+        "hmr2_features": "789427e9f5796907f6a9d424835992e76289e533c22bbb320aea4718ae1b6a4c",
+        "gvhmr": "2bbc31df8a54757b924a4db29fc782930d3aca278807373741640ac0db7d6cc3",
+        "body_placement": "e67b97ac684e54fb42a677427c47fae43b6fc4c35f4289dd2416d71d2dd7fe40",
+        "scene_assembly": "a568869353607319bfdf128d1997d9fbfe8a76b28b681b971a5185f1f7698662"
+      },
+      "source_time_range_s": [
+        1092.331213,
+        1099.082158
+      ]
+    },
+    "clip_037": {
+      "frames": 292,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_037/scene/scene.json",
+        "revision": 14,
+        "sha256": "f751f0f4f1118b4624e8578619a734f76bc1ed0de6ecfabaf87bfa3451cf112c",
+        "source_sha256": "c53a9e3f14f7a589a859760d0e9ec35ec27409373cf3760772f0e8630f1857cf"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 292,
+          "path": "videos/video_000/clips/clip_037/media/cam0.mp4",
+          "sha256": "9300f92e4376f90fdc93a46e82c91d33fc2760c3807edfae8be97ce5f1d8972c"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 292,
+          "path": "videos/video_000/clips/clip_037/media/cam1.mp4",
+          "sha256": "c1b473a238719658a3caa6da81e4b6cae50396c18109956305db5ecba354c9b5"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 292,
+          "path": "videos/video_000/clips/clip_037/media/cam2.mp4",
+          "sha256": "8149f06c609a6f209499abf4cd17055a4b8ac4e9be301285c8a5fad4956c5bfc"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 292,
+          "path": "videos/video_000/clips/clip_037/media/cam3.mp4",
+          "sha256": "0112a64759ffd98bec0cfc529b779222dded555d883675794d78eba00f5049a1"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "ad1be435df9bfd13d77737e76a82b7a1d3ba0cba488117d70d9d5bf0445add95",
+        "body_view_selection": "596e504575c745d5da782591e87f8e26b3ba44ef353dfe897e207b7c8cceca17",
+        "hmr2_features": "b0665526e80b13e1564ae3ccf52a2273a2f1a7d1706113076a52b63642fcde77",
+        "gvhmr": "600db7913e2fe94bbb3efe4b1d44348747cf90ac3c50ce3ebc520eca56e20240",
+        "body_placement": "85dbc2224edc2d2dce5d1860122d53e1c84e1f9e82deaf5250a8048a5a6e88bb",
+        "scene_assembly": "8d1649320c4dcd7faed54b0bb6fbaade43711847c4e31fa7efaf0fa31f8f25f1"
+      },
+      "source_time_range_s": [
+        1111.30508,
+        1116.172299
+      ]
+    },
+    "clip_038": {
+      "frames": 337,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_038/scene/scene.json",
+        "revision": 14,
+        "sha256": "c0d2c04380a5541af7f454e436302d125cd5ba6186176820476b255c691d04ba",
+        "source_sha256": "4cf9d73b62f2fb5ec19b0c2d7a266bcb770b3a2460fb69416ccd287b2f1ec161"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 337,
+          "path": "videos/video_000/clips/clip_038/media/cam0.mp4",
+          "sha256": "a6b1311969fd133cfb482a600ac465666ae631649d19dbbe353b475b7d53a641"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 337,
+          "path": "videos/video_000/clips/clip_038/media/cam1.mp4",
+          "sha256": "a16e6dd14eef74a4410835c9cd4d6b9772912386d9994825874a5b5052e3eb99"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 337,
+          "path": "videos/video_000/clips/clip_038/media/cam2.mp4",
+          "sha256": "006fcbc6526fc2e77bf2a487d117a1f1f143546e53b26ba06fecbbea024e37de"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 337,
+          "path": "videos/video_000/clips/clip_038/media/cam3.mp4",
+          "sha256": "2254176d6384ebc72c92234393ee87738f43716df99150f2c8b7f27eb86153ca"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "0e70a6ab726d0337478591f425a5ea59dbeafa0ed0a97c938d44310576344fac",
+        "body_view_selection": "e530152e2ec39630b6dde2bcc91447637ffc9bd9a6e0f7643e371213c0d6b949",
+        "hmr2_features": "ac4f296495bf1f97e670258df4732d51cb7d441baa98763a2b96d7ac26b63864",
+        "gvhmr": "d956130b01f150efaa438e3d8f9bbd19eddf0ef95f83e570c2f2f6d8b9a3bdb5",
+        "body_placement": "66d9067c78a122033f22accc16a41ea00529075ece66d9ff200df60079761fa5",
+        "scene_assembly": "96092380edb482ff1b82cc1edf42b548e203218f4c5fa73338f28c21c7a26025"
+      },
+      "source_time_range_s": [
+        1130.808091,
+        1136.426128
+      ]
+    },
+    "clip_039": {
+      "frames": 873,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_039/scene/scene.json",
+        "revision": 14,
+        "sha256": "834f79960eccd21e6fef28adf55b376bf76e6cc5a370ad84f069ee12bab188a1",
+        "source_sha256": "8405429207aadfc2e48e119f17d98804a6b85834511d41b9ede8299e06511694"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_039/media/cam0.mp4",
+          "sha256": "fe4743d96e1455f8bd348a779ff0f92dbf1c02102ee61c9fdd4a37a0b411f039"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_039/media/cam1.mp4",
+          "sha256": "9970705a424c5035c15fb137d33d07f3216778f69f490a193df63f939e80f7d5"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_039/media/cam2.mp4",
+          "sha256": "d1d58e5684d9700fcd27d25cfb10d94f8847bced8ae0d3e1ff5eb9fdfe96e644"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_039/media/cam3.mp4",
+          "sha256": "ad684fd5359b3c50f1d33898ca3dbf3e03f047803e65dc1a5f8b6264d1f10385"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "228628282446998309a0f1cb3ae4d1aedabb20162f1eb4e988d105309831864a",
+        "body_view_selection": "e326c2e23dd2e435f558b357162a02d95f6d401c231fac46db8167177153929c",
+        "hmr2_features": "0d80545e882d90b8658592cc79d4f0487be851af63b0f4fd3b1247d5da41fed3",
+        "gvhmr": "6934e1330ab9be05e0f42e6702323da2de79a22ab0176e12f8ea9968f08dabce",
+        "body_placement": "bfc1b8b202925182ebf8b22a68128984473567731f2b2204062e94e17f0e0c8f",
+        "scene_assembly": "3c285a82bc04dc87d3ea349f59219285db990c81fc0137c53c5b4498bd407e5e"
+      },
+      "source_time_range_s": [
+        1157.54062,
+        1172.112691
+      ]
+    },
+    "clip_040": {
+      "frames": 417,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_040/scene/scene.json",
+        "revision": 14,
+        "sha256": "8219ddd43f9c68f4c04513e628093863a63ab6fde316c1791e39a541b5c46e34",
+        "source_sha256": "7df5e52b7022ed116568b830575b2b56d5a3dab39d0054eba75a47bbafe6a33f"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 417,
+          "path": "videos/video_000/clips/clip_040/media/cam0.mp4",
+          "sha256": "c2a60bb60eb783233bac26200b38647578057fc38fdcf2c6404c3152f67ff6c2"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 417,
+          "path": "videos/video_000/clips/clip_040/media/cam1.mp4",
+          "sha256": "c263b681472323ae137dad6923863c8a3be11e17426f296d8f2f899210a9f0bc"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 417,
+          "path": "videos/video_000/clips/clip_040/media/cam2.mp4",
+          "sha256": "da26775ec091adfeda9b75a64a21b60fb55d765f1457e18ac710f1be8642dbe8"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 417,
+          "path": "videos/video_000/clips/clip_040/media/cam3.mp4",
+          "sha256": "4de4cf31535643ded175614fca0f8790a90d9c5f54aef332738cbf15694c49e7"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "c866415238962d00a15bbccde5be52684f1dcd730ca745d33649ef13550beb62",
+        "body_view_selection": "4a2be4fcb9f3300039b09c77b2b7836574edac79b487e2e6e11be3b7604467fb",
+        "hmr2_features": "eb11123c2d1513b54127827a3cef4d3a0599f118c7683bcba60cc76310e796cc",
+        "gvhmr": "4b93df858381fcf2d0198ced81415779b2295e97a09af3e61aae48474e9a2722",
+        "body_placement": "ff09095de076cecc1a4c562fcfd08b6a6b4b8b135b8b0d1b48322dc4efceeca7",
+        "scene_assembly": "d0289b8d1fee51645d6666539a7749b97fe147063de531ec9fdd6e58f14dec3c"
+      },
+      "source_time_range_s": [
+        1184.239947,
+        1191.190384
+      ]
+    },
+    "clip_041": {
+      "frames": 781,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_041/scene/scene.json",
+        "revision": 14,
+        "sha256": "62a788daf04dd17aa73e043bd725623ac657a92bc57e7b5b94398ed4b4d0dd32",
+        "source_sha256": "5cf8dd200d692826523a1e2fe1d9f0a08b6ab31cc4b6c1cf48d65855c4f312e7"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 781,
+          "path": "videos/video_000/clips/clip_041/media/cam0.mp4",
+          "sha256": "40120d2edb75399d65373d3956eee82fbe0c5fc1571952f5e1743c74bc8ef8e4"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 781,
+          "path": "videos/video_000/clips/clip_041/media/cam1.mp4",
+          "sha256": "7b6cde9bef3192a5f4fd80925576ef6d7cf033cedfd08418bd946d1b294dc339"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 781,
+          "path": "videos/video_000/clips/clip_041/media/cam2.mp4",
+          "sha256": "17a8b973d435c9b232054d80f34b07def9d715319f2e48a8f07b28e37f83a2f0"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 781,
+          "path": "videos/video_000/clips/clip_041/media/cam3.mp4",
+          "sha256": "5cc49e1832cb2a10613797a31b6be82c708b5d566c6d681cf6d003a48e111a4f"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "fc43a5cb7fa3d19371a7b383cd8d854a778c22ae342b71f9382d3ea1a3884be1",
+        "body_view_selection": "e066c47d46f034bd404387b2a1636319f66daee2066c883252c5247ad293e2d4",
+        "hmr2_features": "4120f3d1de3ca18808b88473fb2fcfc9162b4e9488fc810da5cde825abf508eb",
+        "gvhmr": "ceb37a65141dc4778aca224f3dcabd521ffff7b7dfdca774ab09b8e7ac0c1d9a",
+        "body_placement": "9de85a2c76fb9193a4b3d11706098de6a0985365ae21848df63f9b3f7aaa6f8e",
+        "scene_assembly": "d08852f4164095c8e84841238925230d5d7ac1b2c9936e1a4a137a60160ed7fd"
+      },
+      "source_time_range_s": [
+        1204.634319,
+        1217.66793
+      ]
+    },
+    "clip_042": {
+      "frames": 418,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_042/scene/scene.json",
+        "revision": 14,
+        "sha256": "706f0dbff52179cd8f0a71e461a1ab330562c2209c1b0a98a2c34c659c70de4f",
+        "source_sha256": "1ba077dcf45b5c9adfe4c6958f82c96dbb1cbaf19bfab0dca6e450ef39c36a44"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 418,
+          "path": "videos/video_000/clips/clip_042/media/cam0.mp4",
+          "sha256": "f25613b52d6c5d483edd118ba6379974b5ef31d369d3b622120e5807a5b9561b"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 418,
+          "path": "videos/video_000/clips/clip_042/media/cam1.mp4",
+          "sha256": "36acc8afaf46779a8af39821e2d98f4c0f7b560a697e7c57c636727cd8646e3e"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 418,
+          "path": "videos/video_000/clips/clip_042/media/cam2.mp4",
+          "sha256": "b54ea63880b2e2708b9eb53a18995db03b8694145d2cbbe376d430f8f699f8c1"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 418,
+          "path": "videos/video_000/clips/clip_042/media/cam3.mp4",
+          "sha256": "316ceeb351c0d677b8b760fb08af99f44b27d6b49b615c0708f9d137d0ad87d8"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "4ac239ed1bad5b466b3fe46f79bed6488505bbaea8ff7ae12ccb802649a56296",
+        "body_view_selection": "38faa2438d5643874bb9fab678ba5799d97363229dbbe793009dc8eecdec817f",
+        "hmr2_features": "cb5452512d1d824956c811617215e095bfb1f90338b7d977e0dba1d7d881a014",
+        "gvhmr": "90b2e3585eca7f0068187fc8aaccd43266206961177662505c1b1706e9274e3f",
+        "body_placement": "d1a79b5967691a22709c6ff57ab528bdd9243292e30d7e2c31ca96621f2c1e9c",
+        "scene_assembly": "56d918ed65f77a0393acd970711b23a68a21828d6574253aebbffb7ad9ad5a52"
+      },
+      "source_time_range_s": [
+        1226.73396,
+        1233.706937
+      ]
+    },
+    "clip_043": {
+      "frames": 709,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_043/scene/scene.json",
+        "revision": 14,
+        "sha256": "aa08ed67584302fb59820faf0f398b3535f2524b4d2f2de5c61c1bae0cc1e9b9",
+        "source_sha256": "0906a9c85de89e0ba3a66a276c715273f414407291c381b5ccafc4d25639d4b2"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 709,
+          "path": "videos/video_000/clips/clip_043/media/cam0.mp4",
+          "sha256": "cfd4ce869935756f7a86ac4198780252b8a7219d307d335a59f72e39efa85b8f"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 709,
+          "path": "videos/video_000/clips/clip_043/media/cam1.mp4",
+          "sha256": "53f26651e4880be90484ed7e0a458f7c7e31e5070646676e75d3a37d815bfeaa"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 709,
+          "path": "videos/video_000/clips/clip_043/media/cam2.mp4",
+          "sha256": "106d299bc28ac1fa7cfa3c5583a6398f2d4c5034d022bd6a2787b0b5aa82a660"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 709,
+          "path": "videos/video_000/clips/clip_043/media/cam3.mp4",
+          "sha256": "f9a607a3405b4416aa4639897e15c84975b3bb11fbc3dd46c310f4b5f8f680b8"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "569f4df07663b0bd1fa015fab659c42d867a1330124d0eb45311d916ae6078ad",
+        "body_view_selection": "a06426eaf8447c59d8c60a0ed62423900b17051f62d9e808cc59b93febf34a7c",
+        "hmr2_features": "fc8539f2ca2a7649d99e233794bbc314007a50784226b57e76c28060774adeba",
+        "gvhmr": "4cc8c8bafeb8c0a518e2b5a18629cf71fe172643a8187425900c356c9ebb35ea",
+        "body_placement": "50726ffe551c3e8993c1ea884da9178a7bd9bcdd19220f6ae9927e472b7ccb1a",
+        "scene_assembly": "1bcb31b3a5151e8c10d4dab20feab1360ac9b5547246ae71f988e345583d5e49"
+      },
+      "source_time_range_s": [
+        1255.024322,
+        1266.858133
+      ]
+    },
+    "clip_044": {
+      "frames": 616,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_044/scene/scene.json",
+        "revision": 14,
+        "sha256": "d9a555bff249e9bf01488abb206955b3ae2538a1b4430ed4eb470278c2dbf374",
+        "source_sha256": "bbaed260c420d8e50950462c49faf484d25da2d6ed5c8c9b925fcdadaa7e4e13"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 616,
+          "path": "videos/video_000/clips/clip_044/media/cam0.mp4",
+          "sha256": "f9a66c5b1d4383571554322e50902dd6c39515a7a4cee5265f9145ea7b62a5f5"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 616,
+          "path": "videos/video_000/clips/clip_044/media/cam1.mp4",
+          "sha256": "7f8cf07a79d63aa706979a89744d4a18ca6fcb1519a577f0756be5b1037de71d"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 616,
+          "path": "videos/video_000/clips/clip_044/media/cam2.mp4",
+          "sha256": "5ebb840ca261d15f888faeb66c28a005055c13688296405bf2a96445a9d19bb1"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 616,
+          "path": "videos/video_000/clips/clip_044/media/cam3.mp4",
+          "sha256": "c6643eeeb488cf81098498fb3d55a70b7f062ba0e94ea538c26ae6efd76fca2a"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "45af271e6efea9b0c571da272db57daa3e27c4efaa00cfcda623969f6f20e6ec",
+        "body_view_selection": "4c55f1e0da7fe6ab27f2049f1c00b73c63f9cfb5d6769614d38c4fa89224f7ba",
+        "hmr2_features": "bbb5c94edce5ac86ba7eda7dcea7563325ae04c6b68b6e12a278647e96fad306",
+        "gvhmr": "575c952db4f223408eec22812df3c3c94b8b2751e859b3e8266bb89432874bed",
+        "body_placement": "7be7c3d7fccdbc9f270f4e5eefccc0bd5fa265fbb22410a024e8de2d94aae8e2",
+        "scene_assembly": "e329936bf2a4c89cfc4dd44e7b145dc732fd6b35d7bd28eed59e15b6b2415aa9"
+      },
+      "source_time_range_s": [
+        1275.976415,
+        1286.24652
+      ]
+    },
+    "clip_045": {
+      "frames": 343,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_045/scene/scene.json",
+        "revision": 14,
+        "sha256": "825cdf4070e5459362425c82adebb114fc947ed87f8626f1874b01c59374fc39",
+        "source_sha256": "667b18d58d12dd868bae7a1b701e70d0abce004a656638644ccb3d1dc9d714c3"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 343,
+          "path": "videos/video_000/clips/clip_045/media/cam0.mp4",
+          "sha256": "6268baf349203dea438fbd82c6117983376fef8b46ce868c8d979d5c653153da"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 343,
+          "path": "videos/video_000/clips/clip_045/media/cam1.mp4",
+          "sha256": "7c5886c9197fa6c5dbeca917ed33715837fd765dca37ecb71e2d88f3791bc42f"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 343,
+          "path": "videos/video_000/clips/clip_045/media/cam2.mp4",
+          "sha256": "a8863c490ad19738a88017f92c23c1325e5eeb9697ec651bd62f242314b72d3a"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 343,
+          "path": "videos/video_000/clips/clip_045/media/cam3.mp4",
+          "sha256": "70a7df75c26711833f7a5579fee5c985a3afee95c1bc09aaa57cea9aa994b598"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "2e4de5c988ea8ad51064d761e6873b0e569783081f0c2966725483a27a9da765",
+        "body_view_selection": "f6e54bbe4b24948657dc351cb5ecc6c22896034cf3e3690bc3c10f77c6c59e6b",
+        "hmr2_features": "debbddf0578d9983fe11e6961f477ae73d5e4e05709b1fc89666beeaaa469c88",
+        "gvhmr": "eda9e38b624ac40d53aa0f12cccc5aa7cde92c727c4de117164ed98a7dac7dd0",
+        "body_placement": "9f9da434d30c81977b6b42b0694bb13eb20eefaa5fc676aaa469556fcbc4deb1",
+        "scene_assembly": "0f6e46b24199522c2d6d4bafdb98defbc2b9dd83e20bde33f95f894d39cd9cbe"
+      },
+      "source_time_range_s": [
+        1314.013297,
+        1319.730721
+      ]
+    },
+    "clip_046": {
+      "frames": 425,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_046/scene/scene.json",
+        "revision": 14,
+        "sha256": "c6738624f71709baad175a5f0b8f12e9ee232c620c60b0df1ed4f73f16233d08",
+        "source_sha256": "525bb1ffe7a9b24e111cd7e955a6ac6a7c2176cbba2f7175cab08e91d2b3136e"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_046/media/cam0.mp4",
+          "sha256": "8ee238ff76ed8879db7594b6bd7be1f3d85f26b4eb03bc832c0a071cf80e55db"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_046/media/cam1.mp4",
+          "sha256": "63f14db17d4d15380093b9324fc27184720391fc33e9901d0ce5726e1551a7a8"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_046/media/cam2.mp4",
+          "sha256": "3c724c56c93fa8769f9dfc641a9fbc7ea0095284866b77ee56d428d4c3b23f35"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_046/media/cam3.mp4",
+          "sha256": "e437448bdefab2d43c139002a262362c11ad04c7c528a9749d692a3ca2f21da5"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "da67679c816a9a4dd14e441473e0bc8a627f605400f9881b05656dc68ec8e866",
+        "body_view_selection": "bcb3573c2aff32b65c82d32e47cf0a92b7ddcd16d341fa2e9731b63a9f107fdd",
+        "hmr2_features": "fbbf1eb69ba62f93983006dae8d482fa5f37f37c8102e708eade3689aa0e386c",
+        "gvhmr": "4203d7ddb31b866096dfdbaee1ef1ba0301659fa92826f326d5d856ea6e835f7",
+        "body_placement": "4f4661982e0f3e2f62c24caf852fae3d79867c03548eb77a06daeb7532be4b53",
+        "scene_assembly": "efb0d06517da5d421d4f8f7f05918bcc57280c90364bd89c6925d668801dc1b3"
+      },
+      "source_time_range_s": [
+        1332.586549,
+        1339.679524
+      ]
+    },
+    "clip_047": {
+      "frames": 845,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_047/scene/scene.json",
+        "revision": 14,
+        "sha256": "568510334f7adcdf5d53af7046224bcda3ad79ba38b46c8fe1aec3783d59a3c4",
+        "source_sha256": "8351ad3f6e88c469bddbc6258c2c7ce54d8b757609a62cfd97d199f781e601ad"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 845,
+          "path": "videos/video_000/clips/clip_047/media/cam0.mp4",
+          "sha256": "58d8bc85ebb65b0ffbc06fdcaafd3202cd016e846c1127b0ca8f897857f91112"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 845,
+          "path": "videos/video_000/clips/clip_047/media/cam1.mp4",
+          "sha256": "55677bd2e63323953a70fe7f8872f0c1b96162fa3f9bb7019860a2ac83a6bd5a"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 845,
+          "path": "videos/video_000/clips/clip_047/media/cam2.mp4",
+          "sha256": "8d377942775f37c5e32169655e203782048d09b69497ea998b062cfb66adedd2"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 845,
+          "path": "videos/video_000/clips/clip_047/media/cam3.mp4",
+          "sha256": "ce76debd30fd02ae1ae9d363ea73e00a651cc4a0a382f0c77537188023a8d282"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "8868ced06848ea1b421bb14ac62f699b5d6899e12d753f08da09f184c58284e5",
+        "body_view_selection": "56b63c618c137ac8e224eda7e93c7baa0f641efafda8c6c8b0c34581be92c0b0",
+        "hmr2_features": "bb2308feeee8d58515ac72a9ab29221d8bab960beb5e2260c4854af37dc1fdb5",
+        "gvhmr": "36a070989f34f63e2876a005af7298145c7864c9c62863a432f1c31ae8c110a4",
+        "body_placement": "1eaa682c30a51ffc88be7e2e8dc3cb9d6f5156e5e46c478e2331c7c5db6b939f",
+        "scene_assembly": "004b8391ef64cb6fd00c30cd0cc02f18587cb6b02c92332bd21b6765f7132333"
+      },
+      "source_time_range_s": [
+        1354.801825,
+        1368.898568
+      ]
+    },
+    "clip_048": {
+      "frames": 873,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_048/scene/scene.json",
+        "revision": 14,
+        "sha256": "81d0f1ef2a42c7c8bae48a260f962cd83a24881c2e5462341ec6d977819b8d3c",
+        "source_sha256": "2a10b9b270ca7f6e2d90111894069c1cb1f61ea49e9ac227002370052b0da596"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_048/media/cam0.mp4",
+          "sha256": "c83a7c14a5c94d9f01a903ab8d99d075cb58e3e05f9e2d835e0e11f20089cf2a"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_048/media/cam1.mp4",
+          "sha256": "fc74c83c5c1a1007f9e4d888111056867147449083d45d098c67e42572ded554"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_048/media/cam2.mp4",
+          "sha256": "93597ca05450b6cdb5f7d2c78814ff02282a7028c55adaeb790926f401dc4aa5"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 873,
+          "path": "videos/video_000/clips/clip_048/media/cam3.mp4",
+          "sha256": "9651631ff7fcf88d5ec47b5acb22b4d8bc5def300e003a5f14d8715798dcff57"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "0cc70f0d4fc475c3ccae956feda10bc45a1fae08e9807da8b74e5c7158ffedb8",
+        "body_view_selection": "6058543a7e7153cd439d0bb07ba2dfd9a13f26135347717c31a108ce12a3a9a1",
+        "hmr2_features": "af67eeecb82c20c96d110b584a08e0145cceb61a7acf31cf8878add746f8041e",
+        "gvhmr": "56c7ff1486b1309190a7033ae6e25af7dca8de09d5214037c59828416a4d7860",
+        "body_placement": "3f9c4b86a33e9f54dfc5fd36505419862e1700e30a49b7514460f0bd74ef3fa0",
+        "scene_assembly": "1aba2518c339c278be638605f82518ec171726f91021fc246876232a20513050"
+      },
+      "source_time_range_s": [
+        1384.313614,
+        1398.884391
+      ]
+    },
+    "clip_049": {
+      "frames": 1120,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_049/scene/scene.json",
+        "revision": 14,
+        "sha256": "de95439531d0a8721d5e4fa99fd1f70289cecc520760e747b69c880fe3adb11f",
+        "source_sha256": "e48859b15467c3737bbc347d0d90669df7b06fd25e363be4059015c8824aa2a4"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1120,
+          "path": "videos/video_000/clips/clip_049/media/cam0.mp4",
+          "sha256": "83a033178683e78c0088cfe93405b089488665a00a734875e2ab5c444de1ef45"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1120,
+          "path": "videos/video_000/clips/clip_049/media/cam1.mp4",
+          "sha256": "80ffa6027d1030d1caa6c4f04f232c78fbf3d238f8333462f30005e34127b80e"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1120,
+          "path": "videos/video_000/clips/clip_049/media/cam2.mp4",
+          "sha256": "86aa313bb4af79537681f8bddada9aa58aa0fb92222f7e1ac6792b4ebdaa4341"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1120,
+          "path": "videos/video_000/clips/clip_049/media/cam3.mp4",
+          "sha256": "967c9ff308d74e38871b10b69d536bc2707409bff79ddb96b0c99d3f8f7eed43"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "b09cffbd6f20babc17d334a38e981aa77c95c915ea0152753985aa824fd52f84",
+        "body_view_selection": "e589da96f287b6dd12eb680bb1ca0309697240de6acab667c7042fa17f2eb1bc",
+        "hmr2_features": "506cf4caafe2686835251e41d75138b1ec1c6985a655e9a759b60651c6b2c02f",
+        "gvhmr": "d942c644eff28bbd486d915652504309a0864411227b977e8afdb4a5c765f832",
+        "body_placement": "3a2fc2ed048695c0d417a323c3fb5f843603ce9a770d681ade4cffe999f9f883",
+        "scene_assembly": "48f010b60dc32d6f6720c993d6ca590eb2a220b813282fa6b93d27f20f60d6fe"
+      },
+      "source_time_range_s": [
+        1410.506507520109,
+        1429.199575520109
+      ]
+    },
+    "clip_050": {
+      "frames": 833,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_050/scene/scene.json",
+        "revision": 14,
+        "sha256": "2c37267f55a5b68e027aa91070f3075b15c24d770f55d49022870403fc1034cc",
+        "source_sha256": "3d3565718a63aefbabed4c25abaac6d608c4f7f0769b9004eced34ef9517a8e4"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 833,
+          "path": "videos/video_000/clips/clip_050/media/cam0.mp4",
+          "sha256": "f8cd9f7817b88f2129336d87671a87c6fe1825b9e5eca875e89203acc972269d"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 833,
+          "path": "videos/video_000/clips/clip_050/media/cam1.mp4",
+          "sha256": "6cd341e19976c331487014a1a06de1c7a530e516ec8ec94e61a164e7ed987f30"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 833,
+          "path": "videos/video_000/clips/clip_050/media/cam2.mp4",
+          "sha256": "823a84e73a1b2f46a47e809ae230de61e29dc64952d9685e997213f13f0ad8a2"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 833,
+          "path": "videos/video_000/clips/clip_050/media/cam3.mp4",
+          "sha256": "d85e2235a077b9c9b07b4928098ebaf5d7c74269b010d8362245c4e786518bb4"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "2168ee4f8fcf72e10fa1a2eb772eb9bba63284441cede66a562a7ba587348d19",
+        "body_view_selection": "570649ac5f258970c279019448767728bf97aba7b1b8a1b2a54a0ea506484f9c",
+        "hmr2_features": "e98f4c220646432006642bd8cfcaace7f3649fa8c19a355256d3f9d7c21d0378",
+        "gvhmr": "0641d8da3a5b0c718ee547c17ebdf1d321ac61780c83be91a24baca086a557b7",
+        "body_placement": "4caa492495dd0ce46c39843a3c01859b0de5d5c853915af83e3ae348c5263cf4",
+        "scene_assembly": "eaab67eec7853ccd1e1a458d501a16b93b5e7b225fd153ab589fc2403c83e88b"
+      },
+      "source_time_range_s": [
+        1446.4641215201088,
+        1460.3640445201088
+      ]
+    },
+    "clip_051": {
+      "frames": 300,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_051/scene/scene.json",
+        "revision": 14,
+        "sha256": "46ddb625af5eeaaeefd87cfd21a4f818cafe89626049330ca24db2dda88cec54",
+        "source_sha256": "a9112587fea992b689f9c8da4c3381d8496439bb8f38585092e9c1047b3b865b"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 300,
+          "path": "videos/video_000/clips/clip_051/media/cam0.mp4",
+          "sha256": "c0b628d1ac31d65c22daccc502c566ceac0f0d6ba929bcd203c3bc0ecbe6e2e5"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 300,
+          "path": "videos/video_000/clips/clip_051/media/cam1.mp4",
+          "sha256": "c854bd2840db0494fbf50c7fc5e103fd429a157c1114229eb46611b7369f8d21"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 300,
+          "path": "videos/video_000/clips/clip_051/media/cam2.mp4",
+          "sha256": "ca0c3dc299b37bdf0f82304e593f7be4d02648d3bce2318b7890063f5b0f3600"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 300,
+          "path": "videos/video_000/clips/clip_051/media/cam3.mp4",
+          "sha256": "15d99adfc3566f6d21d719951c593bb67ecd7d9a18d923e5ded712324cdfa92b"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "52a3ddceb1ac3c851cd04ee1575efb894262bf92b0d5a65352eb9f381727041e",
+        "body_view_selection": "acb1570b8afdac75765e272b76dc40cf67c49be2069ec0431925be798fa6d95f",
+        "hmr2_features": "dc5a5bf8989e389d230086185883681a6ca2c73d9cd863509336a1340ca85fa6",
+        "gvhmr": "4b0aa96092d45244c5d026e65215b81202337cde1f2060da5856bf149b2016f8",
+        "body_placement": "406bb2a4a5bd5ac7d1961ae66927a7c6c4b02f8305597e1fbb5e768e62be0a3f",
+        "scene_assembly": "2f736f34926127967a442c3efcb680e5e105024a3c06efd1d4c16fe02502c203"
+      },
+      "source_time_range_s": [
+        1483.744046520109,
+        1488.7431525201089
+      ]
+    },
+    "clip_052": {
+      "frames": 425,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_052/scene/scene.json",
+        "revision": 14,
+        "sha256": "a217727f45c58ba4162480405a62841f83fc4066de1d085090ae1cc345138707",
+        "source_sha256": "b722641f08c6202aaaa93bb6bfdbaeab5878ba9a03799658841660d0cadb43c2"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_052/media/cam0.mp4",
+          "sha256": "ca6c3ff622636e079ff3f97d0207585b0a69753d849e6a11b42353c6e9056256"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_052/media/cam1.mp4",
+          "sha256": "20b4c4be27163035cb67d8cb6713039a6454efaad0a36fe8f381446d7f4cffd6"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_052/media/cam2.mp4",
+          "sha256": "dd809ba0f1a33cdc84a111975391c4b9ad6493b7dd92e5d9ab841f8fe6d2d830"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 425,
+          "path": "videos/video_000/clips/clip_052/media/cam3.mp4",
+          "sha256": "9ffaed0cae46c379f9d279b4b4ff40bdc1dfcfe249fc3bdd042a3fe917a75739"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "977a87712e91804f84b32f331817a1e16e228c62072b22c4a6a1d444c8945f14",
+        "body_view_selection": "122ce512a80b54d06afb9b969f3e529c33ac94899e3ef0a444dc2f2831d7fdeb",
+        "hmr2_features": "24446ebbcdb4c26f42f02d071caab07dc715a500592d928d9894dcd19b7187ac",
+        "gvhmr": "f3f295627c9a333704f97362f94a492304b660b790b35631ab4ed0553fb10572",
+        "body_placement": "565f5bd4bf73af562b044c57afd7ede251b1e49975846562d3f116c8f2dbcf79",
+        "scene_assembly": "3bdf8bbf3b35e5a6d27d0e2ff7679f16ce62ad175ae3afc8dc17c7f2cdda66f9"
+      },
+      "source_time_range_s": [
+        1497.132315520109,
+        1504.214920520109
+      ]
+    },
+    "clip_053": {
+      "frames": 546,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_053/scene/scene.json",
+        "revision": 14,
+        "sha256": "c34a7abb28906c18ab3cd96498899b9a9ae47dba7ab58ab87c49e68f85e3ba47",
+        "source_sha256": "f699ab86d9061b4da5a5afa75c0392b4e8a71cbf08fa177b07c57e1188599e15"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 546,
+          "path": "videos/video_000/clips/clip_053/media/cam0.mp4",
+          "sha256": "a839b1d006859d69386660b41ce42dc281ce566ebb49947ff65845c86dfeb78b"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 546,
+          "path": "videos/video_000/clips/clip_053/media/cam1.mp4",
+          "sha256": "7f5ce84fca973ce1aa7be9ea5db7fc68f64f12be2ac8501ae9001e966b3967b9"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 546,
+          "path": "videos/video_000/clips/clip_053/media/cam2.mp4",
+          "sha256": "9f05d65441eae051fd0fa50d07f2edc2cadef421c94fa379656f69d8ee77f4a6"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 546,
+          "path": "videos/video_000/clips/clip_053/media/cam3.mp4",
+          "sha256": "3137e584a0b6549bf9535415d6c6e56d6f009adc8d4e634f9143ff82f66d8df7"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "8ccf7caebfbbe4e3c5c89732c5852dbf685ceeb1676b4deb398329337ea442cd",
+        "body_view_selection": "facaa1a404c9aba2f80d765bf7448aa9d69e58cd02b053b67adbce1f98f5f71a",
+        "hmr2_features": "2855b455defb33acf0fdf23a2e35cbb3ddc5c70b50b55661d7c4dedb6854dfca",
+        "gvhmr": "53d9564aae94cdf5a955e295f978aaefcc8293f542a401c16fcad32b2536ec9a",
+        "body_placement": "abe27b68b51010e34e8be1c0730dfdc77a83ffde2430d5637f4384f8198a6505",
+        "scene_assembly": "6ec9cdb227841831ffe8ca4b43e717ed6a92079a572bc57b2542ba3dba037450"
+      },
+      "source_time_range_s": [
+        1515.9033065201088,
+        1525.019716520109
+      ]
+    },
+    "clip_054": {
+      "frames": 768,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_054/scene/scene.json",
+        "revision": 14,
+        "sha256": "5565ebf5312cff0ad25272f89cd493de52ba900cd7ce45afb79a626bab3b809a",
+        "source_sha256": "884381b45a522c159f3006f5106677df3b460372f91a99c5fc3bbc31fd9234a4"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 768,
+          "path": "videos/video_000/clips/clip_054/media/cam0.mp4",
+          "sha256": "401396eec2b7eb3e5336be7056ef4aa4799117f321f625a447b84ea59593794e"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 768,
+          "path": "videos/video_000/clips/clip_054/media/cam1.mp4",
+          "sha256": "b6f79aaf0af200cd083284346a33955a10d921fb8f61dc926c48c2a869567bcd"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 768,
+          "path": "videos/video_000/clips/clip_054/media/cam2.mp4",
+          "sha256": "083b24e8f926a3578238c62acc72a841b9c1f053b8809de08df6dd882c4f1610"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 768,
+          "path": "videos/video_000/clips/clip_054/media/cam3.mp4",
+          "sha256": "f8cc7e769cdd88b27158d9af07e37f45b4258658daf1ad09c01f23453d59e062"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "38ea1b5416eeba5ee5a29bb423ac854787c7a6c3670dd2e52e1582c999d5b9cf",
+        "body_view_selection": "0e5e198a4b0c80daa9e4fd9a3bb4203a9783ab544b84c40cb76384fb5761e2e2",
+        "hmr2_features": "861f2e95c21685c7559033fc9e99a4179d0979019ccd51a990893e7301cad89b",
+        "gvhmr": "edefc22e5217e12c8ac3fcb349f3bf5430d86438de1b0f668ce988c5095af8d3",
+        "body_placement": "84854abd6b8252e74b07cffc983599d0840fe122dd953e6bd05ec445119f5805",
+        "scene_assembly": "3f91663f7bd304901124b49fe02b042ce7da1faaa730ad6a4d62f7a0ae42e877"
+      },
+      "source_time_range_s": [
+        1539.2736715201088,
+        1552.090830520109
+      ]
+    },
+    "clip_055": {
+      "frames": 691,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_055/scene/scene.json",
+        "revision": 14,
+        "sha256": "ed7e3f1ec52f5663731b2748fe83fa80d37be3f74da75acd6a85034ae3e33ac8",
+        "source_sha256": "6546a9f4b17e3398a232cb8472051b2feba412b1f6ace9036bd15b392f0410da"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 691,
+          "path": "videos/video_000/clips/clip_055/media/cam0.mp4",
+          "sha256": "03a6c95823d57d7a1940f3ba730b49372493b2c7e859cff3ee58d19fdc426b9c"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 691,
+          "path": "videos/video_000/clips/clip_055/media/cam1.mp4",
+          "sha256": "3eabdbb93cc156138025366020a3827a2b954206cad37ad4f5b1cabaaa9ccb35"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 691,
+          "path": "videos/video_000/clips/clip_055/media/cam2.mp4",
+          "sha256": "c07dcecae98d9892fb00f2f00f99251d690f4c21bd98655fe5ddc09a679ea7f9"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 691,
+          "path": "videos/video_000/clips/clip_055/media/cam3.mp4",
+          "sha256": "17f2320ab347931abd6f0598e84289b56eb2a176e94a5e6d0e0d29d19173eded"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "141ed2a3d223acfc7bb5e687b68467126c53560a3e226e3ac229b21b0ff756a9",
+        "body_view_selection": "3d26e9d6a67814a09ba7cc52a0e0e7b703cc714613759cc93924293cccba5286",
+        "hmr2_features": "e7a1496752262208d9f39882555af646c17b913000e9fb00399acfde36ed1cac",
+        "gvhmr": "afb67257994a414963e1210d3116445970d8ee9399630f155e772c06af232b03",
+        "body_placement": "ef74b09fbd68f717c93002d5b82d0c3e5a9f61ca1216a3b6a7a1bf2d04f04b34",
+        "scene_assembly": "7179bc632460e4ab6eefe7388cd346d1494717972ec2268e679ce6ca44fdf559"
+      },
+      "source_time_range_s": [
+        1568.469303520109,
+        1580.0033505201088
+      ]
+    },
+    "clip_056": {
+      "frames": 763,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_056/scene/scene.json",
+        "revision": 14,
+        "sha256": "611978b181455a5cea7846b97f0d92ab9a62d082e92ac8bd20a724bec4fdfeda",
+        "source_sha256": "a52a55ba4fdce69b2e64657581236d529c4842d16e9ee428d643aee0cfeb228f"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 763,
+          "path": "videos/video_000/clips/clip_056/media/cam0.mp4",
+          "sha256": "14ae1361c4c6ea46ea22cd55c558bb57dcf39348f3cad6105ce77fd581b701f4"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 763,
+          "path": "videos/video_000/clips/clip_056/media/cam1.mp4",
+          "sha256": "fb668f5542c962e5365f44b4ef05bf53b22630acbb4c9b1bfa3a4ba99d7e94b3"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 763,
+          "path": "videos/video_000/clips/clip_056/media/cam2.mp4",
+          "sha256": "d823aaf79c105bd8edec65f1a362a604ee3c0302ec3809c8a0ad21f499d0d192"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 763,
+          "path": "videos/video_000/clips/clip_056/media/cam3.mp4",
+          "sha256": "f1ab7945d4f08f10ec3fdf29498933a9ddb3a3ecb65a0571b8cffb445efee18f"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "69fbb0e7cde0a9e656586f28da69e8c56869ed9034eaf4a3270e4edd785f00a2",
+        "body_view_selection": "401a8efb4a01f20ff9c0ad4fda1fdccca8b15143ec5c0e6e6694a17480fe49ed",
+        "hmr2_features": "90ea4d3be1fa8a283869f1ad4fa666e12f87fe76849a2dae2b903a90b3f705a7",
+        "gvhmr": "e8d8ca7f052e60832772551df395cd2dee3ac69bf4cb3588232dca46956ac81e",
+        "body_placement": "5915f4687c4ed42dd3bf2151692460da83bc182f7e832d315ca6afcd402fc395",
+        "scene_assembly": "c4cc3fb12c05511df1705be9d5e50e643a00b6dc9a557822b6bdd85548d8eb3c"
+      },
+      "source_time_range_s": [
+        1594.753603520109,
+        1607.485552520109
+      ]
+    },
+    "clip_057": {
+      "frames": 285,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_057/scene/scene.json",
+        "revision": 14,
+        "sha256": "dbb3e82a7045c20b0c061270ab7da6cc3d0fd2a1141afb9d47eeda2f6ddba6a0",
+        "source_sha256": "7e0c01afa82b220e1cc8878f89ffec43905db017d1f11058bd7df0b6bab45f31"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 285,
+          "path": "videos/video_000/clips/clip_057/media/cam0.mp4",
+          "sha256": "51f44cb2ec1081e0cfb3b32579425eec44d82ffa7386962bfbd80f03c2daff85"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 285,
+          "path": "videos/video_000/clips/clip_057/media/cam1.mp4",
+          "sha256": "6e2d4aeb059b43bbee895b4f46fe7a00673d916fc90155f44f1305732fe39bbe"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 285,
+          "path": "videos/video_000/clips/clip_057/media/cam2.mp4",
+          "sha256": "37ba8890d409a6844ff89fd96943effe861dd781cbe9914c9e3f12adf8835f7c"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 285,
+          "path": "videos/video_000/clips/clip_057/media/cam3.mp4",
+          "sha256": "a515ddfc51b43df8de624b6b2c190a21f1a895a7e460cac8d46449d69e2f9fa1"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "e50809d1502aec1ef09d698d149758c35beaba8c8b3e7c04c2e6fd28195b83cd",
+        "body_view_selection": "23ef0e31d106a14172cb98b2c6567dbf2bc843eda24daad5bc199bc0a3b87a24",
+        "hmr2_features": "a3d7c51ae0076e0f9320247482b5fd3a9e47ebd6445b447a4be445e9581940f8",
+        "gvhmr": "83edf2e1f8d6c148d4b0be1e78aec4ed5f745b1264a76cae472c6dcac82cac13",
+        "body_placement": "e9fa8deb4af982bc235812329902f44907d7321ed3bc8bfcbfdc1b0a35562807",
+        "scene_assembly": "a7fa8f4ea84484ab547bc0ffd8827894369c4aade20b307a0ae042ffea3f64c2"
+      },
+      "source_time_range_s": [
+        1621.3315205201088,
+        1626.081953520109
+      ]
+    },
+    "clip_058": {
+      "frames": 765,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_058/scene/scene.json",
+        "revision": 14,
+        "sha256": "9a18b8185ef7a381f72cbb55a99d14408a42138d5b13ef1a6c3e3a936548de8c",
+        "source_sha256": "8a6ae511bfb73c40a960207761cdf7728cbfa06d3ce558f741e2e9e9f9197abd"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 765,
+          "path": "videos/video_000/clips/clip_058/media/cam0.mp4",
+          "sha256": "99fc3b7d30a282c81e6701a322fcc22705a2e657698335e7de3dfd386beeea09"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 765,
+          "path": "videos/video_000/clips/clip_058/media/cam1.mp4",
+          "sha256": "63d331516a8cb9ff139797821a1df6a38a571fb7e2f9d2c0e1dcbb2fd4bff15f"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 765,
+          "path": "videos/video_000/clips/clip_058/media/cam2.mp4",
+          "sha256": "6b55b8260bfdb7922e6d648ae639fdf9df4e294fe61b3b81e516a0535cc55cdf"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 765,
+          "path": "videos/video_000/clips/clip_058/media/cam3.mp4",
+          "sha256": "63cf10b0a21b96bd845b1c822c8c123b73f63355949e856ef40ca045f9a8eda3"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "304adfc0babe7b3738de3b4cc8dffa94c722e33317b9bb9990b8d2594eefc905",
+        "body_view_selection": "8908a27f35575511144f37989a957f81e11fd40f44543bed69209dca07c57602",
+        "hmr2_features": "384071e016081373b2e39a2af18ebc9314ba9667af225c067ca315fef22be341",
+        "gvhmr": "4c570bf10c1a4208cd7d3e24d64d066b170109142cbf82ae63132ed126cdb9c5",
+        "body_placement": "38f3703d903ee5fd4eda63d82e0b33e4b59057607aa1573b3dbf900841010c2c",
+        "scene_assembly": "4251647d24330ca2b3a5b914f751fcaf3375816c32727fb644120abf51ae9d89"
+      },
+      "source_time_range_s": [
+        1636.2992415201088,
+        1649.065262520109
+      ]
+    },
+    "clip_059": {
+      "frames": 475,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_059/scene/scene.json",
+        "revision": 14,
+        "sha256": "8293a4adf1b837d4bfd9d7d29725c8f9dce192dbcb92da962c92607998d94252",
+        "source_sha256": "f596ed0da790c134e372cf9fd011f008b00846abe7f656b274774fe88ca4591d"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 475,
+          "path": "videos/video_000/clips/clip_059/media/cam0.mp4",
+          "sha256": "e4d98aa5138fc051ba725253d447f138c15c9410176fa6d8205d30d97012922d"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 475,
+          "path": "videos/video_000/clips/clip_059/media/cam1.mp4",
+          "sha256": "1425f00019cb4133c8d3c3823fb2c99ffb90a0834d00ae4a5e3058630c28596b"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 475,
+          "path": "videos/video_000/clips/clip_059/media/cam2.mp4",
+          "sha256": "0fa7228f6ce998fffa65e1e1cedc7a71dcc799581a7519d06822bf0ed448d1b6"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 475,
+          "path": "videos/video_000/clips/clip_059/media/cam3.mp4",
+          "sha256": "3c13674f913d734ab902f8748aa2d4dec9e2088710f4c839c1b5099c50259671"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "2faab7f2ca4397eddc6021c297c62b05c04843397b5d5bb42b4dc3c9d0cd2b57",
+        "body_view_selection": "075888d1c6928da63341d30f9e13bf74d02c45cc69dab2cf7d300e72f54bd535",
+        "hmr2_features": "7aff4110dacec4769dc5581b26cfd1215771fdc278e96e2eda08b4edea419d5b",
+        "gvhmr": "418be390f0dfee863fe3c687d4d2469848468559aabc54911a12a53fab1005e8",
+        "body_placement": "1ab9336c2734a4f24012aa2009a63e24fd19c49faea2b4488c9bf9e15587d3bf",
+        "scene_assembly": "fc821503ea142f0786c883c3748369a0dc33893d4fb9b53e71ee7bfb03062d89"
+      },
+      "source_time_range_s": [
+        1668.815497520109,
+        1676.737121520109
+      ]
+    },
+    "clip_060": {
+      "frames": 313,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_060/scene/scene.json",
+        "revision": 14,
+        "sha256": "fabd6c81ac5494e028bfe14b114f28673d5c4c0f7984fde18a6367c2c49391cb",
+        "source_sha256": "9d388fbc01f0100c50f98ec97b91df4cb1df0c434fdd2840b0a76880bec66ab6"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 313,
+          "path": "videos/video_000/clips/clip_060/media/cam0.mp4",
+          "sha256": "a4434b2e26982d1a372920ccd15f5c9f9cbb972bf11a0dc250104b7715679b30"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 313,
+          "path": "videos/video_000/clips/clip_060/media/cam1.mp4",
+          "sha256": "0972bf65941fa5616da773a4638a7575012cf92ac950ba85a9fc87e00070b6eb"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 313,
+          "path": "videos/video_000/clips/clip_060/media/cam2.mp4",
+          "sha256": "33aa4d9faf3b0539703ab8ff888f64bebc3d815404577c97d19ba25890a512dd"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 313,
+          "path": "videos/video_000/clips/clip_060/media/cam3.mp4",
+          "sha256": "2c1d96a25c74658de420a64282eed213c7790b6c7b62696e6dd60cd7c59e3340"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "c9d8a2b5d4432d307e1cf5af239fd366301ec3c567917d712b737ac759c3b3c1",
+        "body_view_selection": "e3bbf1ecfc7919483cd01ebddf8c158e8f5dd93f57d2fae3a735d8a7fa675f0c",
+        "hmr2_features": "e6df597769838bc6c75928991240dd8f049fd021528f7c640673e2db6bba5d39",
+        "gvhmr": "6a57a41e653f2cfe473fcd4eaa1ffe7e2e5078dfd624896144f446e879b22100",
+        "body_placement": "1627fedf59b22a64c0019a7a6a19d70fae1a321bc762cfea13997c7e05effef4",
+        "scene_assembly": "45234c19fc0e0e3b480fa5a7e755627cd2efd120406d6cc3960fd6da7c47d486"
+      },
+      "source_time_range_s": [
+        1697.2543285201089,
+        1702.479888520109
+      ]
+    },
+    "clip_061": {
+      "frames": 487,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_061/scene/scene.json",
+        "revision": 14,
+        "sha256": "395d5116bf70abb8027e6932395998b7a39ef081b6800b7c735aefe4e69d71d0",
+        "source_sha256": "b6f8054ee09dd8df95404af59a6c8a9726a177acf474de6562e40241ef1fc99a"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 487,
+          "path": "videos/video_000/clips/clip_061/media/cam0.mp4",
+          "sha256": "f9dc135c3692b6e7b0dad837396da515ab288d5f24229f3de2d243587a153858"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 487,
+          "path": "videos/video_000/clips/clip_061/media/cam1.mp4",
+          "sha256": "5832f3a881eac6a9058ba8bf3fcbf93e2774596bad86cf0ba72c24f99b3abcad"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 487,
+          "path": "videos/video_000/clips/clip_061/media/cam2.mp4",
+          "sha256": "0e733c879c5fe75ffeced8a136dc5d3e9440715ac15ce17b85db86b431465914"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 487,
+          "path": "videos/video_000/clips/clip_061/media/cam3.mp4",
+          "sha256": "a61757b2f236b70b95cda274befbb4b5bda846c047d04f08753abcd1816bce22"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "d85eb22b60d8059f67682684969e1f0d5fa73716997f35afe69c511a5cac20e6",
+        "body_view_selection": "5495e6397e4e3dabe7b5648597388b7ac435503204888c5176fcadc620baf5f4",
+        "hmr2_features": "97668e5e5267c3182d5cb03b978928e1b2e41c1a2c8cdd1aed772d3922d3873c",
+        "gvhmr": "896d62bcf331931b9ba8d0831aa6769d8bdd2b92d8189bcc503feb19314e4d51",
+        "body_placement": "2815490ac672f41d443778b49c5e8c5b95f25fdd9be9c6a176d1217a82300ddd",
+        "scene_assembly": "6cdf866f39c33b49095845f983fa52b7bd51a3c1288b661fa54f80f407b5da90"
+      },
+      "source_time_range_s": [
+        1720.427435520109,
+        1728.544740520109
+      ]
+    },
+    "clip_062": {
+      "frames": 430,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_062/scene/scene.json",
+        "revision": 14,
+        "sha256": "b88c1e7059da132d209e93bea2bd5048340485874af836b145eccbb727920dc1",
+        "source_sha256": "413a58d61de93de14615e3e95fe7eb8c20874882f1c846c9f455ca2d26ab28a7"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 430,
+          "path": "videos/video_000/clips/clip_062/media/cam0.mp4",
+          "sha256": "85023a257067fb84c291dca3e79383f628367091fa3364327924b6e719f832a3"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 430,
+          "path": "videos/video_000/clips/clip_062/media/cam1.mp4",
+          "sha256": "cad697985c5ac2c5d35fcad530d10d5775a83fc2634d86aa06ae45da2f7b2146"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 430,
+          "path": "videos/video_000/clips/clip_062/media/cam2.mp4",
+          "sha256": "1d00a5861dbd0b1e44065c3a13803ab864192ecef39eb9088d726b466a93519e"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 430,
+          "path": "videos/video_000/clips/clip_062/media/cam3.mp4",
+          "sha256": "5ceb60633a0eaef3e92b85713e1a6744d404fbf68e628ad8a5343bf67c424eab"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "a123e1a2ce607f7d732d093edfb84d27fc1ceebddd0a5b4ccbfffd3dc4fa63d9",
+        "body_view_selection": "35a94165ba2e75bd70c693a0f1a02de8e0f671bb2155401922a2d78ce94257fc",
+        "hmr2_features": "f218fcfb1b6f9ed11702d369c176e743d99932a1210d4f54e6a1492ae3889d71",
+        "gvhmr": "0407fc4a984a3f2273005b8963b98c2fa93c221681d6a75c82bffa65070c1b4e",
+        "body_placement": "66a8ca3e4634b57d0db7a33b1c63e5bb7b7280d55ac2f01248079745fe4c7da1",
+        "scene_assembly": "0d1d2ab0f8171016814a520c812e5b80f301202bbd12ddf27ca2556f4982ab04"
+      },
+      "source_time_range_s": [
+        1738.523337520109,
+        1745.7050195201089
+      ]
+    },
+    "clip_063": {
+      "frames": 341,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_063/scene/scene.json",
+        "revision": 14,
+        "sha256": "f9a699f2ed68e1264bd7826baf92ab478f5f5b9e79e6896738f967f22f4a8230",
+        "source_sha256": "f6a189b97538429dedc871df987f7b20031fe0311f1147985409f877ce2018df"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 341,
+          "path": "videos/video_000/clips/clip_063/media/cam0.mp4",
+          "sha256": "ac1ca2d57b282eb776ca8fa8eb6431dc943403ba3289d8ac70ef08e1714a56fe"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 341,
+          "path": "videos/video_000/clips/clip_063/media/cam1.mp4",
+          "sha256": "21b222e5dca57fe87cd7e59f6b4e950ad1531a2ea2f80f2421a29674859820a1"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 341,
+          "path": "videos/video_000/clips/clip_063/media/cam2.mp4",
+          "sha256": "55ee2479c9fccaeedbb0bc413776dfd09a19970df7e8b986e61460067728a887"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 341,
+          "path": "videos/video_000/clips/clip_063/media/cam3.mp4",
+          "sha256": "a853a0e496101b0c4dcb559318061597ae6e610ee44e9a6c9966d56d285fb3d0"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "39d5c006ffe2e5128281b14ed01581547e93c3ec012de7994954db2aaf3f8920",
+        "body_view_selection": "f17daf534c87e3173309fea47e4251bfbe56c6430f35fab57362fb1a79de7fb0",
+        "hmr2_features": "bbc5b33eb31b30451b3c79f3818dd3a770942a19c4c860c8c35593a6f46ba81d",
+        "gvhmr": "b8549bbbe914b4aa0b17c34fea22a99da64fb6a136c838836cee350fdf38c636",
+        "body_placement": "244fd4fd75ba80c7dcb9b6b87a3c2121b85ab6fa5476d9a201c0d47b8f648c5d",
+        "scene_assembly": "cc2407bdd34153f53ef516128a7cd7f5ac70ca839b03f91fdddf3180637bef48"
+      },
+      "source_time_range_s": [
+        1780.375800520109,
+        1786.058956520109
+      ]
+    },
+    "clip_064": {
+      "frames": 1252,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_064/scene/scene.json",
+        "revision": 14,
+        "sha256": "11c92fb6c1eef740a4cf833f4843f340cb0cc79bbea8dbf8da63b3216676e342",
+        "source_sha256": "97a4135823c477ea6714faad3e8647cb814db8b6c281c0dba7ff1c17290bf5ce"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 1252,
+          "path": "videos/video_000/clips/clip_064/media/cam0.mp4",
+          "sha256": "969ef4af9796f449c3db62d06dcb786d3091a099267f9874b40f1dc91e13ce3f"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 1252,
+          "path": "videos/video_000/clips/clip_064/media/cam1.mp4",
+          "sha256": "243734f5cce1aebbeb019e38dc851583a5a5393dda6b5c981d4129ab08b614ec"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 1252,
+          "path": "videos/video_000/clips/clip_064/media/cam2.mp4",
+          "sha256": "0f11ddb600ebe5d1d14580bd58e333af1d090efda95ce6c37b515d1a31ea385e"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1252,
+          "path": "videos/video_000/clips/clip_064/media/cam3.mp4",
+          "sha256": "f904f4e2e2ba3afd35ae1e8af2623feb1be5125f11d012852d3e43f0f5e343f8"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "a3b0d8bea3816f8eee9bc2bece033404c0ea1c0e92258daa50dff940c6e1628d",
+        "body_view_selection": "53c670ca81a45955966ab851d33e713f6a0b575b6b340b24588b5c31b1afec5e",
+        "hmr2_features": "034a60b13337d642c5172a1494ca720197c1717ed87899afe4eea0ec8fe74595",
+        "gvhmr": "dc5f74d639c3f5b06c3e21953070abe76ed21d0655551e55030e40ef2a3a4e6c",
+        "body_placement": "2becadf462539a947cc0213af6f95e2c8e329bccc7f69af44d3329c1412391bc",
+        "scene_assembly": "e67ea587252305e46193dd9586f9fd3d7b2b0a7b42660ed4e1b37c236e1d1f20"
+      },
+      "source_time_range_s": [
+        1800.3063065201088,
+        1821.1897465201089
+      ]
+    },
+    "clip_065": {
+      "frames": 355,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_065/scene/scene.json",
+        "revision": 14,
+        "sha256": "095c23dc893d80f8da2a848f1613ce98a827364d277889ee57393887724ecbcf",
+        "source_sha256": "1b96ce14dc8c6296c5ad683466d03961178f17fd1f611c239e91eaa09c17a160"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 355,
+          "path": "videos/video_000/clips/clip_065/media/cam0.mp4",
+          "sha256": "a8baaf3db18751be77c00ba56f097e150193a52a11bf18d28d3d452feaf46f0d"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 355,
+          "path": "videos/video_000/clips/clip_065/media/cam1.mp4",
+          "sha256": "9700f25ea22496d1605d9f7ea3d49df414830c006919a38225d03a77e0cc7a87"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 355,
+          "path": "videos/video_000/clips/clip_065/media/cam2.mp4",
+          "sha256": "ee61e14ebd36debf34b261ab763202c930e2e9ef552f1da5a305c9498852dd11"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 355,
+          "path": "videos/video_000/clips/clip_065/media/cam3.mp4",
+          "sha256": "96cd2eac2fe5ef2defad167b4211070b9ec66f02b8934e38cd40b02d4998d9a0"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "0930533f8370116cffcfcaa83592c141ab96542cd7f1408a99166bea22240e7e",
+        "body_view_selection": "3c8b5aac27f778abd50092573169155c586086b11e4a83026c3f97a1f8762b39",
+        "hmr2_features": "2c0ba025f9dc258ef6206312e4995069dcddce7d5a71d2087a1c8f44cc84bea7",
+        "gvhmr": "c9e2aa22035f235b53e6a5d178b38e4ae5c580d91f396f33fa257434baee6d8a",
+        "body_placement": "df071bb79a6caf76b54f922b371d18383256a39836131ec09584f1d9b82936d2",
+        "scene_assembly": "a0d84ec09f3125e5cd81ec076abe937712f725529d5669188b4599fed6dec8cb"
+      },
+      "source_time_range_s": [
+        1841.510637520109,
+        1847.4266065201089
+      ]
+    },
+    "clip_066": {
+      "frames": 613,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_066/scene/scene.json",
+        "revision": 14,
+        "sha256": "f0ef064e54f610e57f061c6e7f29b08b41c73132a8694eea81423de0ba159d04",
+        "source_sha256": "1ac3405e9f7bfe17a8c4e0b949cf22d04333925979b2e777c69be15a0624dc89"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 613,
+          "path": "videos/video_000/clips/clip_066/media/cam0.mp4",
+          "sha256": "a1950cc39bd2effc63a3dd16a4067db14eb7ecba3b411d7695f5f81b12ebc44e"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 613,
+          "path": "videos/video_000/clips/clip_066/media/cam1.mp4",
+          "sha256": "38078431a71ce31fcd87a5ddc3f371fc30571719ddc405318059431d5c2aceeb"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 613,
+          "path": "videos/video_000/clips/clip_066/media/cam2.mp4",
+          "sha256": "fd343e86842eedb43e0d3737ffcb8cd3935d26121a7f2826ed3ec693973cf63d"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 613,
+          "path": "videos/video_000/clips/clip_066/media/cam3.mp4",
+          "sha256": "2729befa8b51a1dfc5895a855a5047459be86e41a9b30434b55c2ba756b4528b"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "9c11ce87f3bed2731982dc7fcf5309afc632d9f434bfff58b5a13b4540d5836e",
+        "body_view_selection": "0e2a593f386bb829e6aa8c4b8e178714cf59d80a367302b4a3d7d047953d453b",
+        "hmr2_features": "4e0f93680eb6d66e2aac251b8306f8d8c8c98f0b1d91db5d58a606637d707913",
+        "gvhmr": "9015f9f6b450f0617be4bd292c7c654628904193c43f26b74a6b451a64db4d43",
+        "body_placement": "ca2419fcbfeb396e367885970b17d1c6e39a701e1c4870b2779797a5d0d3be92",
+        "scene_assembly": "6d5531bd941776d8c7c2a40166474db9c6bf0e330f557c65be1c9d5c6055488a"
+      },
+      "source_time_range_s": [
+        1864.7815695201089,
+        1875.0151895201088
+      ]
+    },
+    "clip_067": {
+      "frames": 543,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_067/scene/scene.json",
+        "revision": 14,
+        "sha256": "d234b161c73dd9eaaf838258ba8b765453267f3d7769d264b88d072b9959d19f",
+        "source_sha256": "45914449078d1095550e04921f270fee7b2308ad0ac2b069336e55fe8c52ff77"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 543,
+          "path": "videos/video_000/clips/clip_067/media/cam0.mp4",
+          "sha256": "1410d56fec1be8e556cd1929852b05a392193a7389342d049bb4b224a3e7d011"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 543,
+          "path": "videos/video_000/clips/clip_067/media/cam1.mp4",
+          "sha256": "bd94d1a24faa07012f038961ca89b508305e56ae1bcb17c5be455945046f5645"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 543,
+          "path": "videos/video_000/clips/clip_067/media/cam2.mp4",
+          "sha256": "a778786f6d2f136947f4e1dc2a8b451a7733fdcfb54cf85cda9b574f165aa0b9"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 543,
+          "path": "videos/video_000/clips/clip_067/media/cam3.mp4",
+          "sha256": "43e3b252dc9b2c4023110923c2ff46741fb17e23e194ae50bdd332154740a685"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "3856d3782f7c862a1fa5b9ad870523cbf00893595e3e10ba6d2cb4a797d93a0e",
+        "body_view_selection": "f7e96b8f094edd4c684819740b3903816a8ccff15ed589b8129f58275c76ed51",
+        "hmr2_features": "7162dae0f3a7425b5581834a372a37314c32180bedd656596ae1e2efa235fc97",
+        "gvhmr": "439774d0e15a441833dd9024150acf371d70cf719455300a9111725f72924543",
+        "body_placement": "55a0133ea14990aa32b1600c86f46ff60d3cf81b22ac66113b6eb76d75db79f6",
+        "scene_assembly": "275a0ef94672d66f8c52003c47089d289d59606f39ae8ed9b38579b9864fe33f"
+      },
+      "source_time_range_s": [
+        1898.9019305201089,
+        1907.9678115201089
+      ]
+    },
+    "clip_068": {
+      "frames": 462,
+      "fps": 59.94005994005994,
+      "scene": {
+        "path": "videos/video_000/clips/clip_068/scene/scene.json",
+        "revision": 14,
+        "sha256": "5a2e9074dc23617dd4178a0ff6f6d1bf407ae6f4c87e7ebf1a894b9cb8d73ef1",
+        "source_sha256": "994bd907fb373dc48fe50762ae49dd8a1065e2ad79d811159d3d7ddd292cca08"
+      },
+      "cameras": [
+        {
+          "camera_id": "cam0",
+          "fps": 59.94005994005994,
+          "num_frames": 462,
+          "path": "videos/video_000/clips/clip_068/media/cam0.mp4",
+          "sha256": "15f16b199b0790e4d7c8277ed987069b199bd0454d321ff5c762bb6546b3cfbc"
+        },
+        {
+          "camera_id": "cam1",
+          "fps": 59.94005994005994,
+          "num_frames": 462,
+          "path": "videos/video_000/clips/clip_068/media/cam1.mp4",
+          "sha256": "eae1fb409bfd61589987e59ab58c942f062b94966712edfb4866df5a8799a8a0"
+        },
+        {
+          "camera_id": "cam2",
+          "fps": 59.94005994005994,
+          "num_frames": 462,
+          "path": "videos/video_000/clips/clip_068/media/cam2.mp4",
+          "sha256": "839547705e0785ac976522971d3a2fdb4c1e908ee2478fc3f6015fd9b91808c9"
+        },
+        {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 462,
+          "path": "videos/video_000/clips/clip_068/media/cam3.mp4",
+          "sha256": "bec58713f975fb698afd433d2051b55c3cadad223281ecbc374479f26df9df2b"
+        }
+      ],
+      "person_component_sha256": {
+        "multiview_scene_inputs": "1997c5f02098b4f5c3b49775ec1ed5003851ef229dc187197d803aadbe785568",
+        "body_view_selection": "dcf4dc7317492ec4dc79d8c99da42d97bd80affa46054437eaa4d1a3a4ce2a0b",
+        "hmr2_features": "8e0126435b2cb22df7bc3ecec3a7ab837381ec73ca96b7440c617ddc6d5c44b0",
+        "gvhmr": "8d9ee9298ee3fe31ee5b1adbc8de737c97dcb907f3cfc99a8f12c8a1151a7f1a",
+        "body_placement": "73c21cfb716268ffa4949217907c1a5b153a6b9da6600c9d608078ef0c549085",
+        "scene_assembly": "33e2123fc0c202af004fc4aaed6362760259aa5ef3a775ec8705ce940942683c"
+      },
+      "source_time_range_s": [
+        1917.619098,
+        1925.334182
+      ]
+    }
+  }
+}
