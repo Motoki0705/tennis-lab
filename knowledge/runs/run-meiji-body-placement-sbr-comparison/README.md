@@ -6,7 +6,7 @@
 
 診断で固定済みのvalidation 4本（002・012・022・023）とtest 4本（028・040・048・056）を引き継ぐ。v5のseed 42のval/testから選ばれており、同一収録の早いブロックと遅いブロックを100秒以上離す。独立収録への汎化は判断できない。clip_016とclip_064は診断用とし、064は公開版のpinned testから今回のtest集計の対象外とする。先行診断で選ばれた代表窓も判定用のvalidationとtestの外で扱う。
 
-[入力照合記録](input-receipt.json)に、v5の21,412ファイルと全69本のv1人物componentの照合結果を保存した。012・015・026で人物componentの参照が変わっていたが、人物のpayloadと配列ハッシュは一致した。`multiview_scene_inputs` の実装識別欄は両版で欠けていたため、照合には人物・alignment・calibrationのpayloadと配列ハッシュを使った。validationとtestの元収録時刻間隔は109.927秒。
+v5の21,412ファイルと全69本のv1人物componentを照合した。012・015・026は人物componentの参照が変わり、人物のpayloadと配列ハッシュは一致した。`multiview_scene_inputs` の実装識別欄は両版で欠けていたため、照合には人物・alignment・calibrationのpayloadと配列ハッシュを使った。validationとtestの元収録時刻間隔は109.927秒。 [入力照合記録](input-receipt.json)
 
 1. #2871の採点maskを使わず、全69本のS系列の運用上の回復・棄却・費用を集計する。この母集団の記述統計にはtestに選んだclipも含まれる。候補と許容幅の決定にはvalidation 4本の専用表だけを使う。B/Rのvalidationと診断窓で、参照headingとの一致を除く指標を計測する。
 2. #2871が固定したmaskが利用できる版で、同じvalidationの採点と組合せ確認を行う。使用する採点規約、数値許容幅の適用、候補と採否基準を記録してコミットする。基準の確定後に固定testを一度だけ開き、B/R全条件と選定した組合せを評価する。
@@ -47,3 +47,11 @@ Sの候補は急変を増やさず①–④を満たし、validationのroot/mesh
 除外joint再投影はclip・カメラごとに同じmesh有効player-frameで比較する。共通行のp95差の最大を2 px幅と比べ、残差の点数とカメラ背後の点数を残す。全jointがfit外だった視点の点は補助診断に使う。
 
 `replay/clip_*/report.json` に全設定・条件別の入力配列SHA-256・収束診断・費用を残す。`phase1/` の `solver-clips.csv` はclipごとの費用とcoverage、`coverage-changes.csv` は回復・新規棄却区間（終点排他）、`solver.json` は全clip集計と016の区間詳細。`validation-non-heading.json` は各clipの共通有効行と固定モーション窓を含む。動画のファイルハッシュ・fps・4視点の入力PTSは `preview/video-receipt.json` に残す。
+
+## 先行計測
+
+clip_000でS0–S3・同予算の一括対照2条件・B1/B2/R1/R2が完走した。全10条件で入力配列のSHA-256が一致した。S0のroot・heading・mesh有効maskとroot棄却理由は保存版と一致し、有効root位置差のp95は2.01 µmだった。残差評価数はS2相当の上限1,460,877に対して一括対照689,496、S3相当の上限689,496に対して一括対照689,496だった。 [設定・費用・照合](pilot.json)
+
+集計用ファイルの保存まで113.2 CPU秒、peak RSSは1.21 GiBだった。全体の費用見積もりは3.35 CPU時間。診断でのS0全69本のCPU時間に、先行計測の条件ごとの時間比を適用し、B/Rの追加対象と保存処理を加算した。全体の実測値と区別する。
+
+clip_000 ID 6のスイングをB0/R1/R2の各4視点で描画した。測定骨格・配置mesh・最終回転の動きを同一画面で照合できる。79 frame、29.970 fps、元映像の半速で、4カメラの入力SHAとPTSを確認した。動画は `outputs/body-placement-sbr-comparison/pilot-preview/swing_clip_000.mp4` に保存した。 [動画の検証記録](pilot-video-receipt.json)
