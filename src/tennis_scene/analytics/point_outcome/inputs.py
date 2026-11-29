@@ -1,0 +1,299 @@
+"""Read frozen clip observations, keeping V4 labels out of event detection."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+from math import hypot
+from pathlib import Path
+from typing import Any, cast
+
+import numpy as np
+from numpy.typing import NDArray
+
+from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.geometry_v4 import (
+    MEIJI_V4_MANIFEST_SHA256,
+    SPLIT_COUNTS,
+)
+from src.tennis_scene.analytics.hitter import (
+    DEFAULT_THRESHOLDS as HITTER_THRESHOLDS,
+)
+from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
+from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip
+from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
+from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.ball_events.observations import PlayerEvidence
+from src.tennis_scene.ball_events.rules import (
+    DEFAULT_THRESHOLDS,
+    BallEvent,
+    analyze_ball_events,
+)
+from src.tennis_scene.pipeline.storage.codec import unpack_value
+from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.utils.inference_benchmark_inputs import read_pinned_json
+
+AUTO_SOURCE = "ball_events.analyze_ball_events/v3-rule"
+AUTO_NETWARD_MPS = 3.0
+AUTO_BASELINE_TOLERANCE_M = 1.75
+AUTO_SERVE_MIN_HEIGHT_M = 0.25
+AUTO_RETRY_MAX_INCOMING_MPS = 8.0
+AUTO_RETRY_UNDERHAND_MAX_M = 0.65
+AUTO_RETRY_OVERHEAD_MIN_M = 1.5
+
+_BALL_COLUMNS = ("ball_3d", "ball_3d_valid")
+_PLAYER_COLUMNS = (
+    "player_position",
+    "player_valid",
+    "player_kp_3d",
+    "player_kp_3d_vis",
+    "player_track_ids",
+)
+
+
+def digest_json(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class ObservationClip:
+    clip_id: str
+    frames: int
+    fps: float
+    assembly_sha256: str
+    arrays: Mapping[str, Any]
+
+    def trajectory(self, coverage: NDArray[np.bool_]) -> BallTrajectory:
+        return BallTrajectory(
+            self.arrays["ball_3d"], self.arrays["ball_3d_valid"], self.fps, coverage
+        )
+
+    def hitter_scene(self) -> HitterScene:
+        arrays = self.arrays
+        return HitterScene(
+            arrays["ball_3d"],
+            arrays["ball_3d_valid"],
+            PlayerEvidence.from_pose(*(arrays[name] for name in _PLAYER_COLUMNS)),
+            self.fps,
+        )
+
+
+def manifest_rows(root: Path) -> dict[str, dict[str, Any]]:
+    document = read_pinned_json(root / "manifest.json", MEIJI_V4_MANIFEST_SHA256)
+    assignments: dict[str, str] = {}
+    for split, count in SPLIT_COUNTS.items():
+        ids = document["splits"][split]["clip_ids"]
+        if len(ids) != count or len(set(ids)) != count or assignments.keys() & set(ids):
+            raise ValueError("Require the fixed, disjoint Meiji V4 split")
+        assignments.update(dict.fromkeys(ids, split))
+    rows = {row["clip_id"]: row for row in document["clips"]}
+    if len(document["clips"]) != len(rows) or rows.keys() != assignments.keys():
+        raise ValueError("Meiji V4 clip inventory disagrees with its split")
+    return rows
+
+
+def read_observations(
+    root: Path, row: dict[str, Any], *, with_players: bool
+) -> ObservationClip:
+    """Select arrays copied unchanged from scene assembly to the V4 event result."""
+    root = root.resolve(strict=True)
+    index_ref = row["scene"]
+    index_path = (root / index_ref["path"]).resolve()
+    if not index_path.is_relative_to(root):
+        raise ValueError("Scene index escapes the V4 root")
+    index = read_pinned_json(index_path, index_ref["sha256"])
+    clip_id = row["clip_id"]
+    source = index_ref["source_sha256"]
+    event_ref = row["ball_events"]["component"]
+    if (
+        index["source"]["clip_id"] != clip_id
+        or index["source_sha256"] != source
+        or index["artifacts"]["event_detection"] != event_ref
+    ):
+        raise ValueError(f"{clip_id}: scene component identity mismatch")
+    base_ref = index["artifacts"]["scene_assembly"]
+    directory = index_path.parent
+    base = read_component_descriptor(
+        directory, base_ref, node="scene_assembly", source_sha256=source
+    )
+    v4 = read_component_descriptor(
+        directory, event_ref, node="event_detection", source_sha256=source
+    )
+    names = (*_BALL_COLUMNS, *_PLAYER_COLUMNS) if with_players else _BALL_COLUMNS
+    payload = base["payload"]
+    if (
+        v4["dependencies"].get("scene") != base_ref
+        or (
+            payload["num_frames"],
+            payload["fps"],
+            payload["metadata"]["dataset_clip_id"],
+        )
+        != (row["frames"], row["fps"], clip_id)
+        or any(
+            base["arrays"][payload[name]["array"]]["sha256"]
+            != v4["arrays"][v4["payload"][name]["array"]]["sha256"]
+            for name in names
+        )
+    ):
+        raise ValueError(
+            f"{clip_id}: V4 observation lineage differs from scene assembly"
+        )
+    arrays = unpack_value(
+        {name: payload[name] for name in names},
+        (directory / base_ref["path"]).resolve().parent,
+        base["arrays"],
+    )
+    if (
+        arrays["ball_3d"].shape != (row["frames"], 3)
+        or arrays["ball_3d"].dtype != np.float32
+    ):
+        raise ValueError(f"{clip_id}: invalid V4 ball observations")
+    return ObservationClip(
+        clip_id, row["frames"], float(row["fps"]), base_ref["sha256"], arrays
+    )
+
+
+def oracle_events(clip: V4Clip) -> tuple[GeometryEvent, ...]:
+    return tuple(
+        GeometryEvent(
+            event.source_event_id,
+            event.frame,
+            event.kind,
+            event.subtype,
+            event.frame_uncertainty,
+            event.court_side or 0,
+            event.status,
+            in_point=event.in_point,
+            excluded_reason=event.excluded_reason,
+        )
+        for event in clip.events
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AutomaticEvents:
+    events: tuple[BallEvent, ...]
+    coverage: NDArray[np.bool_]
+
+
+@dataclass(frozen=True, slots=True)
+class AutomaticPointEvents:
+    events: tuple[GeometryEvent, ...]
+    retry_candidates: frozenset[str]
+
+
+def detect_events(scene: HitterScene) -> AutomaticEvents:
+    events, coverage = analyze_ball_events(
+        scene.ball, scene.ball_valid, scene.fps, players=scene.players
+    )
+    return AutomaticEvents(tuple(events), coverage)
+
+
+def auto_event_provenance() -> dict[str, Any]:
+    return {
+        "source": AUTO_SOURCE,
+        "thresholds": asdict(DEFAULT_THRESHOLDS),
+        "device": "cpu",
+        "numpy_version": np.__version__,
+    }
+
+
+def _shot_side(scene: HitterScene, event: BallEvent) -> int:
+    if "spans_ball_gap" in event.flags:
+        return 0
+    hitter = estimate_hitter(
+        scene, frame=event.frame, frame_uncertainty=0, court_side=0
+    )
+    if hitter.resolution_status == "resolved":
+        side = int(hitter.evidence_json["best_contact"]["player_side"])
+        if side:
+            return side
+    # A confident side does not require choosing between two nearby partners.
+    # Accept a supported contact away from the net on the ball's own half.
+    y = float(scene.ball[event.frame, 1])
+    if (
+        hitter.resolution_status == "resolved"
+        or not ({"player_far", "player_unavailable"} & set(event.flags))
+    ) and abs(y) > HITTER_THRESHOLDS.net_zone_m:
+        return 1 if y > 0 else -1
+    return 0
+
+
+def _serve_candidate(event: BallEvent, side: int, profile: CourtNetProfile) -> bool:
+    _, y, z = cast(list[float], event.features["ball_position_m"])
+    _, dy, _ = cast(list[float], event.features["velocity_after_mps"])
+    return (
+        side * y >= profile.half_length - AUTO_BASELINE_TOLERANCE_M
+        and side * dy <= -AUTO_NETWARD_MPS
+        and z >= AUTO_SERVE_MIN_HEIGHT_M
+    )
+
+
+def _retry_candidate(event: BallEvent) -> bool:
+    _, _, height = cast(list[float], event.features["ball_position_m"])
+    vx, vy, _ = cast(list[float], event.features["velocity_before_mps"])
+    return hypot(vx, vy) <= AUTO_RETRY_MAX_INCOMING_MPS and (
+        height <= AUTO_RETRY_UNDERHAND_MAX_M or height >= AUTO_RETRY_OVERHEAD_MIN_M
+    )
+
+
+def auto_point_settings() -> dict[str, Any]:
+    return {
+        "hitter_rule_version": HITTER_THRESHOLDS.rule_version,
+        "netward_mps": AUTO_NETWARD_MPS,
+        "baseline_tolerance_m": AUTO_BASELINE_TOLERANCE_M,
+        "serve_min_height_m": AUTO_SERVE_MIN_HEIGHT_M,
+        "retry_max_incoming_mps": AUTO_RETRY_MAX_INCOMING_MPS,
+        "retry_underhand_max_m": AUTO_RETRY_UNDERHAND_MAX_M,
+        "retry_overhead_min_m": AUTO_RETRY_OVERHEAD_MIN_M,
+    }
+
+
+def auto_geometry_events(
+    scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile
+) -> AutomaticPointEvents:
+    """Adapt the three-class rule without oracle point bounds or contact labels."""
+    result: list[GeometryEvent] = []
+    started = False
+    retries: set[str] = set()
+    for event in events:
+        side = _shot_side(scene, event) if event.kind == "shot" else 0
+        subtype = None
+        source_id = f"rule:{event.frame}:{event.kind}"
+        if event.kind == "shot" and _serve_candidate(event, side, profile):
+            if not started:
+                subtype = SERVE_SUBTYPES[0]
+            elif _retry_candidate(event):
+                retries.add(source_id)
+        geometry_event = GeometryEvent(
+            source_id,
+            event.frame,
+            event.kind,
+            subtype,
+            frame_uncertainty=(
+                float(CONTACT_TIME_GUARD_FRAMES) if event.kind == "bounce" else 0.0
+            ),
+            court_side=side,
+            status="uncertain" if "spans_ball_gap" in event.flags else None,
+            in_point=started or event.kind == "shot",
+        )
+        started |= subtype is not None
+        result.append(geometry_event)
+    return AutomaticPointEvents(tuple(result), frozenset(retries))
+
+
+def generate_automatic_rows(root: Path) -> Iterator[dict[str, Any]]:
+    for clip_id, row in manifest_rows(root).items():
+        observed = read_observations(root, row, with_players=True)
+        automatic = detect_events(observed.hitter_scene())
+        yield {
+            "clip_id": clip_id,
+            "scene_assembly_sha256": observed.assembly_sha256,
+            "fps": observed.fps,
+            "frames": observed.frames,
+            "coverage_frames": np.flatnonzero(automatic.coverage).tolist(),
+            "events": [asdict(event) for event in automatic.events],
+        }

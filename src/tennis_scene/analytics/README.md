@@ -99,6 +99,8 @@ The metric dictionary supports JSON and CSV and runs without `DATABASE_URL`. Que
 
 A scoped export reads a single database snapshot. It includes the selected run or match, its descendant rows, the match's ingest provenance and referenced court profiles. JSON goes to stdout and CSV writes one file per domain table into a new directory. Both use database ID order per table, UTC timestamps and deterministic JSON encoding. CSV uses JSON cells for objects and arrays. A `\N` cell represents NULL, and literal text starting with a backslash gains an extra backslash.
 
+[Point outcomes and score reconstruction](point_outcome/README.md) runs the oracle and automatic event baselines and can export versioned predictions beside the ingested point ledger.
+
 ## Attribute V4 shots to local players
 
 After ingest, run the hitter rule for the selected team and run.

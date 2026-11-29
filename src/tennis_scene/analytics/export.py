@@ -167,6 +167,12 @@ def export_records(
         "match_contexts": match_scope,
         "clips": clips.c.match_context_id.in_(match_ids),
         "points": points.c.clip_id.in_(clip_ids),
+        "point_outcome_predictions": tables["point_outcome_predictions"].c.clip_id.in_(
+            clip_ids
+        ),
+        "point_score_predictions": tables["point_score_predictions"].c.clip_id.in_(
+            clip_ids
+        ),
         "ball_events": events.c.clip_id.in_(clip_ids),
         "shot_hitter_estimates": tables["shot_hitter_estimates"].c.ball_event_id.in_(
             event_ids

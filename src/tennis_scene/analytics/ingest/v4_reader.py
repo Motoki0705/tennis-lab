@@ -297,13 +297,16 @@ def _read_scene_columns(
     return arrays
 
 
-def _check_component_arrays(
+def _read_component_columns(
     files: _BenchmarkFiles,
     component: dict[str, Any],
     directory: Path,
-    arrays: dict[str, NDArray[Any]],
-) -> None:
-    for name, exported in arrays.items():
+    names: tuple[str, ...],
+) -> dict[str, NDArray[Any]]:
+    arrays = {}
+    for name in names:
+        if component["payload"].get(name) is None:
+            continue
         member = component["payload"][name]["array"]
         relative = directory / _relative(member)
         descriptor = component["arrays"][member]
@@ -313,10 +316,10 @@ def _check_component_arrays(
             not isinstance(value, np.ndarray)
             or descriptor["shape"] != list(value.shape)
             or descriptor["dtype"] != value.dtype.name
-            or exported.dtype != value.dtype
-            or not np.array_equal(exported, value)
         ):
-            raise ValueError(f"Component array differs from the export: {name}")
+            raise ValueError(f"Invalid component array: {name}")
+        arrays[name] = value
+    return arrays
 
 
 def _camera_lineage(
@@ -350,7 +353,12 @@ def _camera_lineage(
 
 
 def _read_clip(
-    files: _BenchmarkFiles, row: dict[str, Any], split: str, dataset_id: str
+    files: _BenchmarkFiles,
+    row: dict[str, Any],
+    split: str,
+    dataset_id: str,
+    *,
+    verify_scene_exports: bool,
 ) -> V4Clip:
     video_id, clip_name = split_clip_id(row["clip_id"])
     directory = Path("videos") / video_id / "clips" / clip_name
@@ -438,8 +446,18 @@ def _read_clip(
         for key in ("fps", "num_frames", "width", "height")
     ):
         raise ValueError("Component and scene export metadata differ")
-    arrays = _read_scene_columns(files, archive_path, metadata, clip)
-    _check_component_arrays(files, component, component_path.parent, arrays)
+    arrays = _read_component_columns(
+        files, component, component_path.parent, tuple(BALL_EVENT_FIELDS)
+    )
+    if verify_scene_exports:
+        exported = _read_scene_columns(files, archive_path, metadata, clip)
+        if arrays.keys() != exported.keys() or any(
+            arrays[name].dtype != value.dtype or not np.array_equal(arrays[name], value)
+            for name, value in exported.items()
+        ):
+            raise ValueError("Component event arrays differ from the export")
+    else:
+        validate_ball_event_columns(metadata, clip.num_frames, arrays, version=4)
     labels = metadata["ball_events"]
     provenance = labels["provenance"]
     for key in ("annotation_sha256", "source_v1_annotation_sha256"):
@@ -501,8 +519,13 @@ def _event_counts(clips: tuple[V4Clip, ...]) -> dict[str, Any]:
     return counts
 
 
-def read_v4(root: Path, *, manifest_sha256: str | None = None) -> V4Release:
-    """Verify the pinned Meiji release, or a release identified by an explicit hash."""
+def read_v4(
+    root: Path,
+    *,
+    manifest_sha256: str | None = None,
+    verify_scene_exports: bool = True,
+) -> V4Release:
+    """Verify V4 evidence, optionally omitting reads of the redundant scene NPZs."""
     expected_manifest = (
         MEIJI_V4_MANIFEST_SHA256
         if manifest_sha256 is None
@@ -526,13 +549,19 @@ def read_v4(root: Path, *, manifest_sha256: str | None = None) -> V4Release:
     files.check(manifest_path, actual_manifest)
     manifest = json_object(raw_manifest, manifest_path.as_posix())
     try:
-        return _read_release(manifest, files, sums_digest)
+        return _read_release(
+            manifest, files, sums_digest, verify_scene_exports=verify_scene_exports
+        )
     except (KeyError, TypeError, BadZipFile, EOFError) as error:
         raise ValueError(f"Invalid V4 release {root}: {error}") from error
 
 
 def _read_release(
-    manifest: dict[str, Any], files: _BenchmarkFiles, sums_hash: str
+    manifest: dict[str, Any],
+    files: _BenchmarkFiles,
+    sums_hash: str,
+    *,
+    verify_scene_exports: bool,
 ) -> V4Release:
     benchmark_id = manifest["benchmark_id"]
     dataset_id, version = split_clip_id(benchmark_id)
@@ -554,7 +583,13 @@ def _read_release(
     for row in sorted(rows, key=lambda item: item["clip_id"]):
         clip_id = row["clip_id"]
         try:
-            clip = _read_clip(files, row, assignments[clip_id], dataset_id)
+            clip = _read_clip(
+                files,
+                row,
+                assignments[clip_id],
+                dataset_id,
+                verify_scene_exports=verify_scene_exports,
+            )
             counts = _event_counts((clip,))
             if any(row["ball_events"][key] != value for key, value in counts.items()):
                 raise ValueError(
