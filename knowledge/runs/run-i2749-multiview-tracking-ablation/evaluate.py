@@ -143,6 +143,7 @@ class Prediction:
 
 
 def _predictions(tracks: PoseTracks, frame: TrialFrame) -> list[Prediction]:
+    # id_ambiguous also covers joins without a proven numerical margin.
     track_ids = set(tracks.selection.selected_track_ids)
     start, stop = tracks.frame_offsets[frame.frame : frame.frame + 2]
     return [

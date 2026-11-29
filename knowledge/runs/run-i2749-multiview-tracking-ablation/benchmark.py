@@ -20,8 +20,10 @@ from src.tennis_scene.multiview_tracking.schema import PoseTracks, TrackingConfi
 from src.tennis_scene.multiview_tracking.selection import COURT_HALF_X_M, COURT_HALF_Y_M
 from src.tennis_scene.multiview_tracking.storage import read_candidate_store
 from src.tennis_scene.multiview_tracking.tracking import track_with_diagnostics
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
     require_alignment,
 )

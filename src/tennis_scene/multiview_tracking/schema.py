@@ -248,7 +248,13 @@ class PoseTracks:
             or (self.frame_gap[~self.frame_competing] != 0).any()
             or ((self.frame_gap < 0) | (self.frame_gap > 1)).any()
             or ((self.temporal_margin < 0) & (self.temporal_margin != -1)).any()
-            or (self.id_ambiguous & (self.temporal_margin < 0)).any()
+            # A join whose margin is unknown still carries ambiguity. A birth
+            # with a missing margin has no incoming association.
+            or (
+                self.id_ambiguous
+                & (self.temporal_margin == -1)
+                & (self.event == SampleEvent.BORN)
+            ).any()
         ):
             raise ValueError("Measurement, prediction or ambiguity masks disagree")
 

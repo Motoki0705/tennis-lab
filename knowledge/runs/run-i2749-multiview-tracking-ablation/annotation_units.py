@@ -20,8 +20,10 @@ from benchmark import (
 from numpy.typing import NDArray
 from review import crop_bounds, draw_skeleton, text
 
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
 )
 from src.utils.video.reader import RandomAccessVideoReader

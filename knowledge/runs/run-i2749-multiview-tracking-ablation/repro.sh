@@ -57,6 +57,9 @@ case "$mode" in
     replay-structural)
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/replay.py "${common[@]}" --output "$output/structural" --nonholdout-structural "$@"
         ;;
+    verify-repair)
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/verify_repair.py "${common[@]}" --output "$output/review_round1" --recorded "$output" "$@"
+        ;;
     review-atlas)
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/annotation_atlas.py "${common[@]}" --output "$output/atlas" --packets "$output/annotation" "$@"
         ;;
@@ -75,7 +78,7 @@ case "$mode" in
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/frozen_test.py "$action" "${common[@]}" --output "$output/test" --ground-truth "$output/ground_truth" --appearance-audit "$output/appearance.json" --dev "$output/dev/dev.json" --frozen "$output/frozen.json" "$@"
         ;;
     *)
-        printf 'Usage: %s [baseline|baseline-diagnostic|review|annotation|cache-audit|replay-diagnostic|downstream|downstream-dev|score-diagnostic|render-diagnostic|render-dev|replay-structural|review-atlas|candidate-gt|missing-causes|ablation-dev|freeze|ablation-test]\n' "$0" >&2
+        printf 'Usage: %s [baseline|baseline-diagnostic|review|annotation|cache-audit|replay-diagnostic|downstream|downstream-dev|score-diagnostic|render-diagnostic|render-dev|replay-structural|verify-repair|review-atlas|candidate-gt|missing-causes|ablation-dev|freeze|ablation-test]\n' "$0" >&2
         exit 2
         ;;
 esac

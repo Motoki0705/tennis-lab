@@ -66,6 +66,7 @@ class FragmentJoin:
     shared_bones: int
     geometry_cost: float = 0.0
     appearance_cost: float = 0.0
+    split_continuation: bool = False
 
 
 @dataclass(frozen=True)

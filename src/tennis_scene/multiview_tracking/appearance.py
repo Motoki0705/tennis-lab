@@ -15,8 +15,10 @@ from src.tasks.person_tracking.features import DEFAULT_CONFIG
 from src.tasks.person_tracking.sequence import CLIP_ENCODER
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
 from src.tennis_scene.multiview_tracking.slot_assignment import FragmentLink
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesOutput,
     appearance_feature_settings,
     require_alignment,

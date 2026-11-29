@@ -1,3 +1,6 @@
+import importlib.util
+import runpy
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -5,8 +8,10 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tasks.person_tracking.features import FeatureConfig
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates, RowRejection
-from src.tennis_scene.multiview_tracking import tracking
+from src.tennis_scene.multiview_scene.inputs import assemble_players
+from src.tennis_scene.multiview_tracking import slot_assignment, tracking
 from src.tennis_scene.multiview_tracking.appearance import (
     Calibration,
     CameraAppearance,
@@ -28,21 +33,27 @@ from src.tennis_scene.multiview_tracking.tracking import (
     track,
     track_with_diagnostics,
 )
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     CLIP_DIMENSION,
     CLIP_ENCODER,
     PersonAppearanceFeaturesOutput,
+    PersonPoseFeaturesOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.geometry.triangulation import PinholeCamera, PointRejection
+from src.utils.io import json_value
+from src.utils.paths import PROJECT_ROOT
 
 
 @dataclass(frozen=True)
 class Person:
     x: float
     y: float
-    cameras: tuple[bool, bool, bool] = (True, True, True)
+    cameras: tuple[bool, ...] = (True, True, True)
     nose: bool = True
     ambiguous: bool = False
     build: float = 1.0
@@ -51,11 +62,13 @@ class Person:
 def candidates(timeline: list[list[Person]]) -> FramePoseCandidates:
     people = [p for frame in timeline for p in frame]
     count = len(people)
+    views = len(people[0].cameras) if people else 3
+    camera_ids = ("cam2", "cam5", "cam0", "cam7")[:views]
     offsets = np.cumsum([0, *(len(frame) for frame in timeline)], dtype=np.int64)
     positions: NDArray[np.float32] = np.zeros((count, 17, 3), np.float32)
     valid: NDArray[np.bool_] = np.zeros((count, 17), bool)
     support: NDArray[np.bool_] = np.asarray([p.cameras for p in people], bool).reshape(
-        count, 3
+        count, views
     )
     for i, p in enumerate(people):
         valid[i, [5, 6, 11, 12]] = True
@@ -71,7 +84,7 @@ def candidates(timeline: list[list[Person]]) -> FramePoseCandidates:
     ambiguous: NDArray[np.bool_] = np.asarray([p.ambiguous for p in people], bool)
     inliers = valid[:, None] & support[..., None]
     return FramePoseCandidates(
-        ("cam2", "cam5", "cam0"),
+        camera_ids,
         offsets,
         np.where(support, np.arange(count)[:, None], -1),
         positions,
@@ -86,7 +99,7 @@ def candidates(timeline: list[list[Person]]) -> FramePoseCandidates:
         ambiguous,
         np.where(ambiguous, 0.01, 0).astype(np.float32),
         ambiguous,
-        (offsets, offsets, offsets),
+        (offsets,) * views,
         tuple(
             np.where(
                 rows, RowRejection.ASSIGNED, RowRejection.INSUFFICIENT_VIEWS
@@ -344,12 +357,16 @@ def test_fragments_require_compatible_body_size_and_court_side(other: Person):
     assert len(result.end_frames) == 2
 
 
-def _projected_source_rows(inputs: FramePoseCandidates) -> ReprojectionViews:
+def _projected_source_rows(
+    inputs: FramePoseCandidates,
+    cameras: tuple[PinholeCamera, ...] | None = None,
+) -> ReprojectionViews:
     intrinsic = np.array([[1000.0, 0.0, 600.0], [0.0, 1000.0, 400.0], [0.0, 0.0, 1.0]])
-    cameras = tuple(
-        PinholeCamera(cid, intrinsic, np.eye(3), np.array([0.0, 0.0, 10.0]))
-        for cid in inputs.camera_ids
-    )
+    if cameras is None:
+        cameras = tuple(
+            PinholeCamera(cid, intrinsic, np.eye(3), np.array([0.0, 0.0, 10.0]))
+            for cid in inputs.camera_ids
+        )
     boxes = []
     poses = []
     for cam in cameras:
@@ -561,3 +578,186 @@ def test_core_conflict_is_distinct_from_two_close_people(
         assert result.selection.selected_track_ids == (0, 1)
     assert result.observed.all()
     assert len(result.candidate_indices) == 20
+
+
+def test_close_people_with_disjoint_support_keep_both_fixed_cores(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = Person(0, -4, (True, True, False, False))
+    second = Person(0.40, -4, (False, False, True, True))
+    inputs = candidates([[first, second]] * 3)
+    _fixed_stage_one(monkeypatch, [0, 1] * 3)
+    stage = prepare_tracking(inputs, fps=10, config=TrackingConfig(2))
+    intrinsic = np.array([[1000.0, 0.0, 600.0], [0.0, 1000.0, 400.0], [0.0, 0.0, 1.0]])
+    rotations = np.array(
+        [
+            [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+            [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+            [[0, -1, 0], [0, 0, 1], [-1, 0, 0]],
+            [[-1, 0, 0], [0, 0, -1], [0, -1, 0]],
+        ],
+        dtype=float,
+    )
+    centre = np.array([0.2, -4.0, 1.25])
+    cameras = tuple(
+        PinholeCamera(
+            name, intrinsic, rotation, np.array([0, 0, 16]) - rotation @ centre
+        )
+        for name, rotation in zip(inputs.camera_ids, rotations, strict=True)
+    )
+    evidence = _projected_source_rows(inputs, cameras)
+    measured_errors = []
+    for view, (support, other) in enumerate(((0, 1), (0, 1), (1, 0), (1, 0))):
+        valid = inputs.joint_valid[other]
+        uv, _ = cameras[view].project(inputs.positions_m[other, valid])
+        errors = np.linalg.norm(uv - evidence.poses[view][support, valid, :2], axis=1)
+        box = evidence.boxes[view][support]
+        measured_errors.append(float(np.median(errors) / (box[3] - box[1])))
+    assert max(measured_errors[::2]) < 0.10 < min(measured_errors[1::2])
+
+    plan = prepare_reassignment(stage, evidence)
+    assert plan.graph.cores == (0, 1)
+    assert not plan.graph.exclusive_groups
+    assert [(item.status, item.reason) for item in plan.hypotheses] == [
+        ("uncertain", "reprojection_disagreement")
+    ] * 3
+    tracks, diagnostics = solve_tracking(stage, reassignment=plan)
+    assert diagnostics is not None
+    assert diagnostics.solver[0].status == "optimal"
+    assert tracks.selection.selected_track_ids == (0, 1)
+
+
+@pytest.mark.parametrize(
+    ("timeout_call", "primary_status"),
+    [(1, "time_limit_feasible"), (2, "optimal")],
+    ids=["primary-timeout", "edge-exclusion-timeout"],
+)
+def test_unproven_join_ambiguity_survives_readback_scoring_and_scene(
+    timeout_call: int,
+    primary_status: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = []
+    identities = []
+    for frame in range(32):
+        row = []
+        if frame < 5 or 12 <= frame < 17:
+            row.append(Person(1, -3))
+            identities.append(0 if frame < 5 else 2)
+        timeline.append([*row, Person(0, 3)])
+        identities.append(1)
+    inputs = candidates(timeline)
+    _fixed_stage_one(monkeypatch, identities)
+    settings = TrackingConfig(1)
+    views = _projected_source_rows(inputs)
+    original = slot_assignment.milp
+    calls = 0
+
+    def limited(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        result = original(*args, **kwargs)
+        assert result.success
+        if calls == timeout_call:
+            result.status = 1
+            result.success = False
+        return result
+
+    monkeypatch.setattr(slot_assignment, "milp", limited)
+    tracks, diagnostics = track_with_diagnostics(
+        inputs, fps=10, config=settings, views=views
+    )
+    assert diagnostics is not None
+    source = ClipSource(
+        "video_000/clip_000",
+        tuple(
+            SourceVideo(cam, tmp_path / f"{cam}.mp4", "2" * 64, 32, 10.0, 1200, 800)
+            for cam in inputs.camera_ids
+        ),
+    )
+    upstream = ArtifactRef(
+        "3" * 64, "4" * 64, "components/raw.json", "frame_pose_candidates", "5" * 64, 1
+    )
+    ref = publish_tracks(tmp_path, source, upstream, settings, tracks, diagnostics)
+    restored = read_tracks(tmp_path, expected_artifact_id=ref.artifact_id)
+    provenance = ClipStore(tmp_path, json_value(source)).descriptor(ref)["provenance"]
+    solver = provenance["slot_solver"][0]
+    assert solver["status"] == primary_status
+    assert solver["margin_calls"] == timeout_call - 1
+    assert solver["unresolved_margins"] == 1
+    slot = provenance["fragment_integration"]["slots"][0]
+    (join,) = slot["joins"]
+    assert join["objective_margin"] is None and join["ambiguous"]
+    assert not join["split_continuation"]
+    assert (join["last_observed_frame"], join["first_observed_frame"]) == (4, 12)
+
+    track_id = slot["track_id"]
+    frames: NDArray[np.int64] = np.repeat(np.arange(32), np.diff(restored.frame_offsets))
+    joined = (restored.track_ids == track_id) & (frames >= 5) & (frames <= 12)
+    assert joined.sum() == 8 and restored.observed[joined].sum() == 1
+    assert (restored.temporal_margin[joined] == -1).all()
+    assert restored.id_ambiguous[joined].all()
+    assert not restored.id_ambiguous[
+        (restored.track_ids == track_id) & (frames == 0)
+    ].any()
+
+    run = PROJECT_ROOT / "knowledge/runs/run-i2749-multiview-tracking-ablation"
+    spec = importlib.util.spec_from_file_location("benchmark", run / "benchmark.py")
+    assert spec is not None and spec.loader is not None
+    benchmark = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "benchmark", benchmark)
+    spec.loader.exec_module(benchmark)
+    evaluate = runpy.run_path(str(run / "evaluate.py"))
+    trial = evaluate["TrialFrame"]
+    selected = ("A", "B")
+    metrics = evaluate["score"](
+        selected,
+        [
+            trial(
+                frame,
+                selected,
+                dict(
+                    zip(
+                        range(*inputs.frame_offsets[frame : frame + 2]),
+                        selected,
+                        strict=True,
+                    )
+                ),
+                {},
+                frozenset(selected),
+            )
+            for frame in (4, 12)
+        ],
+        restored,
+    )
+    assert metrics["precision_coverage"]["all"]["count"] == 4
+    assert metrics["precision_coverage"]["unambiguous"]["count"] == 3
+
+    rows: NDArray[np.int64] = np.arange(len(identities), dtype=np.int64)
+    scene = assemble_players(
+        source,
+        restored,
+        inputs,
+        tuple(
+            PersonDetectionOutput(
+                cam, offsets, boxes, np.ones(len(rows), np.float32), rows
+            )
+            for cam, offsets, boxes in zip(
+                inputs.camera_ids, inputs.detection_offsets, views.boxes, strict=True
+            )
+        ),
+        tuple(
+            PersonPoseFeaturesOutput(cam, offsets, rows, poses, "a" * 64, "b" * 64)
+            for cam, offsets, poses in zip(
+                inputs.camera_ids, inputs.detection_offsets, views.poses, strict=True
+            )
+        ),
+        players_per_side=1,
+        threshold=0.25,
+        crops=FeatureConfig(),
+    )
+    side = restored.selection.selected_track_ids.index(track_id)
+    np.testing.assert_array_equal(
+        np.flatnonzero(scene.id_ambiguous[side]), np.arange(5, 13)
+    )

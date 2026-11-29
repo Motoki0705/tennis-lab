@@ -273,6 +273,8 @@ def assign_slots(
     margin_start = perf_counter()
     for index in primary.chosen:
         slot, before, after, link = variables[index]
+        # Both optima are needed for a numerical margin. The caller propagates
+        # the unresolved state to the observations that depend on the join.
         margin = None
         if link is not None:
             if primary.status == "optimal":

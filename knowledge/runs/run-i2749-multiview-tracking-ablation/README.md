@@ -117,3 +117,11 @@ dev/testの再現は `ablation-dev`、`freeze`、`ablation-test` の順。記録
 `render-diagnostic` で4視点と同時刻の SMPL を並べた比較を生成する。 `diagnostic/comparison/clip_014_T0_T2.mp4` は原フレーム0から462まで3フレーム刻みの155枚、20,000/1,001 fps。SHA-256 は `83cf684d5a4bd5f218d1c72ac5bfe2bfb6793c47630ad8e1b1e845b1af622c3b`。入力の記述子・符号化コマンドは同じ場所の `video.json` に保存した。
 
 3本の比較動画は原タイムラインの3フレーム刻みで、`ffprobe` で枚数155・157・330とフレームレートを確認した。 [clip_013のf336](clip_013_f336.png) · [clip_029のf843](clip_029_f843.png) · [動画のパス・digest・生成コマンド](comparison_videos.json)
+
+## 正式レビュー後の固定条件照合
+
+各方向の有効な支持視点の最大再投影残差を使い、矛盾する支持視点がある場合は重複仮説を未確定にした。保存済みのT2と再実行を比較すると、重複としていた7候補対が未確定になった。残差も含め15本のグラフ識別子が変わった。全69本で選手割当と全 `PoseTracks` 配列のSHA-256は一致した。4枠実測は45,878/46,228時刻、補間込みでは46,169時刻で一致した。診断・dev・testの各clipで、確認した注釈による全評価指標と曖昧除外集計も一致した。この照合には凍結済みの入力と設定を使った。
+
+実装digestと来歴を含む記述子SHA-256は69本すべてで更新された。両方式の配列、clip別の指標、記述子のdigestを [照合結果](reassignment_review.json) に記録した。代表3本の身体比較は表に記録した追跡成果物から再計算した測定である。修正後の追跡配列は一致し、今回の照合では身体推論を再実行していない。
+
+`bash knowledge/runs/run-i2749-multiview-tracking-ablation/repro.sh verify-repair` は既存の `structural`、`diagnostic/replay`、`dev`、`test` と注釈を読み、`review_round1` に修正版を保存する。入力の元動画、Descriptorと配列のchecksumを照合する。

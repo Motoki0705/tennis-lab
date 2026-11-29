@@ -339,16 +339,15 @@ def solve_tracking(
             for link, margin in slot.links:
                 before, after = fragments[link.before], fragments[link.after]
                 gap = after.start.frame - before.end.frame - 1
-                ambiguous = margin is not None and margin <= settings.ambiguity_margin
                 predecessor[after.first] = before.last
-                if not link.split_continuation:
-                    link_margin[after.first] = -1 if margin is None else margin
-                    link_ambiguous[after.first] = ambiguous
+                if link.split_continuation:
+                    temporal_margin = links.margin[after.first]
+                    ambiguous = 0 <= temporal_margin <= config.ambiguity_margin
                 else:
-                    link_margin[after.first] = links.margin[after.first]
-                    link_ambiguous[after.first] = (
-                        0 <= links.margin[after.first] <= config.ambiguity_margin
-                    )
+                    temporal_margin = -1 if margin is None else margin
+                    ambiguous = margin is None or margin <= settings.ambiguity_margin
+                link_margin[after.first] = temporal_margin
+                link_ambiguous[after.first] = ambiguous
                 joins.append(
                     FragmentJoin(
                         before.index,
@@ -366,6 +365,7 @@ def solve_tracking(
                         link.shared_bones,
                         link.cost,
                         link.appearance_cost,
+                        split_continuation=link.split_continuation,
                     )
                 )
             joined.append((slot, tuple(joins)))

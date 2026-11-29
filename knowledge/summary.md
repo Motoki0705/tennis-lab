@@ -34,7 +34,7 @@
 - **2D姿勢の置換候補**　固定疑似BBoxではRTMPose-X TRT16が、ViTPose-H flipありTRT16に対しbatch 1のwall P50を28.7%、P95を10.1%、NVMLピークを60.2%削減し、平均OKSは0.95ポイント低下しました。実DINO BBoxと3D再構成で下流品質を確認する優先候補です。採用にはconfidenceの較正と重み・engineの利用条件の確認が残ります。 [固定疑似GTと実測の比較](nodes/tennis_scene/000091-run-meiji-topdown-pose-comparison.md)
 - **明示選択の人物検出・2D姿勢checkpoint**　PR #2681（#2492）で `src/tennis_scene/configs/pipeline.yaml` に追加された `people_models.rfdetr_checkpoint`（`rfdetr-l`）と `people_models.rtmpose_checkpoint`（`rtmpose-x`）を [deployments.yaml](registry/deployments.yaml) へ登録しました。いずれも明示指定時のみ利用する公開重みであり、既定の `dino`・`vitpose-h` は変更していません。 [RF-DETR-L比較](nodes/player_detection/000009-run-meiji-rfdetr-large-accuracy.md) · [2D姿勢比較](nodes/tennis_scene/000091-run-meiji-topdown-pose-comparison.md)
 - **クリップ間ID連結**（#2746）　69件独立GTで`E7_swap_margin`はtest F1 1.000（`E4_swap` 0.970、KPR 2D 0.970・FMR 0）、`beta`寄与0、短gap未検証。 [結果](nodes/tennis_scene/000109-run-i2746-cross-clip-player-id-ablation.md)
-- **クリップ内3D追跡**（#2749）　重複区間の観測再割当を既定に採用。v5の凍結testで正しい4人の実測は2,187→2,676/2,986、IDF1は0.954→0.976。別人を含む候補の新規採用が2件あった。 [評価](nodes/tennis_scene/000111-run-i2749-multiview-tracking-ablation.md)
+- **クリップ内3D追跡**（#2749）　重複区間の観測再割当を既定に採用。v5の凍結testで正しい4人の実測は2,187→2,676/2,986、IDF1は0.954→0.976。別人を含む候補の新規採用が2件あった。レビュー修正後も69本の追跡配列は一致。 [評価](nodes/tennis_scene/000111-run-i2749-multiview-tracking-ablation.md)
 
 ## Court Detection
 

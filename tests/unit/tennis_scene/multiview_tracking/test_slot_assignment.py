@@ -77,3 +77,28 @@ def test_timeout_distinguishes_valid_incumbent_from_no_solution(
     else:
         assert result.assignments == ()
         assert result.diagnostics.objective is None
+
+
+def test_optimal_primary_keeps_margin_unknown_when_edge_exclusion_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = slot_assignment.milp
+    calls = 0
+
+    def limited(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        result = original(*args, **kwargs)
+        assert result.success
+        if calls == 2:
+            result.status = 1
+            result.success = False
+        return result
+
+    monkeypatch.setattr(slot_assignment, "milp", limited)
+    edge = FragmentLink(1, 0, 0.1, 0.2, None, 0.1, 3)
+    result = assign_slots((0,), {0: 1.0, 1: 1.0}, [edge])
+    assert result.diagnostics.status == "optimal"
+    assert result.diagnostics.calls == 2
+    assert result.diagnostics.margin_calls == result.diagnostics.unresolved_margins == 1
+    assert result.assignments[0].links == ((edge, None),)

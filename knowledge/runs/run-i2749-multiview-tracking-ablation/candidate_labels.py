@@ -20,8 +20,10 @@ from benchmark import (
 from evaluate import ABSENT, BACKGROUND, UNKNOWN, candidate_label
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
 )
 

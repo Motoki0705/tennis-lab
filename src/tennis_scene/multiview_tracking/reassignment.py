@@ -129,7 +129,8 @@ def _projection_errors(
             )
             if err is not None:
                 shared.append(err)
-    return min(to_a, default=None), min(to_b, default=None), max(shared, default=None)
+    # A close projection in one view cannot overrule a contradictory support row.
+    return max(to_a, default=None), max(to_b, default=None), max(shared, default=None)
 
 
 def _trajectory_error(
