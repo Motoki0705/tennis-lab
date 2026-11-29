@@ -24,7 +24,7 @@ from src.tennis_scene.analytics.point_outcome.evidence import (
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 
-RULE_VERSION = f"point-outcome-v2/{DEFINITION_VERSION}"
+RULE_VERSION = f"point-outcome-v3/{DEFINITION_VERSION}"
 SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
 
@@ -227,6 +227,40 @@ def _automatic_retry(
     )
 
 
+def _serve_restart_problem(
+    evidence: FlightEvidence,
+    events: Sequence[GeometryEvent],
+    outcome: GeometryEvent,
+    restart: GeometryEvent,
+) -> tuple[str, tuple[GeometryEvent, ...]] | None:
+    if outcome.upper >= restart.lower:
+        return "ambiguous_event_order", ()
+    if not evidence.covers(outcome.frame, restart.frame):
+        return "serve_restart_tracking_gap", ()
+    # A labelled dead-ball observation can sit between attempts. An
+    # unidentified contact or an unclassified exclusion can hide play there.
+    unresolved = next(
+        (
+            event
+            for event in events
+            if outcome.frame <= event.frame <= restart.frame
+            and event.source_event_id
+            not in (outcome.source_event_id, restart.source_event_id)
+            and (
+                event.kind == "unknown"
+                or event.excluded_reason not in (None, "dead_ball")
+                or (event.in_point and not evidence.contact_is_supported(event))
+            )
+        ),
+        None,
+    )
+    if unresolved is not None:
+        return "serve_restart_unknown_contact", (unresolved,)
+    if not evidence.contact_is_supported(restart):
+        return "serve_restart_unknown_contact", ()
+    return None
+
+
 def predict_point(
     trajectory: BallTrajectory,
     events: Sequence[GeometryEvent],
@@ -355,6 +389,39 @@ def predict_point(
                 corroborating_bounce = evidence.service_let_bounce(shot, outcome, reply)
                 if corroborating_bounce is not None:
                     result, reason = "let", None
+
+            volley = volley_net = None
+            if (
+                result == "unknown"
+                and reply is not None
+                and reply.subtype is not None
+                and reply.subtype.startswith("volley_")
+                and reply.court_side == -side
+                and flight.interruption is None
+                and not flight.bounces
+                and evidence.link_hold(shot, reply) is None
+                and any(
+                    crossing.is_primary and crossing.arc_index == geo.flight_arc_index
+                    for crossing in geometry.crossings
+                )
+            ):
+                volley = reply
+                nets = [contact for contact in flight.contacts if contact.kind == "net"]
+                if nets:
+                    confirmed = next(
+                        (
+                            contact
+                            for contact in nets
+                            if evidence.link_hold(shot, contact) is None
+                            and evidence.link_hold(contact, reply) is None
+                        ),
+                        None,
+                    )
+                    volley_net = outcome = confirmed or nets[0]
+                    if confirmed is not None:
+                        result, reason = "let", None
+                    else:
+                        reason = "serve_volley_net_contact_unresolved"
             attempts.append(
                 ServeAttempt(
                     serve_number,
@@ -367,6 +434,7 @@ def predict_point(
                     corroborating_bounce,
                 )
             )
+            retry = None
             if (
                 mode == "auto_events"
                 and not next_serve
@@ -378,21 +446,42 @@ def predict_point(
                     observed_events, outcome, side, trajectory.fps, retry_candidates
                 )
                 if retry is not None:
-                    observed_events[retry] = replace(
-                        observed_events[retry], subtype=SERVE_SUBTYPES[0]
+                    reply, next_serve = observed_events[retry], True
+            if next_serve and result in ("fault", "let"):
+                assert outcome is not None and reply is not None
+                if reply.court_side != side:
+                    return hold(
+                        "multiple_points_or_server_conflict"
+                        if reply.court_side
+                        else "contact_side_unknown",
+                        shot,
+                        outcome,
+                        reply,
                     )
-                    geometry = extract_geometry(
-                        trajectory,
-                        observed_events,
-                        profile=profile,
-                        match_format=match_format,
-                    )
-                    shots = {s.shot_event.source_event_id: s for s in geometry.shots}
-                    skip_until, next_serve = retry, True
+                problem = _serve_restart_problem(
+                    evidence, observed_events, outcome, reply
+                )
+                if problem is not None:
+                    restart_reason, interruptions = problem
+                    return hold(restart_reason, shot, outcome, *interruptions, reply)
+            if retry is not None:
+                observed_events[retry] = replace(
+                    observed_events[retry], subtype=SERVE_SUBTYPES[0]
+                )
+                geometry = extract_geometry(
+                    trajectory,
+                    observed_events,
+                    profile=profile,
+                    match_format=match_format,
+                )
+                shots = {s.shot_event.source_event_id: s for s in geometry.shots}
+                skip_until = retry
             if result == "let":
                 if next_serve:
                     replay = replay + 1 if replay is not None else None
                     continue
+                if volley is not None and volley_net is not None:
+                    return hold("service_let_without_replay", shot, volley_net, volley)
                 return hold("service_let_without_replay", shot)
             if result == "fault":
                 assert outcome is not None
@@ -435,24 +524,14 @@ def predict_point(
                 if _legal_return(evidence, shot, flight):
                     rally, last_shot = True, shot
                     continue
-                if (
-                    reply is not None
-                    and reply.subtype is not None
-                    and reply.subtype.startswith("volley_")
-                    and reply.court_side == -side
-                    and flight.interruption is None
-                    and not flight.bounces
-                    and evidence.link_hold(shot, reply) is None
-                    and any(
-                        crossing.is_primary
-                        and crossing.arc_index == geo.flight_arc_index
-                        for crossing in geometry.crossings
-                    )
-                ):
+                if volley is not None:
+                    if volley_net is not None:
+                        assert reason is not None
+                        return hold(reason, shot, volley_net, volley)
                     return decided(
                         "other",
-                        reply,
-                        reply,
+                        volley,
+                        volley,
                         side,
                         detail="serve_volleyed_before_bounce",
                         extra=(shot,),
@@ -479,13 +558,24 @@ def predict_point(
         if next_serve:
             assert reply is not None
             return hold("multiple_points_or_server_conflict", shot, reply)
-        if reply is not None and (mode == "oracle_v4" or reply.court_side != 0):
-            if flight.interruption is not None:
-                return hold(flight.interruption, shot, reply)
-            last_shot = shot
-            continue
+        live_reply = (
+            reply
+            if reply is not None and (mode == "oracle_v4" or reply.court_side != 0)
+            else None
+        )
+        if live_reply is not None and (
+            reason := flight.interruption or evidence.link_hold(shot, live_reply)
+        ):
+            return hold(reason, shot, live_reply)
         if first_bounce is not None:
             if calls and calls <= OUT_CALLS:
+                if live_reply is not None:
+                    return hold(
+                        "terminal_landing_followed_by_contact",
+                        shot,
+                        first_bounce,
+                        live_reply,
+                    )
                 cause = (
                     cast(TerminalCause, next(iter(calls)))
                     if len(calls) == 1
@@ -501,6 +591,13 @@ def predict_point(
             if line_hold == "self_court_bounce" and evidence.own_half_bounce(
                 shot, first_bounce
             ):
+                if live_reply is not None:
+                    return hold(
+                        "terminal_landing_followed_by_contact",
+                        shot,
+                        first_bounce,
+                        live_reply,
+                    )
                 return decided(
                     "other", shot, first_bounce, -side, detail="failed_to_clear_no_net"
                 )
@@ -508,13 +605,23 @@ def predict_point(
             first, second = flight.bounces[:2]
             reason = evidence.link_hold(first, second)
             if reason:
-                return hold(reason, shot, first, second)
-            if side * trajectory.xyz(second.frame)[1] < -LINE_GUARD_M:
+                if live_reply is None:
+                    return hold(reason, shot, first, second)
+            elif side * trajectory.xyz(second.frame)[1] < -LINE_GUARD_M:
+                if live_reply is not None:
+                    return hold(
+                        "terminal_landing_followed_by_contact",
+                        shot,
+                        first,
+                        second,
+                        live_reply,
+                    )
                 detail = "serve_ace" if is_serve else "rally_untouched"
                 return decided(
                     "unreturned", shot, second, side, detail=detail, extra=(first,)
                 )
-            return hold("second_bounce_side_unresolved", shot, first, second)
+            elif live_reply is None:
+                return hold("second_bounce_side_unresolved", shot, first, second)
         if reply is not None:
             last_shot = shot
             continue

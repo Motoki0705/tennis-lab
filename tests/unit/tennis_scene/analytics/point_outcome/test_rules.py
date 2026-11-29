@@ -110,6 +110,47 @@ def test_out_comes_from_the_first_bounce_geometry(position: XYZ, cause: str) -> 
 
 
 @pytest.mark.parametrize("mode", get_args(InputMode))
+@pytest.mark.parametrize(
+    ("gap", "reason"),
+    [(None, "terminal_landing_followed_by_contact"), (slice(55, 58), "tracking_gap")],
+    ids=["already-out", "flight-gap"],
+)
+def test_rally_cannot_advance_past_terminal_landing_or_gap(
+    mode: InputMode, gap: slice | None, reason: str
+) -> None:
+    bounce = event(72, "bounce", "bounce")
+    later_shot = event(98, "shot", "groundstroke_forehand", 1)
+    net = event(113, "net", "net_fault" if mode == "oracle_v4" else None)
+    later_bounce = event(126, "bounce", "bounce")
+    knots = {
+        **_START_POS,
+        72: (0.0, 13.0, 0.03),
+        98: (0.0, 13.0, 1.0),
+        113: (0.0, 0.02, 0.8),
+        126: (0.0, 1.8, 0.03),
+    }
+    prior = predict([*_START, bounce], knots, mode=mode)
+    assert (prior.terminal_cause, prior.winner_side, prior.terminal_frame) == (
+        "out_long",
+        1,
+        72,
+    )
+
+    result = predict(
+        [*_START, bounce, later_shot, net, later_bounce], knots, gap=gap, mode=mode
+    )
+    assert (result.terminal_cause, result.winner_side, result.terminal_frame) == (
+        "unknown",
+        None,
+        None,
+    )
+    assert result.hold_reason == reason
+    assert "e98" in result.evidence_event_ids
+    if gap is None:
+        assert "e72" in result.evidence_event_ids
+
+
+@pytest.mark.parametrize("mode", get_args(InputMode))
 def test_net_in_and_second_bounce_establish_unreturned(mode: InputMode) -> None:
     net = event(55, "net", "net_in" if mode == "oracle_v4" else None)
     first, second = event(72, "bounce", "bounce"), event(94, "bounce", "bounce")
@@ -183,6 +224,45 @@ def test_first_fault_and_let_keep_separate_serve_numbers_across_dead_ball() -> N
     )
 
 
+@pytest.mark.parametrize("mode", get_args(InputMode))
+@pytest.mark.parametrize(
+    ("interruption", "gap", "reason"),
+    [
+        (event(54, "unknown"), None, "serve_restart_unknown_contact"),
+        (None, slice(46, 80), "serve_restart_tracking_gap"),
+    ],
+    ids=["unknown-contact", "tracking-gap"],
+)
+def test_second_serve_requires_continuity_from_the_first_fault(
+    mode: InputMode,
+    interruption: GeometryEvent | None,
+    gap: slice | None,
+    reason: str,
+) -> None:
+    fault = event(36, "bounce", "bounce")
+    dead = replace(event(44, "bounce"), in_point=False, excluded_reason="dead_ball")
+    second = event(92, "shot", "serve_overhead", 1)
+    end = event(113, "net", "net_fault" if mode == "oracle_v4" else None)
+    events = [_SERVE, fault, dead]
+    if interruption is not None:
+        events.append(interruption)
+    events.extend([second, end, event(126, "bounce", "bounce")])
+    knots = {
+        20: (2.0, 11.0, 2.0),
+        36: (-1.0, -7.7, 0.03),
+        44: (-1.0, -8.0, 0.03),
+        92: (2.0, 11.0, 2.0),
+        113: (0.0, 0.02, 0.8),
+        126: (0.0, 1.8, 0.03),
+    }
+
+    result = predict(events, knots, gap=gap, mode=mode)
+    assert (result.terminal_cause, result.winner_side) == ("unknown", None)
+    assert result.hold_reason == reason
+    assert [(a.serve_number, a.result) for a in result.serve_attempts] == [(1, "fault")]
+    assert "e92" in result.evidence_event_ids
+
+
 def test_decisive_rally_then_new_serve_across_dead_ball_is_ambiguous() -> None:
     events = [
         *_START,
@@ -215,6 +295,41 @@ def test_receiving_volley_of_a_serve_after_net_crossing_is_a_violation() -> None
         "serve_volleyed_before_bounce",
     )
     assert (result.winner_side, result.terminal_frame) == (1, 50)
+
+
+@pytest.mark.parametrize("mode", get_args(InputMode))
+@pytest.mark.parametrize(
+    ("subtype", "status", "attempt_result", "reason"),
+    [
+        ("net_in", "certain", "let", "service_let_without_replay"),
+        ("service_let", "uncertain", "unknown", "serve_volley_net_contact_unresolved"),
+    ],
+    ids=["confirmed-net-touch", "unresolved-net-touch"],
+)
+def test_receiving_volley_must_not_decide_point_after_service_net_contact(
+    mode: InputMode, subtype: str, status: str, attempt_result: str, reason: str
+) -> None:
+    net = replace(event(43, "net", subtype), status=status)
+    reply = event(50, "shot", "volley_forehand", -1)
+    knots = {
+        20: (2.0, 11.0, 2.0),
+        41: (0.2, 0.25, 1.15),
+        42: (0.1, -0.05, 1.1),
+        43: (0.0, -0.1, 1.08),
+        50: (-2.0, -4.0, 1.4),
+    }
+    clear = predict([_SERVE, reply], knots, mode=mode)
+    assert (clear.cause_detail, clear.winner_side) == (
+        "serve_volleyed_before_bounce",
+        1,
+    )
+
+    result = predict([_SERVE, net, reply], knots, mode=mode)
+    assert (result.terminal_cause, result.winner_side) == ("unknown", None)
+    assert result.hold_reason == reason
+    assert [(a.result, a.outcome_event_id) for a in result.serve_attempts] == [
+        (attempt_result, "e43")
+    ]
 
 
 @pytest.mark.parametrize("direction", [1, -1])
@@ -332,6 +447,16 @@ def test_automatic_fault_can_resume_only_with_same_side_serve_candidate() -> Non
         ("e20", 1, "long"),
         ("e69", 2, "net"),
     ]
+    unresolved = predict_point(
+        trajectory,
+        [*events[:3], event(55, "unknown"), *events[3:]],
+        mode="auto_events",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        retry_candidates={"e69"},
+    )
+    assert unresolved.winner_side is None
+    assert unresolved.hold_reason == "serve_restart_unknown_contact"
 
 
 def test_proven_out_precedes_an_unassigned_automatic_shot() -> None:
