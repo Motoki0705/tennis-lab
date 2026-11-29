@@ -300,9 +300,22 @@ _PLAYER_ASSOCIATION_SCHEMA = StrictConfigSchema(name="tennis_scene.player_associ
     "players_per_side": ConfigField.of(int),
     "reuse_clip_embeddings": ConfigField.of(bool),
 })
+# Saved batches predating the ablations contain only the original fields.
+_PLACEMENT_OPTIONAL_FIELDS = {
+    "orientation_mode": ConfigField.of(str, required=False),
+    "orientation_weight": ConfigField.of(float, int, type(None), required=False),
+    "solver_method": ConfigField.of(str, required=False),
+    "window_seconds": ConfigField.of(float, int, required=False),
+    "window_overlap_seconds": ConfigField.of(float, int, required=False),
+    "window_max_nfev": ConfigField.of(int, required=False),
+}
 _PLACEMENT_SCHEMA = StrictConfigSchema(name="tennis_scene.player_reconstruction.placement", fields={
-    name: ConfigField.of(int) if name in {"min_joints", "min_scale_pairs", "max_nfev"} else ConfigField.of(float, int)
-    for name in TemporalPlacementConfig.__dataclass_fields__
+    **{
+        name: ConfigField.of(int) if name in {"min_joints", "min_scale_pairs", "max_nfev"} else ConfigField.of(float, int)
+        for name in TemporalPlacementConfig.__dataclass_fields__
+        if name not in _PLACEMENT_OPTIONAL_FIELDS
+    },
+    **_PLACEMENT_OPTIONAL_FIELDS,
 })
 _PLAYER_RECONSTRUCTION_SCHEMA = StrictConfigSchema(name="tennis_scene.player_reconstruction", fields={
     "enabled": ConfigField.of(bool), "reprojection_px": ConfigField.of(float, int), "joint_confidence": ConfigField.of(float, int),

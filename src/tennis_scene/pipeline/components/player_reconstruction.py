@@ -31,6 +31,7 @@ from src.tennis_scene.pipeline.observation_types import (
 )
 from src.utils.geometry.triangulation import (
     PinholeCamera,
+    PointRejection,
     PointTriangulationConfig,
     TriangulatedPoints,
     reject_excessive_speed,
@@ -353,6 +354,7 @@ def _place_player(
         segment_ids,
         fps=fps,
         config=placement_config,
+        source_rotations=rotations,
     )
     player_diagnostics = {
         "scale": fitted.scale,
@@ -596,6 +598,23 @@ def reconstruct_player_bodies(
         orient[player, ~mesh_valid[player]] = 0
         if vertices is not None:
             vertices[player, ~mesh_valid[player]] = 0
+        identity = str(int(grouped.identities[player]))
+        if identity in diagnostics["players"]:
+            for interval in diagnostics["players"][identity]["intervals"]:
+                if "start_frame" not in interval:
+                    continue
+                frames_slice = slice(interval["start_frame"], interval["end_frame"])
+                roots = int(root_valid[player, frames_slice].sum())
+                speed_rejected = int(np.count_nonzero(
+                    result.reasons[frames_slice] == PointRejection.EXCESSIVE_SPEED
+                ))
+                interval["validity"] = {
+                    "solver_valid_frames": roots + speed_rejected,
+                    "root_valid_frames": roots,
+                    "heading_valid_frames": int(heading_valid[player, frames_slice].sum()),
+                    "mesh_valid_frames": int(mesh_valid[player, frames_slice].sum()),
+                    "speed_rejected_frames": speed_rejected,
+                }
     return ReconstructedPlayers(
         position,
         yaw,

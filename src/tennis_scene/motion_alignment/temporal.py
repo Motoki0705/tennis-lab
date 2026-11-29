@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Any, TypeAlias
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import least_squares
-from scipy.sparse import coo_matrix, csr_matrix, vstack
 
-FloatArray: TypeAlias = NDArray[np.float64]
+from .temporal_objective import FloatArray, PlacementObjective
+from .temporal_solver import solve_placement
+
 BODY_EDGES = (
     (5, 6),
     (5, 7),
@@ -48,8 +48,28 @@ class TemporalPlacementConfig:
     max_reprojection_rms_px: float = 10.0
     reprojection_weight_sigma_px: float = 5.0
     max_nfev: int = 200
+    orientation_mode: Literal["correction_yaw", "off", "final_rotation"] = (
+        "correction_yaw"
+    )
+    orientation_weight: float | None = None
+    solver_method: Literal["whole", "window_then_whole", "whole_then_window"] = "whole"
+    window_seconds: float = 2.0
+    window_overlap_seconds: float = 0.5
+    window_max_nfev: int = 200
 
     def __post_init__(self) -> None:
+        if self.orientation_mode not in ("correction_yaw", "off", "final_rotation"):
+            raise ValueError("Invalid placement.orientation_mode")
+        if self.solver_method not in (
+            "whole",
+            "window_then_whole",
+            "whole_then_window",
+        ):
+            raise ValueError("Invalid placement.solver_method")
+        if self.orientation_mode == "off" and self.orientation_weight is not None:
+            raise ValueError(
+                "placement.orientation_mode=off requires orientation_weight=null"
+            )
         for name in (
             "data_sigma_m",
             "root_acceleration_sigma",
@@ -59,8 +79,12 @@ class TemporalPlacementConfig:
             "max_scale",
             "max_reprojection_rms_px",
             "reprojection_weight_sigma_px",
+            "window_seconds",
+            "orientation_weight",
         ):
             value = getattr(self, name)
+            if name == "orientation_weight" and value is None:
+                continue
             if (
                 isinstance(value, bool)
                 or not isinstance(value, (int, float))
@@ -68,7 +92,7 @@ class TemporalPlacementConfig:
                 or value <= 0
             ):
                 raise ValueError(f"placement.{name} must be finite and positive")
-        for name in ("min_joints", "min_scale_pairs", "max_nfev"):
+        for name in ("min_joints", "min_scale_pairs", "max_nfev", "window_max_nfev"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"placement.{name} must be a positive integer")
@@ -78,12 +102,48 @@ class TemporalPlacementConfig:
             or self.min_scale >= self.max_scale
         ):
             raise ValueError("Invalid placement support/scale bounds")
+        overlap = self.window_overlap_seconds
+        if (
+            isinstance(overlap, bool)
+            or not isinstance(overlap, (int, float))
+            or not math.isfinite(overlap)
+            or not 0 <= overlap < self.window_seconds
+        ):
+            raise ValueError(
+                "placement.window_overlap_seconds must be finite and smaller than the window"
+            )
+
+    @property
+    def resolved_orientation_weight(self) -> float:
+        if self.orientation_mode == "off":
+            return 0.0
+        return (
+            self.temporal_weight
+            if self.orientation_weight is None
+            else self.orientation_weight
+        )
+
+    def window_frames(self, fps: float) -> tuple[int, int]:
+        window = round(fps * self.window_seconds)
+        overlap = round(fps * self.window_overlap_seconds)
+        if window <= overlap:
+            raise ValueError(
+                "Placement window must exceed its overlap after conversion to native frames"
+            )
+        return window, overlap
 
 
 class PlacementUnavailable(ValueError):
-    def __init__(self, reason: PlacementRejection, message: str) -> None:
+    def __init__(
+        self,
+        reason: PlacementRejection,
+        message: str,
+        *,
+        diagnostics: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.reason = reason
+        self.diagnostics = diagnostics
 
 
 @dataclass(frozen=True)
@@ -94,6 +154,7 @@ class TemporalPlacement:
     objective: float
     optimality: float
     nfev: int
+    diagnostics: dict[str, Any]
 
 
 def _validate(source: FloatArray, target: FloatArray, weights: FloatArray) -> None:
@@ -114,6 +175,18 @@ def _validate(source: FloatArray, target: FloatArray, weights: FloatArray) -> No
         raise ValueError("Source/weights must be finite and weights nonnegative")
     if not np.isfinite(target[weights > 0]).all():
         raise ValueError("Active target joints must be finite")
+
+
+def _validate_rotation_shape(
+    rotations: FloatArray | None,
+    count: int,
+    config: TemporalPlacementConfig,
+) -> None:
+    if rotations is None:
+        if config.orientation_mode == "final_rotation":
+            raise ValueError("final_rotation requires source body-to-court rotations")
+    elif rotations.shape != (count, 3, 3):
+        raise ValueError("Source body-to-court rotations must have shape (T,3,3)")
 
 
 def initial_placement(
@@ -176,100 +249,6 @@ def estimate_body_scale(
     return scale, len(ratios)
 
 
-def _smooth_matrix(
-    count: int, fps: float, config: TemporalPlacementConfig
-) -> csr_matrix:
-    if count < 3:
-        return csr_matrix((0, count * 4))
-    centers = np.arange(count - 2)
-    row: list[int] = []
-    col: list[int] = []
-    value: list[float] = []
-    for component in range(4):
-        sigma = (
-            config.yaw_acceleration_sigma
-            if component == 0
-            else config.root_acceleration_sigma
-        )
-        denominator = (count - 2) * (1 if component == 0 else 3)
-        factor = math.sqrt(2 * config.temporal_weight / denominator) * fps**2 / sigma
-        for shift, sign in ((0, 1.0), (1, -2.0), (2, 1.0)):
-            row.extend((4 * centers + component).tolist())
-            col.extend((4 * (centers + shift) + component).tolist())
-            value.extend([factor * sign] * len(centers))
-    return csr_matrix((value, (row, col)), shape=(4 * (count - 2), 4 * count))
-
-
-class _Objective:
-    def __init__(
-        self,
-        source: FloatArray,
-        target: FloatArray,
-        weights: FloatArray,
-        fps: float,
-        config: TemporalPlacementConfig,
-    ) -> None:
-        self.count = len(source)
-        self.frame, joint = np.nonzero(weights > 0)
-        self.source = source[self.frame, joint]
-        self.target = target[self.frame, joint]
-        self.weight = np.sqrt(weights[self.frame, joint] / weights.sum())
-        self.sigma = config.data_sigma_m
-        self.smooth = _smooth_matrix(self.count, fps, config)
-        self.rows = np.broadcast_to(
-            np.arange(3 * len(self.frame)).reshape(-1, 3, 1), (len(self.frame), 3, 4)
-        ).ravel()
-        self.cols = np.broadcast_to(
-            4 * self.frame[:, None, None] + np.arange(4), (len(self.frame), 3, 4)
-        ).ravel()
-
-    def terms(
-        self, parameters: FloatArray
-    ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
-        p = parameters.reshape(-1, 4)[self.frame]
-        c, s = np.cos(p[:, 0]), np.sin(p[:, 0])
-        x = self.source
-        rotated = np.stack(
-            (c * x[:, 0] - s * x[:, 1], s * x[:, 0] + c * x[:, 1], x[:, 2]), -1
-        )
-        residual = (rotated + p[:, 1:] - self.target) / self.sigma
-        norm = np.sqrt(1 + np.sum(residual**2, -1))
-        factor = np.sqrt(2 / (norm + 1))
-        return residual, norm, factor, rotated
-
-    def residual(self, parameters: FloatArray) -> FloatArray:
-        r, _, factor, _ = self.terms(parameters)
-        return np.concatenate(
-            ((r * (self.weight * factor)[:, None]).ravel(), self.smooth @ parameters)
-        )
-
-    def jacobian(self, parameters: FloatArray) -> csr_matrix:
-        residual, norm, factor, rotated = self.terms(parameters)
-        radial = (
-            np.eye(3)[None]
-            - np.einsum("ni,nj->nij", residual, residual)
-            / (2 * norm * (norm + 1))[:, None, None]
-        )
-        yaw_derivative = np.stack(
-            (-rotated[:, 1], rotated[:, 0], np.zeros(len(rotated))), -1
-        )
-        derivative = np.concatenate(
-            (
-                yaw_derivative[..., None],
-                np.broadcast_to(np.eye(3), (len(rotated), 3, 3)),
-            ),
-            -1,
-        )
-        values = (radial @ derivative) * (self.weight * factor / self.sigma)[
-            :, None, None
-        ]
-        data = coo_matrix(
-            (values.ravel(), (self.rows, self.cols)),
-            shape=(3 * len(self.frame), 4 * self.count),
-        )
-        return vstack((data, self.smooth), format="csr")
-
-
 def fit_temporal_placement(
     source: FloatArray,
     target: FloatArray,
@@ -278,12 +257,12 @@ def fit_temporal_placement(
     scale: float,
     fps: float,
     config: TemporalPlacementConfig,
+    source_rotations: FloatArray | None = None,
 ) -> TemporalPlacement:
     """Fit one contiguous supported interval; source is court-oriented, hip-centered.
 
-    The vector pseudo-Huber data loss and acceleration penalties match the
-    option-2 experiment. Sparse float64 least squares supplies explicit status.
-    Gaps and identity boundaries are the caller's responsibility, not filled here.
+    Source rotations map the posed body to court coordinates before yaw correction.
+    The caller supplies one contiguous interval within a single body segment.
     """
     _validate(source, target, weights)
     if (
@@ -296,6 +275,19 @@ def fit_temporal_placement(
         raise ValueError(
             "Nonempty placement and positive finite fps/scale are required"
         )
+    _validate_rotation_shape(source_rotations, len(source), config)
+    if source_rotations is not None and (
+        not np.isfinite(source_rotations).all()
+        or not np.allclose(
+            source_rotations.transpose(0, 2, 1) @ source_rotations, np.eye(3), atol=1e-5
+        )
+        or not np.allclose(np.linalg.det(source_rotations), 1, atol=1e-5)
+    ):
+        raise ValueError(
+            "Supported frames require proper source body-to-court rotations"
+        )
+    if config.solver_method != "whole":
+        config.window_frames(fps)
     scaled = source * scale
     yaw, root, reasons = initial_placement(scaled, target, weights, config)
     if reasons.any():
@@ -304,26 +296,19 @@ def fit_temporal_placement(
             "Unsupported frames must split the placement interval",
         )
     yaw = np.asarray(np.unwrap(yaw), np.float64)
-    objective = _Objective(scaled, target, weights, fps, config)
-    initial = np.column_stack((yaw, root)).ravel()
-    fit = least_squares(
-        objective.residual,
-        initial,
-        jac=objective.jacobian,
-        method="trf",
-        tr_solver="lsmr",
-        x_scale="jac",
-        max_nfev=config.max_nfev,
-        ftol=1e-7,
-        xtol=1e-7,
-        gtol=1e-7,
+    objective = PlacementObjective(
+        scaled, target, weights, fps, config, source_rotations=source_rotations
     )
-    if not fit.success or not np.isfinite(fit.x).all():
+    initial = np.column_stack((yaw, root)).ravel()
+    result, diagnostics = solve_placement(objective, scaled, target, weights, initial)
+    final = diagnostics["attempts"][-1]["final_solve"]
+    if result is None:
         raise PlacementUnavailable(
             PlacementRejection.SOLVER_FAILED,
-            f"Temporal placement failed: {fit.message}",
+            f"Temporal placement failed: {final['message']}",
+            diagnostics=diagnostics,
         )
-    parameters = fit.x.reshape(-1, 4)
+    parameters = result.reshape(-1, 4)
     angle, root = parameters[:, 0], parameters[:, 1:]
     c, s = np.cos(angle)[:, None], np.sin(angle)[:, None]
     joints = (
@@ -338,7 +323,13 @@ def fit_temporal_placement(
         + root[:, None]
     )
     return TemporalPlacement(
-        root, angle, joints, float(fit.cost), float(fit.optimality), int(fit.nfev)
+        root,
+        angle,
+        joints,
+        final["final_cost"],
+        final["optimality"],
+        final["nfev"],
+        diagnostics,
     )
 
 
@@ -361,9 +352,11 @@ def fit_supported_track(
     *,
     fps: float,
     config: TemporalPlacementConfig,
+    source_rotations: FloatArray | None = None,
 ) -> PlacedTrack:
     """Fit one person at native fps, with one scale and no temporal gap bridges."""
     _validate(source, target, weights)
+    _validate_rotation_shape(source_rotations, len(source), config)
     if not math.isfinite(fps) or fps <= 0:
         raise ValueError("Placement fps must be finite and positive")
     if segment_ids.shape != (len(source),) or not np.issubdtype(
@@ -409,10 +402,15 @@ def fit_supported_track(
                 scale=scale,
                 fps=fps,
                 config=config,
+                source_rotations=None
+                if source_rotations is None
+                else source_rotations[frames],
             )
         except PlacementUnavailable as exc:
             reasons[frames] = int(exc.reason)
             info.update(status="rejected", reason=exc.reason.name, message=str(exc))
+            if exc.diagnostics is not None:
+                info["solver"] = exc.diagnostics
         else:
             position[frames], yaw[frames] = fit.hip_position, fit.yaw_correction
             info.update(
@@ -420,6 +418,7 @@ def fit_supported_track(
                 nfev=fit.nfev,
                 objective=fit.objective,
                 optimality=fit.optimality,
+                solver=fit.diagnostics,
             )
         intervals.append(info)
     return PlacedTrack(position, yaw, reasons == 0, reasons, scale, pairs, intervals)

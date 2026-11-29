@@ -308,13 +308,19 @@ player_reconstruction:
     root_acceleration_sigma: 10.0
     yaw_acceleration_sigma: 20.0
     temporal_weight: 0.05
+    orientation_mode: correction_yaw  # correction_yaw, off or final_rotation
+    orientation_weight: null  # inherit temporal_weight unless orientation_mode is off
     min_joints: 5
     min_scale_pairs: 6
     min_scale: 0.7
     max_scale: 1.4
     max_reprojection_rms_px: 10.0
     reprojection_weight_sigma_px: 5.0
+    solver_method: whole  # whole, window_then_whole or whole_then_window
     max_nfev: 200
+    window_seconds: 2.0
+    window_overlap_seconds: 0.5
+    window_max_nfev: 200
 ball_reconstruction:
   enabled: true
   reprojection_px: 20.0

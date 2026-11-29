@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,6 +16,7 @@ from src.tennis_scene.motion_alignment.temporal import (
     TemporalPlacementConfig,
 )
 from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
+from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
 from src.tennis_scene.pipeline.components.gvhmr import (
     GVHMROutput,
     RecoveredBody,
@@ -30,6 +33,7 @@ from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
 )
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.triangulation import PinholeCamera
 
 FRAMES = 16
@@ -295,10 +299,30 @@ def test_trace_recovers_known_transform(camera_quarter_turn: bool) -> None:
         np.testing.assert_allclose(world, expected_world, atol=2e-6)
 
 
-def test_reconstruction_preserves_known_body_and_renderer_transform() -> None:
-    case = _build_case()
+@pytest.mark.parametrize("window_final_rotation", [False, True])
+def test_reconstruction_preserves_known_body_and_renderer_transform(
+    tmp_path: Path,
+    window_final_rotation: bool,
+) -> None:
+    case = _build_case(camera_quarter_turn=window_final_rotation)
+    if window_final_rotation:
+        case = replace(
+            case,
+            config=replace(
+                case.config,
+                orientation_mode="final_rotation",
+                solver_method="window_then_whole",
+                window_seconds=2 / 30,
+                window_overlap_seconds=1 / 30,
+            ),
+        )
     trace = _trace(case)
-    players = _reconstruct(case)
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    players = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert players is not None
     expected_valid: NDArray[np.bool_] = np.zeros(FRAMES, bool)
     expected_valid[[0, 1, 2, 4, 5]] = True
     for mask in (
@@ -473,6 +497,15 @@ def test_trace_does_not_unload_or_mutate_inputs() -> None:
 
 def test_speed_rejection_is_visible_and_matches_reconstruction() -> None:
     case = _build_case()
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            solver_method="window_then_whole",
+            window_seconds=2 / 30,
+            window_overlap_seconds=1 / 30,
+        ),
+    )
     case.skeleton.positions[0, 2] += np.array([20.0, 0, 0], np.float32)
     trace = _trace(case)
     players = _reconstruct(case)
@@ -483,6 +516,36 @@ def test_speed_rejection_is_visible_and_matches_reconstruction() -> None:
     np.testing.assert_array_equal(players.position[0, [0, 1, 2]], 0)
     np.testing.assert_array_equal(players.smpl_valid[0, [0, 1, 2]], False)
     assert (np.linalg.norm(trace.hip_position[trace.reasons == 6], axis=-1) > 0).all()
+    first = players.diagnostics["players"][str(IDENTITY)]["intervals"][0]
+    assert first["solver"]["attempts"][0]["final_solve"]["success"]
+    assert first["validity"] == {
+        "solver_valid_frames": 3,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 3,
+    }
+
+
+def test_placement_artifact_keeps_rejected_interval_diagnostics(tmp_path: Path) -> None:
+    case = _build_case()
+    case.skeleton.positions[0, 1, :, 0] += 0.3
+    case = replace(case, config=replace(case.config, max_nfev=1))
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    loaded = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert loaded is not None
+    first, second = loaded.diagnostics["players"][str(IDENTITY)]["intervals"]
+    assert first["status"] == "rejected"
+    assert first["solver"]["attempts"][0]["final_solve"]["status"] == 0
+    assert first["solver"]["initial_rotation"]["step_count"] == 2
+    assert first["validity"]["solver_valid_frames"] == 0
+    np.testing.assert_array_equal(
+        loaded.root_reasons[0, :3], PlacementRejection.SOLVER_FAILED
+    )
+    assert second["validity"]["mesh_valid_frames"] == 2
 
 
 def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
