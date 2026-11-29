@@ -5,9 +5,10 @@ artifact (the cameras are fixed and calibrated from the video-shared court), so
 one pinned geometry triangulates any time of the video. The triangulation is
 the standard ``reconstruct_ball`` with the ``ball_reconstruction`` settings.
 
-A window is a run of ball flight, extended by a lead-in and a tail. The
-constants below were fixed before the pilot output existed. Coverage of the
-oracle clips is scored afterwards from the reference rows in ``reference.json``.
+A window is a run of ball flight, extended by a lead-in and a tail. The window
+constants come from ``--config`` (``window-config.json``, chosen on the
+train/val oracle clips by ``tune_windows.py``). Coverage of the oracle clips is
+scored afterwards from the reference rows in ``reference.json``.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import argparse
 import hashlib
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -42,15 +43,25 @@ CAMERAS = ("cam0", "cam1", "cam2", "cam3")
 ALIGNMENT_SHA256 = "3b10d430436f7730dcac678a4741a5d1b9905ad6f9f56052f60bb16427b547c2"
 REPROJECTION_PX = 20.0  # pipeline.yaml ball_reconstruction
 MIN_FRAMES = 5
-# Window design, fixed before the pilot.
-FLIGHT_SPEED_MPS = 5.0  # above a carried or held ball, below any stroke
-FLIGHT_MIN_FRAMES = 6  # 0.1 s of sustained flight
-FLIGHT_BRIDGE_FRAMES = 3  # missing frames inside one flight
-MERGE_GAP_S = 3.0  # flights of one point; points are >= 10 s apart
-LEAD_S = 1.0  # serve toss before the first stroke
-TAIL_S = 1.0  # last bounces after the final flight
 COVER_LEAD_S = 0.5  # coverage needs this much before the opening serve
-MAX_WINDOW_S = 68.0  # standard pipeline limit (2,048 sampled frames)
+
+
+@dataclass(frozen=True)
+class WindowConfig:
+    flight_speed_mps: float = 5.0  # above a carried or held ball, below any stroke
+    flight_min_frames: int = 6  # 0.1 s of sustained flight
+    flight_bridge_frames: int = 3  # missing frames inside one flight
+    merge_gap_s: float = 3.0  # flights of one point
+    lead_s: float = 1.0  # serve toss before the first stroke
+    tail_s: float = 1.0  # last bounces after the final flight
+    max_window_s: float = 68.0  # standard pipeline limit (2,048 sampled frames)
+
+
+def load_config(path: Path) -> WindowConfig:
+    values = load_json(path)
+    if set(values) != {f.name for f in fields(WindowConfig)}:
+        raise ValueError(f"{path} must give every WindowConfig field")
+    return WindowConfig(**values)
 
 
 def sha256(path: Path) -> str:
@@ -107,17 +118,7 @@ def triangulate(
             )
             for camera in CAMERAS
         }
-        grouped = single_ball_observations(
-            gather_balls(source, artifacts).select_views(tuple(range(len(CAMERAS)))),
-            threshold=0.0,
-        )
-        result = reconstruct_ball(
-            grouped,
-            cameras,
-            fps=source.fps,
-            reprojection_px=REPROJECTION_PX * source.pixel_threshold_scale,
-            min_frames=MIN_FRAMES,
-        )
+        result = triangulate_clip(source, artifacts, cameras)
         frames = source.num_frames
         times = manifest["global_start_sec"] + np.arange(frames) / source.fps
         valid = result.trajectory.valid
@@ -146,6 +147,23 @@ def triangulate(
     if np.any(np.diff(track.times) <= 0):
         raise ValueError("Chunks overlap or are out of order")
     return track, chunks
+
+
+def triangulate_clip(
+    source: Any, artifacts: dict[str, BallPointsOutput], cameras: tuple[Any, ...]
+) -> Any:
+    """The standard single-ball reconstruction with the pinned cameras."""
+    grouped = single_ball_observations(
+        gather_balls(source, artifacts).select_views(tuple(range(len(CAMERAS)))),
+        threshold=0.0,
+    )
+    return reconstruct_ball(
+        grouped,
+        cameras,
+        fps=source.fps,
+        reprojection_px=REPROJECTION_PX * source.pixel_threshold_scale,
+        min_frames=MIN_FRAMES,
+    )
 
 
 def _complete_progress(ball: Path) -> dict[str, Any]:
@@ -188,40 +206,44 @@ def runs(mask: NDArray[np.bool_], bridge: int) -> list[tuple[int, int]]:
     return list(zip(starts.tolist(), ends.tolist(), strict=True))
 
 
-def _split(flights: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+def _split(
+    flights: list[tuple[float, float]], config: WindowConfig
+) -> list[list[tuple[float, float]]]:
     """Split a merged run at its widest flight gap until it fits the pipeline."""
-    left, right = flights[0][0] - LEAD_S, flights[-1][1] + TAIL_S
-    if right - left <= MAX_WINDOW_S or len(flights) == 1:
+    left, right = flights[0][0] - config.lead_s, flights[-1][1] + config.tail_s
+    if right - left <= config.max_window_s or len(flights) == 1:
         return [flights]
     gaps = [flights[i + 1][0] - flights[i][1] for i in range(len(flights) - 1)]
     cut = int(np.argmax(gaps)) + 1
-    return _split(flights[:cut]) + _split(flights[cut:])
+    return _split(flights[:cut], config) + _split(flights[cut:], config)
+
+
+def flight_spans(track: Track, config: WindowConfig) -> list[tuple[float, float]]:
+    """Global first and last times of each sustained run above the flight speed."""
+    flying = np.nan_to_num(speeds(track), nan=0.0) >= config.flight_speed_mps
+    return [
+        (float(track.times[a]), float(track.times[b - 1]))
+        for a, b in runs(flying, config.flight_bridge_frames)
+        if b - a >= config.flight_min_frames
+    ]
 
 
 def windows(
-    track: Track, start: float, end: float
-) -> tuple[list[dict[str, Any]], list[tuple[int, int]]]:
-    speed = speeds(track)
-    flying = np.nan_to_num(speed, nan=0.0) >= FLIGHT_SPEED_MPS
-    flights = [
-        (a, b)
-        for a, b in runs(flying, FLIGHT_BRIDGE_FRAMES)
-        if b - a >= FLIGHT_MIN_FRAMES
-    ]
+    flights: list[tuple[float, float]], start: float, end: float, config: WindowConfig
+) -> list[dict[str, Any]]:
     merged: list[list[tuple[float, float]]] = []
-    for a, b in flights:
-        span = (float(track.times[a]), float(track.times[b - 1]))
-        if merged and span[0] - merged[-1][-1][1] <= MERGE_GAP_S:
+    for span in flights:
+        if merged and span[0] - merged[-1][-1][1] <= config.merge_gap_s:
             merged[-1].append(span)
         else:
             merged.append([span])
     result = []
     for group in merged:
-        pieces = _split(group)
+        pieces = _split(group, config)
         for piece in pieces:
             left, right = (
-                max(start, piece[0][0] - LEAD_S),
-                min(end, piece[-1][1] + TAIL_S),
+                max(start, piece[0][0] - config.lead_s),
+                min(end, piece[-1][1] + config.tail_s),
             )
             result.append(
                 {
@@ -230,11 +252,11 @@ def windows(
                     "seconds": right - left,
                     "flights": len(piece),
                     "split_from_longer_run": len(pieces) > 1,
-                    "over_pipeline_limit": right - left > MAX_WINDOW_S,
+                    "over_pipeline_limit": right - left > config.max_window_s,
                 }
             )
     # Extended windows may touch; the union is what stage 2 processes.
-    return result, flights
+    return result
 
 
 def union_seconds(items: list[dict[str, Any]]) -> float:
@@ -309,17 +331,22 @@ def main() -> None:
     parser.add_argument("--ball", type=Path, required=True)
     parser.add_argument("--alignment", type=Path, required=True)
     parser.add_argument("--reference", type=Path, required=True)
+    parser.add_argument(
+        "--config", type=Path, required=True, help="WindowConfig fields as JSON."
+    )
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument(
         "--track", type=Path, help="Optional NPZ of the global ball track."
     )
     args = parser.parse_args()
+    config = load_config(args.config)
     began = time.perf_counter()
     cameras = load_cameras(args.alignment)
     track, chunks = triangulate(args.dataset.resolve(), args.ball.resolve(), cameras)
     triangulated = time.perf_counter()
     start, end = float(track.times[0]), float(track.times[-1]) + 1.0 / track.fps
-    items, flights = windows(track, start, end)
+    flights = flight_spans(track, config)
+    items = windows(flights, start, end, config)
     reference = [
         row
         for row in load_json(args.reference)["clips"]
@@ -332,14 +359,9 @@ def main() -> None:
         "frames": len(track.times),
         "valid_3d_frames": int(track.valid.sum()),
         "constants": {
-            "flight_speed_mps": FLIGHT_SPEED_MPS,
-            "flight_min_frames": FLIGHT_MIN_FRAMES,
-            "flight_bridge_frames": FLIGHT_BRIDGE_FRAMES,
-            "merge_gap_s": MERGE_GAP_S,
-            "lead_s": LEAD_S,
-            "tail_s": TAIL_S,
+            **asdict(config),
+            "config_sha256": sha256(args.config),
             "cover_lead_s": COVER_LEAD_S,
-            "max_window_s": MAX_WINDOW_S,
             "reprojection_px": REPROJECTION_PX,
         },
         "alignment_sha256": ALIGNMENT_SHA256,

@@ -30,8 +30,8 @@ step export .venv/bin/python -B "$bundle/export_chunks.py" --raw "$raw" --sync-d
 step ball .venv/bin/python -B "$bundle/ball_stage.py" --dataset "$out/dataset" \
     --checkpoint-root "$checkpoints" --output "$out/ball"
 step windows .venv/bin/python -B "$bundle/ball_windows.py" --dataset "$out/dataset" --ball "$out/ball" \
-    --alignment "$alignment" --reference "$bundle/reference.json" --report "$out/windows.json" \
-    --track "$out/track.npz"
+    --alignment "$alignment" --config "$bundle/window-config.json" \
+    --reference "$bundle/reference.json" --report "$out/windows.json" --track "$out/track.npz"
 step window-export .venv/bin/python -B "$bundle/export_chunks.py" --raw "$raw" --sync-dataset "$sync" \
     --output "$out/windows-dataset" --windows "$out/windows.json" --workers 6 \
     --report "$out/window-export.json"
