@@ -44,8 +44,11 @@ case "$mode" in
     render-diagnostic)
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/render_comparison.py "${common[@]}" --output "$output/diagnostic/comparison" --replay "$output/diagnostic/replay" --scenes "$output/diagnostic/downstream" --faces ckpt/body_models/smplh/neutral/model.npz --regressor ckpt/body_models/gvhmr/smpl_neutral_J_regressor.pt "$@"
         ;;
+    replay-structural)
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/replay.py "${common[@]}" --output "$output/structural" --nonholdout-structural "$@"
+        ;;
     *)
-        printf 'Usage: %s [baseline|baseline-diagnostic|review|annotation|cache-audit|replay-diagnostic|downstream|score-diagnostic|render-diagnostic]\n' "$0" >&2
+        printf 'Usage: %s [baseline|baseline-diagnostic|review|annotation|cache-audit|replay-diagnostic|downstream|score-diagnostic|render-diagnostic|replay-structural]\n' "$0" >&2
         exit 2
         ;;
 esac

@@ -41,3 +41,5 @@ bash knowledge/runs/run-i2749-multiview-tracking-ablation/repro.sh score-diagnos
 ```
 
 `downstream` は共有 GPU キューから実行する。診断のジョブは `0-8204078709720824037_2026-11-29T03-01-30-279175962Z_1866513_i2749-clip014-gvhmr-t0-t2.job`。追跡設定の効果は `diagnostic/replay/replay.json`、採点は `diagnostic/score/scores.json`、身体下流は `diagnostic/downstream/downstream.json` に残る。
+
+`render-diagnostic` で4視点と同時刻の SMPL を並べた比較を生成する。 `diagnostic/comparison/clip_014_T0_T2.mp4` は原フレーム0から462まで3フレーム刻みの155枚、20,000/1,001 fps。SHA-256 は `83cf684d5a4bd5f218d1c72ac5bfe2bfb6793c47630ad8e1b1e845b1af622c3b`。入力の記述子・符号化コマンドは同じ場所の `video.json` に保存した。

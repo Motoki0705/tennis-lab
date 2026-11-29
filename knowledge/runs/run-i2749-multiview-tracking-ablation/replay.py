@@ -7,6 +7,7 @@ from time import perf_counter
 
 from benchmark import (
     DIAGNOSIS,
+    TEST,
     Clip,
     compare_fields,
     input_options,
@@ -58,9 +59,18 @@ def require_round_trip(left: PoseTracks, right: PoseTracks) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     input_options(parser)
+    parser.add_argument(
+        "--nonholdout-structural",
+        action="store_true",
+        help="Check T0/T2 observation and solver contracts outside the reserved test clips",
+    )
     args = parser.parse_args()
     results = {}
-    for clip in inputs_from_args(args).clips(names=DIAGNOSIS):
+    for clip in inputs_from_args(args).clips(
+        names=None if args.nonholdout_structural else DIAGNOSIS
+    ):
+        if args.nonholdout_structural and clip.name in TEST:
+            continue
         start_tracking = perf_counter()
         stage, views = prepare_clip(clip)
         stage_seconds = perf_counter() - start_tracking
@@ -93,7 +103,23 @@ def main() -> None:
                 "frames_with_four_including_predictions": int((counts == 4).sum()),
                 "all_original_candidates": int(tracks.observed.sum()),
                 "tracking_seconds": stage_seconds + elapsed,
-                "diagnostics": json_value(diagnostics),
+                "diagnostics": json_value(diagnostics)
+                if not args.nonholdout_structural
+                else {
+                    "solver": json_value(diagnostics.solver),
+                    "timing": json_value(diagnostics.timing),
+                    "selected_tracks": tracks.selection.selected_track_ids,
+                    "split_objective_difference": (
+                        diagnostics.reassignment["max_split_objective_difference"]
+                        if diagnostics.reassignment is not None
+                        else None
+                    ),
+                    "graph_sha256": (
+                        diagnostics.reassignment["graph_sha256"]
+                        if diagnostics.reassignment is not None
+                        else None
+                    ),
+                },
             }
         results[clip.name] = output
     write_json(args.output / "replay.json", results)
