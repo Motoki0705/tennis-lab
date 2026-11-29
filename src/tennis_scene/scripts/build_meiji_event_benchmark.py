@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import replace
 from pathlib import Path
 
 from src.tennis_scene.ball_events.meiji_benchmark import (
@@ -35,20 +34,16 @@ PATH_BOUNDARY = NonHydraPathBoundary(
         ),
         BoundaryPathField(
             "annotations", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
-            must_exist=True, allow_role_root=True,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "identity_gt", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, required=False,
         ),
         BoundaryPathField(
             "output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.DIRECTORY,
             allow_role_root=True,
         ),
-    ),
-)
-V5_PATH_BOUNDARY = replace(
-    PATH_BOUNDARY,
-    fields=tuple(
-        replace(field, kind=PathKind.FILE, allow_role_root=False)
-        if field.name == "annotations" else field
-        for field in PATH_BOUNDARY.fields
     ),
 )
 
@@ -80,6 +75,7 @@ def main(argv: list[str] | None = None) -> None:
     base = (args.base or default_base).expanduser().resolve()
     annotations = (args.annotations or default_annotations).expanduser().resolve()
     output = (args.output or default_output).expanduser().resolve()
+    annotation_field = "identity_gt" if args.version == "v5" else "annotations"
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
         data_root=base,
@@ -89,15 +85,14 @@ def main(argv: list[str] | None = None) -> None:
         cache_root=PROJECT_ROOT,
         external_asset_root=PROJECT_ROOT,
     )
-    boundary = V5_PATH_BOUNDARY if args.version == "v5" else PATH_BOUNDARY
-    paths = boundary.validate(
-        {"base": base, "annotations": annotations, "output": output},
+    paths = PATH_BOUNDARY.validate(
+        {"base": base, annotation_field: annotations, "output": output},
         resolver=PathResolver(roots),
     )
     output = paths.declared("output").path
     existed = output.exists()
     manifest = builder(
-        paths.declared("base").path, paths.declared("annotations").path, output,
+        paths.declared("base").path, paths.declared(annotation_field).path, output,
     )
     print(json.dumps({
         "status": "verified" if existed else "created",

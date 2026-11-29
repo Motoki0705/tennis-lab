@@ -11,7 +11,8 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
-from src.tasks.ball_refiner_3d.post_training import dataset
+import src.tasks.ball_refiner_3d.post_training.dataset as dataset
+import src.tennis_scene.player_identity.meiji_benchmark as identity_benchmark
 from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_events import meiji_benchmark as event_benchmark
@@ -23,11 +24,11 @@ from src.tennis_scene.pipeline.storage.scene_export import (
     export_scene,
     verify_scene_archive_extension,
 )
-from src.tennis_scene.player_identity import meiji_benchmark as identity_benchmark
 from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts import build_meiji_event_benchmark as cli
+from src.utils.configuration import PathContractError
 from src.utils.schema.player import COCO_KP_IDX
 
 CLIP_ID = "video_000/clip_062"
@@ -141,6 +142,23 @@ def release(
     monkeypatch.setattr(dataset, "INDEPENDENT_TEST", frozenset())
     monkeypatch.setattr(dataset, "SPLIT_COUNTS", sizes)
     return Release(base, gt, tmp_path / "multiview-v5", store.index_path, archive, media_dir / "near.mp4")
+
+
+def test_v5_cli_rejects_annotation_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output = tmp_path / "multiview-v5"
+
+    def unexpected_build(*_args: Path) -> None:
+        pytest.fail("Invalid input reached the benchmark builder")
+
+    monkeypatch.setattr(cli, "build_meiji_v5_benchmark", unexpected_build)
+    with pytest.raises(PathContractError, match=r"identity_gt must be an existing file"):
+        cli.main([
+            "--version", "v5", "--base", str(tmp_path), "--annotations", str(tmp_path),
+            "--output", str(output),
+        ])
+    assert not output.exists()
 
 
 def test_v5_cli_preserves_original_members_and_verifies_idempotently(
