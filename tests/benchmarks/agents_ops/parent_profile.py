@@ -34,6 +34,7 @@ import random
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -770,10 +771,27 @@ class Bench:
                 stdin=subprocess.DEVNULL,
             )
             processes.append((k, target, process, started, metrics, out, err))
+        # One reaper per process records its own exit time; reaping in launch
+        # order would charge an early finisher with a slower peer's wall time.
+        # os.wait4(-1) is not used: it could reap the fake server's git children.
+        reaped: dict[int, tuple[int, Any, float]] = {}
+
+        def reap(pid: int) -> None:
+            _, status, usage = os.wait4(pid, 0)
+            reaped[pid] = (status, usage, time.monotonic())
+
+        reapers = [
+            threading.Thread(target=reap, args=(process.pid,))
+            for _k, _target, process, *_ in processes
+        ]
+        for reaper in reapers:
+            reaper.start()
+        for reaper in reapers:
+            reaper.join()
         rows = []
         for k, _target, process, started, metrics, out, err in processes:
-            _, status, usage = os.wait4(process.pid, 0)
-            wall = time.monotonic() - started
+            status, usage, ended = reaped[process.pid]
+            wall = ended - started
             process.returncode = os.waitstatus_to_exitcode(status)
             out.close()
             err.close()
