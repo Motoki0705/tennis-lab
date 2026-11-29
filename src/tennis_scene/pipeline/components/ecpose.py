@@ -22,11 +22,11 @@ from src.submodules.models.ecpose.runtime import (
     load_backend,
     read_engine,
 )
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionInput,
     PersonDetectionOutput,
 )
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
     iter_source_frames,
     require_alignment,

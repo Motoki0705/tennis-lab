@@ -473,7 +473,7 @@ class TestMonocularPLCSPipelineComponent:
         from src.tennis_scene.pipeline.components.body_placement import (
             BodyPlacementOutput,
         )
-        from src.tennis_scene.pipeline.components.triangulation import (
+        from src.tennis_scene.pipeline.components.people.triangulation import (
             PlayerTriangulationOutput,
         )
         from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -897,29 +897,29 @@ class TestMonocularPLCSPipelineComponent:
             CourtCalibrationModule,
         )
         from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
-        from src.tennis_scene.pipeline.components.identity import (
+        from src.tennis_scene.pipeline.components.people.identity import (
             IDENTITIES_PORT,
             PlayerIdentitiesOutput,
         )
-        from src.tennis_scene.pipeline.components.person_detection import (
+        from src.tennis_scene.pipeline.components.people.person_detection import (
             PersonDetectionModule,
             PersonDetectionOutput,
         )
-        from src.tennis_scene.pipeline.components.person_features import (
+        from src.tennis_scene.pipeline.components.people.person_features import (
             PersonAppearanceFeaturesModule,
             PersonAppearanceFeaturesOutput,
             PersonPoseFeaturesModule,
             PersonPoseFeaturesOutput,
         )
-        from src.tennis_scene.pipeline.components.person_tracking import (
+        from src.tennis_scene.pipeline.components.people.person_tracking import (
             PersonTrackingModule,
             PersonTrackingOutput,
         )
-        from src.tennis_scene.pipeline.components.player_selection import (
+        from src.tennis_scene.pipeline.components.people.player_selection import (
             PlayerSelectionModule,
             PlayerSelectionOutput,
         )
-        from src.tennis_scene.pipeline.components.pose_estimation import (
+        from src.tennis_scene.pipeline.components.people.pose_estimation import (
             PoseEstimationModule,
         )
         from src.tennis_scene.pipeline.contracts import ComponentIO

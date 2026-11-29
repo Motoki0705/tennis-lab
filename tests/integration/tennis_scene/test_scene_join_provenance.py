@@ -32,12 +32,13 @@ from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationModule,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
-from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
-from src.tennis_scene.pipeline.components.triangulation import (
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationInput,
     PlayerTriangulationModule,
-    TriangulationInput,
+    PlayerTriangulationOutput,
 )
+from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,
@@ -163,8 +164,18 @@ def test_excluded_middle_camera_preserves_observations_id_switch_and_world_point
         (SideEvidence("plcs", grouped.uv_px, grouped.visibility, 2.),), config=config)
     artifacts.update(calibration=calibration, identities=identities, alignment=CameraAlignmentOutput(geometry))
     context = AssemblyContext(source)
-    skeleton = PlayerTriangulationModule(CAMERAS, reprojection_px=2., joint_confidence=.3).process(
-        PlayerTriangulationInputAssembler(.3).assemble(context, artifacts))
+    player_module = PlayerTriangulationModule(CAMERAS, reprojection_px=2., joint_confidence=.3)
+    player_inputs = PlayerTriangulationInputAssembler(.3).assemble(context, artifacts)
+    assert type(player_inputs) is player_module.io.input_type is PlayerTriangulationInput
+    assert player_module.io.inputs == {
+        "alignment": InputPort("aligned_cameras", 1),
+        "calibration": InputPort("local_court_calibration", 1),
+        "identities": InputPort("person_identities", 3),
+        **{f"pose_{camera_id}": InputPort("person_poses", 2) for camera_id in CAMERAS},
+    }
+    assert (player_module.io.output_schema, player_module.io.version) == ("player_skeletons", 1)
+    assert player_module.io.output_type is PlayerTriangulationOutput
+    skeleton = player_module.process(player_inputs)
     expected_valid: NDArray[np.bool_] = np.ones((3, FRAMES, 17), bool)
     expected_valid[0, 0, 0] = False  # only east has a confident joint
     expected_valid[1, 1] = False  # no observations, despite finite raw pixels
@@ -185,7 +196,7 @@ def test_excluded_middle_camera_preserves_observations_id_switch_and_world_point
     ball_module = BallTriangulationModule(CAMERAS, reprojection_px=2., min_frames=1)
     ball_inputs = BallTriangulationInputAssembler(.3).assemble(context, artifacts)
     assert type(ball_inputs) is ball_module.io.input_type is BallTriangulationInput
-    assert not isinstance(ball_inputs, TriangulationInput)
+    assert not isinstance(ball_inputs, PlayerTriangulationInput)
     assert ball_module.io.inputs == {
         "alignment": InputPort("aligned_cameras", 1),
         "calibration": InputPort("local_court_calibration", 1),

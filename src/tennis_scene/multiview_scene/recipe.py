@@ -23,11 +23,13 @@ from src.tennis_scene.pipeline.components.body_view_selection import (
 )
 from src.tennis_scene.pipeline.components.gvhmr import GVHMRModule
 from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
+)
 from src.tennis_scene.pipeline.components.scene_assembly import (
     SceneAssemblyInput,
     SceneAssemblyModule,
 )
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,

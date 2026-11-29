@@ -52,19 +52,19 @@ from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
 from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
-from src.tennis_scene.pipeline.components.identity import (
+from src.tennis_scene.pipeline.components.people.identity import (
     IDENTITIES_PORT,
     PlayerIdentitiesOutput,
+)
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerSkeleton,
+    PlayerTriangulationOutput,
 )
 from src.tennis_scene.pipeline.components.player_reconstruction import (
     BodyGeometryModel,
     PlacementTrace,
-    PlayerSkeleton,
     ReconstructedPlayers,
     trace_player_placement,
-)
-from src.tennis_scene.pipeline.components.triangulation import (
-    PlayerTriangulationOutput,
 )
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,

@@ -19,9 +19,9 @@ from src.tennis_scene.pipeline.components.gvhmr import (
     RecoveredBody,
     RecoveredBodySegment,
 )
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.components.player_reconstruction import (
     PlacementTrace,
-    PlayerSkeleton,
     ReconstructedPlayers,
     reconstruct_player_bodies,
     trace_player_placement,
@@ -71,6 +71,9 @@ class _FakeGeometry:
     def __init__(self) -> None:
         self.unloaded = False
         self.calls: list[BodyParameters] = []
+
+    def load(self) -> None:
+        pass
 
     @property
     def root_regressor(self) -> NDArray[np.float64]:

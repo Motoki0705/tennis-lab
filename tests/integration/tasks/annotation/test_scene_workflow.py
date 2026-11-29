@@ -53,7 +53,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     empty_pose = Mock()
     empty_pose.predict.side_effect = AssertionError("Empty pose stage requested inference")
     monkeypatch.setattr(
-        "src.tennis_scene.pipeline.components.pose_estimation.ViTPosePose2D",
+        "src.tennis_scene.pipeline.components.people.pose_estimation.ViTPosePose2D",
         Mock(return_value=empty_pose),
     )
     person_runtime = fixture.hydra_config.people_models.runtime

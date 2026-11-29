@@ -47,7 +47,7 @@ from src.tennis_scene.generate_dataset.pseudo_annotation import (
     ANNOTATION_RELATIVE_DIR,
     generate_pseudo_annotations,
 )
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.imports.ball_annotations import import_ball_annotations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator

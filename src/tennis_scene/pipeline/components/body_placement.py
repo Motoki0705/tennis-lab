@@ -21,12 +21,14 @@ from src.tennis_scene.pipeline.components.fasthmr import (
     native_smpl_spec,
 )
 from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
-from src.tennis_scene.pipeline.components.identity import IDENTITIES_PORT
+from src.tennis_scene.pipeline.components.people.identity import IDENTITIES_PORT
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
+)
 from src.tennis_scene.pipeline.components.player_reconstruction import (
     ReconstructedPlayers,
     reconstruct_player_bodies,
 )
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,

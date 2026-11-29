@@ -27,12 +27,14 @@ from src.tennis_scene.pipeline.components.court.camera_alignment import (
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
     require_alignment,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import PlayerSkeleton
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,

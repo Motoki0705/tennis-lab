@@ -35,7 +35,9 @@ from src.tennis_scene.pipeline.components.hmr2_features import (
     HMR2FeaturesModule,
     HMR2FeaturesOutput,
 )
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
@@ -241,9 +243,7 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
                 transl=np.column_stack((2 + .1 * frames, np.full(count, -.5), np.full(count, 3))).astype(np.float32))
             return SimpleNamespace(smpl_params_incam={name: torch.from_numpy(value) for name, value in params.items()})
     def geometry(config: Any) -> Any:
-        result = _build_case().geometry
-        result.load = lambda: None
-        return result
+        return _build_case().geometry
     monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', Frames)
     monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', Mesh)
     monkeypatch.setattr('src.tennis_scene.pipeline.components.body_placement.SmplGeometry', geometry)

@@ -18,9 +18,9 @@ from src.tennis_scene.pipeline.components.gvhmr import (
     GVHMROutput,
     RecoveredBody,
 )
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.components.player_reconstruction import (
     PlacementTrace,
-    PlayerSkeleton,
     ReconstructedPlayers,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo

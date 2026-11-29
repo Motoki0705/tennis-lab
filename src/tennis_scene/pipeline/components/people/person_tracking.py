@@ -20,8 +20,10 @@ from src.tasks.person_tracking.sequence import (
     track_sequence,
 )
 from src.tasks.person_tracking.strongsort_offline import AFLink, ReconstructedTracks
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     APPEARANCE_FEATURES_PORT,
     PersonAppearanceFeaturesOutput,
     PersonPoseFeaturesOutput,
@@ -30,7 +32,7 @@ from src.tennis_scene.pipeline.components.person_features import (
     require_alignment,
     require_feature_identity,
 )
-from src.tennis_scene.pipeline.components.tracking_identity import TrackletLink
+from src.tennis_scene.pipeline.components.people.tracking_identity import TrackletLink
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 
