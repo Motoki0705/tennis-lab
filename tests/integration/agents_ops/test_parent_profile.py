@@ -2,7 +2,7 @@
 
 It measures the committed HEAD of this checkout (not uncommitted edits) at a
 tiny state scale: one bench parent, no latency, one warm batch per command and
-one cProfile batch per command.
+one cProfile batch of ``status`` on the CPU clock with injected latency.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -28,26 +29,69 @@ COMMANDS = (
 )
 
 
-def test_batch_labels_stay_distinct_when_a_condition_matches_the_overhead_check(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def driver_module(monkeypatch: pytest.MonkeyPatch) -> Any:
     spec = importlib.util.spec_from_file_location("parent_profile", SCRIPT)
     assert spec is not None and spec.loader is not None
     driver = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "parent_profile", driver)
     spec.loader.exec_module(driver)
+    return driver
+
+
+def test_batch_labels_stay_distinct_when_a_condition_matches_the_overhead_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driver = driver_module(monkeypatch)
     args = argparse.Namespace(
         condition=[(1, 0, "warm", 2)],
         commands=["status"],
         no_metrics_repeats=2,
         profile_concurrency=1,
         profile_latency_ms=0,
+        profile_commands=[],
+        profile_clocks=["cpu", "wall"],
     )
     labels = [batch.label for batch in driver.batches(args)]
-    assert len(labels) == len(set(labels)) == 2 + 2 * 2 + 1
+    assert len(labels) == len(set(labels)) == 2 + 2 * 2 + 2
     assert "status-c1-l0-warm-0" in labels
     assert "status-c1-l0-warm-0-overhead" in labels
     assert "status-c1-l0-warm-0-overhead-nometrics" in labels
+    assert {"status-c1-l0-warm-0-prof-cpu", "status-c1-l0-warm-0-prof-wall"} < set(
+        labels
+    )
+
+
+def test_summary_keeps_the_overhead_check_and_profiles_out_of_conditions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driver = driver_module(monkeypatch)
+
+    def row(cpu: float, *, overhead: bool = False, clock: str | None = None) -> Any:
+        return {
+            "revision": "r",
+            "command": "status",
+            "concurrency": 1,
+            "latency_ms": 0,
+            "cache": "warm",
+            "overhead": overhead,
+            "metrics_enabled": True,
+            "profile_clock": clock,
+            "error": False,
+            "wall_seconds": cpu + 1,
+            "cpu_seconds": cpu,
+            "wait4_maxrss_kib": 1024,
+            "metrics": None,
+        }
+
+    # Same settings: the explicit condition, the overhead check and a profile.
+    rows = [row(1.0), row(3.0), row(10.0, overhead=True), row(99.0, clock="cpu")]
+    conditions = driver.summarize(rows)["conditions"]
+    by_overhead = {c["overhead"]: c for c in conditions}
+    assert len(conditions) == 2
+    assert by_overhead[False]["processes"] == 2
+    # Linear interpolation over the two explicit rows only: 1 + 0.95 * 2.
+    assert by_overhead[False]["cpu_p95"] == pytest.approx(2.9)
+    assert by_overhead[True]["cpu_p95"] == 10.0
 
 
 def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
@@ -73,7 +117,11 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
             "--profile-concurrency",
             "1",
             "--profile-latency-ms",
-            "0",
+            "100",
+            "--profile-commands",
+            "status",
+            "--profile-clocks",
+            "cpu",
         ],
         cwd=ROOT,
         capture_output=True,
@@ -86,9 +134,9 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
     rows = [
         json.loads(line) for line in (output / "runs.jsonl").read_text().splitlines()
     ]
-    assert {(r["command"], r["profiled"]) for r in rows} == {
-        (command, profiled) for command in COMMANDS for profiled in (False, True)
-    }
+    assert sorted((r["command"], r["profile_clock"] or "") for r in rows) == sorted(
+        [(command, "") for command in COMMANDS] + [("status", "cpu")]
+    )
     by_command = {r["command"]: r for r in rows if not r["profiled"]}
     assert by_command["wait-worker"]["exit_code"] == 124
     for row in by_command.values():
@@ -97,12 +145,31 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
         # The clone is not a linked worktree, so the real checkout lock is taken.
         assert metric["locks"]["ops-code:sh"]["acquisitions"] >= 1
     assert by_command["register"]["metrics"]["locks"]["registry:ex"]["acquisitions"]
+    # merge-status reads the progression that review-request left.
+    assert by_command["merge-status"]["metrics"]["files"]["progression_state"]["count"]
     # Requests reach the in-process fake GitHub; no per-request gh process.
     assert by_command["status"]["batch_github_responses"]
     assert "gh" not in by_command["status"]["metrics"]["subprocesses"]
     summary = json.loads((output / "summary.json").read_text())
     assert summary["state"]["records"] == 59
+    assert summary["driver"]["path"] == "tests/benchmarks/agents_ops/parent_profile.py"
     assert {c["command"] for c in summary["conditions"]} == set(COMMANDS)
+    # Every summary value is recomputed from the saved compact rows.
+    recomputed = subprocess.run(
+        [sys.executable, str(SCRIPT), "--summarize", str(output / "rows.jsonl")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert json.loads(recomputed.stdout)["conditions"] == summary["conditions"]
+    # The CPU clock leaves out the injected HTTP latency that wall time keeps.
+    (profiled,) = [r for r in rows if r["profiled"]]
     profile = json.loads((output / "profile.json").read_text())
-    assert set(profile) == {f"{c}-c1-l0-warm-0-prof" for c in COMMANDS}
-    assert all(p["groups"]["import"]["seconds"] > 0 for p in profile.values())
+    (status,) = profile.values()
+    assert status["clock"] == "cpu" and status["processes"] == 1
+    waited = 0.1 * profiled["metrics"]["github_requests"]
+    assert waited >= 1.0
+    assert status["total_tottime"] <= profiled["cpu_seconds"]
+    assert profiled["wall_seconds"] >= status["total_tottime"] + 0.9 * waited
+    assert status["groups"]["import"]["seconds"] > 0

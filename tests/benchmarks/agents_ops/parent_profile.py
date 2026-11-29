@@ -11,8 +11,14 @@ the bench parents plus synthetic peers sized like the host (68 records, about
 Every batch restores the seeded state and starts one process per bench parent
 at once. Each process is reaped with ``wait4`` for its CPU time; metrics v2
 rows (when the checkout writes them) supply the component breakdown. A separate
-cProfile pass gives function-level CPU. Results go to ``--output``:
-``runs.jsonl`` (one row per process), ``summary.json`` and ``profile.json``.
+cProfile pass gives function-level time, with the main thread's CPU clock
+(``cpu``, for component shares) and with wall time (``wall``). Results go to
+``--output``: ``runs.jsonl`` (one full row per process), ``rows.jsonl`` (the
+compact rows every summary value is computed from), ``summary.json`` and
+``profile.json``. ``--summarize rows.jsonl...`` recomputes the conditions from
+saved compact rows and ``--report summary.json`` prints their tables. Wall time
+is Popen to ``wait4`` and CPU is the ``wait4`` user+system time; the overhead
+check (metrics on and off) is summarized apart from the other conditions.
 
 Example (baseline at main, then this branch):
     .venv/bin/python tests/benchmarks/agents_ops/parent_profile.py \
@@ -170,9 +176,10 @@ class Batch:
     cache: str
     repeat: int
     metrics: bool = True
-    profile: bool = False
-    # The metrics on/off check has its own labels: an explicit c1/l0/warm
-    # condition would otherwise reuse its batch directories.
+    # The cProfile clock ("cpu" or "wall") of a function-profile batch.
+    profile: str | None = None
+    # The metrics on/off check has its own labels and summary groups: an
+    # explicit c1/l0/warm condition would otherwise share both.
     overhead: bool = False
 
     @property
@@ -181,7 +188,7 @@ class Batch:
             (
                 f"{self.command}-c{self.concurrency}-l{self.latency_ms}",
                 f"-{self.cache}-{self.repeat}",
-                "-prof" if self.profile else "",
+                f"-prof-{self.profile}" if self.profile else "",
                 "-overhead" if self.overhead else "",
                 "" if self.metrics else "-nometrics",
             )
@@ -306,7 +313,12 @@ class Bench:
         return importlib.import_module(name)
 
     def environment(
-        self, k: int, *, metrics: Path | None, profile: Path | None
+        self,
+        k: int,
+        *,
+        metrics: Path | None,
+        profile: Path | None,
+        clock: str | None = None,
     ) -> dict[str, str]:
         dropped = (
             "CLAUDE_",
@@ -348,8 +360,11 @@ class Bench:
         )
         if metrics is not None:
             env["PARENT_METRICS_FILE"] = str(metrics)
-        if profile is not None:
+        if (profile is None) != (clock is None):
+            raise ValueError("a profile directory needs its clock")
+        if profile is not None and clock is not None:
             env["PARENT_PROFILE_CPROFILE"] = str(profile)
+            env["PARENT_PROFILE_CLOCK"] = clock
         return env
 
     def cli(
@@ -779,7 +794,9 @@ class Bench:
                     *args,
                 ],
                 cwd=self.repo,
-                env=self.environment(target, metrics=metrics, profile=profile),
+                env=self.environment(
+                    target, metrics=metrics, profile=profile, clock=spec.profile
+                ),
                 stdout=out,
                 stderr=err,
                 stdin=subprocess.DEVNULL,
@@ -824,7 +841,9 @@ class Bench:
                     "cache": spec.cache,
                     "repeat": spec.repeat,
                     "metrics_enabled": spec.metrics,
-                    "profiled": spec.profile,
+                    "overhead": spec.overhead,
+                    "profiled": spec.profile is not None,
+                    "profile_clock": spec.profile,
                     "parent_slot": k,
                     "pid": process.pid,
                     "exit_code": process.returncode,
@@ -889,152 +908,355 @@ def batches(args: argparse.Namespace) -> Iterable[Batch]:
                         command, 1, 0, "warm", repeat, metrics=metrics, overhead=True
                     )
     if args.profile_concurrency:
-        for command in args.commands:
-            yield Batch(
-                command,
-                args.profile_concurrency,
-                args.profile_latency_ms,
-                "warm",
-                0,
-                profile=True,
-            )
+        for clock in args.profile_clocks:
+            for command in args.profile_commands or args.commands:
+                yield Batch(
+                    command,
+                    args.profile_concurrency,
+                    args.profile_latency_ms,
+                    "warm",
+                    0,
+                    profile=clock,
+                )
 
 
-def component_shares(metric: dict[str, Any]) -> dict[str, float]:
-    """Process CPU split by metrics v2 components; startup and the rest included."""
-    shares = {
-        name: value["cpu_seconds"]
-        for name, value in metric.get("components", {}).items()
+ROW_KEYS = (
+    "revision",
+    "command",
+    "concurrency",
+    "latency_ms",
+    "cache",
+    "repeat",
+    "metrics_enabled",
+    "overhead",
+    "profile_clock",
+    "parent_slot",
+    "exit_code",
+    "error",
+    "wall_seconds",
+    "cpu_seconds",
+    "wait4_maxrss_kib",
+)
+
+
+def _round(value: Any) -> Any:
+    return round(value, 6) if isinstance(value, float) else value
+
+
+def compact(row: dict[str, Any]) -> dict[str, Any]:
+    """The fields every summary is computed from; saved as rows.jsonl.
+
+    ``wall_seconds`` (Popen to wait4) and ``cpu_seconds`` (wait4: the process
+    and the children it reaped) are the only process clocks the tables use.
+    """
+    result = {key: _round(row[key]) for key in ROW_KEYS}
+    metric = row["metrics"]
+    if metric is None:
+        result["metrics"] = None
+        return result
+    compacted: dict[str, Any] = {
+        "schema_version": metric.get("schema_version", 1),
+        "github_requests": metric.get("github_requests", 0),
+        "github_get_304": metric.get("github_get_304", 0),
+        "lock_wait_seconds": _round(metric.get("lock_wait_seconds", 0.0)),
     }
-    if metric.get("startup_cpu_seconds") is not None:
-        shares["interpreter_startup"] = metric["startup_cpu_seconds"]
-    shares["unattributed"] = metric.get("unattributed_cpu_seconds", 0.0)
-    return shares
+    if compacted["schema_version"] >= 2:
+        own = metric["resources"]["self"]
+        files = metric["files"]
+        compacted.update(
+            self_cpu_seconds=_round(own["user_seconds"] + own["system_seconds"]),
+            startup_cpu_seconds=_round(metric["startup_cpu_seconds"] or 0.0),
+            unattributed_cpu_seconds=_round(metric["unattributed_cpu_seconds"]),
+            components_cpu={
+                name: _round(value["cpu_seconds"])
+                for name, value in sorted(metric["components"].items())
+            },
+            registry_reads=metric["components"]
+            .get("registry.read", {})
+            .get("count", 0),
+            registry_bytes=sum(
+                f["bytes"] for k, f in files.items() if k.startswith("registry")
+            ),
+            progression_reads=files.get("progression_state", {}).get("count", 0),
+            locks={
+                kind: [
+                    value["acquisitions"],
+                    _round(value["wait_seconds"]),
+                    _round(value["hold_seconds"]),
+                ]
+                for kind, value in sorted(metric["locks"].items())
+            },
+        )
+    result["metrics"] = compacted
+    return result
+
+
+# Component groups of the CPU tables; a process's groups sum to its wait4 CPU.
+GROUPS = (
+    "registry",
+    "github",
+    "import",
+    "subprocess",
+    "other_sections",
+    "interpreter_startup",
+    "unattributed",
+    "children_and_exit",
+)
+
+
+def component_group(name: str) -> str:
+    if name.startswith("registry.") or name == "state.serialize":
+        return "registry"
+    if name.startswith("github."):
+        return "github"
+    if name == "import":
+        return "import"
+    if name.startswith("subprocess."):
+        return "subprocess"
+    return "other_sections"
+
+
+def groups_of(row: dict[str, Any]) -> dict[str, float]:
+    """wait4 CPU of one v2 row split into GROUPS.
+
+    ``unattributed`` is the process's own CPU (when it wrote the row) outside
+    named sections and startup; ``children_and_exit`` is the rest of the wait4
+    CPU: reaped children and the interpreter's exit after the row.
+    """
+    metric = row["metrics"]
+    groups = dict.fromkeys(GROUPS, 0.0)
+    for name, cpu in metric["components_cpu"].items():
+        groups[component_group(name)] += cpu
+    groups["interpreter_startup"] = metric["startup_cpu_seconds"]
+    groups["unattributed"] = metric["unattributed_cpu_seconds"]
+    groups["children_and_exit"] = row["cpu_seconds"] - metric["self_cpu_seconds"]
+    return {name: _round(value) for name, value in groups.items()}
+
+
+def at_rank(rows: list[dict[str, Any]], q: float) -> dict[str, Any]:
+    """The row at the nearest rank of ``q`` by wait4 CPU."""
+    ranked = sorted(rows, key=lambda r: r["cpu_seconds"])
+    return ranked[round(q * (len(ranked) - 1))]
 
 
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-condition summary of compact rows; profiled batches are excluded.
+
+    Percentiles interpolate linearly. The overhead check (metrics on and off)
+    is its own group even where an explicit condition has the same settings.
+    """
     groups: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        if row["profiled"]:
+        if row["profile_clock"] is not None:
             continue
         key = (
+            row["revision"],
             row["command"],
             row["concurrency"],
             row["latency_ms"],
             row["cache"],
+            row["overhead"],
             row["metrics_enabled"],
         )
         groups[key].append(row)
     result = []
-    for (command, concurrency, latency, cache, enabled), members in sorted(
-        groups.items()
-    ):
+    for key, members in sorted(groups.items()):
+        revision, command, concurrency, latency, cache, overhead, enabled = key
         ok = [r for r in members if not r["error"]]
-        walls = [r["wall_seconds"] for r in ok]
-        cpus = [r["cpu_seconds"] for r in ok]
         entry: dict[str, Any] = {
+            "revision": revision,
             "command": command,
             "concurrency": concurrency,
             "latency_ms": latency,
             "cache": cache,
+            "overhead": overhead,
             "metrics_enabled": enabled,
             "processes": len(members),
-            "error_rate": 1 - len(ok) / len(members),
-            "wall_p50": percentile(walls, 0.5),
-            "wall_p95": percentile(walls, 0.95),
-            "cpu_p50": percentile(cpus, 0.5),
-            "cpu_p95": percentile(cpus, 0.95),
+            "errors": len(members) - len(ok),
+            "wall_p50": percentile([r["wall_seconds"] for r in ok], 0.5),
+            "wall_p95": percentile([r["wall_seconds"] for r in ok], 0.95),
+            "cpu_p50": percentile([r["cpu_seconds"] for r in ok], 0.5),
+            "cpu_p95": percentile([r["cpu_seconds"] for r in ok], 0.95),
+            "rss_mib_p95": percentile([r["wait4_maxrss_kib"] / 1024 for r in ok], 0.95),
         }
         metrics = [r["metrics"] for r in ok if r["metrics"]]
-        rss = [
-            m["resources"]["peak_rss_kib"]
-            for m in metrics
-            if m.get("resources", {}).get("peak_rss_kib")
-        ]
-        entry["peak_rss_kib_p95"] = percentile(
-            rss or [r["wait4_maxrss_kib"] for r in ok], 0.95
-        )
-        entry["peak_rss_source"] = "VmHWM" if rss else "wait4"
         if metrics:
             entry["github_requests_p50"] = percentile(
-                [m.get("github_requests", 0) for m in metrics], 0.5
+                [m["github_requests"] for m in metrics], 0.5
             )
             entry["github_get_304_p50"] = percentile(
-                [m.get("github_get_304", 0) for m in metrics], 0.5
+                [m["github_get_304"] for m in metrics], 0.5
             )
             entry["lock_wait_p95"] = percentile(
-                [m.get("lock_wait_seconds", 0.0) for m in metrics], 0.95
+                [m["lock_wait_seconds"] for m in metrics], 0.95
             )
-            locks: dict[str, dict[str, list[float]]] = defaultdict(
-                lambda: defaultdict(list)
-            )
-            for m in metrics:
-                for kind, value in m.get("locks", {}).items():
-                    locks[kind]["wait"].append(value["wait_seconds"])
-                    locks[kind]["hold"].append(value["hold_seconds"])
-                    locks[kind]["acquisitions"].append(value["acquisitions"])
+        v2 = [r for r in ok if r["metrics"] and r["metrics"]["schema_version"] >= 2]
+        if v2:
+            for field in ("registry_reads", "registry_bytes", "progression_reads"):
+                entry[f"{field}_p50"] = percentile(
+                    [r["metrics"][field] for r in v2], 0.5
+                )
+            kinds = sorted({kind for r in v2 for kind in r["metrics"]["locks"]})
             entry["locks"] = {
                 kind: {
-                    "wait_p95": percentile(v["wait"], 0.95),
-                    "hold_p95": percentile(v["hold"], 0.95),
-                    "acquisitions_p50": percentile(v["acquisitions"], 0.5),
+                    name: percentile(
+                        [r["metrics"]["locks"].get(kind, [0, 0.0, 0.0])[i] for r in v2],
+                        q,
+                    )
+                    for name, i, q in (
+                        ("acquisitions_p50", 0, 0.5),
+                        ("wait_p95", 1, 0.95),
+                        ("hold_p95", 2, 0.95),
+                    )
                 }
-                for kind, v in sorted(locks.items())
+                for kind in kinds
             }
-            v2 = [m for m in metrics if m.get("schema_version", 1) >= 2]
-            if v2:
-                # The process at the p95 of CPU time, and the mean over all.
-                ranked = sorted(
-                    v2,
-                    key=lambda m: (
-                        m["resources"]["self"]["user_seconds"]
-                        + m["resources"]["self"]["system_seconds"]
-                    ),
-                )
-                at_p95 = ranked[round(0.95 * (len(ranked) - 1))]
-                entry["components_at_cpu_p95"] = component_shares(at_p95)
-                mean: Counter[str] = Counter()
-                for m in v2:
-                    mean.update(component_shares(m))
-                entry["components_mean"] = {k: v / len(v2) for k, v in mean.items()}
-                entry["registry_reads_p50"] = percentile(
-                    [
-                        m["components"].get("registry.read", {}).get("count", 0)
-                        for m in v2
-                    ],
-                    0.5,
-                )
-                entry["registry_bytes_read_p50"] = percentile(
-                    [
-                        sum(
-                            f["bytes"]
-                            for k, f in m["files"].items()
-                            if k.startswith("registry")
-                        )
-                        for m in v2
-                    ],
-                    0.5,
-                )
-                entry["phases_p50"] = {
-                    name: percentile(
-                        [
-                            m["phases"][name]["wall_seconds"]
-                            for m in v2
-                            if name in m["phases"]
-                        ],
-                        0.5,
-                    )
-                    for name in sorted({n for m in v2 for n in m["phases"]})
-                }
-                entry["subprocesses_p50"] = {
-                    name: percentile(
-                        [m["subprocesses"].get(name, {}).get("count", 0) for m in v2],
-                        0.5,
-                    )
-                    for name in sorted({n for m in v2 for n in m["subprocesses"]})
-                }
+            p95 = at_rank(v2, 0.95)
+            entry["at_cpu_p95"] = {
+                "cpu_seconds": p95["cpu_seconds"],
+                "wall_seconds": p95["wall_seconds"],
+                "groups": groups_of(p95),
+            }
+            mean: Counter[str] = Counter()
+            for r in v2:
+                mean.update(groups_of(r))
+            entry["groups_mean"] = {k: _round(mean[k] / len(v2)) for k in GROUPS}
         result.append(entry)
     return {"conditions": result}
+
+
+def driver_info() -> dict[str, Any]:
+    """This driver file's hash and whether it is the one committed at ROOT HEAD."""
+    path = Path(__file__).resolve()
+    relative = path.relative_to(ROOT).as_posix()
+    content = path.read_bytes()
+    committed = subprocess.run(
+        ["git", "show", f"HEAD:{relative}"], cwd=ROOT, capture_output=True, check=False
+    )
+    return {
+        "path": relative,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "revision": git(ROOT, "rev-parse", "HEAD"),
+        "committed": committed.returncode == 0 and committed.stdout == content,
+    }
+
+
+def _cells(values: Iterable[Any]) -> str:
+    return "| " + " | ".join(str(v) for v in values) + " |"
+
+
+def _seconds(value: float | None) -> str:
+    return "—" if value is None else f"{value:.2f}"
+
+
+def report(summary: dict[str, Any]) -> str:
+    """Markdown tables of one summary, as quoted in the knowledge node."""
+    lines = []
+    measured = [c for c in summary["conditions"] if not c["overhead"]]
+    keys = sorted(
+        {
+            (c["revision"], c["concurrency"], c["latency_ms"], c["cache"])
+            for c in measured
+        },
+        key=lambda k: (k[0], k[3] != "warm", k[1], k[2]),
+    )
+    for revision, concurrency, latency, cache in keys:
+        rows = [
+            c
+            for c in measured
+            if (c["revision"], c["concurrency"], c["latency_ms"], c["cache"])
+            == (revision, concurrency, latency, cache)
+        ]
+        lines += [
+            f"### {revision[:9]} c{concurrency} l{latency} {cache}",
+            "",
+            _cells(
+                (
+                    "command",
+                    "processes",
+                    "errors",
+                    "CPU p50 / p95 (s)",
+                    "wall p50 / p95 (s)",
+                    "GitHub requests p50",
+                    "registry reads p50",
+                    "lock wait p95 (s)",
+                )
+            ),
+            _cells(["---"] * 8),
+        ]
+        for c in sorted(rows, key=lambda c: COMMANDS.index(c["command"])):
+            lines.append(
+                _cells(
+                    (
+                        c["command"],
+                        c["processes"],
+                        c["errors"],
+                        f"{_seconds(c['cpu_p50'])} / {_seconds(c['cpu_p95'])}",
+                        f"{_seconds(c['wall_p50'])} / {_seconds(c['wall_p95'])}",
+                        _seconds(c.get("github_requests_p50")).removesuffix(".00"),
+                        _seconds(c.get("registry_reads_p50")).removesuffix(".00"),
+                        _seconds(c.get("lock_wait_p95")),
+                    )
+                )
+            )
+        with_groups = [c for c in rows if "at_cpu_p95" in c]
+        if with_groups:
+            ordered = sorted(with_groups, key=lambda c: COMMANDS.index(c["command"]))
+            lines += [
+                "",
+                "CPU of the process at the p95 rank, by component (s, share):",
+                "",
+                _cells(("component", *(c["command"] for c in ordered))),
+                _cells(["---"] * (len(ordered) + 1)),
+            ]
+            for group in (*GROUPS, "total"):
+                cells = []
+                for c in ordered:
+                    total = c["at_cpu_p95"]["cpu_seconds"]
+                    value = (
+                        total if group == "total" else c["at_cpu_p95"]["groups"][group]
+                    )
+                    cells.append(
+                        f"{value:.2f}"
+                        if group == "total"
+                        else f"{value:.2f} ({value / total:.0%})"
+                    )
+                lines.append(_cells((group, *cells)))
+        lines.append("")
+    for revision in sorted({c["revision"] for c in summary["conditions"]}):
+        overhead = [
+            c
+            for c in summary["conditions"]
+            if c["overhead"] and c["revision"] == revision
+        ]
+        if not overhead:
+            continue
+        lines += [
+            f"### {revision[:9]} metrics on/off (c1 l0 warm)",
+            "",
+            _cells(("command", "off CPU p50", "on CPU p50", "difference", "ratio")),
+            _cells(["---"] * 5),
+        ]
+        for command in COMMANDS:
+            pair = {
+                c["metrics_enabled"]: c for c in overhead if c["command"] == command
+            }
+            if set(pair) != {True, False}:
+                continue
+            off, on = pair[False]["cpu_p50"], pair[True]["cpu_p50"]
+            lines.append(
+                _cells(
+                    (
+                        command,
+                        f"{off:.3f}",
+                        f"{on:.3f}",
+                        f"{on - off:+.3f}",
+                        f"{on / off - 1:+.1%}",
+                    )
+                )
+            )
+        lines.append("")
+    return "\n".join(lines)
 
 
 def short_label(label: str) -> str:
@@ -1126,7 +1348,7 @@ def profile_groups(
 
 def summarize_profiles(root: Path) -> dict[str, Any]:
     result = {}
-    for directory in sorted((root / "batches").glob("*-prof")):
+    for directory in sorted((root / "batches").glob("*-prof-*")):
         files = sorted((directory / "prof").glob("*.prof"))
         if not files:
             continue
@@ -1134,6 +1356,8 @@ def summarize_profiles(root: Path) -> dict[str, Any]:
         groups, top, top_ops = profile_groups(stats)
         total = sum(groups.values())
         result[directory.name] = {
+            # cpu: main-thread CPU (time.thread_time); wall: time.perf_counter.
+            "clock": directory.name.split("-prof-", 1)[1].split("-", 1)[0],
             "processes": len(files),
             "total_tottime": total,
             "groups": {
@@ -1178,9 +1402,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--checkout", type=Path, required=True)
+    parser.add_argument("--checkout", type=Path)
     parser.add_argument("--revision", default="HEAD")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--commands", type=lambda v: v.split(","), default=list(COMMANDS)
     )
@@ -1213,15 +1437,56 @@ def main() -> None:
     )
     parser.add_argument("--profile-concurrency", type=int, default=0)
     parser.add_argument("--profile-latency-ms", type=int, default=50)
+    parser.add_argument(
+        "--profile-commands",
+        type=lambda v: v.split(","),
+        default=[],
+        help="commands of the cProfile batches (default: --commands)",
+    )
+    parser.add_argument(
+        "--profile-clocks",
+        type=lambda v: v.split(","),
+        default=["cpu", "wall"],
+        help="cpu (main-thread CPU, for component shares) and/or wall",
+    )
+    parser.add_argument(
+        "--summarize",
+        type=Path,
+        nargs="+",
+        metavar="ROWS",
+        help="print the conditions of saved rows.jsonl files and exit",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        metavar="SUMMARY",
+        help="print the markdown tables of a summary.json and exit",
+    )
     args = parser.parse_args()
-    unknown = set(args.commands) - set(COMMANDS)
+    if args.summarize or args.report:
+        if args.summarize:
+            rows = [
+                json.loads(line)
+                for path in args.summarize
+                for line in path.read_text().splitlines()
+            ]
+            print(json.dumps(summarize(rows), ensure_ascii=False, indent=2))
+        else:
+            print(report(json.loads(args.report.read_text())))
+        return
+    if args.checkout is None or args.output is None:
+        parser.error("measuring needs --checkout and --output")
+    unknown = set(args.commands + args.profile_commands) - set(COMMANDS)
     if unknown or not set(args.cache) <= {"cold", "warm"}:
         parser.error(f"unknown commands or cache modes: {sorted(unknown)} {args.cache}")
+    if not set(args.profile_clocks) <= {"cpu", "wall"} or not args.profile_clocks:
+        parser.error(f"profile clocks are cpu and/or wall: {args.profile_clocks}")
     args.largest = max([c[0] for c in conditions(args)] + [args.profile_concurrency, 1])
     if args.largest > BENCH_PARENTS:
         parser.error(f"concurrency is at most {BENCH_PARENTS}")
     args.checkout = args.checkout.resolve()
     args.output = args.output.resolve()
+    driver = driver_info()
     bench = Bench(args)
     bench.prepare()
     started = pressure()
@@ -1243,15 +1508,24 @@ def main() -> None:
         for spec in batches(args):
             bench.batch(spec, runs)
     rows = [json.loads(line) for line in runs.read_text().splitlines()]
+    compacted = bench.root / "rows.jsonl"
+    compacted.write_text(
+        "".join(
+            json.dumps(compact(r), ensure_ascii=False, separators=(",", ":")) + "\n"
+            for r in rows
+        )
+    )
     summary = {
         "revision": bench.revision,
+        "driver": driver,
         "state": state,
         "pressure_start": started,
         "pressure_end": pressure(),
         "cpus": os.cpu_count(),
         "python": sys.version.split()[0],
         "primitives": primitives(bench),
-        **summarize(rows),
+        # Recomputed from rows.jsonl as saved: --summarize gives the same.
+        **summarize([json.loads(line) for line in compacted.read_text().splitlines()]),
     }
     (bench.root / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2)

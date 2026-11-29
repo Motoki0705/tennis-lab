@@ -4,6 +4,10 @@
 ``issues.transport`` when that module is first imported. With
 ``PARENT_PROFILE_CPROFILE`` set to a directory, the whole interpreter run after
 site initialization is profiled and dumped there as ``<pid>.prof``.
+``PARENT_PROFILE_CLOCK`` names the profiler clock and is required with it:
+``cpu`` (``time.thread_time``: the main thread's CPU, so waits on HTTP, locks
+and children count almost nothing; component CPU shares use these) or ``wall``
+(``time.perf_counter``: where the elapsed time goes, waits included).
 """
 
 import os
@@ -55,8 +59,13 @@ if (
 if os.environ.get("PARENT_PROFILE_CPROFILE") and sys.argv[0].rpartition("/")[2] != "gh":
     import atexit
     import cProfile
+    import time
 
-    _profile = cProfile.Profile()
+    _clocks = {"cpu": time.thread_time, "wall": time.perf_counter}
+    _clock = os.environ.get("PARENT_PROFILE_CLOCK", "")
+    if _clock not in _clocks:
+        raise SystemExit(f"PARENT_PROFILE_CLOCK must be cpu or wall, not {_clock!r}")
+    _profile = cProfile.Profile(_clocks[_clock])
     _directory = os.environ["PARENT_PROFILE_CPROFILE"]
 
     def _dump() -> None:
