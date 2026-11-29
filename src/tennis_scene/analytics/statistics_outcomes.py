@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
@@ -28,7 +28,7 @@ SHOT_ERRORS = ("net_error", *OUT_CAUSES)
 @dataclass(frozen=True)
 class ShotFacts:
     event: Row
-    attribution: Attribution = field(default_factory=Attribution)
+    attribution: Attribution
     role: str | None = None
     immediate: str | None = None
     excluded: str | None = None
@@ -124,22 +124,6 @@ def _opposite(first: ShotFacts, second: ShotFacts) -> bool:
     )
 
 
-def _bind_team(shot: ShotFacts, team: Side | None) -> ShotFacts:
-    if team is None:
-        return shot
-    persisted = shot.attribution
-    if persisted.team is not None and persisted.team != team:
-        return replace(
-            shot,
-            attribution=Attribution(
-                hitter_ids=persisted.hitter_ids,
-                identity_ids=persisted.identity_ids,
-                pair_ids=persisted.pair_ids,
-            ),
-        )
-    return replace(shot, attribution=replace(persisted, team=team))
-
-
 def _initial_shot(
     event: Row, attribution: Attribution, attempt: Row | None
 ) -> ShotFacts:
@@ -175,7 +159,6 @@ def _sequence_shots(
     events: Sequence[Row],
     attempts: tuple[Row, ...],
     reader: AttributionReader,
-    server: Side | None,
 ) -> tuple[list[ShotFacts], list[tuple[int, int]]]:
     by_event: dict[int, Row] = {}
     for attempt in attempts:
@@ -195,7 +178,6 @@ def _sequence_shots(
             continue
         shot = _initial_shot(event, reader.shot(event), by_event.get(event["id"]))
         if shot.excluded is None and shot.role == "serve":
-            shot = _bind_team(shot, server)
             # The linked S3/manual attempt takes precedence. A certain V4 let
             # can exclude a replay even before attempt reconstruction runs.
             next_event = events[position + 1 : position + 2]
@@ -233,7 +215,6 @@ def _sequence_shots(
                     links.append((previous.id, shot.id))
                 elif previous.immediate == "in":
                     shot = replace(shot, role="return")
-                    shot = _bind_team(shot, other_side(server) if server else None)
                     links.append((previous.id, shot.id))
         shots.append(shot)
         locations.append(position)
@@ -298,15 +279,17 @@ def _terminal_contact(
     shot = shots[-1]
     if shot.excluded is not None:
         return None, end_frame, "terminal_contact_unresolved"
-    team = shot.attribution.team
-    if team is None and legal_shot is not None and server is not None:
-        # Point-local validation of the eventual terminal contact. This does
-        # not assign arbitrary court sides to fixed scoring teams.
-        first_side, last_side = legal_shot.event["court_side"], shot.event["court_side"]
-        if first_side in (-1, 1) and last_side in (-1, 1):
-            team = server if first_side == last_side else other_side(server)
     expected = winner if cause == "unreturned" else other_side(winner)
-    if team != expected:
+    team = shot.attribution.team
+    if shot.role == "serve":
+        if cause != "unreturned" or legal_shot is None or shot.id != legal_shot.id:
+            return None, end_frame, "terminal_contact_is_serve"
+        # The point score identifies the winner of an explicitly reviewed
+        # unreturned serve even when S3 could not attribute the contact.
+        compatible = server == expected and team in (None, server)
+    else:
+        compatible = team == expected
+    if not compatible:
         return (
             None,
             end_frame,
@@ -314,8 +297,6 @@ def _terminal_contact(
             if team is None
             else "terminal_contact_team_conflict",
         )
-    if shot.role == "serve" and (cause != "unreturned" or shot.immediate != "in"):
-        return None, end_frame, "terminal_contact_is_serve"
     tail = [event for event in events if event["frame"] >= shot.event["frame"]]
     if not _certain_sequence(clip, tail, end_frame=end_frame):
         return None, end_frame, "terminal_contact_coverage_gap"
@@ -410,7 +391,7 @@ def bind_point(
         else None
     )
     attempts = tuple(attempts) if confirmed else ()
-    shots, links = _sequence_shots(clip, events, attempts, reader, server)
+    shots, links = _sequence_shots(clip, events, attempts, reader)
     pair_teams = reader.point_pairs(
         point, [shot.event["frame"] for shot in shots if shot.excluded is None]
     )

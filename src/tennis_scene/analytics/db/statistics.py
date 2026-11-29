@@ -30,7 +30,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v1"
+STATISTICS_VERSION = "analytics_statistics.v2"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -417,10 +417,6 @@ def generate_statistics(
     ):
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
-        )
-    if identity_manifests and "shot_attributions" not in tables:
-        raise ValueError(
-            "The identity benchmark requires the S3 shot attribution reader"
         )
     generation = _fingerprint(tables)
     data, cells = aggregate_statistics(tables, generation=generation)

@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Connection, Engine, select, update
 from sqlalchemy.orm import Session
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db import statistics as statistics_db
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
@@ -32,10 +33,12 @@ from src.tennis_scene.analytics.db.models import (
     TeamPairAssignment,
 )
 from src.tennis_scene.analytics.db.statistics import generate_statistics
+from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.profiles import resolve_profile
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
+from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -62,7 +65,98 @@ def _owners(db: Engine) -> tuple[int, int]:
         return teams[0].id, teams[1].id
 
 
-def _persist_fixture_attribution(db: Engine, owner: int) -> int:
+def _hitter(
+    session: Session, owner: int, shot: BallEvent, local_id: int
+) -> ShotHitterEstimate:
+    hitter = ShotHitterEstimate(
+        owner_team_id=owner,
+        ball_event_id=shot.id,
+        rule_version=DEFAULT_THRESHOLDS.rule_version,
+        resolution_status="resolved",
+        local_player_index=0,
+        local_player_id=local_id,
+        selected_landmark="left_wrist",
+    )
+    session.add(hitter)
+    session.flush()
+    return hitter
+
+
+def _held_serve_attribution(
+    session: Session,
+    owner: int,
+    clip: Clip,
+    shot: BallEvent,
+    point: Point,
+) -> dict[str, Any]:
+    # Fixtures specify the S3 hold directly while persisting the rows it cites.
+    player = "A2"
+    mapping = PlayerIdentityMap(
+        owner_team_id=owner,
+        clip_id=clip.id,
+        start_frame=0,
+        end_frame=36,
+        local_player_id=12,
+        global_player_id=player,
+        mapping_version="fixture",
+        resolution_status="resolved",
+    )
+    session.add(mapping)
+    session.flush()
+    hitter = _hitter(session, owner, shot, mapping.local_player_id)
+    pair = None
+    if clip.clip_name == "clip_030":
+        partner = PlayerIdentityMap(
+            owner_team_id=owner,
+            clip_id=clip.id,
+            start_frame=0,
+            end_frame=36,
+            local_player_id=11,
+            global_player_id="A1",
+            mapping_version="fixture",
+            resolution_status="resolved",
+        )
+        session.add(partner)
+        session.flush()
+        pair = TeamPairAssignment(
+            owner_team_id=owner,
+            clip_id=clip.id,
+            pair_key="pair-A",
+            court_side=shot.court_side,
+            start_frame=0,
+            end_frame=36,
+            first_identity_map_id=partner.id,
+            second_identity_map_id=mapping.id,
+            assignment_version="fixture",
+            resolution_status="unresolved",
+        )
+        session.add(pair)
+        session.flush()
+    result: dict[str, Any] = shot_attribution_row(
+        vars(clip),
+        vars(shot),
+        point.match_point_key,
+        local_player_index=0,
+        local_player_id=mapping.local_player_id,
+        hitter_estimate_id=hitter.id,
+        player_identity_map_id=mapping.id,
+        global_player_id=player,
+        team_pair_assignment_id=pair.id if pair else None,
+        pair_key=pair.pair_key if pair else None,
+        court_side=pair.court_side if pair else None,
+        pair_missing_reason=None
+        if pair
+        else "court_pair_interval_missing_or_ambiguous",
+        scoring_team_missing_reason="no_confirmed_scoring_anchor"
+        if pair
+        else "court_pair_unresolved",
+    )
+    return result
+
+
+def _persist_fixture_attribution(
+    db: Engine, owner: int
+) -> tuple[int, list[dict[str, Any]]]:
     with Session(db) as session, session.begin():
         profile_id = save_court_net_profile(
             session.connection(),
@@ -70,17 +164,42 @@ def _persist_fixture_attribution(db: Engine, owner: int) -> int:
             resolve_profile(dataset_id="meiji_4cam", sport_type="soft_tennis"),
         )
         return_id = 0
+        attributions: list[dict[str, Any]] = []
         for clip in session.scalars(select(Clip).order_by(Clip.id)):
-            if clip.clip_name not in ("clip_009", "clip_010"):
-                continue
             shots = {
                 row.source_event_id: row
                 for row in session.scalars(
                     select(BallEvent).where(BallEvent.clip_id == clip.id)
                 )
             }
+            if clip.clip_name in ("clip_012", "clip_030"):
+                shot = shots["e090"] if clip.clip_name == "clip_012" else shots["e201"]
+                held_point = session.get(Point, shot.point_id)
+                assert held_point is not None
+                attributions.append(
+                    _held_serve_attribution(session, owner, clip, shot, held_point)
+                )
+                continue
             serve, returned = shots["e004"], shots["e006"]
             assert serve.point_id is not None
+            point = session.get(Point, serve.point_id)
+            assert point is not None
+            let = shots["e001"]
+            estimate = _hitter(session, owner, let, 19)
+            let_attribution: dict[str, Any] = shot_attribution_row(
+                vars(clip),
+                vars(let),
+                point.match_point_key,
+                hitter_estimate_id=estimate.id,
+                local_player_index=0,
+                local_player_id=19,
+                identity_missing_reason="identity_interval_missing_or_ambiguous"
+                if clip.clip_name == "clip_009"
+                else "hitter_scene_lineage_mismatch",
+                pair_missing_reason="global_identity_unresolved",
+                scoring_team_missing_reason="court_pair_unresolved",
+            )
+            attributions.append(let_attribution)
             if clip.clip_name == "clip_009":
                 return_id = returned.id
             # The two fixture copies carry the same roles and canonical point.
@@ -127,30 +246,36 @@ def _persist_fixture_attribution(db: Engine, owner: int) -> int:
                 ]
                 session.add_all(mappings)
                 session.flush()
-                session.add(
-                    TeamPairAssignment(
-                        owner_team_id=owner,
-                        clip_id=clip.id,
-                        pair_key=f"pair-{team}",
-                        scoring_team=team,
-                        court_side=side,
-                        start_frame=0,
-                        end_frame=35,
-                        first_identity_map_id=mappings[0].id,
-                        second_identity_map_id=mappings[1].id,
-                        assignment_version="fixture",
-                        resolution_status="resolved",
-                    )
+                pair = TeamPairAssignment(
+                    owner_team_id=owner,
+                    clip_id=clip.id,
+                    pair_key=f"pair-{team}",
+                    scoring_team=team,
+                    court_side=side,
+                    start_frame=0,
+                    end_frame=36,
+                    first_identity_map_id=mappings[0].id,
+                    second_identity_map_id=mappings[1].id,
+                    assignment_version="fixture",
+                    resolution_status="resolved",
                 )
-                session.add(
-                    ShotHitterEstimate(
-                        owner_team_id=owner,
-                        ball_event_id=shot.id,
-                        rule_version=DEFAULT_THRESHOLDS.rule_version,
-                        resolution_status="resolved",
+                session.add(pair)
+                session.flush()
+                hitter = _hitter(session, owner, shot, base + 1)
+                attributions.append(
+                    shot_attribution_row(
+                        vars(clip),
+                        vars(shot),
+                        point.match_point_key,
+                        hitter_estimate_id=hitter.id,
                         local_player_index=0,
                         local_player_id=base + 1,
-                        selected_landmark="left_wrist",
+                        player_identity_map_id=mappings[0].id,
+                        global_player_id=mappings[0].global_player_id,
+                        team_pair_assignment_id=pair.id,
+                        pair_key=pair.pair_key,
+                        court_side=side,
+                        scoring_team=team,
                     )
                 )
             arc = FlightArc(
@@ -208,7 +333,7 @@ def _persist_fixture_attribution(db: Engine, owner: int) -> int:
                 )
             )
         assert return_id
-        return return_id
+        return return_id, attributions
 
 
 def _find(
@@ -224,7 +349,10 @@ def _find(
 
 
 def test_statistics_cli_replays_counts_and_retraces_source_frames(
-    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, other = _owners(postgres_db)
@@ -232,7 +360,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     ids = json.loads(
         _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     )
-    returned = _persist_fixture_attribution(postgres_db, owner)
+    returned, attribution_rows = _persist_fixture_attribution(postgres_db, owner)
     args = [
         "metrics",
         "generate",
@@ -243,6 +371,17 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         "--manifest-sha256",
         inputs.manifest_sha256,
     ]
+    assert main(args) == 1
+    assert "require S3 shot_attributions" in capsys.readouterr().err
+
+    def scoped_export(
+        connection: Connection, **scope: Any
+    ) -> dict[str, list[dict[str, Any]]]:
+        records: dict[str, list[dict[str, Any]]] = export_records(connection, **scope)
+        records["shot_attributions"] = attribution_rows
+        return records
+
+    monkeypatch.setattr(statistics_db, "export_records", scoped_export)
     build = partial(
         generate_statistics,
         postgres_db,
@@ -262,6 +401,28 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         data["availability"]["points.winner_team"]["available"],
         len(data["coverage"]),
     ) == (4, 3)
+    views = {
+        view["ball_event_id"]: view["attribution"]
+        for shot in data["shot_results"]
+        for view in shot["views"]
+    }
+    for row in attribution_rows:
+        attribution = views[row["ball_event_id"]]
+        assert (
+            attribution["player_missing_reason"],
+            attribution["pair_missing_reason"],
+            attribution["team_missing_reason"],
+        ) == (
+            row["identity_missing_reason"],
+            row["pair_missing_reason"],
+            row["scoring_team_missing_reason"],
+        )
+    assert (
+        _find(data, "shot.count", ("team", "A"))["unknown_by_reason"][
+            "no_confirmed_scoring_anchor"
+        ]
+        == 1
+    )
     score = _find(data, "point.win_rate", ("team", "A"))
     assert (score["numerator"], score["denominator"]) == (1, 3)
     pair = _find(data, "serve.first_in_rate", ("pair", "pair-A"))

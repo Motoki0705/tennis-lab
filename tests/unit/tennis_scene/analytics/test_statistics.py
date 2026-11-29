@@ -24,6 +24,7 @@ from src.utils.tennis_scoring import (
     advance_point,
     server_at,
 )
+from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
 
 
 @dataclass
@@ -48,6 +49,7 @@ class MatchFixture:
                     "shot_hitter_estimates",
                     "player_identity_maps",
                     "team_pair_assignments",
+                    "shot_attributions",
                 )
             },
         }
@@ -70,6 +72,8 @@ class MatchFixture:
         return self.add(
             "clips",
             clip_id=f"video/clip{number:02}",
+            owner_team_id=1,
+            match_context_id=1,
             global_start_sec=start,
             global_end_sec=start + 4,
             fps=30,
@@ -135,6 +139,7 @@ class MatchFixture:
                 "clip_id": point["clip_id"],
                 "point_id": point["id"],
                 "frame": frame,
+                "time_s": frame / 30,
                 "frame_uncertainty": 0,
                 "subtype": subtype,
                 "kind": kind,
@@ -203,13 +208,19 @@ class MatchFixture:
                 resolution_status="resolved",
             )
 
-    def hitter(self, shot: Row, local_id: int) -> None:
-        self.add(
-            "shot_hitter_estimates",
-            ball_event_id=shot["id"],
-            rule_version=DEFAULT_THRESHOLDS.rule_version,
-            local_player_id=local_id,
-            resolution_status="resolved",
+    def attribution(self, shot: Row, **values: Any) -> None:
+        clip = self.tables["clips"][shot["clip_id"] - 1]
+        point = self.tables["points"][shot["point_id"] - 1]
+        self.tables["shot_attributions"].append(
+            shot_attribution_row(clip, shot, point["match_point_key"], **values)
+        )
+
+    def attribute_to(self, shot: Row, team: Side) -> None:
+        self.attribution(
+            shot,
+            scoring_team=team,
+            pair_key=f"pair-{team}",
+            global_player_id=f"{team}1",
         )
 
     def geometry(self, shot: Row, **overrides: Any) -> None:
@@ -384,7 +395,7 @@ def test_manual_boundary_outcomes(
         )
         events.append(event)
         if kind == "shot":
-            fixture.hitter(event, 21 if side == 1 else 11)
+            fixture.attribute_to(event, "B" if side == 1 else "A")
             fixture.geometry(event, landing_missing_reason="net_stopped")
     for replay, (pos, number, result) in enumerate(attempts):
         fixture.attempt(
@@ -477,25 +488,118 @@ def test_scoped_s3_attribution_is_consumed_for_parts_of_a_point() -> None:
     fixture.mappings(clip)
     point = fixture.point(clip, cause="unreturned")
     serve = fixture.event(point, 5, "serve_overhead", -1)
-    fixture.hitter(serve, 11)
+    # The old inference path would select A1 from these S2 and pair rows.
+    fixture.add(
+        "shot_hitter_estimates",
+        ball_event_id=serve["id"],
+        rule_version=DEFAULT_THRESHOLDS.rule_version,
+        local_player_id=11,
+        resolution_status="resolved",
+    )
     fixture.attempt(point, serve, 1, "in")
-    fixture.tables["shot_attributions"] = [
-        {
-            "ball_event_id": serve["id"],
-            "scoring_team": "A",
-            "pair_key": "pair-A",
-            "global_player_id": "A2",
-            "hitter_estimate_id": 1,
-            "player_identity_map_id": 2,
-            "team_pair_assignment_id": 1,
-            "identity_missing_reason": None,
-            "pair_missing_reason": None,
-            "scoring_team_missing_reason": None,
-        }
-    ]
+    fixture.attribution(
+        serve,
+        scoring_team="A",
+        pair_key="pair-A",
+        global_player_id="A2",
+        hitter_estimate_id=1,
+        player_identity_map_id=2,
+        team_pair_assignment_id=1,
+    )
     _, cells = fixture.aggregate()
     assert _metric(cells, "serve.point_win_rate", "A2", kind="player").value == 1
     assert _metric(cells, "serve.point_win_rate", "A1", kind="player").denominator == 0
+
+
+@pytest.mark.parametrize(
+    ("subject_type", "subject_id", "export_values", "reason"),
+    [
+        (
+            "player",
+            "A1",
+            {
+                "identity_missing_reason": "identity_interval_missing_or_ambiguous",
+                "pair_missing_reason": "global_identity_unresolved",
+                "scoring_team_missing_reason": "court_pair_unresolved",
+            },
+            "identity_interval_missing_or_ambiguous",
+        ),
+        (
+            "pair",
+            "pair-A",
+            {
+                "global_player_id": "A1",
+                "player_identity_map_id": 1,
+                "pair_missing_reason": "court_pair_interval_missing_or_ambiguous",
+                "scoring_team_missing_reason": "court_pair_unresolved",
+            },
+            "court_pair_interval_missing_or_ambiguous",
+        ),
+        (
+            "team",
+            "A",
+            {
+                "global_player_id": "A1",
+                "player_identity_map_id": 1,
+                "pair_key": "pair-A",
+                "team_pair_assignment_id": 1,
+                "scoring_team_missing_reason": "no_confirmed_scoring_anchor",
+            },
+            "no_confirmed_scoring_anchor",
+        ),
+        (
+            "player",
+            "A1",
+            {
+                "hitter_estimate_id": 1,
+                "identity_missing_reason": "hitter_scene_lineage_mismatch",
+                "pair_missing_reason": "global_identity_unresolved",
+                "scoring_team_missing_reason": "court_pair_unresolved",
+            },
+            "hitter_scene_lineage_mismatch",
+        ),
+        ("team", "A", None, "s3_shot_attribution_missing"),
+    ],
+)
+def test_s3_shot_holds_remain_unknown_despite_confirmed_server(
+    subject_type: str,
+    subject_id: str,
+    export_values: dict[str, Any] | None,
+    reason: str,
+) -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    fixture.mappings(clip)
+    point = fixture.point(clip, cause="unreturned")
+    serve = fixture.event(point, 10, "serve_underhand", -1)
+    fixture.attempt(point, serve, 1, "in")
+    if export_values is not None:
+        fixture.attribution(serve, **export_values)
+
+    data, cells = fixture.aggregate()
+    candidate = next(
+        cell
+        for cell in cells
+        if cell.record.metric_id == "shot.count"
+        and (cell.record.subject_type, cell.record.subject_id)
+        == (subject_type, subject_id)
+    )
+    assert candidate.unknown_by_reason == {reason: 1}
+    assert candidate.record.denominator == 0
+    assert candidate.record.status == "unavailable"
+    assert _metric(cells, "serve.point_win_rate", "A").value == 1
+    assert data.contacts[0].views[0].attribution.team is None
+
+
+@pytest.mark.parametrize("table", ["player_identity_maps", "team_pair_assignments"])
+def test_s3_persisted_rows_require_the_scoped_attribution_export(table: str) -> None:
+    fixture = MatchFixture()
+    fixture.mappings(fixture.clip())
+    for other in {"player_identity_maps", "team_pair_assignments"} - {table}:
+        fixture.tables[other] = []
+    del fixture.tables["shot_attributions"]
+    with pytest.raises(ValueError, match="require S3 shot_attributions"):
+        fixture.aggregate()
 
 
 def test_contact_conditions_and_score_deduplicate_at_different_units() -> None:
@@ -509,11 +613,12 @@ def test_contact_conditions_and_score_deduplicate_at_different_units() -> None:
         fixture.mappings(clip, a_side=a_side)
         point = fixture.point(clip, key=key, cause="net_error", winner="B")
         serve = fixture.event(point, 4, "serve_overhead", a_side)
+        fixture.attribute_to(serve, "A")
         fixture.attempt(point, serve, 1, "in", designated="B1")
         for index in range(6):
             side = -a_side if index % 2 == 0 else a_side
             shot = fixture.event(point, 14 + index * 10, "groundstroke_backhand", side)
-            fixture.hitter(shot, 11 if side == a_side else 21)
+            fixture.attribute_to(shot, "A" if side == a_side else "B")
             if key == "duplicated" and side == a_side:
                 fixture.geometry(
                     shot,
@@ -558,6 +663,8 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     serve = fixture.event(point, 9, "serve_overhead", -1)
     fixture.attempt(point, serve, 1, "in")
     target = fixture.event(point, 22, "volley_forehand", 1)
+    fixture.attribute_to(serve, "A")
+    fixture.attribute_to(target, "B")
     fixture.event(point, 35, "bounce", kind="bounce")
     detail = {
         "bins_json": {

@@ -1,8 +1,4 @@
-"""Read persisted attribution for the statistics input.
-
-This reader joins S2/S3 rows. Identity linking, pair construction and A/B
-anchoring belong to the writers.
-"""
+"""Read S3 shot attribution and persisted point-level pair context."""
 
 from __future__ import annotations
 
@@ -11,12 +7,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
-from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.utils.tennis_scoring import Side
 
 Row = dict[str, Any]
 Tables = Mapping[str, list[Row]]
 _T = TypeVar("_T")
+_MISSING_ATTRIBUTION = "s3_shot_attribution_missing"
 
 
 def only_known(values: Iterable[_T | None]) -> _T | None:
@@ -57,19 +53,18 @@ class AttributionReader:
             if row["resolution_status"] == "resolved" and row["global_player_id"]
         }
         self.identities = group_rows(identities, "clip_id")
-        self.pairs = group_rows(tables["team_pair_assignments"], "clip_id")
-        self.derived = (
-            {row["ball_event_id"]: row for row in tables["shot_attributions"]}
-            if "shot_attributions" in tables
-            else None
-        )
-        self.hitters = {
-            row["ball_event_id"]: row
-            for row in tables["shot_hitter_estimates"]
-            if row["rule_version"] == DEFAULT_THRESHOLDS.rule_version
-        }
+        assignments = tables["team_pair_assignments"]
+        self.pairs = group_rows(assignments, "clip_id")
+        if (identities or assignments) and "shot_attributions" not in tables:
+            raise ValueError(
+                "Persisted identities or pairs require S3 shot_attributions"
+            )
+        attributions = tables.get("shot_attributions", [])
+        self.attributions = {row["ball_event_id"]: row for row in attributions}
+        if len(self.attributions) != len(attributions):
+            raise ValueError("Multiple S3 shot_attributions rows for one ball event")
         self._require_one_version(identities, "mapping_version")
-        self._require_one_version(tables["team_pair_assignments"], "assignment_version")
+        self._require_one_version(assignments, "assignment_version")
 
     @staticmethod
     def _require_one_version(rows: list[Row], column: str) -> None:
@@ -80,91 +75,30 @@ class AttributionReader:
             )
 
     def shot(self, event: Row) -> Attribution:
-        if self.derived is not None:
-            row = self.derived.get(event["id"])
-            if row is None:
-                return Attribution()
+        row = self.attributions.get(event["id"])
+        if row is None:
             return Attribution(
-                team=row["scoring_team"],
-                pair=row["pair_key"],
-                player=row["global_player_id"],
-                hitter_ids=(row["hitter_estimate_id"],)
-                if row["hitter_estimate_id"]
-                else (),
-                identity_ids=(row["player_identity_map_id"],)
-                if row["player_identity_map_id"]
-                else (),
-                pair_ids=(row["team_pair_assignment_id"],)
-                if row["team_pair_assignment_id"]
-                else (),
-                player_missing_reason=row["identity_missing_reason"],
-                pair_missing_reason=row["pair_missing_reason"],
-                team_missing_reason=row["scoring_team_missing_reason"],
+                player_missing_reason=_MISSING_ATTRIBUTION,
+                pair_missing_reason=_MISSING_ATTRIBUTION,
+                team_missing_reason=_MISSING_ATTRIBUTION,
             )
-        clip_id = event["clip_id"]
-        hitter = self.hitters.get(event["id"])
-        frame = event["frame"]
-        width = event["frame_uncertainty"] or 0
-        start, end = max(0, frame - width), frame + width
-        identity_rows = []
-        if hitter is not None and hitter["resolution_status"] == "resolved":
-            identity_rows = [
-                row
-                for row in self.identities.get(clip_id, ())
-                if row["local_player_id"] == hitter["local_player_id"]
-                and row["start_frame"] <= end
-                and start < row["end_frame"]
-            ]
-        complete = any(_covers(row, start, end) for row in identity_rows)
-        player = (
-            only_known(row["global_player_id"] for row in identity_rows)
-            if complete
-            and all(
-                row["resolution_status"] == "resolved" and row["global_player_id"]
-                for row in identity_rows
-            )
-            else None
-        )
-        member_ids = {row["id"] for row in identity_rows} if player else set()
-        pairs = [
-            row
-            for row in self.pairs.get(clip_id, ())
-            if row["resolution_status"] == "resolved"
-            and _covers(row, start, end)
-            and (
-                row["court_side"] == event["court_side"]
-                and event["court_side"] in (-1, 1)
-                or bool(member_ids & self.member_ids(row))
-            )
-        ]
-        # A member and a court side can disagree. Preserve both rows for audit.
-        pair = only_known(row["pair_key"] for row in pairs)
-        team = only_known(row["scoring_team"] for row in pairs)
-        if len({row["pair_key"] for row in pairs if row["pair_key"]}) > 1:
-            pair = team = None
-        if (
-            member_ids
-            and pairs
-            and not any(member_ids & self.member_ids(row) for row in pairs)
-        ):
-            # A persisted pair on the event side does not contain the resolved hitter.
-            pair = team = None
         return Attribution(
-            team,
-            pair,
-            player,
-            (hitter["id"],) if hitter else (),
-            tuple(row["id"] for row in identity_rows),
-            tuple(row["id"] for row in pairs),
+            team=row["scoring_team"],
+            pair=row["pair_key"],
+            player=row["global_player_id"],
+            hitter_ids=(row["hitter_estimate_id"],)
+            if row["hitter_estimate_id"]
+            else (),
+            identity_ids=(row["player_identity_map_id"],)
+            if row["player_identity_map_id"]
+            else (),
+            pair_ids=(row["team_pair_assignment_id"],)
+            if row["team_pair_assignment_id"]
+            else (),
+            player_missing_reason=row["identity_missing_reason"],
+            pair_missing_reason=row["pair_missing_reason"],
+            team_missing_reason=row["scoring_team_missing_reason"],
         )
-
-    @staticmethod
-    def member_ids(row: Row) -> set[int]:
-        return {
-            row[key]
-            for key in ("first_identity_map_id", "second_identity_map_id")
-            if row[key] is not None
-        }
 
     def point_pairs(self, point: Row, frames: list[int]) -> dict[str, Side | None]:
         start, end = point.get("start_frame"), point.get("end_frame")
