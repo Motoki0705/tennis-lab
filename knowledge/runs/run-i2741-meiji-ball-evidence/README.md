@@ -1,8 +1,44 @@
-# Meiji-4cam ボール検出証拠と目視監査の事前規則
+# Meiji-4cam ボール検出証拠と目視監査
 
 対象は [#2741](https://github.com/Motoki0705/tennis-lab/issues/2741) の `meiji_4cam/video_000` 全69 clip、cam0–3。元の構造化datasetを読み取り、専用storeに `ball_detection/{camera}` と現行 `ball_points/{camera}` を保存する。各nodeは標準component、入力assembler、artifact codecを使う。検出器は `pipeline.yaml` の既定ConvNeXt T8、FP32、288×512、batch 4、stride 4、backfill、窓中心順、subpixelあり、score ≥ 0.5。native heatmap、最大8候補、5×5 patchと窓の出自を保存する。checkpointと設定ファイルのSHA-256は [再生スクリプト](replay_evidence.py) に固定した。既存実測の同じ検出器はCUDA allocatorのピークが allocated 1.367 GiB、reserved 2.010 GiBだったため、共有GPUの `half` 枠を使う。 [元動画での計測記録](../../nodes/tennis_scene/000043-run-scene-x3d-dpt-20261116.md)
 
-共有queueのcheckoutと `TENNIS_RUN_ID` から起動する。出力の `replay-inputs.json` に入力媒体のSHA-256、元フレーム軸、解決済み検出設定を記録する。 `attempts/<job-id>/progress.json` は完了clipとcomponent参照を保持し、 `recording.json` は経過時間、ピークRSS、CUDA allocatorのピークと採取できた場合のNVMLメモリを記録する。台数・clip数・入力不一致で停止する。初回の全件成功判定と候補診断はqueue完了後に行う。
+共有queueのcheckoutと `TENNIS_RUN_ID` から起動する。出力の `replay-inputs.json` に入力媒体のSHA-256、元フレーム軸、解決済み検出設定を記録する。 `attempts/<job-id>/progress.json` は完了clipとcomponent参照を保持し、 `recording.json` は経過時間、ピークRSS、CUDA allocatorのピークと採取できた場合のNVMLメモリを記録する。台数・clip数・入力不一致で停止する。
+
+## 初回再生と検出証拠の検証
+
+初回GPU job `0-8204076044662224748_2026-11-29T03-45-55-337775251Z_2160341_i2741-meiji4-ball-evidence.job` は commit `016bb6e140531ef6a2c0e116b50445a74d5caee9` で全69クリップを実行した。キューの再現情報採取は13:05:25 JST、最終クリップの完了は14:03:29.059、jobの終端は14:03:51.967だった。node経過時間の合計は `ball_detection` 2,754.48秒、`ball_points` 544.39秒だった。
+
+最後の計測JSON保存で設定内の `MappingProxyType` の直列化に失敗し、jobは終了値1だった。`progress.json` に552 nodeの実行済み参照が残った。計測用設定をJSON値に変換し、実入力preflightで固定済み設定と同一であることを確認した。ピークRSS・VRAMを得るため、同じ入力・設定のGPU再計測を別storeに登録した。再計測jobは `0-8204071119700321657_2026-11-29T05-08-00-299678342Z_3203458_i2832-meiji4-ball-resources.job`。候補診断とsubsetは初回storeを参照する。
+
+[完全性検査](diagnose_evidence.py) は69クリップ、4視点、184,912 camera-frame（train 118,412、val 36,380、test 30,120）を確認した。初回の発行記録とactive pointerを結び付け、552 descriptorと7,176配列のSHA-256、各cameraの全フレーム軸、checkpointと設定、`ball_points` の同一視点検出への依存を照合した。検査は121.84秒で終了値0、ピークRSS 1,113,232 KiBだった。
+
+| 初回storeの証拠 | SHA-256 |
+| --- | --- |
+| `replay-inputs.json` | `7b25f1b3a9a3d1d3e3899026c74be8bcf1d446e7bef3b59231fac32a627d5d6d` |
+| `attempts/<job-id>/progress.json` | `94773240d5f546c9131544ed03502bb96e6334cf0f9acae590b67c5c24173926` |
+| `verified-evidence/evidence-manifest.json` | `3e52a9d059ff633dc1db49b96e5a5f58494b7618f83d9e51eb15fac916c9b25d` |
+| [NMS先頭の監査](nms-first.json) | `38690bb05f0ac9946a6788f00d9f958c0dc22e5278ad734b8bfb370089d48691` |
+| [val候補診断](val-candidate-diagnostics.json) | `50e6a848ee71e15dd7a3153f471b53aeda35d371b37fce9da4887de1d2c9c11e` |
+
+### NMS先頭とargmax
+
+全184,912件でscoreは一致した。native cellは184,911件で一致し、元画素の座標差は同一cellで最大0.000245 pxだった。座標もビット単位で一致したのは136,593件。唯一のcell不一致はtrainのclip_035 cam2 frame 1771で、窓の開始frame 1768、時間index 3、同score 0.9051754のargmax `(67, 27)` とNMS先頭 `(67, 28)` だった。候補診断では両者の出自を区別し、K=1とK=8の先頭に復号した同じraw argmaxを使う。
+
+### valの外部2D参照に対する候補診断
+
+位置一致は元画素距離が厳密に4 px未満。gross errorはFHD対角長比で換算した10・20・40 pxを厳密に超える距離。`observed` は画像内かつ外部参照のvisibleフラグあり。`approved_all` は既存importと同じ画像内位置。`raw誤検出` は位置参照があり、raw scoreが0.5以上で、距離が4 px以上の例を指す。 [評価規約 #2831](https://github.com/Motoki0705/tennis-lab/pull/2828)
+
+| 外部参照の層 | 件数 | 閾値前 recall@1 / @8 件数 | 閾値後 recall@1 / @8 件数 | 閾値後の正解候補なし | raw誤検出でtop-8に正解あり 閾値前 → 後 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| observed | 22,747 | 4,213 / 5,278 | 3,521 / 3,538 | 19,209 | 273 → 17 / 10,132 |
+| candidate_supported | 1,598 | 99 / 194 | 77 / 77 | 1,521 | 27 → 0 / 529 |
+| estimated | 10,224 | 95 / 364 | 35 / 35 | 10,189 | 101 → 0 / 3,042 |
+| interpolated | 1,006 | 66 / 121 | 36 / 38 | 968 | 11 → 2 / 276 |
+| approved_all | 35,575 | 4,473 / 5,957 | 3,669 / 3,688 | 31,887 | 412 → 19 / 13,979 |
+
+`observed` のrecall@1/@8は閾値前18.52% / 23.20%、閾値後15.48% / 15.55%。位置が一致する候補は閾値前で76.80%、閾値後で84.45%の例に残らなかった。raw誤検出10,132件のうちtop-8に一致候補が残ったのは閾値前273件（2.69%）、閾値後17件（0.17%）。FHD相当20 px超のraw誤検出2,136件でも、閾値後に一致候補があったのは17件だった。
+
+`observed` に一致したraw 3,521件のうち、現行の採否処理は43件（1.22%）を棄却した。内訳はlinear gateで6件、その後のconsensusとturn restorationを含む処理で37件。採用点12,678件のLOESS変位は中央値3.17 px、p95 9.85 px。採用されたraw正解3,478件中798件が4 px境界を越え、採用されたraw誤検出9,200件中2,515件が4 px未満に入った。同じ採用maskで比較した20 px超はLOESS前1,341件、LOESS後1,375件だった。
 
 ## 監査subsetの抽出
 
@@ -16,6 +52,13 @@ valとtestを独立に処理し、1件を `(clip_id, camera, 0始まりの元fra
 4. 外部2D参照が `estimated` または `candidate_supported`。画面外を示したケースも含める。
 
 各層の不足を全体の未選択例から補い、実件数と重なっていた適格条件をprivate keyに残す。母集団の無作為標本は第1層の75件で、全300件の結果は層別に扱う。抽出は比較方式の採否・座標・設定と独立に固定する。
+
+抽出規則は2026-11-29 12:45:43 JSTの commit `b082e637b029eb5e2d26b47db38cb94e8f36ea26` で固定した。初回storeからval/test各300件を重複なく抽出した。両splitで無作為、イベント近傍、raw不一致、外部参照不確実が各75件。イベント内訳はshot、bounce、net各25件。抽出は30.90秒、終了値0だった。
+
+| `visual-subset/` の証拠 | SHA-256 |
+| --- | --- |
+| `private-key.json` | `67392f831a4d960527b8f68b6f1e9b8d677f534851e1e6c13370af3a6de4963c` |
+| `render-input.json` | `c5c950d69ea85e292df3fcd7722e9388a829dd34e8c4c018804c319c776f976e` |
 
 ## 目視シートの仕様
 
@@ -59,11 +102,17 @@ PYTHONPATH=. .venv/bin/python -B "$run/audit_inputs.py" \
 PYTHONPATH=. .venv/bin/python -B "$run/audit_lineage.py" \
   --input-manifest "$OUT/input-manifest.json" --archived-training-metadata "$TRAINING_METADATA" \
   --output "$OUT/training-annotation-lineage.json"
+PYTHONPATH=. .venv/bin/python -B "$run/diagnose_evidence.py" \
+  --input-manifest "$OUT/input-manifest.json" --evidence-root "$OUT" \
+  --progress "$OUT/attempts/$REPLAY_JOB/progress.json" --output "$OUT/verified-evidence"
 PYTHONPATH=. .venv/bin/python -B "$run/select_audit_subset.py" \
   --input-manifest "$OUT/input-manifest.json" --evidence-root "$OUT" --output "$OUT/visual-subset"
+PYTHONPATH=. .venv/bin/python -B "$run/render_audit_sheets.py" \
+  --input-manifest "$OUT/input-manifest.json" --render-input "$OUT/visual-subset/render-input.json" \
+  --output "$OUT/visual-subset/sheets"
 ```
 
-GPU完了後に `replay-inputs.json` と `input-manifest.json` を突き合わせ、全clip・cameraの検出artifactと配列hashを確定する。目視subsetの生成は、その検出証拠に対して行う。
+`REPLAY_JOB` は `.job` を除いたID。目視回答をJSONLに固定してから、[参照変換](publish_audit_reference.py) に `--input-manifest`、`--selection`、`--sheets`、`--decisions`、`--output` を渡す。各行は `case_id`、`answer`、`reason` を持ち、座標回答（`coordinate`）には `center_px` を加える。印の文字、`occluded`、`out_of_frame`、`unknown` を受け付ける。変換後は #2831 の `ball_2d_visual_audit.v1` で保存する。
 
 初回の入力監査は62.34秒・ピークRSS 1,041,136 KiB、来歴照合は38.86秒・1,042,456 KiBで終了値0。保存したCPU成果物のSHA-256を次に示す。
 
