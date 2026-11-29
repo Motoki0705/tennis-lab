@@ -7,11 +7,15 @@ This catalog adds the third-party files needed for a complete installation.
 
 from __future__ import annotations
 
+import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Literal
 
 from src.submodules.smpl_assets import SMPL_ASSET_SOURCES
+from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.model_weights import MODEL_REPO, PUBLISHED_WEIGHTS
 from src.utils.sample_dataset import DATASET_REPO, PUBLISHED_FILES
 
@@ -179,6 +183,105 @@ INSTALLATION_ASSETS = (
         for name, source in SMPL_ASSET_SOURCES.items()
     ),
 )
+
+_ACQUISITION_GUIDE = (
+    "https://github.com/Motoki0705/tennis-lab/blob/main/"
+    "docs/installation/README.md#third-party-acquisition"
+)
+
+
+@dataclass(frozen=True)
+class _AssetCopy:
+    asset: InstallationAsset
+    source: Path
+    destination: Path
+
+
+def _verify_asset(path: Path, asset: InstallationAsset) -> None:
+    if asset.size_bytes is not None and path.stat().st_size != asset.size_bytes:
+        raise ValueError(f"size mismatch at {path} (expected {asset.size_bytes} bytes)")
+    digest = dual_sha256(path)
+    if digest != asset.sha256:
+        raise ValueError(f"SHA-256 mismatch at {path} (expected {asset.sha256}, got {digest})")
+
+
+def _check_destination(target: Path, root: Path) -> None:
+    if target.is_symlink() or not target.resolve().is_relative_to(root):
+        raise ValueError(f"symlink or escaping destination: {target}")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"expected a regular file at {target}")
+
+
+def _local_asset_plan(
+    checkpoint_root: Path, source_root: Path | None, *, verify_hashes: bool,
+) -> tuple[list[_AssetCopy], list[str]]:
+    root = checkpoint_root.resolve()
+    copies, errors = [], []
+    if source_root is not None and not source_root.is_dir():
+        errors.append(f"--assets-from directory does not exist: {source_root}")
+    for asset in INSTALLATION_ASSETS:
+        if not asset.local_acquisition:
+            continue
+        filename = Path(asset.filename)
+        if filename.is_absolute() or ".." in filename.parts:
+            raise ValueError(f"Catalog path must be checkpoint-root relative: {filename}")
+        target = root / filename
+        try:
+            _check_destination(target, root)
+            if target.is_file():
+                if verify_hashes:
+                    _verify_asset(target, asset)
+                continue
+            source = source_root / filename if source_root is not None else None
+            if source is None or not source.is_file():
+                raise ValueError(f"missing user-acquired file{f' at {source}' if source is not None else ''}")
+            _verify_asset(source, asset)
+            copies.append(_AssetCopy(asset, source, target))
+        except (OSError, RuntimeError, ValueError, FileIntegrityError) as error:
+            errors.append(f"{asset.name} → {target}: {error}. Official source: {asset.source}")
+    if errors:
+        errors.append(f"Acquisition steps: {_ACQUISITION_GUIDE}\n"
+                      "Stage files under their ckpt-relative paths and rerun with --assets-from DIR. "
+                      "Move any conflicting destination explicitly before retrying.")
+    return copies, errors
+
+
+def missing_local_assets(checkpoint_root: Path) -> list[str]:
+    """Add acquisition sources to missing-path diagnostics; preflight hashes the files."""
+    _, errors = _local_asset_plan(checkpoint_root, None, verify_hashes=False)
+    return errors
+
+
+def install_local_assets(checkpoint_root: Path, source_root: Path | None) -> list[dict[str, str | int]]:
+    """Verify the selection and publish only authenticated, independent copies."""
+    root = checkpoint_root.resolve()
+    copies, errors = _local_asset_plan(root, source_root, verify_hashes=True)
+    if errors:
+        raise ValueError("\n".join(errors))
+    receipts: list[dict[str, str | int]] = []
+    for copy in copies:
+        target, source, asset = copy.destination, copy.source, copy.asset
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _check_destination(target, root)
+        with NamedTemporaryFile(dir=target.parent, prefix=f".{target.name}.", delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            shutil.copyfile(source, temporary)
+            _verify_asset(temporary, asset)
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                _check_destination(target, root)
+                _verify_asset(target, asset)
+                continue
+            receipts.append({"source": str(source), "destination": str(target), "sha256": asset.sha256,
+                             "bytes": temporary.stat().st_size, "acquisition": "copy of locally user-acquired file",
+                             "official_source": asset.source})
+        except FileIntegrityError as error:
+            raise ValueError(f"Cannot verify copy of {asset.name}: {error}") from error
+        finally:
+            temporary.unlink()
+    return receipts
 
 
 def _require_language(language: PublicDocumentLanguage) -> None:
