@@ -1,0 +1,4435 @@
+{
+  "alembic_revision": "0004",
+  "baseline_2919_vs_none": {
+    "changed_by_metric": {},
+    "examples": {},
+    "transitions": {
+      "only_after": 288,
+      "unchanged": 1358
+    }
+  },
+  "cells_by_status": {
+    "default": {
+      "complete": 87,
+      "partial": 837,
+      "unavailable": 722
+    },
+    "low": {
+      "complete": 93,
+      "partial": 835,
+      "unavailable": 718
+    },
+    "no_drafts": {
+      "complete": 45,
+      "partial": 654,
+      "unavailable": 947
+    },
+    "none": {
+      "complete": 43,
+      "partial": 597,
+      "unavailable": 1006
+    }
+  },
+  "geometry_candidate_unchanged_by_policy": false,
+  "gt_evidence_example": {
+    "filters": {
+      "terminal_cause": "net_error"
+    },
+    "label_source_kinds": {
+      "ai_draft": 32
+    },
+    "labels": 32,
+    "metric": "point.terminal_cause_count",
+    "snapshot_id": 2129,
+    "subject": "A"
+  },
+  "gt_route_usage": {
+    "default": {
+      "conditional.landing_out_rate|outcome_gt_serve_result": {
+        "adopted": 1896,
+        "candidates": 1896,
+        "cells": 160,
+        "cells_with_draft_units": 160,
+        "draft_units": 1860,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 1860,
+          "human_corrected": 36
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 1860,
+          "human_corrected": 36
+        },
+        "outcome_dependent": false
+      },
+      "conditional.landing_out_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 936,
+        "cells": 204,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 936
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 900,
+          "human_corrected": 36
+        },
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_result": {
+        "adopted": 210,
+        "candidates": 210,
+        "cells": 24,
+        "cells_with_draft_units": 24,
+        "draft_units": 204,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 204,
+          "human_corrected": 6
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 204,
+          "human_corrected": 6
+        },
+        "outcome_dependent": false
+      },
+      "conditional.shot_error_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 410,
+        "cells": 117,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 410
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 398,
+          "human_corrected": 12
+        },
+        "outcome_dependent": true
+      },
+      "point.terminal_cause_count|outcome_gt_terminal_cause": {
+        "adopted": 665,
+        "candidates": 665,
+        "cells": 28,
+        "cells_with_draft_units": 28,
+        "draft_units": 658,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 658,
+          "human_corrected": 7
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 658,
+          "human_corrected": 7
+        },
+        "outcome_dependent": false
+      },
+      "return.in_play_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 20,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 20
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 20
+        },
+        "outcome_dependent": true
+      },
+      "serve.ace_rate|outcome_gt_terminal_cause": {
+        "adopted": 151,
+        "candidates": 151,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 149,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 149,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 149,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.double_fault_rate|outcome_gt_terminal_cause": {
+        "adopted": 151,
+        "candidates": 151,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 149,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 149,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 149,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.first_in_rate|outcome_gt_serve_result": {
+        "adopted": 123,
+        "candidates": 123,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 121,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 121,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 121,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_result": {
+        "adopted": 112,
+        "candidates": 123,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 110,
+        "excluded_by_reason": {
+          "other_serve_number": 11
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 110,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 121,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_result": {
+        "adopted": 0,
+        "candidates": 112,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 112
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 110,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "shot.terminal_error_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 131,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 131
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 128,
+          "human_corrected": 3
+        },
+        "outcome_dependent": true
+      }
+    },
+    "low": {
+      "conditional.landing_out_rate|outcome_gt_serve_result": {
+        "adopted": 2208,
+        "candidates": 2208,
+        "cells": 160,
+        "cells_with_draft_units": 160,
+        "draft_units": 2172,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 2172,
+          "human_corrected": 36
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 2172,
+          "human_corrected": 36
+        },
+        "outcome_dependent": false
+      },
+      "conditional.landing_out_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 1044,
+        "cells": 204,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 1044
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 1008,
+          "human_corrected": 36
+        },
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_result": {
+        "adopted": 258,
+        "candidates": 258,
+        "cells": 24,
+        "cells_with_draft_units": 24,
+        "draft_units": 252,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 252,
+          "human_corrected": 6
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 252,
+          "human_corrected": 6
+        },
+        "outcome_dependent": false
+      },
+      "conditional.shot_error_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 452,
+        "cells": 124,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 452
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 440,
+          "human_corrected": 12
+        },
+        "outcome_dependent": true
+      },
+      "point.terminal_cause_count|outcome_gt_terminal_cause": {
+        "adopted": 707,
+        "candidates": 707,
+        "cells": 28,
+        "cells_with_draft_units": 28,
+        "draft_units": 700,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 700,
+          "human_corrected": 7
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 700,
+          "human_corrected": 7
+        },
+        "outcome_dependent": false
+      },
+      "return.in_play_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 22,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 22
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 22
+        },
+        "outcome_dependent": true
+      },
+      "serve.ace_rate|outcome_gt_terminal_cause": {
+        "adopted": 161,
+        "candidates": 161,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 159,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 159,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 159,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.double_fault_rate|outcome_gt_serve_result": {
+        "adopted": 17,
+        "candidates": 17,
+        "cells": 6,
+        "cells_with_draft_units": 6,
+        "draft_units": 17,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 17
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 17
+        },
+        "outcome_dependent": false
+      },
+      "serve.double_fault_rate|outcome_gt_terminal_cause": {
+        "adopted": 161,
+        "candidates": 161,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 159,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 159,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 159,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.first_in_rate|outcome_gt_serve_result": {
+        "adopted": 142,
+        "candidates": 142,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 140,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "ai_draft": 140,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 140,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_result": {
+        "adopted": 127,
+        "candidates": 142,
+        "cells": 8,
+        "cells_with_draft_units": 8,
+        "draft_units": 125,
+        "excluded_by_reason": {
+          "other_serve_number": 15
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 125,
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 140,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_result": {
+        "adopted": 0,
+        "candidates": 127,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 127
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 125,
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "shot.terminal_error_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 143,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 143
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 140,
+          "human_corrected": 3
+        },
+        "outcome_dependent": true
+      }
+    },
+    "no_drafts": {
+      "conditional.landing_out_rate|outcome_gt_serve_result": {
+        "adopted": 36,
+        "candidates": 36,
+        "cells": 36,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 36
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 36
+        },
+        "outcome_dependent": false
+      },
+      "conditional.landing_out_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 36,
+        "cells": 36,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 36
+        },
+        "label_adopted_by_source": {
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 36
+        },
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_result": {
+        "adopted": 6,
+        "candidates": 6,
+        "cells": 6,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 6
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 6
+        },
+        "outcome_dependent": false
+      },
+      "conditional.shot_error_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 12,
+        "cells": 12,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 12
+        },
+        "label_adopted_by_source": {
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 12
+        },
+        "outcome_dependent": true
+      },
+      "point.terminal_cause_count|outcome_gt_terminal_cause": {
+        "adopted": 7,
+        "candidates": 7,
+        "cells": 7,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 7
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 7
+        },
+        "outcome_dependent": false
+      },
+      "serve.ace_rate|outcome_gt_terminal_cause": {
+        "adopted": 2,
+        "candidates": 2,
+        "cells": 2,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.double_fault_rate|outcome_gt_terminal_cause": {
+        "adopted": 2,
+        "candidates": 2,
+        "cells": 2,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.first_in_rate|outcome_gt_serve_result": {
+        "adopted": 2,
+        "candidates": 2,
+        "cells": 2,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_result": {
+        "adopted": 2,
+        "candidates": 2,
+        "cells": 2,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {},
+        "label_adopted_by_source": {
+          "human_corrected": 2
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_result": {
+        "adopted": 0,
+        "candidates": 2,
+        "cells": 2,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 2
+        },
+        "label_adopted_by_source": {
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 2
+        },
+        "outcome_dependent": false
+      },
+      "shot.terminal_error_rate|outcome_gt_terminal_cause": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
+        "label_adopted_by_source": {
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 3
+        },
+        "outcome_dependent": true
+      }
+    }
+  },
+  "gt_store": {
+    "adapter_version": "point_outcome_gt_store.v1",
+    "annotation_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c",
+    "cause_details": {
+      "failed_to_clear_no_net": 4,
+      "rally_untouched": 15,
+      "serve_ace": 1
+    },
+    "confidence": {
+      "high": 58,
+      "low": 11
+    },
+    "created": true,
+    "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "ingest_run_id": 1,
+    "label_source_kinds": {
+      "ai_draft": 68,
+      "human_corrected": 1
+    },
+    "lineage": "base_release",
+    "point_outcome_gt_release_id": 1,
+    "points": 69,
+    "projects_json_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "release_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "serve_attempts": 94,
+    "serve_fault_causes": {
+      "net_fault": 6
+    },
+    "serve_results": {
+      "fault": 6,
+      "in": 69,
+      "let": 4,
+      "unknown": 15
+    },
+    "terminal_causes": {
+      "net_error": 20,
+      "other": 4,
+      "out_long": 14,
+      "out_wide": 8,
+      "unknown": 7,
+      "unreturned": 16
+    },
+    "terminal_causes_by_confidence": {
+      "high": {
+        "net_error": 20,
+        "other": 4,
+        "out_long": 12,
+        "out_wide": 7,
+        "unreturned": 15
+      },
+      "low": {
+        "out_long": 2,
+        "out_wide": 1,
+        "unknown": 7,
+        "unreturned": 1
+      }
+    }
+  },
+  "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "none_vs_policy": {
+    "default": {
+      "changed_by_metric": {
+        "conditional.landing_geometry_out_rate": {
+          "partial->partial": 72
+        },
+        "conditional.landing_out_rate": {
+          "unavailable->partial": 160
+        },
+        "conditional.landing_point_win_rate": {
+          "partial->partial": 12
+        },
+        "conditional.point_win_rate": {
+          "partial->partial": 18
+        },
+        "conditional.shot_error_rate": {
+          "unavailable->partial": 24
+        },
+        "point.terminal_cause_count": {
+          "unavailable->partial": 28
+        },
+        "rally.completed_shot_count": {
+          "unavailable->complete": 20
+        },
+        "rally.contact_count": {
+          "unavailable->complete": 20
+        },
+        "serve.ace_count": {
+          "partial->complete": 1,
+          "partial->partial": 7
+        },
+        "serve.ace_rate": {
+          "unavailable->complete": 1,
+          "unavailable->partial": 7
+        },
+        "serve.double_fault_count": {
+          "partial->complete": 1,
+          "partial->partial": 7
+        },
+        "serve.double_fault_rate": {
+          "unavailable->complete": 1,
+          "unavailable->partial": 7
+        },
+        "serve.first_in_rate": {
+          "unavailable->partial": 8
+        },
+        "serve.first_point_win_rate": {
+          "unavailable->partial": 8
+        },
+        "serve.point_win_rate": {
+          "partial->partial": 2
+        },
+        "serve.second_point_win_rate": {
+          "partial->partial": 3
+        },
+        "shot.count": {
+          "partial->partial": 8
+        },
+        "shot.type_share": {
+          "partial->partial": 64
+        },
+        "shot.unreturned_point_count": {
+          "partial->partial": 8
+        }
+      },
+      "examples": {
+        "conditional.landing_geometry_out_rate": [
+          {
+            "after": {
+              "d": 68,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "geometry_line_call_uncertain": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 64,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_geometry_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_both"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 68,
+              "n": 4,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "geometry_line_call_uncertain": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 64,
+              "n": 4,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_geometry_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_long"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 68,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "geometry_line_call_uncertain": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 64,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_geometry_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_wide"
+              }
+            ]
+          }
+        ],
+        "conditional.landing_out_rate": [
+          {
+            "after": {
+              "d": 30,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 5,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_both"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 30,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 5,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_long"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 30,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 5,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_wide"
+              }
+            ]
+          }
+        ],
+        "conditional.landing_point_win_rate": [
+          {
+            "after": {
+              "d": 53,
+              "n": 28,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 1,
+              "court_roster_incomplete": 1,
+              "multiple_unresolved_shots": 3,
+              "point_contact_bounds_unconfirmed": 11
+            },
+            "before": {
+              "d": 49,
+              "n": 27,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 54,
+              "n": 29,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "boundary_spanned": 7,
+              "court_roster_incomplete": 1,
+              "multiple_unresolved_shots": 2,
+              "point_contact_bounds_unconfirmed": 5
+            },
+            "before": {
+              "d": 51,
+              "n": 28,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_depth": "4m+"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 32,
+              "n": 18,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 1,
+              "boundary_spanned": 2,
+              "contact_not_certain": 1,
+              "court_roster_incomplete": 1,
+              "multiple_unresolved_shots": 4,
+              "point_contact_bounds_unconfirmed": 25,
+              "tracking_gap": 3
+            },
+            "before": {
+              "d": 30,
+              "n": 17,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_lane": "center"
+                }
+              }
+            ]
+          }
+        ],
+        "conditional.point_win_rate": [
+          {
+            "after": {
+              "d": 13,
+              "n": 7,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_boundary_spanned": 33,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 1,
+              "multiple_unresolved_shots": 7,
+              "point_contact_bounds_unconfirmed": 14
+            },
+            "before": {
+              "d": 12,
+              "n": 6,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.5-3.0m"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 42,
+              "n": 21,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 2,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 1,
+              "multiple_unresolved_shots": 3,
+              "point_contact_bounds_unconfirmed": 17,
+              "shot_role_unknown": 3
+            },
+            "before": {
+              "d": 39,
+              "n": 20,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "shot_role": "serve"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 30,
+              "n": 15,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "court_roster_incomplete": 2,
+              "global_identity_unresolved": 1,
+              "point_contact_bounds_unconfirmed": 36
+            },
+            "before": {
+              "d": 28,
+              "n": 14,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "shot_subtype": "serve_overhead"
+                }
+              }
+            ]
+          }
+        ],
+        "conditional.shot_error_rate": [
+          {
+            "after": {
+              "d": 3,
+              "n": 2,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 3,
+              "contact_height_boundary_spanned": 32,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "serve_restart_interrupted": 1,
+              "shot_role_unknown": 4
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "0.0-0.5m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 3,
+              "contact_height_boundary_spanned": 32,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "serve_restart_interrupted": 1,
+              "shot_role_unknown": 4
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.0-2.5m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 7,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 3,
+              "contact_height_boundary_spanned": 32,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 1,
+              "serve_after_live_play": 1,
+              "serve_number_unknown": 5,
+              "serve_restart_interrupted": 2,
+              "shot_role_unknown": 5
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.5-3.0m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          }
+        ],
+        "point.terminal_cause_count": [
+          {
+            "after": {
+              "d": 18,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 3
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "terminal_cause": "double_fault"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 18,
+              "n": 5,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 3
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "terminal_cause": "net_error"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 18,
+              "n": 2,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 3
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "terminal_cause": "other"
+              }
+            ]
+          }
+        ],
+        "rally.completed_shot_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 3,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "17",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "18",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "19",
+              {}
+            ]
+          }
+        ],
+        "rally.contact_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 4,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "17",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "18",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "19",
+              {}
+            ]
+          }
+        ],
+        "serve.ace_count": [
+          {
+            "after": {
+              "d": 25,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 22,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.ace_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 15,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.ace_count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 17,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 15,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.ace_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.ace_rate": [
+          {
+            "after": {
+              "d": 21,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.double_fault_count": [
+          {
+            "after": {
+              "d": 25,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 22,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.double_fault_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 15,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.double_fault_count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 17,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.double_fault_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.double_fault_rate": [
+          {
+            "after": {
+              "d": 21,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2,
+              "terminal_gt_below_min_confidence": 1
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.first_in_rate": [
+          {
+            "after": {
+              "d": 19,
+              "n": 16,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 7,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 13,
+              "n": 13,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 3,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 13,
+              "n": 12,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 5,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.first_point_win_rate": [
+          {
+            "after": {
+              "d": 16,
+              "n": 10,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 7,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 13,
+              "n": 6,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 3,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 12,
+              "n": 7,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 5,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.point_win_rate": [
+          {
+            "after": {
+              "d": 18,
+              "n": 8,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 17,
+              "n": 8,
+              "status": "partial"
+            },
+            "key": [
+              "serve.point_win_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 24,
+              "n": 13,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 22,
+              "n": 12,
+              "status": "partial"
+            },
+            "key": [
+              "serve.point_win_rate",
+              "player",
+              "player_03",
+              {}
+            ]
+          }
+        ],
+        "serve.second_point_win_rate": [
+          {
+            "after": {
+              "d": 3,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "serve_number_or_result_unknown": 7
+            },
+            "before": {
+              "d": 2,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "serve.second_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 3,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "serve_number_or_result_unknown": 10,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 2,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "serve.second_point_win_rate",
+              "player",
+              "player_03",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 4,
+              "n": 2,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "serve_number_or_result_unknown": 15
+            },
+            "before": {
+              "d": 3,
+              "n": 2,
+              "status": "partial"
+            },
+            "key": [
+              "serve.second_point_win_rate",
+              "team",
+              "B",
+              {}
+            ]
+          }
+        ],
+        "shot.count": [
+          {
+            "after": {
+              "d": 139,
+              "n": 139,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 6,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 2,
+              "shot_role_unknown": 9
+            },
+            "before": {
+              "d": 135,
+              "n": 135,
+              "status": "partial"
+            },
+            "key": [
+              "shot.count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 120,
+              "n": 120,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 4,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 6,
+              "shot_role_unknown": 20
+            },
+            "before": {
+              "d": 116,
+              "n": 116,
+              "status": "partial"
+            },
+            "key": [
+              "shot.count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 67,
+              "n": 67,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 3,
+              "hitter_unresolved": 6,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 1,
+              "shot_role_unknown": 6
+            },
+            "before": {
+              "d": 66,
+              "n": 66,
+              "status": "partial"
+            },
+            "key": [
+              "shot.count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "shot.type_share": [
+          {
+            "after": {
+              "d": 139,
+              "n": 14,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 6,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 2,
+              "shot_role_unknown": 9
+            },
+            "before": {
+              "d": 135,
+              "n": 14,
+              "status": "partial"
+            },
+            "key": [
+              "shot.type_share",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "shot_subtype": "groundstroke_backhand"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 139,
+              "n": 44,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 6,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 2,
+              "shot_role_unknown": 9
+            },
+            "before": {
+              "d": 135,
+              "n": 44,
+              "status": "partial"
+            },
+            "key": [
+              "shot.type_share",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "shot_subtype": "groundstroke_forehand"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 139,
+              "n": 35,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 6,
+              "serve_after_live_play": 1,
+              "serve_restart_interrupted": 2,
+              "shot_role_unknown": 9
+            },
+            "before": {
+              "d": 135,
+              "n": 33,
+              "status": "partial"
+            },
+            "key": [
+              "shot.type_share",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "shot_subtype": "serve_overhead"
+              }
+            ]
+          }
+        ],
+        "shot.unreturned_point_count": [
+          {
+            "after": {
+              "d": 43,
+              "n": 24,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "multiple_unresolved_shots": 2,
+              "unreturned_attribution_unknown": 6,
+              "unreturned_shot_unknown": 18
+            },
+            "before": {
+              "d": 13,
+              "n": 7,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 43,
+              "n": 19,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "multiple_unresolved_shots": 2,
+              "unreturned_attribution_unknown": 5,
+              "unreturned_shot_unknown": 18
+            },
+            "before": {
+              "d": 13,
+              "n": 5,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 32,
+              "n": 12,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 2,
+              "hitter_unresolved": 2,
+              "shot_role_unknown": 1,
+              "unreturned_shot_unknown": 10
+            },
+            "before": {
+              "d": 9,
+              "n": 4,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ]
+      },
+      "transitions": {
+        "partial->complete": 2,
+        "partial->partial": 201,
+        "unavailable->complete": 42,
+        "unavailable->partial": 242,
+        "unchanged": 1159
+      }
+    },
+    "low": {
+      "changed_by_metric": {
+        "conditional.landing_geometry_out_rate": {
+          "partial->partial": 72
+        },
+        "conditional.landing_out_rate": {
+          "unavailable->partial": 160
+        },
+        "conditional.landing_point_win_rate": {
+          "partial->partial": 15
+        },
+        "conditional.point_win_rate": {
+          "partial->partial": 18
+        },
+        "conditional.shot_error_rate": {
+          "unavailable->partial": 24
+        },
+        "point.terminal_cause_count": {
+          "unavailable->partial": 28
+        },
+        "rally.completed_shot_count": {
+          "unavailable->complete": 22
+        },
+        "rally.contact_count": {
+          "unavailable->complete": 22
+        },
+        "serve.ace_count": {
+          "partial->complete": 1,
+          "partial->partial": 7
+        },
+        "serve.ace_rate": {
+          "unavailable->complete": 1,
+          "unavailable->partial": 7
+        },
+        "serve.double_fault_count": {
+          "partial->complete": 2,
+          "partial->partial": 6
+        },
+        "serve.double_fault_rate": {
+          "unavailable->complete": 2,
+          "unavailable->partial": 6
+        },
+        "serve.first_in_rate": {
+          "unavailable->partial": 8
+        },
+        "serve.first_point_win_rate": {
+          "unavailable->partial": 8
+        },
+        "serve.point_win_rate": {
+          "partial->partial": 2
+        },
+        "serve.second_point_win_rate": {
+          "partial->partial": 4
+        },
+        "shot.count": {
+          "partial->partial": 8
+        },
+        "shot.type_share": {
+          "partial->partial": 64
+        },
+        "shot.unreturned_point_count": {
+          "partial->partial": 8
+        }
+      },
+      "examples": {
+        "conditional.landing_geometry_out_rate": [
+          {
+            "after": {
+              "d": 69,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "geometry_line_call_uncertain": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "serve_after_live_play": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 64,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_geometry_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_both"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 69,
+              "n": 4,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "geometry_line_call_uncertain": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "serve_after_live_play": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 64,
+              "n": 4,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_geometry_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_long"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 69,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "geometry_line_call_uncertain": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "serve_after_live_play": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 64,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_geometry_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_wide"
+              }
+            ]
+          }
+        ],
+        "conditional.landing_out_rate": [
+          {
+            "after": {
+              "d": 38,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 4,
+              "serve_after_live_play": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_both"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 38,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 4,
+              "serve_after_live_play": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_long"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 38,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 7,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 4,
+              "serve_after_live_play": 1,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_wide"
+              }
+            ]
+          }
+        ],
+        "conditional.landing_point_win_rate": [
+          {
+            "after": {
+              "d": 54,
+              "n": 28,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 1,
+              "court_roster_incomplete": 1,
+              "multiple_unresolved_shots": 2,
+              "point_contact_bounds_unconfirmed": 11
+            },
+            "before": {
+              "d": 49,
+              "n": 27,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 55,
+              "n": 29,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "boundary_spanned": 7,
+              "court_roster_incomplete": 1,
+              "multiple_unresolved_shots": 1,
+              "point_contact_bounds_unconfirmed": 5
+            },
+            "before": {
+              "d": 51,
+              "n": 28,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_depth": "4m+"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 32,
+              "n": 18,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 1,
+              "boundary_spanned": 2,
+              "contact_not_certain": 1,
+              "court_roster_incomplete": 1,
+              "multiple_unresolved_shots": 4,
+              "point_contact_bounds_unconfirmed": 25,
+              "tracking_gap": 3
+            },
+            "before": {
+              "d": 30,
+              "n": 17,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.landing_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_lane": "center"
+                }
+              }
+            ]
+          }
+        ],
+        "conditional.point_win_rate": [
+          {
+            "after": {
+              "d": 13,
+              "n": 7,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_boundary_spanned": 33,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 1,
+              "multiple_unresolved_shots": 7,
+              "point_contact_bounds_unconfirmed": 14
+            },
+            "before": {
+              "d": 12,
+              "n": 6,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.5-3.0m"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 42,
+              "n": 21,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 2,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 1,
+              "multiple_unresolved_shots": 3,
+              "point_contact_bounds_unconfirmed": 17,
+              "shot_role_unknown": 3
+            },
+            "before": {
+              "d": 39,
+              "n": 20,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "shot_role": "serve"
+                }
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 30,
+              "n": 15,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "court_roster_incomplete": 2,
+              "global_identity_unresolved": 1,
+              "point_contact_bounds_unconfirmed": 36
+            },
+            "before": {
+              "d": 28,
+              "n": 14,
+              "status": "partial"
+            },
+            "key": [
+              "conditional.point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "shot_subtype": "serve_overhead"
+                }
+              }
+            ]
+          }
+        ],
+        "conditional.shot_error_rate": [
+          {
+            "after": {
+              "d": 3,
+              "n": 2,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 4,
+              "contact_height_boundary_spanned": 32,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "shot_role_unknown": 4
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "0.0-0.5m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 4,
+              "contact_height_boundary_spanned": 32,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "shot_role_unknown": 4
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.0-2.5m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 13,
+              "n": 2,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 4,
+              "contact_height_boundary_spanned": 32,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 1,
+              "serve_after_live_play": 1,
+              "shot_role_unknown": 5
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.5-3.0m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          }
+        ],
+        "point.terminal_cause_count": [
+          {
+            "after": {
+              "d": 19,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_cause_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "terminal_cause": "double_fault"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 19,
+              "n": 5,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_cause_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "terminal_cause": "net_error"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 19,
+              "n": 2,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "terminal_gt_cause_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "terminal_cause": "other"
+              }
+            ]
+          }
+        ],
+        "rally.completed_shot_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 3,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "17",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "18",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "19",
+              {}
+            ]
+          }
+        ],
+        "rally.contact_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 4,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "17",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "18",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 2,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "19",
+              {}
+            ]
+          }
+        ],
+        "serve.ace_count": [
+          {
+            "after": {
+              "d": 25,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ace_status_unknown": 1,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 22,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.ace_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 15,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.ace_count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 18,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 15,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.ace_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.ace_rate": [
+          {
+            "after": {
+              "d": 23,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ace_status_unknown": 1,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 17,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.double_fault_count": [
+          {
+            "after": {
+              "d": 26,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 22,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.double_fault_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 15,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.double_fault_count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 18,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "key": [
+              "serve.double_fault_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.double_fault_rate": [
+          {
+            "after": {
+              "d": 26,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 16,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 18,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.first_in_rate": [
+          {
+            "after": {
+              "d": 22,
+              "n": 19,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 4,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 13,
+              "n": 13,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 3,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 14,
+              "n": 12,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 4,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.first_point_win_rate": [
+          {
+            "after": {
+              "d": 19,
+              "n": 11,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 4,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 13,
+              "n": 6,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 3,
+              "pair_participation_unknown": 27
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 12,
+              "n": 7,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 4,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "serve.point_win_rate": [
+          {
+            "after": {
+              "d": 18,
+              "n": 8,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 17,
+              "n": 8,
+              "status": "partial"
+            },
+            "key": [
+              "serve.point_win_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 24,
+              "n": 13,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 22,
+              "n": 12,
+              "status": "partial"
+            },
+            "key": [
+              "serve.point_win_rate",
+              "player",
+              "player_03",
+              {}
+            ]
+          }
+        ],
+        "serve.second_point_win_rate": [
+          {
+            "after": {
+              "d": 3,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "pair_participation_unknown": 27,
+              "serve_number_or_result_unknown": 4
+            },
+            "before": {
+              "d": 2,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "serve.second_point_win_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 2,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "serve_number_or_result_unknown": 4,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 1,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "serve.second_point_win_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 4,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "serve_number_or_result_unknown": 3,
+              "server_player_unknown": 2
+            },
+            "before": {
+              "d": 2,
+              "n": 1,
+              "status": "partial"
+            },
+            "key": [
+              "serve.second_point_win_rate",
+              "player",
+              "player_03",
+              {}
+            ]
+          }
+        ],
+        "shot.count": [
+          {
+            "after": {
+              "d": 141,
+              "n": 141,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 7,
+              "serve_after_live_play": 1,
+              "shot_role_unknown": 8
+            },
+            "before": {
+              "d": 135,
+              "n": 135,
+              "status": "partial"
+            },
+            "key": [
+              "shot.count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 120,
+              "n": 120,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 4,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 7,
+              "shot_role_unknown": 19
+            },
+            "before": {
+              "d": 116,
+              "n": 116,
+              "status": "partial"
+            },
+            "key": [
+              "shot.count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 68,
+              "n": 68,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 3,
+              "hitter_unresolved": 7,
+              "serve_after_live_play": 1,
+              "shot_role_unknown": 5
+            },
+            "before": {
+              "d": 66,
+              "n": 66,
+              "status": "partial"
+            },
+            "key": [
+              "shot.count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ],
+        "shot.type_share": [
+          {
+            "after": {
+              "d": 141,
+              "n": 14,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 7,
+              "serve_after_live_play": 1,
+              "shot_role_unknown": 8
+            },
+            "before": {
+              "d": 135,
+              "n": 14,
+              "status": "partial"
+            },
+            "key": [
+              "shot.type_share",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "shot_subtype": "groundstroke_backhand"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 141,
+              "n": 44,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 7,
+              "serve_after_live_play": 1,
+              "shot_role_unknown": 8
+            },
+            "before": {
+              "d": 135,
+              "n": 44,
+              "status": "partial"
+            },
+            "key": [
+              "shot.type_share",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "shot_subtype": "groundstroke_forehand"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 141,
+              "n": 37,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 12,
+              "court_roster_incomplete": 16,
+              "court_roster_not_stable": 1,
+              "global_identity_unresolved": 7,
+              "serve_after_live_play": 1,
+              "shot_role_unknown": 8
+            },
+            "before": {
+              "d": 135,
+              "n": 33,
+              "status": "partial"
+            },
+            "key": [
+              "shot.type_share",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "shot_subtype": "serve_overhead"
+              }
+            ]
+          }
+        ],
+        "shot.unreturned_point_count": [
+          {
+            "after": {
+              "d": 47,
+              "n": 26,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "multiple_unresolved_shots": 2,
+              "unreturned_attribution_unknown": 6,
+              "unreturned_shot_unknown": 14
+            },
+            "before": {
+              "d": 13,
+              "n": 7,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 47,
+              "n": 21,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "multiple_unresolved_shots": 2,
+              "unreturned_attribution_unknown": 5,
+              "unreturned_shot_unknown": 14
+            },
+            "before": {
+              "d": 13,
+              "n": 5,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "pair",
+              "[\"player_02\",\"player_04\"]",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 33,
+              "n": 12,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 2,
+              "hitter_unresolved": 2,
+              "shot_role_unknown": 1,
+              "unreturned_shot_unknown": 9
+            },
+            "before": {
+              "d": 9,
+              "n": 4,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          }
+        ]
+      },
+      "transitions": {
+        "partial->complete": 3,
+        "partial->partial": 204,
+        "unavailable->complete": 47,
+        "unavailable->partial": 241,
+        "unchanged": 1151
+      }
+    },
+    "no_drafts": {
+      "changed_by_metric": {
+        "conditional.landing_out_rate": {
+          "unavailable->partial": 36
+        },
+        "conditional.shot_error_rate": {
+          "unavailable->partial": 6
+        },
+        "point.terminal_cause_count": {
+          "unavailable->partial": 7
+        },
+        "rally.completed_shot_count": {
+          "unavailable->complete": 1
+        },
+        "rally.contact_count": {
+          "unavailable->complete": 1
+        },
+        "serve.ace_rate": {
+          "unavailable->partial": 2
+        },
+        "serve.double_fault_rate": {
+          "unavailable->partial": 2
+        },
+        "serve.first_in_rate": {
+          "unavailable->partial": 2
+        },
+        "serve.first_point_win_rate": {
+          "unavailable->partial": 2
+        },
+        "shot.unreturned_point_count": {
+          "partial->partial": 4
+        }
+      },
+      "examples": {
+        "conditional.landing_out_rate": [
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 15,
+              "serve_after_live_play": 2,
+              "serve_restart_interrupted": 5,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_both"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 15,
+              "serve_after_live_play": 2,
+              "serve_restart_interrupted": 5,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_long"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "ambiguous_event_order": 3,
+              "contact_not_certain": 3,
+              "court_roster_incomplete": 6,
+              "global_identity_unresolved": 4,
+              "landing_course_unassigned": 8,
+              "landing_line_call_unknown": 15,
+              "serve_after_live_play": 2,
+              "serve_restart_interrupted": 5,
+              "tracking_gap": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.landing_out_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "landing_course": "crosscourt"
+                },
+                "landing_result": "out_wide"
+              }
+            ]
+          }
+        ],
+        "conditional.shot_error_rate": [
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 3,
+              "contact_height_boundary_spanned": 29,
+              "contact_not_certain": 6,
+              "court_roster_incomplete": 1,
+              "global_identity_unresolved": 2,
+              "serve_after_live_play": 2,
+              "serve_number_unknown": 9,
+              "serve_restart_interrupted": 5,
+              "shot_role_unknown": 5
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "contact_height": "2.5-3.0m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "court_roster_incomplete": 2,
+              "global_identity_unresolved": 3,
+              "serve_after_live_play": 2,
+              "serve_number_unknown": 28,
+              "serve_restart_interrupted": 4
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "pair",
+              "[\"player_01\",\"player_03\"]",
+              {
+                "bins": {
+                  "shot_subtype": "serve_overhead"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_height_bin_unassigned": 1,
+              "contact_height_boundary_spanned": 15,
+              "contact_not_certain": 1,
+              "hitter_unresolved": 2,
+              "serve_after_live_play": 2,
+              "serve_number_unknown": 3,
+              "serve_restart_interrupted": 1,
+              "shot_role_unknown": 4
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "conditional.shot_error_rate",
+              "player",
+              "player_01",
+              {
+                "bins": {
+                  "contact_height": "2.5-3.0m"
+                },
+                "shot_role": "serve"
+              }
+            ]
+          }
+        ],
+        "point.terminal_cause_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "terminal_gt_source_not_selected": 25
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "team",
+              "B",
+              {
+                "terminal_cause": "double_fault"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "terminal_gt_source_not_selected": 25
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "team",
+              "B",
+              {
+                "terminal_cause": "net_error"
+              }
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "terminal_gt_source_not_selected": 25
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "point.terminal_cause_count",
+              "team",
+              "B",
+              {
+                "terminal_cause": "other"
+              }
+            ]
+          }
+        ],
+        "rally.completed_shot_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 6,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.completed_shot_count",
+              "point",
+              "9",
+              {}
+            ]
+          }
+        ],
+        "rally.contact_count": [
+          {
+            "after": {
+              "d": 1,
+              "n": 7,
+              "status": "complete"
+            },
+            "after_unknown_by_reason": {},
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "rally.contact_count",
+              "point",
+              "9",
+              {}
+            ]
+          }
+        ],
+        "serve.ace_rate": [
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 5,
+              "terminal_gt_source_not_selected": 2
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "terminal_gt_source_not_selected": 9
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.ace_rate",
+              "team",
+              "B",
+              {}
+            ]
+          }
+        ],
+        "serve.double_fault_rate": [
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "server_player_unknown": 5,
+              "terminal_gt_source_not_selected": 1
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "terminal_gt_source_not_selected": 7
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.double_fault_rate",
+              "team",
+              "B",
+              {}
+            ]
+          }
+        ],
+        "serve.first_in_rate": [
+          {
+            "after": {
+              "d": 1,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 15,
+              "server_player_unknown": 5
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 1,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 38
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_in_rate",
+              "team",
+              "B",
+              {}
+            ]
+          }
+        ],
+        "serve.first_point_win_rate": [
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 15,
+              "server_player_unknown": 5
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 1,
+              "n": 0,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "first_serve_result_unknown": 38
+            },
+            "before": {
+              "d": 0,
+              "n": 0,
+              "status": "unavailable"
+            },
+            "key": [
+              "serve.first_point_win_rate",
+              "team",
+              "B",
+              {}
+            ]
+          }
+        ],
+        "shot.unreturned_point_count": [
+          {
+            "after": {
+              "d": 10,
+              "n": 4,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 2,
+              "hitter_unresolved": 2,
+              "shot_role_unknown": 1,
+              "unreturned_shot_unknown": 32
+            },
+            "before": {
+              "d": 9,
+              "n": 4,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "player",
+              "player_01",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 10,
+              "n": 3,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 2,
+              "hitter_unresolved": 3,
+              "shot_role_unknown": 3,
+              "unreturned_shot_unknown": 26
+            },
+            "before": {
+              "d": 9,
+              "n": 3,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "player",
+              "player_02",
+              {}
+            ]
+          },
+          {
+            "after": {
+              "d": 11,
+              "n": 4,
+              "status": "partial"
+            },
+            "after_unknown_by_reason": {
+              "contact_not_certain": 4,
+              "hitter_unresolved": 1,
+              "shot_role_unknown": 2,
+              "unreturned_shot_unknown": 39
+            },
+            "before": {
+              "d": 10,
+              "n": 4,
+              "status": "partial"
+            },
+            "key": [
+              "shot.unreturned_point_count",
+              "player",
+              "player_03",
+              {}
+            ]
+          }
+        ]
+      },
+      "transitions": {
+        "partial->partial": 4,
+        "unavailable->complete": 2,
+        "unavailable->partial": 57,
+        "unchanged": 1583
+      }
+    }
+  },
+  "outcome_gt_diagnostics": {
+    "default": {},
+    "low": {},
+    "no_drafts": {},
+    "none": {}
+  },
+  "point_terminal_causes": {
+    "default": {
+      "None|None": 11,
+      "net_error|outcome_gt": 20,
+      "other|outcome_gt": 4,
+      "out_long|outcome_gt": 12,
+      "out_wide|outcome_gt": 7,
+      "unreturned|outcome_gt": 15
+    },
+    "low": {
+      "None|None": 7,
+      "net_error|outcome_gt": 20,
+      "other|outcome_gt": 4,
+      "out_long|outcome_gt": 14,
+      "out_wide|outcome_gt": 8,
+      "unreturned|outcome_gt": 16
+    },
+    "no_drafts": {
+      "None|None": 51,
+      "net_error|derived_v4_score": 17,
+      "out_long|outcome_gt": 1
+    },
+    "none": {
+      "None|None": 52,
+      "net_error|derived_v4_score": 17
+    }
+  },
+  "point_terminal_holds": {
+    "default": {
+      "(none)": 54,
+      "terminal_cause_unavailable": 15
+    },
+    "low": {
+      "(none)": 58,
+      "terminal_cause_unavailable": 11
+    },
+    "no_drafts": {
+      "(none)": 18,
+      "terminal_cause_unavailable": 51
+    },
+    "none": {
+      "(none)": 17,
+      "terminal_cause_unavailable": 52
+    }
+  },
+  "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+  "replay_sha256": {
+    "default": "baa4412f35b18a6a83938cbb21d3f6b9cac438cb08213fab62a18d7900e0e3b4",
+    "none": "1196949b9c8577eb74f0662da9a9090f601cce52828d1fe91372cf04717c0b53"
+  },
+  "snapshot_counts": {
+    "default": 1646,
+    "low": 1646,
+    "no_drafts": 1646,
+    "none": 1646
+  },
+  "source_head": "8a9a090378aa259ae4ae93b8a082e0e2d6ef7d38",
+  "terminal_cause_unknown_reasons": {
+    "default": {
+      "pair_participation_unknown": 378,
+      "terminal_gt_below_min_confidence": 112
+    },
+    "low": {
+      "pair_participation_unknown": 378,
+      "terminal_gt_cause_unknown": 70
+    },
+    "no_drafts": {
+      "pair_participation_unknown": 378,
+      "terminal_gt_source_not_selected": 588
+    },
+    "none": {
+      "pair_participation_unknown": 378,
+      "terminal_cause_unknown": 595
+    }
+  },
+  "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+  "timing_seconds": {
+    "attributions": 2.726,
+    "db-check": 2.742,
+    "db-upgrade": 2.806,
+    "evidence-gt-cell": 3.347,
+    "export": 4.48,
+    "gen-default": 9.32,
+    "gen-default-replay": 7.565,
+    "gen-low": 9.38,
+    "gen-no_drafts": 9.176,
+    "gen-none": 9.058,
+    "gen-none-replay": 7.306,
+    "geometry": 17.982,
+    "gt-store": 2.593,
+    "gt-store-again": 2.525,
+    "hitter": 71.579,
+    "identity": 15.601,
+    "ingest": 65.043,
+    "line-calls-high": 2.865,
+    "line-calls-low": 2.818
+  }
+}
