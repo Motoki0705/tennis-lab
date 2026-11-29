@@ -7,15 +7,19 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.ball_annotations import (
+from src.tennis_scene.pipeline.components.ball.ball_annotations import (
     ANNOTATION_POINTS_PORT,
     BallAnnotationOutput,
 )
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.triangulation import BallTriangulationOutput
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.utils.geometry.triangulation import (
     PinholeCamera,

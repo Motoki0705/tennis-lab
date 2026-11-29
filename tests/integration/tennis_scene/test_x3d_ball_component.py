@@ -10,7 +10,7 @@ import torch
 
 from src.tasks.ball_detection.model_io.candidates import decode_candidates
 from src.tasks.ball_detection.model_io.contracts import BallPrediction
-from src.tennis_scene.pipeline.components.ball_detection import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionInput,
     BallDetectionModule,
     BallDetectionOutput,

@@ -9,11 +9,13 @@ import numpy as np
 
 from src.tasks.base.generate_dataset import resolve_court_keypoint_contract
 from src.tasks.base.model_io import write_model_artifact_court_keypoint_contract
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
-from src.tennis_scene.pipeline.components.camera_geometry import CameraGeometryResult
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CameraGeometryResult,
+)
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.player_reconstruction import (
     PlayerSkeleton,
     ReconstructedPlayers,

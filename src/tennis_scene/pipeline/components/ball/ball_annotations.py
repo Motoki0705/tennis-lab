@@ -15,7 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.ball_detection.annotation.video import VideoBallAnnotation, usage_masks
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionInput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionInput
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort
 
 ANNOTATION_PORT = InputPort("ball_annotations", 1)

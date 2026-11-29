@@ -19,14 +19,18 @@ from typing import Any
 import numpy as np
 
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_points import BallPointsOutput
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
-from src.tennis_scene.pipeline.components.triangulation import BallTriangulationOutput
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type

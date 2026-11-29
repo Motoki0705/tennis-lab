@@ -14,7 +14,7 @@ from src.tasks.player_association.appearance.sampling import (
     TrackAppearance,
 )
 from src.tasks.player_association.geometry.footpoints import FootpointConfig
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput

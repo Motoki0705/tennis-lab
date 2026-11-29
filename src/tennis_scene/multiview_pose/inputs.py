@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput

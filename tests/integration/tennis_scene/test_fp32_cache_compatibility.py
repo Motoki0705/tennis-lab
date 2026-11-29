@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.identity import PlayerAssociationModule
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingModule

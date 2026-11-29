@@ -9,6 +9,9 @@ from typing import Any
 
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationOutput,
+)
 from src.tennis_scene.pipeline.components.body_placement import (
     BodyPlacementInput,
     BodyPlacementModule,
@@ -24,10 +27,7 @@ from src.tennis_scene.pipeline.components.scene_assembly import (
     SceneAssemblyInput,
     SceneAssemblyModule,
 )
-from src.tennis_scene.pipeline.components.triangulation import (
-    BallTriangulationOutput,
-    PlayerTriangulationOutput,
-)
+from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,
