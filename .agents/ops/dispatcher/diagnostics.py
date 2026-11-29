@@ -5,7 +5,7 @@ from __future__ import annotations
 import errno
 import sys
 
-from lib.checkout_lock import CheckoutUnavailable
+from lib.git_environment import CheckoutUnavailable
 from lib.state_files import StateFileError
 from parent.state import RegistryStateError
 

@@ -84,12 +84,12 @@ user managerへの接続を操作前に確認する。bus接続不能・manager�
 | `unit_file_state` | 次回起動の有効化状態。`enabled`、`disabled`、`linked`、`static`などをそのまま区別 |
 | `active_state` / `sub_state` | 現在の稼働状態 |
 | `last_result` / `exec_main_status` | serviceの最終結果と終了status |
-| `last_outcome` | 延期の終了statusを宣言した対象の判定。git-syncの75は `deferred`、通常終了は `success`、他の異常終了は `failed`。生のsystemd状態も保持する |
+| `last_outcome` | 見送りの終了statusを宣言した対象の判定。git-syncの75（checkoutのGit状態による見送り）は `skipped`、通常終了は `success`、他の異常終了は `failed`。生のsystemd状態も保持する |
 | `next_elapse_realtime` / `next_elapse_monotonic` | timerの次回予定。それぞれの時計系を保持 |
 | `last_trigger` | timerの最終発火 |
 | `fragment_path` | user managerが読んだunitソース |
 | `main_pid` | 現在のservice main process。常駐supervisorの保守signal対応を照合する |
-| `exec_start` | managerが保持する実行入口。checkout更新時に共通launcherの利用を照合する |
+| `exec_start` | managerが保持する実行入口。`tl <entry>` を使っているかを確認できる |
 
 適用されない値・空の値はnull。必須propertyの欠落をinactive/disabledで補わない。
 reportのtimer予定は予定確認の時刻で、実際のレポート生成slotは
@@ -109,8 +109,9 @@ Windowsで失敗通知を出すtimer対象は、serviceに `OnFailure=tennis-lab
 `logs` は通知unitのjournalも含める。`status` と `on` はuser managerの `OnFailure` と通知unitの
 `LoadState=loaded` を確認する。確認できない場合は非0を返し、`on` は有効化の前に停止する。
 
-有限の運用jobは [checkout_job.py](../checkout_job.py) を経由し、対象コードを読む前から
-終了まで [checkout lock](../lib/README.md#メインcheckoutと運用jobの排他) を保持する。
+serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代のコードを実行する
+（[Launcher](../native/README.md#launcher)）。常駐serviceは `Restart=always` で、世代の切替時に
+処理の区切りで正常終了して新しい世代から起動し直す（[常駐serviceの入替え](../native/README.md#常駐serviceの入替え)）。
 `Target.status_file` を指定すると、state rootからの相対パスにあるjob固有JSONを
 `last_run` として状態に含める。未実行はnull、読込失敗はエラーとなる。
 

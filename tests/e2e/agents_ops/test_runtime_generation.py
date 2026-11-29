@@ -123,11 +123,23 @@ def archived(tmp_path_factory: pytest.TempPathFactory) -> Archive:
     root.mkdir(parents=True)
     with tarfile.open(fileobj=BytesIO(payload)) as tar:
         tar.extractall(root, filter="data")
+    # The parts of the frozen manifest that Python reads (tl-runtime writes it).
+    objects = _git(source, "rev-parse", *(f"{sha}:{path}" for path in paths))
+    manifest = {
+        "id": root.name,
+        "source_sha": sha,
+        "tree_ids": dict(zip(paths, objects.decode().split(), strict=True)),
+    }
+    (root / ".tl-generation.json").write_text(json.dumps(manifest))
     return Archive(root, sha)
 
 
 def _run(
-    module: str, *args: str, cwd: Path, env: dict[str, str], pass_fds: tuple[int, ...] = ()
+    module: str,
+    *args: str,
+    cwd: Path,
+    env: dict[str, str],
+    pass_fds: tuple[int, ...] = (),
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-P", "-m", module, *args],
@@ -270,14 +282,24 @@ start_job(name='probe', positional=['true'], root=root / 'local-jobs')
         env[GENERATION_FD_ENV] = str(fd)
         result = subprocess.run(
             [sys.executable, "-P", "-c", source],
-            cwd=tmp_path, env=env, pass_fds=(fd,), capture_output=True, text=True,
-            check=False, timeout=10,
+            cwd=tmp_path,
+            env=env,
+            pass_fds=(fd,),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
         )
     finally:
         os.close(fd)
     assert result.returncode == 0, result.stderr
     assert [json.loads(line)[:4] for line in commands.read_text().splitlines()] == [
-        [str(Path(env["TL_RUNTIME_HOME"]) / "bin/tl"), "--generation", candidate.generation, entry]
+        [
+            str(Path(env["TL_RUNTIME_HOME"]) / "bin/tl"),
+            "--generation",
+            candidate.generation,
+            entry,
+        ]
         for entry in ("merge-gate", "parent-worker-monitor", "parent-local-jobs")
     ]
 
@@ -312,12 +334,11 @@ def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) ->
     error = json.loads(rejected.stderr)
     assert error["code"] == "runtime_environment_invalid"
     assert "TL_REPO_ROOT" in error["detail"]
-    assert not (repo / ".git/ops-code.lock").exists()
     assert not (tmp_path / "state").exists()
     assert not (archived.root / ".agents/memory").exists()
 
 
-def test_archive_targets_configured_repo_and_bypasses_checkout_lock(
+def test_archive_targets_configured_repo_not_the_caller(
     archived: Archive, parent_env: ParentEnv
 ) -> None:
     work = parent_env.root
@@ -335,30 +356,28 @@ def test_archive_targets_configured_repo_and_bypasses_checkout_lock(
     runtime_home = Path(env["TL_RUNTIME_HOME"])
     pending = {"reason": "dependency_mismatch", "source_sha": "f" * 40}
     (runtime_home / "status.json").write_text(json.dumps({"pending": pending}))
-    lock = target / ".git/ops-code.lock"
-    with lock.open("a") as checkout:
-        fcntl.flock(checkout, fcntl.LOCK_EX)
-        status = _run("parent", "--parent", "1", "status", cwd=caller, env=env)
-        assert status.returncode == 0, status.stderr
-        result = json.loads(status.stdout)
-        assert result["repo"] == "o/r"
-        assert result["parent"] == 1
-        assert parent_env.calls()
-        assert result["runtime"] == {
-            "mode": "generation",
-            "generation": archived.generation,
-            "source_sha": archived.source_sha,
-            "pending": pending,
-        }
-        store = _run("parent", "state-migrate", cwd=caller, env=env)
-        assert store.returncode == 0, store.stderr
-        assert json.loads(store.stdout)["version"] == 2
-        sync = _run("shared_memory", "sync-index", cwd=caller, env=env)
-        assert sync.returncode == 0, sync.stderr
+    status = _run("parent", "--parent", "1", "status", cwd=caller, env=env)
+    assert status.returncode == 0, status.stderr
+    result = json.loads(status.stdout)
+    assert result["repo"] == "o/r"
+    assert result["parent"] == 1
+    assert parent_env.calls()
+    assert result["runtime"] == {
+        "mode": "generation",
+        "generation": archived.generation,
+        "source_sha": archived.source_sha,
+        "pending": pending,
+        # The session's first observation records its Skill baseline.
+        "skill_notice": None,
+    }
+    store = _run("parent", "state-migrate", cwd=caller, env=env)
+    assert store.returncode == 0, store.stderr
+    assert json.loads(store.stdout)["version"] == 2
+    sync = _run("shared_memory", "sync-index", cwd=caller, env=env)
+    assert sync.returncode == 0, sync.stderr
     assert output_summary.read_text().startswith("# 共有memory SUMMARY")
     assert input_summary.read_text() == "original summary\n"
     assert not (archived.root / ".agents/memory").exists()
-    assert not (caller / ".git/ops-code.lock").exists()
 
 
 def test_generation_cleanup_apply_auto_uses_only_target_repository(
@@ -417,7 +436,7 @@ def test_generation_ops_install_runs_code_root_installer(
 
 
 @pytest.mark.parametrize("caller_pythonpath", ["./caller-libs", None])
-def test_generation_agent_runs_checkout_tools_in_worker_worktree(
+def test_generation_agent_detaches_the_launch_from_worker_worktree_tools(
     tmp_path: Path, archived: Archive, fake_d_drive: Path, caller_pythonpath: str | None
 ) -> None:
     candidate = archived.stage(tmp_path)
@@ -427,12 +446,16 @@ def test_generation_agent_runs_checkout_tools_in_worker_worktree(
     record = tmp_path / "worker-probe.json"
     executable = tmp_path / "bin/codex"
     original = executable.read_text()
+    # Ops code the agent imports from its worktree sees no inherited launch:
+    # it must be started through tl like any other caller.
     probe = (
-        "    import runtime.context as context\n"
-        "    print(json.dumps([context.current().mode, context.code_root().as_posix(),"
-        " context.__file__]))\n"
+        "import json\n"
+        "import runtime.context as context\n"
+        "try:\n"
+        "    context.current()\n"
+        "except context.RuntimeContextError as exc:\n"
+        "    print(json.dumps([exc.code, context.__file__]))\n"
     )
-    probe = "import json\n" + "\n".join(line.strip() for line in probe.splitlines())
     spy = f"""
     launched = subprocess.check_output(
         [{sys.executable!r}, "-P", "-c", {probe!r}],
@@ -458,7 +481,11 @@ def test_generation_agent_runs_checkout_tools_in_worker_worktree(
         fcntl.flock(fd, fcntl.LOCK_SH)
         env[GENERATION_FD_ENV] = str(fd)
         result = _run(
-            "lib.agent_runtime", *harness.cmd()[2:], cwd=tmp_path, env=env, pass_fds=(fd,)
+            "lib.agent_runtime",
+            *harness.cmd()[2:],
+            cwd=tmp_path,
+            env=env,
+            pass_fds=(fd,),
         )
     finally:
         os.close(fd)
@@ -467,8 +494,7 @@ def test_generation_agent_runs_checkout_tools_in_worker_worktree(
         "runtime": [],
         "pythonpath": caller_pythonpath,
         "checkout": [
-            "checkout",
-            str(harness.work),
+            "runtime_launcher_required",
             str(worker_ops / "runtime/context.py"),
         ],
     }
@@ -560,7 +586,12 @@ def test_verifier_and_merge_controller_share_progression_contract(
         "reason": "fixture",
         "review_selection": {
             "kind": "run",
-            "policy": {"version": 1, "mode": "fixed", "fixed": fixed, "allowed_pairs": [choice]},
+            "policy": {
+                "version": 1,
+                "mode": "fixed",
+                "fixed": fixed,
+                "allowed_pairs": [choice],
+            },
             "selected": fixed,
             "specified_by": "settings",
             "reason": "fixture",
@@ -622,7 +653,11 @@ def test_verifier_and_merge_controller_share_progression_contract(
     assert result["reason"] == "state_incompatible"
     assert diagnostic in result["detail"]
     controller = _run(
-        archived.entries["merge-gate"]["module"], "--state", str(path), cwd=tmp_path, env=env
+        archived.entries["merge-gate"]["module"],
+        "--state",
+        str(path),
+        cwd=tmp_path,
+        env=env,
     )
     assert controller.returncode == 2, controller.stderr
     assert diagnostic in controller.stderr
@@ -683,7 +718,6 @@ def test_verifier_exit_contract(
     result: dict[str, Any] = json.loads(verified.stdout)
     assert result["reason"] == reason
     assert _state_files(state) == before
-    assert not (repo / ".git/ops-code.lock").exists()
     if failure is None:
         assert result["checks"]["entries"] == len(archived.entries)
         assert result["checks"]["self_test"] == "passed"

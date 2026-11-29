@@ -21,6 +21,11 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import (
+    configured_home,
+    dev_command,
+    unmanaged_launch,
+)
 from tests.support.agents_ops.shared_memory import (
     CURRENT,
     LAYERS,
@@ -95,48 +100,31 @@ def _commit_main(repo: Repository, message: str) -> str:
 def _job(
     repo: Repository, *options: str, launch: bool = True, unit: bool = False
 ) -> subprocess.CompletedProcess[str]:
-    command = [
-        sys.executable,
-        str(JOB),
-        "run",
-        "--state-dir",
-        str(_state_dir(repo)),
-        *options,
-    ]
+    arguments = ["run", "--state-dir", str(_state_dir(repo)), *options]
+    env = None
     if unit:
-        for relative, target in (
-            (".venv", Path(sys.prefix)),
-            (".agents/ops/checkout_job.py", OPS / "checkout_job.py"),
-            (".agents/ops/shared_memory/autodream_job.py", JOB),
-        ):
-            link = repo.source / relative
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(target)
+        # The unit's ExecStart, with the test launcher in place of ~/.local/bin/tl.
         service = JOB.parent / "systemd/tennis-lab-memory-autodream.service"
         exec_start = next(
             line.removeprefix("ExecStart=")
             for line in service.read_text().splitlines()
             if line.startswith("ExecStart=")
         )
-        command = [
-            *shlex.split(
-                exec_start.replace("%h/projects/tennis-lab", str(repo.source))
-            ),
-            "--state-dir",
-            str(_state_dir(repo)),
-            *options,
-        ]
+        launcher, entry, *fixed = shlex.split(exec_start)
+        assert launcher == "%h/.local/bin/tl"
+        command = dev_command(
+            entry, *fixed, "--state-dir", str(_state_dir(repo)), *options
+        )
     elif launch:
-        command[:0] = [
-            sys.executable,
-            str(OPS / "checkout_job.py"),
-            "--repo",
-            str(repo.source),
-            "--",
-        ]
+        command = dev_command("shared-memory-autodream", *arguments)
+    else:
+        command, env = unmanaged_launch(
+            "shared_memory.autodream_job", *arguments, env=os.environ
+        )
     return subprocess.run(
         command,
         cwd=repo.source,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -554,11 +542,11 @@ def test_unresolved_stale_entry_cannot_be_confirmed_as_noop(
     repo.assert_no_publication()
 
 
-def test_checkout_launcher_and_lock_contention(memory_repo: Repository) -> None:
+def test_launch_outside_tl_and_lock_contention(memory_repo: Repository) -> None:
     repo = memory_repo
     direct = _job(repo, "--force", launch=False)
-    assert direct.returncode == 75
-    assert "use checkout_job.py" in direct.stderr
+    assert direct.returncode == 78
+    assert json.loads(direct.stderr)["error"] == "runtime_launch_refused"
     assert not _state_dir(repo).exists()
     _run(repo, _plan(), force=True)
     state = _state_dir(repo) / "autodream_state.json"
@@ -599,6 +587,8 @@ def _prepare_runnable_main(repo: Repository) -> str:
 def _install_fake_codex(
     repo: Repository, monkeypatch: pytest.MonkeyPatch, scenario: str = "success"
 ) -> None:
+    # The runner gets a minimal environment, so its tl reads the configured repo.
+    configured_home(monkeypatch, repo.tmp / "tl-runtime", repo.source)
     plan = repo.tmp / "plan.json"
     plan.write_text(
         json.dumps(
@@ -928,12 +918,8 @@ def test_hung_agent_times_out_and_releases_the_job_resources(
     for name in ("agent-pid", "agent-child"):
         pid = int((repo.tmp / name).read_text())
         assert not Path(f"/proc/{pid}").exists()
-    for path in (
-        _state_dir(repo) / "autodream.lock",
-        repo.source / ".git/ops-code.lock",
-    ):
-        with path.open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (_state_dir(repo) / "autodream.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     repo.assert_no_publication()
 
 
@@ -955,7 +941,7 @@ def test_outer_watchdog_reaps_a_detached_child_of_a_hung_runner_wrapper(
     driver.write_text(
         "import sys\nfrom pathlib import Path\n"
         f"sys.path.insert(0, {str(OPS)!r})\n"
-        "from lib.checkout_lock import require_checkout_job\nrequire_checkout_job()\n"
+        "from runtime.entry import require\nrequire()\n"
         "from shared_memory import autodream_job, autodream_plan\n"
         f"autodream_plan.AGENT_EXEC = Path({str(wrapper)!r})\n"
         "autodream_plan.RUNNER_CLEANUP_ALLOWANCE = 0\n"
@@ -963,11 +949,6 @@ def test_outer_watchdog_reaps_a_detached_child_of_a_hung_runner_wrapper(
     )
     completed = subprocess.run(
         [
-            sys.executable,
-            str(OPS / "checkout_job.py"),
-            "--repo",
-            str(repo.source),
-            "--",
             sys.executable,
             str(driver),
             "run",
@@ -987,12 +968,8 @@ def test_outer_watchdog_reaps_a_detached_child_of_a_hung_runner_wrapper(
     assert "timed out after 0.5s" in _state(repo)["last_error"]
     assert not Path(f"/proc/{int(child_pid.read_text())}").exists()
     assert not Path(observed_cwd.read_text().strip()).parent.exists()
-    for path in (
-        _state_dir(repo) / "autodream.lock",
-        repo.source / ".git/ops-code.lock",
-    ):
-        with path.open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (_state_dir(repo) / "autodream.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     repo.assert_no_publication()
 
 

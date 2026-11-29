@@ -18,7 +18,9 @@ from decision_logs.capture import CURRENT
 from lib.agent_settings import implementation_models
 from lib.agy_session import AGY_LAUNCH_ENV, CONVERSATION_ENV, AgyExcluded
 from lib.identity import session_identity
-from runtime.context import git_cwd, response as runtime_response
+from runtime.context import repo_root
+from runtime.context import response as runtime_response
+from runtime.skill_notice import observe as observe_skills
 from worker_logs.sources import read_original
 
 from . import forwarding, metrics
@@ -471,6 +473,21 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
+def _runtime_info(args: argparse.Namespace) -> dict[str, Any]:
+    info = runtime_response()
+    if info["mode"] == "generation":
+        try:
+            session = session_identity(os.environ)
+        except ValueError:
+            # Timer jobs and humans have no agent session that read the Skills.
+            info["skill_notice"] = None
+        else:
+            info["skill_notice"] = observe_skills(
+                args.state_dir or state_directory(), session
+            )
+    return info
+
+
 def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
     capture_token = None
@@ -487,7 +504,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         )
 
     try:
-        runtime_info = runtime_response()
+        runtime_info = _runtime_info(args)
         if args.command == "run-worker":
             require_runner_environment()
         if args.command == "publish-worker-log":
@@ -659,7 +676,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from worker_logs.reconciliation import bulk_command
 
             value = bulk_command(
-                gh.repo, parent, identity, store=store, args=args, root=git_cwd()
+                gh.repo, parent, identity, store=store, args=args, root=repo_root()
             )
             code = (
                 2
@@ -680,7 +697,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 from .log_publication import publish_unassigned_decisions
 
                 value = publish_unassigned_decisions(
-                    args, continuation, root=git_cwd()
+                    args, continuation, root=repo_root()
                 )
                 code = 2 if value.get("error") or value.get("blocked") else 0
                 emit(value)
@@ -693,7 +710,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             if owner.get("session") != identity and not args.dry_run:
                 raise ValueError("decision publication requires the assigned parent")
             value = Publisher(
-                git_cwd(), decision_journal(gh.repo, parent, state_dir=store.directory)
+                repo_root(), decision_journal(gh.repo, parent, state_dir=store.directory)
             ).publish(dry_run=args.dry_run, retry=args.retry)
             code = 2 if value["error"] or value["blocked"] else 0
             value = continuation.complete(args, value, exit_code=code)
@@ -1345,7 +1362,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                         "担当操作は適用済みです。表示同期の失敗原因を解消してください。"
                         "表示先が未確認の場合は .agents/skills/parent-session/references/display.md の手順で "
                         f"{destination_repair}"
-                        "PYTHONPATH=.agents/ops .venv/bin/python -m parent display sync "
+                        "tl parent display sync "
                         "で表示だけを再試行してください。"
                     ),
                 }

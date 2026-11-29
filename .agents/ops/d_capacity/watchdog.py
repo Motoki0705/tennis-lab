@@ -20,6 +20,7 @@ from lib.d_capacity import (
     sample,
 )
 from lib.windows_toast import ToastError, ToastNotSent, send_windows_toast
+from runtime.resident import handover_due
 
 INTERVAL_SECONDS = 30
 
@@ -158,6 +159,8 @@ def main() -> int:
             while True:
                 observe(args.state_file)
                 time.sleep(INTERVAL_SECONDS)
+                if handover_due("d-capacity-watchdog"):
+                    return 0
     except OSError as exc:
         print(
             f"D: watchdog state unavailable at {args.state_file}: {exc}",
@@ -167,4 +170,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

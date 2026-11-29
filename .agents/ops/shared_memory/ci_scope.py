@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from runtime.context import git_cwd
+from runtime.context import repo_root
 
 from .git import Git, diff_changes, is_sha
 
@@ -65,7 +65,7 @@ def main() -> None:
             if not isinstance(payload, dict):
                 raise ValueError("event payload is not an object")
             exempt = memory_only(
-                Git(git_cwd()), event, os.environ["GITHUB_SHA"], payload
+                Git(repo_root()), event, os.environ["GITHUB_SHA"], payload
             )
         except (KeyError, OSError, TypeError, ValueError) as exc:
             print(
@@ -77,4 +77,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     main()

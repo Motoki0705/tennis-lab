@@ -1,4 +1,6 @@
-from lib.checkout_lock import run_cli
+"""Validate the tl launch before loading the CLI implementation."""
+
+from runtime.entry import run
 
 if __name__ == "__main__":
-    run_cli("shared_memory.cli_impl")
+    run("shared_memory.cli_impl")

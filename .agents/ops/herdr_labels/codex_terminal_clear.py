@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Receive explicit clear notifications from the patched Codex TUI, never its daemon."""
 
 from __future__ import annotations
@@ -9,16 +8,12 @@ import os
 import subprocess
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import UUID
 
-if not __package__:
-    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
+from parent.state import Store
 
-from parent.state import Store  # noqa: E402
-
-from herdr_labels.coordination import state_root  # noqa: E402
-from herdr_labels.service import sync  # noqa: E402
+from herdr_labels.coordination import state_root
+from herdr_labels.service import sync
 
 
 def main() -> int:
@@ -70,4 +65,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

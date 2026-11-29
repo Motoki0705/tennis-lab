@@ -3,20 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
-from lib.checkout_lock import (
-    checkout_lock,
-    checkout_subprocess_options,
-    common_directory,
-    state_root,
-)
 from lib.git_environment import git_environment
-from runtime.context import child_command, launcher_active, ops_root
+from lib.state_files import state_root
+from runtime.context import child_command, ops_root
 
 from .systemd import ControlError, ManagerUnavailable, Systemd
 from .targets import Step, Target, failure_notify_instance
@@ -26,39 +19,15 @@ class Controller:
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root
         self.systemd = Systemd(repo_root)
-        self.checkout_fd: int | None = None
 
     def dispatcher(self, command: str) -> dict[str, Any]:
-        inherited = (
-            checkout_subprocess_options(
-                directory=common_directory(self.repo_root), descriptor=self.checkout_fd
-            )
-            if self.checkout_fd is not None
-            else {}
-        )
-        if self.checkout_fd is not None and command != "status":
-            raise ControlError(
-                "checkout maintenance may only inspect dispatcher status"
-            )
-        environment = dict(os.environ)
-        environment.update(inherited.pop("env", {}))
-        if not launcher_active():
-            environment["PYTHONPATH"] = str(self.repo_root / ".agents/ops")
-        launch = child_command(
-            "dispatcher", command, checkout=[sys.executable, "-m", "dispatcher"]
-        )
-        result = launch.run(
-            cwd=self.repo_root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-            **inherited,
+        result = child_command("dispatcher", command).run(
+            cwd=self.repo_root, capture_output=True, text=True, check=False
         )
         if result.returncode:
             raise ControlError(
                 f"dispatcher {command}: {result.stderr.strip() or result.stdout.strip()}; "
-                "inspect dispatcher state (first setup requires python -m dispatcher init)"
+                "inspect dispatcher state (first setup requires tl dispatcher init)"
             )
         data = json.loads(result.stdout)
         if not isinstance(data, dict):
@@ -105,10 +74,10 @@ class Controller:
         for unit in target.units:
             try:
                 status = self.systemd.status(unit)
-                if unit == target.run_unit and target.deferred_exit_statuses:
+                if unit == target.run_unit and target.skip_exit_statuses:
                     status["last_outcome"] = (
-                        "deferred"
-                        if status["exec_main_status"] in target.deferred_exit_statuses
+                        "skipped"
+                        if status["exec_main_status"] in target.skip_exit_statuses
                         and status["last_result"] in {"success", "exit-code"}
                         else "success"
                         if status["last_result"] == "success"
@@ -176,13 +145,6 @@ class Controller:
                 )
 
     def operate(self, action: str, target: Target) -> dict[str, Any]:
-        if target.verify_dispatcher and action in {"on", "off"}:
-            # Serialize operator intent with maintenance's stop/restart interval.
-            with checkout_lock(self.repo_root, name="ops-control", exclusive=True):
-                return self._operate(action, target)
-        return self._operate(action, target)
-
-    def _operate(self, action: str, target: Target) -> dict[str, Any]:
         report: dict[str, Any] = {
             "target": target.name,
             "kind": target.kind,

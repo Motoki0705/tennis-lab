@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Classify local branches and git worktrees and delete the safe ones (issue #1060).
 
 Subcommands (see README.md for the policy and the report schema):
@@ -37,12 +36,11 @@ from pathlib import Path
 from typing import Any
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
-    from lib.checkout_lock import require_checkout_job
+    from runtime.entry import require
 
-    require_checkout_job()
+    require()
 
-from runtime.context import git_cwd
+from runtime.context import repo_root  # noqa: E402
 
 from cleanup.classify import BranchFacts, WorktreeFacts
 from cleanup.inventory import (
@@ -523,7 +521,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_config(args.config)
-        repo = (args.repo or main_checkout(git_cwd())).resolve()
+        repo = (args.repo or main_checkout(repo_root())).resolve()
         if main_checkout(repo).resolve() != repo:
             raise CleanupError(f"--repo must be the main checkout, got {repo}")
         handler = {

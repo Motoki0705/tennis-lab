@@ -1,6 +1,6 @@
 """stdio MCP entrypoint for the audit's allowlisted, read-only retrieval tools.
 
-Run outside the agent sandbox: python -m opsreport.mcp_server --help.
+Run outside the agent sandbox: tl retrieval-mcp --help.
 The caller supplies immutable identities and an external private journal directory.
 """
 

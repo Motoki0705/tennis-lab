@@ -19,13 +19,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from dispatcher.runtime import alive, process_identity
-from lib.state_files import (
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
+
+    require()
+
+from dispatcher.runtime import alive, process_identity  # noqa: E402
+from lib.state_files import (  # noqa: E402
     atomic_state_writer,
     create_state_directory,
     open_state_directory,
 )
-from runtime.context import (
+from runtime.context import (  # noqa: E402
     GENERATION_FD_ENV,
     HOME_ENV,
     checkout_environment,
@@ -35,8 +40,8 @@ from runtime.context import (
     ops_root,
 )
 
-from .state import state_directory, unique_object
-from .worker_result import is_valid_local_job_id
+from .state import state_directory, unique_object  # noqa: E402
+from .worker_result import is_valid_local_job_id  # noqa: E402
 
 SCHEMA_VERSION = 1
 UNIT_PREFIX = "tennis-lab-local-job-"
@@ -407,9 +412,7 @@ def start_job(
     write_json_atomic(env_path, {"schema_version": SCHEMA_VERSION, "env": child_env})
 
     env_options = [f"--setenv={key}" for key in FORWARDED_ENV if key in os.environ]
-    context = current()
-    if context.mode != "checkout":
-        env_options.append(f"--setenv={HOME_ENV}={context.runtime_home}")
+    env_options.append(f"--setenv={HOME_ENV}={current().runtime_home}")
     for var in (LOCAL_JOB_ENV_VAR, "TRAINING_QUEUE_DIR"):
         if value := os.environ.get(var):
             env_options.append(f"--setenv={var}={Path(value).resolve()}")
@@ -428,13 +431,7 @@ def start_job(
         f"--setenv=PYTHONPATH={runner_pythonpath}",
         *env_options,
         "--",
-        *child_command(
-            "parent-local-jobs",
-            "_run",
-            str(storage_root),
-            job_id,
-            checkout=[sys.executable, "-m", "parent.local_jobs"],
-        ).argv,
+        *child_command("parent-local-jobs", "_run", str(storage_root), job_id).argv,
     ]
     try:
         result = subprocess.run(
@@ -688,7 +685,7 @@ def job_status(job_id: str, *, root: Path | None = None) -> dict[str, Any]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m parent.local_jobs",
+        prog="tl parent-local-jobs",
         description=__doc__,
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)

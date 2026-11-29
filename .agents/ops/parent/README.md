@@ -1,6 +1,6 @@
 # 親セッションCLI
 
-親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。引数と入力例は `PYTHONPATH=.agents/ops .venv/bin/python -m parent --help` および各サブコマンドの `--help` で確認する。
+親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。引数と入力例は `tl parent --help` および各サブコマンドの `--help` で確認する。
 
 ## 責務と状態の正本
 
@@ -15,7 +15,7 @@
 
 親AIは掲示板とHerdrの担当表示も親CLIから使う。`parent board <操作>` は [board](../board/README.md)、`parent display <操作>` は [herdr_labels](../herdr_labels/README.md) の各パッケージのCLI（`__main__.py`）へ、操作名以降の引数をそのまま渡す。出力と終了コードも各CLIと同じで、親CLIは引数の解釈・標準入力の読込・出力の加工を行わない。
 
-両者は担当を実行環境のidentityと `XDG_STATE_HOME` から決める。共通引数（`--repo`・`--state-dir`・`--dispatcher-state-dir`・`--parent`）を操作名の前に付けると、終了コード2で拒否する。親番号の照合は `parent display sync --parent 123` のように各CLIの引数で渡す。checkoutの寿命lockは他の操作と同じく終了まで保持する。lockを取る前の共通引数の解析は操作名より前だけを読み、後ろの引数は省略形に見えても委譲先が解釈する（[対話CLIの保護](../lib/README.md#対話cliの保護)）。
+両者は担当を実行環境のidentityと `XDG_STATE_HOME` から決める。共通引数（`--repo`・`--state-dir`・`--dispatcher-state-dir`・`--parent`）を操作名の前に付けると、終了コード2で拒否する。親番号の照合は `parent display sync --parent 123` のように各CLIの引数で渡す。共通引数の解析は操作名より前だけを読み、後ろの引数は省略形に見えても委譲先が解釈する。
 
 各パッケージのCLIは、この委譲の実装と試験のために残す。Claude・agyのhookは各パッケージのhookスクリプトを直接起動する。親AIへの案内には各パッケージのCLIを使わない。
 
@@ -28,8 +28,8 @@
 親のクローズ後に作られた証拠用Issueや、イベントで処理されなかった分は `parent evidence-close` で照合できる。既定は dry-run で、`would_close` に親と証拠用Issueの番号、発行者、親のクローズ日時を表示する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent evidence-close
-PYTHONPATH=.agents/ops .venv/bin/python -m parent evidence-close --apply
+tl parent evidence-close
+tl parent evidence-close --apply
 ```
 
 `--apply` はその時点の状態と紐付けを照合する。一括処理ではラベル条件を付けない全 Issue 一覧とラベル付き一覧を照合する。`--parent` を操作名の前に指定すると親1件だけが対象になり、タイムラインとラベル付き一覧の両方に候補がなければ `no_binding` を返して正常終了する。
@@ -42,8 +42,8 @@ PYTHONPATH=.agents/ops .venv/bin/python -m parent evidence-close --apply
 証拠用Issueの作成直後は、POST応答のIssue番号をjournalに保存し、番号を指定して取得した結果と照合する。
 ラベル付き一覧への反映前でも、直接照合が成功し、一覧に競合する紐付けがなければ確定できる。
 
-メインcheckoutから実行した `wait-worker` は、runと監視結果を読む区間で `ops-code.lock` を共有取得し、ポーリング間隔では手放す。`wait-supplement` は `gh run watch` 中、`wait-merge` とレビュー・マージ操作の `--wait` はイベントの観測間隔で手放す。復帰時の版照合と終了条件は [対話CLIの保護](../lib/README.md#対話cliの保護) を参照する。checkout更新で75が返った場合は、更新後のCLIで `wait-worker`・`wait-supplement`・`wait-merge` を実行し、保存済みのrun・監視・進行記録から待機を続ける。
-待機するCLIが75で終了した後も、[隔離されたマージcontroller](../review/README.md#実行と保存) は進行を続ける。`wait-merge --run-id RUN --after EVENT` で同じ進行の次のイベントから合流できる。
+`wait-worker`・`wait-supplement`・`wait-merge` とレビュー・マージ操作の `--wait` は、起動した[runtime世代](../native/README.md)のまま終了まで待つ。mainの更新は待機を中断しない。中断した待機は、保存済みのrun・監視・進行記録から同じ操作で再開できる。
+待機するCLIが終了した後も、[隔離されたマージcontroller](../review/README.md#実行と保存) は進行を続ける。`wait-merge --run-id RUN --after EVENT` で同じ進行の次のイベントから合流できる。
 
 状態ルートは実ディレクトリを指定する。状態ルートと `parents/` は実行ユーザーが所有し、上位は root または実行ユーザーが所有する。
 状態ディレクトリ本体と状態ファイルにはグループ・その他への書込み権限を与えない。
@@ -58,7 +58,7 @@ v2 の更新は索引と親レコードの新しい内容を先に準備する�
 - [session.py](session.py) と [execution.py](execution.py) が担当と実行根拠を照合する。
 - [launch.py](launch.py)・[manual_workers.py](manual_workers.py)・[development.py](development.py) が委任予約、手動実行、dispatcherとの接続を扱う。
 - [local_jobs.py](local_jobs.py) は、GPU不要の長時間ローカルコマンドを独立したsystemd user transient service（`tennis-lab-local-job-<job_id>`）として実行し、`PARENT_LOCAL_JOBS_DIR` または `<state_dir>/local-jobs/<job_id>/` に実行記録・ログ・完了記録を保存する。
-- [worker_monitor.py](worker_monitor.py) は、固定した起動元HEADから運用コードを一時のdetached worktreeに展開するsystemd user serviceを起動する。service停止時にworktreeを回収する。監視の起動入口は専用worktreeを照合してからclaimし、メインからの直接起動には75を返す。レジストリ処理の区間でGit共通lockを共有取得する。queueの終端ファイルから60秒以内、`local` jobのプロセス消滅から10秒以内に完了記録を観測できなければ、`wait-worker` にエラーを返す。
+- [worker_monitor.py](worker_monitor.py) は、起動元と同じruntime世代の `tl --generation <id> parent-worker-monitor` をsystemd user serviceとして起動する。queueの終端ファイルから60秒以内、`local` jobのプロセス消滅から10秒以内に完了記録を観測できなければ、`wait-worker` にエラーを返す。
 - [review_handoff.py](review_handoff.py) が [マージ自動進行](../review/README.md) へ渡す。
 - [completion.py](completion.py) と [improvements.py](improvements.py) が全体の受入・次回改善を記録する。改善提案の期限処理は [systemd](systemd/) にある。
 
@@ -85,7 +85,7 @@ agyの識別情報がある `status` は、ホスト祖先・会話ロック・t
 期限処理は日次jobとしてcheckoutを固定する。手元でhelpを読む場合も、repoのcheckoutで同じ入口を使う。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo . -- .venv/bin/python -m parent improvement-expire --help
+tl parent improvement-expire --help
 ```
 
 末尾を `--dry-run` にすると期限対象を確認できる。作成から7日経過した未取り出しのopen提案を `not_planned` で閉じる。日次unitの導入・有効化は [ops control](../ops_control/README.md) の `proposal-expiry` を使う。

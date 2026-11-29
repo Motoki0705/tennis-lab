@@ -1,4 +1,4 @@
-"""Local storage tier CLI. Invoke through checkout_job.py."""
+"""Local storage tier CLI. Invoke through tl storage-tier."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ import sys
 from pathlib import Path
 
 if __name__ == "__main__":
-    from lib.checkout_lock import require_checkout_job
+    from runtime.entry import require
 
-    require_checkout_job()
+    require()
 
-from lib.checkout_lock import common_directory, required_job_repo
-from runtime.context import git_cwd
+from lib.git_environment import common_directory  # noqa: E402
+from runtime.context import repo_root  # noqa: E402
 
 from .engine import Engine
 from .filesystem import StorageError, real_directory, write_json
@@ -23,7 +23,7 @@ from .references import ReferenceError
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path, default=git_cwd())
+    parser.add_argument("--repo", type=Path, default=repo_root())
     parser.add_argument(
         "--config", type=Path, default=Path(__file__).with_name("config.toml")
     )
@@ -54,7 +54,7 @@ def main() -> int:
     engine: Engine | None = None
     try:
         repo = main_checkout(args.repo)
-        if common_directory(repo) != common_directory(required_job_repo()):
+        if common_directory(repo) != common_directory(repo_root()):
             raise StorageError("--repo must share the launcher's Git directory")
         config = Config.load(repo, args.config)
         dry_run = getattr(args, "dry_run", False)

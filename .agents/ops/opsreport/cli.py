@@ -15,9 +15,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from runtime.context import HOME_ENV, child_command, current, ops_root, repo_root
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
 
-from . import (
+    require()
+
+from runtime.context import HOME_ENV, child_command, current, ops_root, repo_root  # noqa: E402
+
+from . import (  # noqa: E402
     agent,
     audit,
     collect,
@@ -32,9 +37,9 @@ from . import (
     shell,
     triage,
 )
-from .ledger import Ledger
-from .retrieval import strict_json
-from .shell import CommandError
+from .ledger import Ledger  # noqa: E402
+from .retrieval import strict_json  # noqa: E402
+from .shell import CommandError  # noqa: E402
 
 JST = schedule.JST
 OPS_DIR = ops_root()
@@ -555,16 +560,11 @@ def _generate_report(
                 str(round_dir / "sources"),
                 "--ops-memory-sha",
                 collected["ops_memory"].get("base_sha", base.sha),
-                checkout=[sys.executable, "-B", "-m", "opsreport.mcp_server"],
             ).argv
-            context = current()
             connection: dict[str, Any] = {
                 "command": mcp_command[0],
                 "args": mcp_command[1:],
-                "env": {
-                    "PYTHONPATH": str(OPS_DIR),
-                    **({HOME_ENV: str(context.runtime_home)} if context.mode != "checkout" else {}),
-                },
+                "env": {HOME_ENV: str(current().runtime_home)},
             }
             # Scouts share the pinned retrieval journal and have no ledger,
             # launch, or CPU-test tools in their MCP configuration.
@@ -878,7 +878,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    from lib.checkout_lock import require_checkout_job
-
-    require_checkout_job()
     raise SystemExit(main())

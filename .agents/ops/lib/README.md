@@ -55,170 +55,45 @@ JSONの `schema_version` は `1`。`scope` は `records-only`。識別情報は 
 成果物が示す比較元とテスト用マージで照合し、その比較元が `main` の祖先なら結果を使う。GitHubのrerunは元イベントのSHAを利用する。
 [GitHub Actionsの再実行](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
-## メインcheckoutと運用jobの排他
+## 運用入口の起動
 
-`checkout_lock.py` はGit共通ディレクトリの `ops-code.lock` を共有する。
-有限の運用jobは `.agents/ops/checkout_job.py --repo <main> -- <command...>` で起動し、
-コードのimport前から終了まで共有lockを保持する。exec後もFDを継承するため、子が継承したFDを
-閉じるまで排他が続く。systemdのcleanup・report・triage・dispatch判定はこの入口を使う。
-手動で同じ運用jobを実行するときもこの入口を使う。lockファイルは削除しない。
-systemdの失敗通知用oneshotはlauncherの失敗も報告するため、通知モジュールを直接起動する。
+運用コードの入口はすべて `tl <entry>` で起動する。入口名とmoduleの対応は
+[entries.json](../runtime/entries.json)、起動・補助プロセス・開発モードの契約は
+[Stable Core](../native/README.md#launcher) が正本。systemd unit・hook・Skill・文書も同じ入口を使う。
 
-### 既存CLIと新規jobの接続
-
-有限jobの公開入口はlauncherの外から呼ぶと75で拒否する。launcherはexec前にlock FDと
-repo rootを子へ渡し、入口の `require_checkout_job()` が実FDのinode・共有lock・中断マーカーを
-検査する。環境変数を設定するだけでは通らない。手動実行とsystemdの起動方法は同じ。
-
-| 入口 | 起動方法 |
-|---|---|
-| `ops-report/ops_report.py` の全subcommand | 有限launcher。直接file実行は拒否 |
-| `cleanup/cleanup.py` のscan/apply-auto/delete | 有限launcher。直接file実行は拒否 |
-| `worktree_cleanup` のscan/cleanup（dry-run含む） | 有限launcher。直接module実行は拒否 |
-| `storage_tier` の全subcommand（dry-run含む） | 有限launcher。直接module実行は拒否 |
-| `shared_memory/autodream_job.py run`（dry-run含む） | 有限launcher。直接file実行は拒否。[AutoDream](../shared_memory/README.md#autodream) |
-| `dispatcher run` / `dispatcher.judgement` | 有限launcher。直接の判定起動は拒否 |
-| `dispatcher supervise` | `--supervisor` 専用launcher。直接CLIや有限launcherからは拒否 |
-| `board web` | `--board-web-port PORT` 専用launcher。直接CLIからは拒否 |
-| dispatcherのinit/status/enable/disable/shutdown等、boardの投稿・状態CLI | 判定agentや常駐jobを起動しない管理入口。直接利用可能 |
-
-新しい有限jobはCLIのproject importより前に次を置き、serviceと手動例を
-上の有限launcherへ接続する。CLIを呼ばない内部Python APIのテストは、必要な依存を直接渡してよい。
+入口moduleは [runtime.entry](../runtime/entry.py) で起動環境を確かめてから本体をimportする。
+`tl` の環境も明示した開発モード（`tl --dev <source_root>`）の環境もない直接起動は、
+stderrへ `{"error":"runtime_launch_refused","code":"runtime_launcher_required",...}` を出して終了78で拒否する。
+新しい入口は entries.json に1行加え、薄い入口moduleを置く。本体と同じmoduleを入口にする場合は、
+`if __name__ == "__main__":` の先頭で `runtime.entry.require()` を呼ぶ。
 
 ```python
-import sys
-from pathlib import Path
+"""Validate the tl launch before loading the CLI implementation."""
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # .agents/ops
+from runtime.entry import run
+
 if __name__ == "__main__":
-    from lib.checkout_lock import require_checkout_job
-    require_checkout_job()
-# project imports and main follow
+    run("<package>.cli_impl")
 ```
 
-```bash
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/<job>/<entry>.py <arguments...>
-```
-
-別の有限CLIをsubprocessで呼ぶ場合もlauncherを使う。Pythonのsubprocessは既定でFDを閉じるため、
-環境変数だけを引き継いでも入口は拒否する。内部APIを呼ぶ場合は、呼出元jobのlock保持中に実行する。
-
-`--supervisor` の試験用state overrideはlauncherの `--state-dir` / `--parent-state-dir`、
-`--once` は `--` の後へ渡す。常駐入口は共有lockを寿命全体で保持しないため専用modeを使う。
-
-常駐dispatcherは `checkout_job.py --repo <main> --supervisor` でimportを保護し、各周期の
-reconcile/assign/launchでは設定したjob checkoutと実行コードのGit共通lockを共有で取る。
-どちらかが更新中・復旧待ちなら周期を見送る。寿命全体では保持しない。
-`ops-control.lock` はspinによるdispatcherのON/OFFと保守時の停止・再開を直列化する。
-保守側は両lockを非待機で取得し、jobや制御操作と競合したら延期する。
-board webは `checkout_job.py --repo <main> --board-web-port 8790` でimportを保護し、
-HTTP requestごとにも非待機の共有lockを取る。更新中のrequestは503で再試行を求め、
-registry待ちのHTTP workerがwebの保守終了を塞がない。保守側が停止・再開する。
-常駐serviceに共有lockを寿命全体で保持させない。
-
-state rootは `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents`。
-共通lockはstate rootを変更しても変わらず、同じGit共通ディレクトリへ集約される。
-
-更新中は同じGit共通ディレクトリの `ops-code.blocked` も保持する。更新processが失われても
-launcherはマーカーが残る間、コードをimportせず75で拒否し、supervisorも新規処理を始めない。
-マーカーを手動で消さず、mainの追跡ファイルとGit操作を修復してからgit-syncを再実行する。
-更新側が整合性を確認してマーカーを解除する。
+子の運用コマンドは `runtime.context.child_command(entry, ...)` で親と同じ世代（開発モードでは同じ作業ツリー）に固定する。
+gitの既定の作業先は `runtime.context.repo_root()`（`TL_REPO_ROOT`）。
+state rootは `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents`（`lib.state_files.state_root()`）。
 
 `opsproc.run_process_group()` の任意引数 `cancel` は `threading.Event`。
 set済みなら起動せず、実行中のsetはprocess groupを停止・回収して `ProcessCancelled(CommandError)`
 を送出する。timeout・通常終了の回収と、cancelを指定しない既存呼出の動作は保持する。
 呼出元はrequest取消・service停止のEventを接続し、後段commitとの同期を別途行う。
 
-### 対話CLIの保護
-
-次の対話CLI入口は、stdlibによるpath設定と `checkout_lock.run_cli()` の呼出だけを行う。
-`run_cli()` は共有lockを取った後に本体moduleをimportする。共有lockはメインcheckoutのコードを使う区間を保護する。
-Pythonは入口全体をlock取得前にcompileするため、入口へ実処理・project importを置かない。
-**起動方法は従来どおりで、launcherの追加は不要**。
-同じ入口の短いstatus/help操作も保護する。subcommandの選別と入口の取りこぼしを避け、
-Gitメタデータの読取とlock操作に留めるための判断である。
-
-| 入口 | lock取得後の本体 | 保持する期間・用途 |
-|---|---|---|
-| `python -m parent wait-worker` / `parent.cli` の同サブコマンド | `parent.worker_wait` | runner・CI・queue・local job・空き枠の観測間隔（最大1秒）は解放。runの照合と同期runner statusは保持。statusの上限は60秒と `--timeout` の残り時間の短い方 |
-| `python -m parent wait-supplement` / `parent.cli` の同サブコマンド | `parent.supplement` | `gh run watch` の実行中は解放。開始前のrun特定と終了後のissue照会は保持 |
-| 親CLIの `wait-merge` と `review-request`・`merge-knowledge`・`merge-confirm`・`merge-continue` の `--wait` | `lib.ops_review.merge_gate_impl` | 進行イベントの観測間隔（0.25秒）は解放。保存状態の読取は保持 |
-| `python -m parent` / `python -m parent.cli` のその他の操作 | `parent.cli_impl` | 起動、公開、復旧などは終了まで保持。`board` / `display` は委譲先のCLIの終了まで保持し、起動時の共通引数の解析は操作名より前だけに限る（`passthrough_commands`）。通常の `run-worker` は活動中のrunnerとの契約・結果の照合と回収を保護する。手動workerの修正は次の `merge_gate.py` と同じ上限。`improvement-expire` は有限launcherも必須 |
-| `python -m parent.worker_monitor` | `parent.worker_monitor` | 専用のdetached worktreeを起動元に要求し、照合してからclaimする。CI・queue・local job・空き枠の観測ではレジストリ処理の区間だけ共有lockを保持 |
-| `review/merge_gate.py` | `lib.ops_review.merge_gate_impl` | [通常起動は専用worktree](../review/README.md#実行と保存)。メインcheckoutから直接起動した場合は判定・merge・公開と活動中のrunnerを保護し、PR CI・依存・修正結果・rate limitの観測間隔で解放する。正式レビューは `--agent-timeout`（既定1800秒）と回収で区切る。手動workerの修正はrunner内部1800秒、同期終了待ち1810秒、終了要求8秒と強制停止の回収2秒で区切る。強制停止時は保存済みの起動記録から終了証拠を照合する |
-| `lib/agent_exec.sh` / `lib/agent_runtime.py` | `lib.agent_runtime_impl` | 実行中のrunner契約、出力解析、回収を保護し、runnerの終了まで保持。`--timeout` 指定時はその実行時間と終了回収で区切る |
-| `python -m explain_html` | `explain_html.cli_impl` | リクエスト・生成・公開を一貫した版で扱うため、メイン由来の `serve` は待受中も保持。起動時の初期化から3600秒で終了を要求し、終了処理を含め3615秒でプロセスを打ち切る。背景serveも自身で取得し、同じ上限を使う |
-| `python -m ci_watch` | `ci_watch.cli` | GitHubのページ取得・複数対象の収集が終わるまで |
-| `python -m project_progress` | `project_progress.cli_impl` | 同上 |
-| `python -m shared_memory` / `python -m shared_memory.cli` | `shared_memory.cli_impl` | 共有memoryの検査・公開・マージが終わるまで |
-| `python -m issue_supplement` | `issue_supplement.cli` | 生成・検証・取得serverを含む全体 |
-| `python -m lib.ops_review.evaluation` | `lib.ops_review.evaluation.cli_impl` | 比較・検証の全体 |
-| `python -m lib.review_tools.mcp_server` / `python -m lib.review_tools.review_server` | `lib.review_tools.mcp_server_impl` / `lib.review_tools.review_server_impl` | stdio取得serverは同じツール契約でセッションを提供する間保持。stdinの終了または呼出元runnerの回収で解放 |
-| `python -m opsreport.mcp_server` / `python -m opsreport.reproduction_server` | `opsreport.mcp_server_impl` / `opsreport.reproduction_server_impl` | stdio取得・CPU検証serverは同じツール契約でセッションを提供する間保持。stdinの終了または呼出元runnerの回収で解放 |
-| `dispatcher/worker.py` | `dispatcher.worker_impl` | 予約と活動中のrunnerの契約を終了記録まで照合するため、runnerの実行・回収の間保持 |
-
-lockの対象は `checkout_lock.py` 自身の実体が属するcheckoutで決める。cwd、`--repo`、
-state先で別checkoutのlockを取らない。linked worktree由来のコードには寿命lockを取らない。
-内部APIのimportも新たな寿命lockを取らない。registry transactionの保護は次節のとおり。
-入口のbootstrapは自身の `.git` / gitdir / commondirを直接読み、外部commandを起動しない。
-separate git-dirのメインも保護し、壊れたメタデータは75で拒否する。
-共通Git照会も `GIT_DIR` / `GIT_COMMON_DIR` / `GIT_WORK_TREE` の継承値を除外する。
-
-更新側が排他lockを持っていれば、待機をstderrへ出し、**更新完了を待ってからproject importを始める**。
-取得・repoの識別に失敗した場合や、取得後にも中断マーカーが残る場合は、理由を出して75で拒否する。
-表の外部待機では、`checkout_wait()` が共有lock下でsource checkoutの完全HEADを読み、自身の共有FDを閉じる。
-待機中はsleepや外部コマンドの完了待ちだけを行う。復帰時は共有lockを取り直し、Gitディレクトリ・中断マーカー・
-HEADを照合してから処理を続ける。HEADが変わった場合は旧・新HEADと再実行の案内をstderrへ出して75で終了する。
-Gitの版照会はこの待機の境界で行い、最初のbootstrapはGitメタデータの直接読取だけでlockを取る。
-マージ進行controllerの中断通知と再開手順は [マージ自動進行](../review/README.md#実行と保存) を参照。
-通常の共有lockのFDはexecで閉じ、Pythonのfork子でも閉じるため、
-外部Codex/Claude・toolだけが存続しても親CLIのlockを保持しない。ただしメインのコードを使う
-子のrunner/serverは上表の自身の入口で独立に保持する。有限launcherの既存FD継承契約とは区別する。
-
-`agent_exec.sh` は短いbootstrap全体を1つのcompound commandとしてbashに先にparseさせ、
-Pythonへexecする。Pythonがlock待機している間にbashがscriptの続きを読み直すことはない。
-
-boardの投稿/status、worker_status、herdr_labels、issuesの短い管理CLIとhookは寿命lockの対象外。
-常駐dispatcher/board webは周期lockと保守停止を使い、寿命全体では保持しない。
-`src/` の学習・評価、training queue workerはこの保護の対象外。
-
-延期時はkernelの `/proc/locks` と `/proc/<PID>/cmdline` から実際の保持者を取得し、
-`lock_holders`（`entry`・`pid`・read/writeの`mode`、判別できるときは `parent_issue`）をgit-syncのstatus/journalに記録する。
-任意の引数・promptは記録しない。PIDファイルは作らず、異常終了後の古い記録で延期しない。
-取得中に終了したPIDは除き、権限不足等の詳細取得失敗は `inspection_error` として明示する。
-
-### registryと保守呼出のlock順
+### registryのlock順
 
 レビューの本体は `.agents/ops/review/` に置く。内部APIと評価入口は、同じソースを指すリポジトリ内の symlink から `lib.ops_review` として import し、他の `review` パッケージとの衝突を避ける。
 他モデルの同名 `review` package/namespaceが先に読み込まれていても、それを置換しない。
 
-parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復は、必ず
-**checkout → registry** の順に取得する。所有者変更・board送信の `Store.ownership()` を使う経路は、
-**checkout → ownership → registry** とし、ownershipを保持してcheckoutを待たない。
-直接Python APIやworktreeからの呼出も、transaction中は
-sourceのGit共通ディレクトリの共有lockを取る。保存済みjobがメイン由来のrunnerを参照する場合も、
-registryを持ったままrunnerのcheckout待ちに入らないためである。registryを一時解放するI/O中も
-checkoutは保持し、再取得の順序を変えない。更新が先ならregistry取得前に理由を出して待つ。
-registry transactionを終了してからrunnerを待つ経路では、次のtransactionで改めて
-checkoutから取得する。runner待機・GitHub通信をregistryの保持下へ戻さない。
-`consistent_snapshot()` はregistryを共有読取後に、自分で追加したcheckout lockを検証後に解放する。
-呼出元のGitHub I/Oでregistryを保持せず、入口のlockは上表の外部待機区間で解放する。
-
-dispatcherの `__main__.py` / `cli.py` / `dispatch.py` も薄いbootstrapで、
-`dispatcher.cli_impl` のimport前に保護する。runは有限launcher、superviseは専用launcherという
-既存契約を維持する。git-syncの `__main__.py` / `sync.py` は本体と依存のimportだけを共有lock下で
-行い、自身の排他lock取得前にその共有lockを解放する。本体には遅延project importを置かない。
-復旧主体のgit-syncだけは残存マーカーがあっても起動し、既存のpreflightでcheckoutを検証して回復する。
-
-更新側の `Maintenance.pause()` → dispatcher statusと、`Runtime.inspect()` →
-runner status/stopだけは、親の実FDを `pass_fds` と専用contextで同期子へ明示的に渡す。
-入口はGit共通ディレクトリ・FDのinodeと `/proc/self/fdinfo` の実flockを照合する。
-排他contextはstatus/stopに限定し、flockを取り直さないため更新側の排他を共有へ降格しない。
-これにより更新中も保守照会・停止が完了する。通常の直接CLIは更新完了を待つ。
-contextの環境変数は入口で消費し、継承FDは再exec不可・fork時closeに戻す。
-status/stopを中継するwrapperもFDを明示的に継承する。環境変数だけの中継は実FD検証で拒否する。
-外部agentのrun/resume・worker起動には渡さず、親CLIの終了後に不当に更新を止めない。
+parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復はregistryのlockを取る。
+所有者変更・board送信の `Store.ownership()` を使う経路は **ownership → registry** の順に取得する。
+runner待機・GitHub通信をregistryの保持下へ置かない。registry transactionを終了してからrunnerを待ち、
+次のtransactionで改めて取得する。`consistent_snapshot()` は呼出元のGitHub I/Oでregistryを保持しない。
 
 ## agyの共通呼び出し部品
 

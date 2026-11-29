@@ -637,5 +637,8 @@ def contract_schema() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     argparse.ArgumentParser(description="Emit the Explain HTML JSON schema.").parse_args()
     print(json.dumps(contract_schema(), ensure_ascii=False, indent=2))

@@ -9,9 +9,9 @@ Web・FastAPI依存はなく、掲示板の実行状況タブとCLIが同じPyth
 repo rootをcwdとして実行する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m worker_status --parent 1445
-PYTHONPATH=.agents/ops .venv/bin/python -m worker_status --parent 1445 --github
-PYTHONPATH=.agents/ops .venv/bin/python -m worker_status --include-inactive --stale-after 600
+tl worker-status --parent 1445
+tl worker-status --parent 1445 --github
+tl worker-status --include-inactive --stale-after 600
 ```
 
 ```python

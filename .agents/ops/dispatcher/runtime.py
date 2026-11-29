@@ -11,11 +11,10 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
-from lib.checkout_lock import checkout_subprocess_options
 from lib.d_capacity import REFUSED
 from lib.state_files import open_state_lock
 from parent.policy import object_value
-from runtime.context import child_command, ops_root, runner_command
+from runtime.context import ChildCommand, child_command, ops_root, runner_command
 
 from .records import read_json
 
@@ -101,7 +100,6 @@ class Runtime:
             text=True,
             check=False,
             timeout=timeout,
-            **checkout_subprocess_options(),
         )
         if proc.returncode:
             raise ValueError(
@@ -147,7 +145,7 @@ class Runtime:
         # after a crash; only one can transition a reservation to starting.
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (directory / "worker.log").open("ab") as log:
-            command = child_command(
+            worker = child_command(
                 "dispatcher-worker",
                 "--store",
                 str(store_dir),
@@ -157,7 +155,21 @@ class Runtime:
                 key,
                 "--job",
                 job_id,
-                checkout=[sys.executable, str(OPS / "dispatcher/worker.py")],
+            )
+            # A scope moves the worker out of the supervisor's cgroup in place,
+            # so a supervisor restart (generation handover) does not kill it.
+            # The scope's tl takes its own generation lock (no FD is passed).
+            command = ChildCommand(
+                [
+                    "systemd-run",
+                    "--user",
+                    "--scope",
+                    "--quiet",
+                    "--collect",
+                    f"--unit=tennis-lab-dispatch-worker-{job_id}",
+                    "--",
+                    *worker.argv,
+                ]
             )
             command.popen(
                 stdout=log,

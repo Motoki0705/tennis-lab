@@ -26,6 +26,7 @@ from tests.support.agents_ops.model_pins import (
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_logs import LogEnv
 
 ENTRY = """
@@ -587,7 +588,7 @@ def test_resume_rechecks_capacity_before_committing_reservation(
     competing_tree = p.worktree("other")
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     api = importlib.import_module("parent.manual_workers")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
     admission = importlib.import_module("parent.improvement_runtime")
@@ -998,7 +999,7 @@ def test_admission_failure_cancels_only_reserved_run_without_github(
     p = reserved
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     manual_api = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     errors = importlib.import_module("issues.cli")
@@ -1081,7 +1082,7 @@ def test_post_spawn_persistence_failure_keeps_reservation(
     p = reserved
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     manual_api = importlib.import_module("parent.manual_workers")
     runner = p.root / "fake-launcher"
     runner.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.buffer.read()\n")

@@ -246,9 +246,7 @@ class Store:
         All worktrees use this one host-state lock. Ordinary registry updates
         do not participate. Never wait for it while holding registry.lock.
         """
-        from lib.checkout_lock import registry_checkout_lock
-
-        with registry_checkout_lock(), self._ownership():
+        with self._ownership():
             yield
 
     @contextmanager
@@ -355,25 +353,20 @@ class Store:
         never blocked by remote latency. The snapshot is read-only: it opens no
         transaction and cannot save.
         """
-        from lib.checkout_lock import registry_checkout_lock
-
-        with registry_checkout_lock():
-            with self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock:
-                try:
-                    data = self.read_data()
-                finally:
-                    metrics.flock(lock, fcntl.LOCK_UN)
-            self.data = data
-            self._validate_loaded()
+        with self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock:
+            try:
+                data = self.read_data()
+            finally:
+                metrics.flock(lock, fcntl.LOCK_UN)
+        self.data = data
+        self._validate_loaded()
         yield self
 
     @contextmanager
     def locked(self) -> Iterator[Store]:
-        from lib.checkout_lock import registry_checkout_lock
-
         # A Store owns live transaction objects. Threads sharing that instance
         # must wait even while its flock is released for another process's I/O.
-        with registry_checkout_lock(), self._transaction_guard:
+        with self._transaction_guard:
             if self._lock is not None:
                 raise ValueError("registry transaction is already active")
             with self._locked() as store:

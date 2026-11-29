@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.agents_ops.test_parent_improvements import decide, publish, record
-from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv
+from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
 NOW = "2099-01-08T00:00:00Z"
@@ -165,14 +165,8 @@ def run_cli(
     p: ParentEnv, entry: str, args: list[str], extra: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
     expiry = args[0] == "improvement-expire"
-    launcher = (
-        [sys.executable, str(OPS / "checkout_job.py"), "--repo", str(p.repo), "--"]
-        if expiry
-        else []
-    )
     return subprocess.run(
         [
-            *launcher,
             sys.executable,
             "-c",
             entry,
@@ -223,7 +217,7 @@ def test_expiry_preserves_peer_registry_updates_during_get(
         "pending": [10],
         "errors": [],
         "dry_run": dry_run,
-        "runtime": {"mode": "checkout"},
+        "runtime": {"mode": "dev"},
     }
     assert private_payloads(directory) == json.loads(expected.read_text())
     assert module.Store(directory).read_data()["parents"]["o/r#2"]["generation"] == 2

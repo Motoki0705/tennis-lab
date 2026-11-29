@@ -394,9 +394,9 @@ actor/sessionの所有権を表さない。既存作業をreuseするときは�
 ## CLIと整合検査
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m issues check --issue 1216
-PYTHONPATH=.agents/ops .venv/bin/python -m issues check --repo Motoki0705/tennis-lab --issue 1225
-PYTHONPATH=.agents/ops .venv/bin/python -m issues render --spec tmp/1225.spec.json > tmp/1225.draft.json
+tl issues check --issue 1216
+tl issues check --repo Motoki0705/tennis-lab --issue 1225
+tl issues render --spec tmp/1225.spec.json > tmp/1225.draft.json
 ```
 
 `render` は常にdry-runで、`title` / `body` / `labels` / `dry_run: true` のJSONを標準出力へ返すだけ。

@@ -1,5 +1,5 @@
 use crate::command::capture;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -18,6 +18,8 @@ use tl_core::process::now;
 
 const CANDIDATE: &str = "refs/tennis-lab/runtime/candidate";
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+const COMPILE_TIMEOUT: Duration = Duration::from_secs(120);
+const COMPILE_DETAIL_BYTES: usize = 4096;
 
 pub fn git(config: &Config) -> Command {
     let mut command = Command::new("git");
@@ -218,6 +220,7 @@ impl GenerationSpec {
         if let Some(native) = &self.native {
             manifest.native = native.build(layout, config, &staging, &manifest.source_sha)?;
         }
+        compile_bytecode(config, &staging)?;
         write_json(&staging.join(MANIFEST), &manifest)?;
         freeze(&staging)?;
         fs::rename(staging, layout.generations().join(&manifest.id))?;
@@ -345,6 +348,52 @@ pub fn finish_verification(layout: &Layout, manifest: &Manifest) -> Result<()> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o400))?;
     fs::set_permissions(&staging, frozen)?;
     fs::rename(&staging, &root)?;
+    Ok(())
+}
+
+/// Write the bytecode that launches read, while the staging tree is writable.
+///
+/// A frozen generation cannot hold `__pycache__` writes, so without this step
+/// every launch recompiles each imported module. The Launcher executes
+/// `python -P -m` without `-O`, so optimization level 0 is the bytecode it
+/// reads. `unchecked-hash` pycs are used without consulting the source: the
+/// tree never changes after freezing, timestamp pycs would depend on archive
+/// mtimes, and checked hashes would reread every source on each import.
+/// `-I` keeps the candidate tree and caller environment out of compileall.
+fn compile_bytecode(config: &Config, root: &Path) -> Result<()> {
+    let label = "compile bytecode";
+    let captured = capture(
+        Command::new(&config.python).current_dir(root).args([
+            "-I",
+            "-m",
+            "compileall",
+            "-q",
+            "-j",
+            "0",
+            "-o",
+            "0",
+            "--invalidation-mode",
+            "unchecked-hash",
+            ".",
+        ]),
+        label,
+        COMPILE_TIMEOUT,
+    )?;
+    if !captured.status.success() {
+        let status = captured.status;
+        let stderr = captured.stderr.clone();
+        // compileall reports each failing file on stdout.
+        let stdout = captured.text()?;
+        let mut detail = format!("{} {}", stdout.trim(), stderr.trim());
+        if detail.len() > COMPILE_DETAIL_BYTES {
+            let mut end = COMPILE_DETAIL_BYTES;
+            while !detail.is_char_boundary(end) {
+                end -= 1;
+            }
+            detail.truncate(end);
+        }
+        bail!("{label}: {status}: {}", detail.trim());
+    }
     Ok(())
 }
 

@@ -572,6 +572,55 @@ fn native_artifacts_build_offline_reuse_the_workspace_tree_and_reject_bad_builds
 }
 
 #[test]
+fn generations_ship_unchecked_hash_bytecode_and_reject_uncompilable_sources() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let first = fixture.active();
+    let source = fixture.generation(&first).join(".agents/ops/demo.py");
+    // Ask the configured Python which file a level-0 import of the module reads.
+    let cached = success({
+        let mut command = Command::new(&fixture.python);
+        command.args([
+            "-I",
+            "-c",
+            "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))",
+            text(&source),
+        ]);
+        command
+    })
+    .stdout;
+    let pyc = std::path::PathBuf::from(String::from_utf8(cached).unwrap().trim());
+    let header = fs::read(&pyc).unwrap();
+    // PEP 552 flags: bit 0 hash-based, bit 1 check_source.
+    assert_eq!(u32::from_le_bytes(header[4..8].try_into().unwrap()), 0b01);
+    assert_eq!(fs::metadata(&pyc).unwrap().permissions().mode() & 0o222, 0);
+    assert_eq!(
+        fs::metadata(pyc.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o222,
+        0
+    );
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+
+    write(
+        &fixture.publisher,
+        ".agents/ops/broken.py",
+        "def broken(:\n",
+    );
+    commit(&fixture.publisher);
+    let failed = output(fixture.cmd(SUPERVISOR, &["update"]));
+    assert_eq!(failed.status.code(), Some(1));
+    let failed = parse(&failed);
+    assert_eq!(failed["outcome"], "rejected");
+    assert_eq!(failed["pending"]["reason"], "prepare_failed");
+    let detail = failed["pending"]["detail"].as_str().unwrap();
+    assert!(detail.contains("compile bytecode") && detail.contains("broken.py"));
+    assert_eq!(fixture.active(), first);
+}
+
+#[test]
 fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
     let fixture = Fixture::new();
     assert_eq!(

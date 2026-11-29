@@ -8,8 +8,6 @@ import signal
 import sys
 from pathlib import Path
 
-
-
 from lib.d_capacity import REFUSED, CapacityError  # noqa: E402
 from parent.github import GitHub  # noqa: E402
 

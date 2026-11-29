@@ -23,6 +23,7 @@ from tests.support.agents_ops.model_pins import (
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.d_capacity import GIB, set_available
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -391,7 +392,7 @@ def output_schema(h: Harness) -> Path:
 def test_json_schema_is_pinned_passed_and_validated(
     h: Harness, output_schema: Path, agent: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(h.root)
+    use_repository(monkeypatch, h.root)
     out = h.root / "accepted.json"
     proc = h.run(
         agent=agent, extra=("--json-schema", output_schema.name, "--out", str(out))
@@ -792,7 +793,7 @@ def test_read_dirs_are_normalized_recorded_and_preserved_on_resume(
     first.mkdir()
     second.mkdir()
     (h.root / "input-link").symlink_to(first, target_is_directory=True)
-    monkeypatch.chdir(h.root)
+    use_repository(monkeypatch, h.root)
     expected = sorted([str(first), str(second)])
     proc = h.run(
         agent=agent,

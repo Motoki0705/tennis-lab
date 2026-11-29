@@ -1,6 +1,8 @@
 # Python 運用 runtime
 
-[契約 v1](https://github.com/Motoki0705/tennis-lab/issues/2903#issuecomment-7257738991) に従い、`runtime.context` は `TL_RUNTIME_ROOT` を実行コード、`TL_REPO_ROOT` を Git 操作の基点に使う。移行期間中の直接起動は従来の checkout を使う。呼出元 cwd は相対入力ファイルの解決に使える。
+[契約 v1](https://github.com/Motoki0705/tennis-lab/issues/2903#issuecomment-7257738991) に従い、`runtime.context` は `TL_RUNTIME_ROOT` を実行コード、`TL_REPO_ROOT` を Git 操作の基点に使う。呼出元 cwd は相対入力ファイルの解決に使える。
+
+入口は `tl <entry>` か明示した開発起動（`tl --dev <tree> <entry>`、または `tl` のない GitHub Actions で checkout を3変数に指定した環境）だけで動く。各入口は運用処理の前に `runtime.entry.require()` を呼び、Launcher の変数がない起動を終了78と stderr の1行 JSON `{"error":"runtime_launch_refused","code":"runtime_launcher_required",…}` で拒否する。checkout からの暗黙の実行はない。例外は training queue が単体で配る `lib/d_capacity.py` だけ。
 
 Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が必須。世代 ID と source SHA の両方があるときは世代、両方がないときは明示開発モードになる。必須項目が欠けている場合や `runtime` が `TL_RUNTIME_ROOT` の外から読み込まれた場合は `runtime_environment_invalid` を返す。
 
@@ -9,7 +11,11 @@ Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が
 - `child_command(entry, *args)` は同じ世代 ID または `--dev` ソースを指定する。直接起動は `run()`・`popen()` を使い、既存の `pass_fds` に `TL_RUNTIME_GENERATION_FD` を加える。変数がない世代では、指定した ID の共有 flock を子の Launcher が取得する。変数が不正なら `runtime_environment_invalid` で起動を拒否する。
 - systemd の transient unit にはコマンドの `argv` を渡し、`UnsetEnvironment` に `TL_RUNTIME_GENERATION_FD` を指定する。その世代が回収済みなら Launcher が終了78を返す。常駐処理は処理の区切りで `active_changed()` を呼べる。
 - worker や任意のローカルコマンドには `checkout_environment()` で Launcher の変数を取り除いた環境を渡す。worker の Python は割り当てられた worktree から動く。
+- `caller_pythonpath()` は `tl` を呼んだプロセス自身の `PYTHONPATH` を返す。呼出元が指定した信頼する adapter（explain-html の `--validator` など）は、起動したソースの後ろにこのパスを足して import する。
+- 常駐 service は [resident.py](resident.py) を使う。`handover_due(entry)` は処理の区切りで `active` を一度読み、別の世代なら journal へ `runtime_handover` を出して真を返す。呼出側は次の仕事を受け付けずに終了0し、unit の `Restart=always` が新しい世代で起動し直す。`single_owner(path)` は寿命の間だけ非待機の排他 flock を持つ。event loop の service は `Watcher` が別スレッドで確かめ、停止関数で受付を止める。開発起動は入れ替わらない。
+- `update_kick.kick()` は merge の確定後に `systemctl --user start --no-block tennis-lab-runtime-update.service` を依頼し、結果を `requested`・`failed`・`skipped` で返して例外を投げない。依頼に失敗しても60秒の timer が同じ merge を取り込む。
 - 親CLIの `runtime` は実行モードを返す。世代起動では世代 ID、source SHA、操作開始時の `status.json` の `pending` も返す。初回更新前などでファイルが無いときの `pending` は `null`。読み取り不能や不正な JSON は `runtime_status_invalid` で報告する。
+- 世代起動の親CLIは、agent セッションの識別子がある応答に `skill_notice` も付ける（[skill_notice.py](skill_notice.py)）。セッションごとに最後に確認した世代と、`.agents/skills` の Markdown の節ごとの SHA-256 を親の state 配下 `skill-notices/` に保存する。最初の観測は基準の記録だけで `null`。同じ世代、または manifest の `.agents/skills` の tree ID が同じ世代では state を1回読むだけで `null` を返す。tree が変わったときだけ節を比べ、`changes`（追加・変更・削除の節）、`reread`（読み直すファイル）、`summary` を返す。通知は応答の前に保存し、同じ変更は各セッションに一度だけ出す。通信はしない。セッションのない timer や人間の操作では `null`、開発起動の応答には付けない。state の破損は `skill_notice_state_invalid`。
 
 `python -P -m runtime.verify --json` は候補の起動環境で実行する。終了値は合格が 0、入口・コード・検査自体の異常が 1、運用 state の非互換が 3、共有 Python 環境と依存の不一致が 4。
 

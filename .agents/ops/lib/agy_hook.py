@@ -125,4 +125,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     main()

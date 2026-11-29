@@ -20,7 +20,7 @@
 
 ### ワーカーの引継ぎと版移行
 
-`run-worker` が共通ランナーの実行ファイルを理由に起動前拒否した場合は、呼出元checkoutの `.venv/bin/python` とランナーを整備して再実行する。
+`run-worker` が共通ランナーの実行ファイルを理由に起動前拒否した場合は、エラーが示すファイル（世代の `agent_exec.sh`・`agent_runtime.py`、または `~/.local/state/tennis-lab-agents/runtime/bin/tl`）を [Stable Coreの手順](../../../ops/native/README.md#初回移行) で整備して再実行する。
 
 `runtime_unconfirmed` の手動起動は、`run-worker` または `inspect-worker` が返した `run_dir` を `cancel-worker-launch --child CHILD --run-dir RUN_DIR` で指定できる。複数担当なら `--worker` も指定する。最新の予約を照合し、ランナーの消滅とrun dirの不在を確認できた場合に、ログ捕捉を `worker_failed / not_started` として終結して起動予約を取り消す。その後は同じ委任で元の `run-worker` を再実行する。消滅を確認できない場合やrun dirが存在する場合は、runnerの終了と回収の照合へ進む。
 

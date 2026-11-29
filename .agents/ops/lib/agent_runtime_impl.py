@@ -40,11 +40,11 @@ from opsproc import (
     process_identity,
     terminate_descendants,
 )
+from runtime.context import checkout_environment
 
 from lib.d_capacity import REFUSED, CapacityError, require_capacity  # noqa: E402
 from lib.git_environment import git_environment
 from lib.review_settings import read_object as read_review_selection  # noqa: E402
-from runtime.context import checkout_environment
 
 VERSION = 1
 IDENTITY_ENV = {

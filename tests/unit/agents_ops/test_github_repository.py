@@ -10,6 +10,8 @@ from typing import Any, cast
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import use_repository
+
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
@@ -19,7 +21,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "global.gitconfig"))
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    monkeypatch.chdir(tmp_path)
+    use_repository(monkeypatch, tmp_path)
+    # The configured repository of this development launch.
+    monkeypatch.setenv("TL_REPO_ROOT", str(tmp_path))
     original = subprocess.run
 
     def local(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -189,5 +193,5 @@ def test_worktree_resolves_shared_git_remote(
         check=True,
         capture_output=True,
     )
-    monkeypatch.chdir(worktree)
+    use_repository(monkeypatch, worktree)
     assert repo.GitHub(None).repo == "Owner/Repo"

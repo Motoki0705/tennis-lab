@@ -17,10 +17,19 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import activate, dev_command
+from tests.support.agents_ops.runtime_dev import (
+    runtime_dev_home as runtime_dev_home,
+)
+from tests.support.agents_ops.runtime_dev import (
+    runtime_dev_launch as runtime_dev_launch,
+)
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
 
+# Ops modules resolve their code root at import, during collection.
+activate()
+
 ROOT = Path(__file__).resolve().parents[3]
-OPS_REPORT = ROOT / ".agents/ops/ops-report/ops_report.py"
 NOW = "2026-10-12T08:00:00+09:00"  # Monday of ISO week 2026-W42
 
 
@@ -606,7 +615,7 @@ class OpsEnv:
         self.write_state(state)
 
     def _cmd(self, args: tuple[str, ...]) -> list[str]:
-        cmd = [sys.executable, str(OPS_REPORT), *args]
+        cmd = dev_command("ops-report", *args)
         cmd += ["--repo-root", str(self.repo)]
         if "--log-dir" not in args:
             cmd += ["--log-dir", str(self.tmp / "logs")]
@@ -618,14 +627,7 @@ class OpsEnv:
                 cmd += ["--base-ref", "main"]
             if "--now" not in args:
                 cmd += ["--now", NOW]
-        return [
-            sys.executable,
-            str(ROOT / ".agents/ops/checkout_job.py"),
-            "--repo",
-            str(self.repo),
-            "--",
-            *cmd,
-        ]
+        return cmd
 
     def run(
         self, *args: str, cwd: Path | None = None, **extra_env: str
@@ -718,7 +720,9 @@ def ops_env(tmp_path: Path) -> Iterator[OpsEnv]:
 
 
 @pytest.fixture(autouse=True)
-def _github_http_bridge(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _github_http_bridge(
+    monkeypatch: pytest.MonkeyPatch, runtime_dev_launch: Path
+) -> Iterator[None]:
     """Route reader/parent HTTP to existing fake executable scenarios."""
     import importlib.util
 

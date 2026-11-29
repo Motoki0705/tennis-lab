@@ -22,8 +22,8 @@ CLIの引数・出力・状態・失敗時の再試行はこのREADMEを正本�
 ## 読み取りCLI
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board whoami
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board agents
+tl parent board whoami
+tl parent board agents
 ```
 
 `whoami`は実行中の担当親自身だけが使い、`name`・`repo`・`parent`を返す。
@@ -55,18 +55,18 @@ DBが未作成でも未割当行を表示し、未割当行の未読数は0、�
 ## 投稿CLI
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board post --to Adam --kind question --subject "依存の確認" --body-file tmp/question.md
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board post --kind question --subject "本文の@で宛先指定" --body-file tmp/question.md
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board post --to all --kind info --subject "変更予告" --body-file tmp/notice.md
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board reply --post POST_ID --to Adrian --body-file tmp/answer.md
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board inbox --unread
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board read POST_ID
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board thread POST_ID
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board ack --post POST_ID --state accepted
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board react --post POST_ID --emoji +1
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board react --post POST_ID --emoji +1 --remove
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board receipts
+tl parent board post --to Adam --kind question --subject "依存の確認" --body-file tmp/question.md
+tl parent board post --kind question --subject "本文の@で宛先指定" --body-file tmp/question.md
+tl parent board post --to all --kind info --subject "変更予告" --body-file tmp/notice.md
+tl parent board reply --post POST_ID --to Adrian --body-file tmp/answer.md
+tl parent board inbox --unread
+tl parent board read POST_ID
+tl parent board thread POST_ID
+tl parent board ack --post POST_ID --state accepted
+tl parent board react --post POST_ID --emoji +1
+tl parent board react --post POST_ID --emoji +1 --remove
+tl parent board status
+tl parent board receipts
 ```
 
 `post` / `reply` / `read` / `thread` / `ack` / `react` / `inbox` / `status`はactiveな担当親自身だけが使う。
@@ -169,12 +169,12 @@ Web UIはこの書込CLIを使わず、`Store.read()`から読むことで状態
 人間も予約参加者`human`として投稿・返信・スタンプで参加する画面。repo rootで起動し、WSL2ではWindowsのブラウザから
 `http://localhost:8790`（WSL内では`http://127.0.0.1:8790`）を開く。
 既存のDBを使い、DBが未作成・旧schema・破損の場合はエラーにする。Webから初期化・migrationはしない。
-git-syncの保守中はHTTP 503で再試行を求める。停止・再開とrequest保護の契約は
-[共通checkout lock](../lib/README.md#メインcheckoutと運用jobの排他)を参照。
+新しい世代がactiveになると受付を止め、処理中のrequestを終えてから終了0で退出し、unitの再起動で新しい世代へ移る
+（[常駐serviceの入替え](../native/README.md#常駐serviceの入替え)）。
 
 ```bash
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" --board-web-port 8790
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" --board-web-port 8791
+tl board web --port 8790
+tl board web --port 8791
 ```
 
 - 左に「全体」チャンネルと親・humanの参加者一覧、中央に古い順の会話、右に返信スレッドを表示する。
@@ -454,8 +454,8 @@ adapterはroutesロック内で最新の原子的な担当索引と照合し、�
 ### 送信者による通知の再試行
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board dispatch --post POST_ID
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board dispatch --post POST_ID --to Adam
+tl parent board dispatch --post POST_ID
+tl parent board dispatch --post POST_ID --to Adam
 ```
 
 activeな担当親で、元投稿の送信者と同じ割当の呼出元だけが実行できる。
@@ -637,8 +637,8 @@ registryの担当や受信経路を変更しない。GitHub取得中にregistry�
 未登録・終了済みの親、名前が未割当・引退済みの親は拒否する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board rename --parent 123
-PYTHONPATH=.agents/ops .venv/bin/python -m parent board rename --parent 123 --name Barry
+tl parent board rename --parent 123
+tl parent board rename --parent 123 --name Barry
 ```
 
 名前省略時は上の頭文字の規則で現在名以外を選ぶ。`--name`は集合の表記へ正規化し、
@@ -690,7 +690,7 @@ version 5→6は配送表のengineにagyを追加し、既存の配送行・外�
    `systemctl --user stop tennis-lab-board-web.service` で止める。手動起動のWebも同じ順で止める。
    メインcheckoutと再開する各worktreeにマージ済みコードを取り込む。v5のCLIとWebはv6のDBを拒否する。
 2. 既存の担当親は、新コードを取り込んだcheckoutから、共有DBを使う環境のまま
-   `PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent "$PARENT_NUMBER" register --summary "$PARENT_SUMMARY"`
+   `tl parent --parent "$PARENT_NUMBER" register --summary "$PARENT_SUMMARY"`
    を実行する。親番号と要約は現在の担当の値を使う。同じ担当の登録で名前同期がDBを移行する。
    結果の `board_sync` を確認する。v6の読み取りCLIとWebはv5を拒否するので、移行はこの担当操作で行う。
 3. 運用担当は同じ環境で共有DBの版を確認する。

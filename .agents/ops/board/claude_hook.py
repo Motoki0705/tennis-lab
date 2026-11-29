@@ -6,15 +6,11 @@ import argparse
 import json
 import os
 import sys
-from pathlib import Path
 
-if not __package__:
-    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
+from lib.identity import session_identity
 
-from lib.identity import session_identity  # noqa: E402
-
-from board import display, receivers  # noqa: E402
-from board.errors import BoardError  # noqa: E402
+from board import display, receivers
+from board.errors import BoardError
 
 
 def main() -> int:
@@ -64,4 +60,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

@@ -30,7 +30,7 @@ class Target:
     run_unit: str | None = None
     members: tuple[str, ...] = ()
     status_file: str | None = None
-    deferred_exit_statuses: tuple[str, ...] = ()
+    skip_exit_statuses: tuple[str, ...] = ()
     failure_notify_for: str | None = None
 
     @property
@@ -62,7 +62,7 @@ def timer_target(
     stem: str,
     *,
     status_file: str | None = None,
-    deferred_exit_statuses: tuple[str, ...] = (),
+    skip_exit_statuses: tuple[str, ...] = (),
     notify_on_failure: bool = False,
 ) -> Target:
     timer, service = f"{stem}.timer", f"{stem}.service"
@@ -77,7 +77,7 @@ def timer_target(
         ),
         run_unit=service,
         status_file=status_file,
-        deferred_exit_statuses=deferred_exit_statuses,
+        skip_exit_statuses=skip_exit_statuses,
         failure_notify_for=service if notify_on_failure else None,
     )
 
@@ -126,7 +126,7 @@ TARGETS = {
         "git-sync",
         "tennis-lab-git-sync",
         status_file="git-sync/status.json",
-        deferred_exit_statuses=("75",),
+        skip_exit_statuses=("75",),
     ),
     "worktree-cleanup": timer_target("worktree-cleanup", "tennis-lab-worktree-cleanup"),
     "storage-tier": timer_target(

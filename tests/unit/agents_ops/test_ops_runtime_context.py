@@ -6,7 +6,6 @@ import importlib
 import json
 import os
 import sqlite3
-import sys
 from contextlib import closing
 from pathlib import Path
 from types import ModuleType
@@ -54,12 +53,10 @@ def generation(
 def test_launch_forms_keep_source_and_target_distinct(
     context: ModuleType, generation: dict[str, str]
 ) -> None:
-    checkout = context.current({})
-    assert checkout.mode == "checkout"
-    assert checkout.code_root == checkout.repo_root == ROOT
-    assert (
-        checkout.runtime_home == Path.home() / ".local/state/tennis-lab-agents/runtime"
-    )
+    # Without a launcher environment nothing is guessed from the checkout.
+    with pytest.raises(context.RuntimeContextError) as refused:
+        context.current({})
+    assert refused.value.code == "runtime_launcher_required"
 
     dev_env = {
         key: value
@@ -157,26 +154,29 @@ def test_child_command_uses_current_generation_after_active_changes(
     assert context.active_changed() is False
     for key in generation:
         monkeypatch.delenv(key, raising=False)
-    assert context.child_command("parent", "--help").argv == [
-        sys.executable,
-        "-m",
-        "parent",
-        "--help",
-    ]
+    with pytest.raises(context.RuntimeContextError, match="runtime_launcher_required"):
+        context.child_command("parent", "--help")
 
 
-@pytest.mark.parametrize("invalid_fd", ["invalid", "1", "2147483647", "other_directory"])
+@pytest.mark.parametrize(
+    "invalid_fd", ["invalid", "1", "2147483647", "other_directory"]
+)
 def test_child_command_rejects_invalid_generation_fd(
-    context: ModuleType, generation: dict[str, str], monkeypatch: pytest.MonkeyPatch,
+    context: ModuleType,
+    generation: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
     invalid_fd: str,
 ) -> None:
     fd = os.open(generation["TL_REPO_ROOT"], os.O_RDONLY | os.O_DIRECTORY)
     try:
         monkeypatch.setenv(
-            "TL_RUNTIME_GENERATION_FD", str(fd) if invalid_fd == "other_directory" else invalid_fd
+            "TL_RUNTIME_GENERATION_FD",
+            str(fd) if invalid_fd == "other_directory" else invalid_fd,
         )
         command = context.child_command("parent", "--help")
-        with pytest.raises(context.RuntimeContextError, match="TL_RUNTIME_GENERATION_FD"):
+        with pytest.raises(
+            context.RuntimeContextError, match="TL_RUNTIME_GENERATION_FD"
+        ):
             command.subprocess_options()
     finally:
         os.close(fd)
@@ -232,9 +232,13 @@ def test_runtime_response_explicitly_handles_status_availability(
     status.write_text("{")
     with pytest.raises(context.RuntimeContextError, match="runtime_status_invalid"):
         context.response()
+    monkeypatch.delenv("TL_RUNTIME_GENERATION")
+    monkeypatch.delenv("TL_RUNTIME_SOURCE_SHA")
+    assert context.response() == {"mode": "dev"}
     for key in generation:
-        monkeypatch.delenv(key)
-    assert context.response() == {"mode": "checkout"}
+        monkeypatch.delenv(key, raising=False)
+    with pytest.raises(context.RuntimeContextError, match="runtime_launcher_required"):
+        context.response()
 
 
 def test_board_probe_reads_live_wal_without_creating_or_writing_sidecars(

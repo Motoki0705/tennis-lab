@@ -24,9 +24,38 @@ SHA-256 から導出し、`--version LABEL` で指定できる。同じ版を再
 `--link-dir` を指定すると、そのディレクトリにも両コマンドの入口をリンクする。
 
 `tl-runtime install --units` はメイン checkout の [install_units.sh](../install_units.sh) で
-更新用 service と timer をリンクし、user manager を再読込する。ホストへの導入・入口の切替を担当する C5 で
-`systemctl --user enable --now tennis-lab-runtime-update.timer` を実行する。
+更新用 service と timer をリンクし、user manager を再読込する。timer の有効化は[初回移行](#初回移行)の順序で行う。
 timer は毎分の 0 秒に oneshot を起動し、`systemctl --user start tennis-lab-runtime-update.service` でも即時に更新できる。
+merge controller は merge を確定して保存した後、この service を `--no-block` で依頼する。依頼の結果は merge の記録に残し、失敗しても merge の結果は変えない。
+
+## 初回移行
+
+ホストで一度だけ、次の順に行う。各段階の確認が通るまで次へ進まない。
+
+1. 共有 `.venv` を `uv.lock` に同期する（`uv sync --frozen`）。世代の検査は共有 Python と候補の `uv.lock` を照合する。
+2. [ビルドと導入](#ビルドと導入)の `build`・`init`・`install --link-dir "$HOME/.local/bin"` を実行する。`command -v tl` が `~/.local/bin/tl` を返すことを確かめる。
+3. `tl-runtime update` で最初の世代を作り、`tl-runtime doctor` と `tl-runtime status` で `active` と `verification.status: "passed"` を確かめる。`tl parent --help` が終了0であることを確かめる。
+4. 入口を `tl` に切り替える commit を main へ取り込む前に `systemctl --user stop tennis-lab-git-sync.timer` を実行する。切替後の unit は `tl` を前提にするため、旧 unit との混在を避ける。
+5. その commit を main へ取り込む。常駐 service を止める（`systemctl --user stop tennis-lab-dispatch-supervisor.service tennis-lab-board-web.service tennis-lab-d-capacity.service`）。実行中の merge controller と worker monitor の transient unit は旧 checkout のコードで動いているため、完了を待つか、親CLIで停止してから進む。
+6. メイン checkout を `git pull --ff-only` で更新する。`tl-runtime update` で新しい世代を有効にし、`status` で確かめる。
+7. `tl ops install` で unit をリンクし直す。常駐 service を `tl ops on <target>` で起動し、`systemctl --user enable --now tennis-lab-runtime-update.timer tennis-lab-git-sync.timer` を実行する。
+8. `tl ops status`、`journalctl --user -u tennis-lab-runtime-update.service -n 20`、`tl parent --parent <番号> status` の `runtime.mode` が `generation` であることを確かめる。
+
+旧 unit は `ExecStart` が残った checkout のコードを指すため、7 の再リンクまで起動しない。Claude Code の hook、agy の wrapper、`agent_exec.sh`、`spin ops` は `~/.local/bin/tl` を使うため、2 より前には動かない。
+常駐 service の入替えに `systemctl restart` は使わない。新しい世代への入替えは次節のとおり処理の区切りで行う。
+
+## 常駐serviceの入替え
+
+| service | 区切り | 単一所有 |
+|---|---|---|
+| `tennis-lab-dispatch-supervisor.service`（`tl dispatcher supervise`） | reconcile の1周期の後 | supervisor lock |
+| `tennis-lab-board-web.service`（`tl board web`） | 2秒ごとの確認。受付を止め、処理中の要求を終える | `board/web.lock` |
+| `tennis-lab-d-capacity.service`（`tl d-capacity-watchdog`） | 1回の計測の後 | state の `.lock` |
+
+区切りで `active` が起動時の世代と違えば、journal に `{"event":"runtime_handover",…}` を出して終了0する。unit の `Restart=always` が `tl` から新しい有効世代で起動し直す。
+二重起動した側は単一所有の lock を取れずに終了するため、同じ仕事を2回処理しない。
+merge controller と worker monitor は親CLIが仕事ごとに `systemd-run` で起動する transient unit で、起動した世代のまま1つの run を終える。世代は Launcher の共有 flock で回収から守られる。
+git-sync はメイン checkout を更新するだけで、実行中の service を延期させたり止めたりしない。
 
 ## 配置とデータ形式
 
@@ -122,7 +151,7 @@ subprocess.Popen(child_command(entry, *args), pass_fds=(fd,))
 2. `git -C <repo_root> ls-remote` で設定ブランチを検出する。上限は20秒。
 3. 取得が必要なら `git fetch --no-tags` で `refs/tennis-lab/runtime/candidate` に取得する。検出と取得の間に branch が進んだ場合は次の周期で扱う。作業ツリー、ローカルブランチ、リモート追跡 ref は保持する。
 4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。
-5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。
+5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。書込ビットを落とす前に、設定済み Python で `python -I -m compileall -q -j 0 -o 0 --invalidation-mode unchecked-hash .` を実行する。凍結した世代には `__pycache__` を書けず、事前生成がないと起動のたびに import する全 module を compile し直すため。Launcher は `-O` なしで起動するので最適化 level は 0。`unchecked-hash` は source を照合せずに pyc を使う。凍結後の tree は変わらず、timestamp 方式は archive の mtime に依存し、checked-hash は import のたびに source を読み直すため選ばない。compile に失敗した候補は `rejected`。
 6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値 0 は合格、1 は `rejected`、3 は `held/state_incompatible`、4 は `held/dependency_mismatch`。検査内容は候補の Python が持つ。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。
 7. 合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査に失敗した周期は有効世代を維持する。
 8. 同じ SHA を検出した周期も GC を行う。現在のリモート SHA の保留候補は前回の検査から600秒後、または `update --recheck` で再検査する。
@@ -180,6 +209,20 @@ systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.
 2. 運用済みの `active` が失われると `update` は異常終了する。検査済み manifest のある ID を選び、`pin <id>` で再検査して復旧する。停止中は `enable` で退避した世代を再検査する。その世代が非互換なら、`enable --generation <id>` で別の検査済み世代を指定して復旧する。
 3. 上のビルド・導入手順の `install` で Stable Core を再配置する。 `doctor` と `tl parent --help` を確認する。
 4. 追従を再開する場合は `pin --clear`、`update`、timer の起動の順に行う。
+
+### Stable Core の更新
+
+`native/` の変更は世代の更新では入れ替わらない。メイン checkout を更新した後、そのディレクトリで次を実行する。
+
+```bash
+"$HOME/.cargo/bin/cargo" build --release --locked --offline
+./target/release/tl-runtime install --from "$PWD/target/release" --link-dir "$HOME/.local/bin"
+tl-runtime doctor
+tl parent --help
+```
+
+`install` は版別ファイルを置いてから選択 symlink を rename で切り替える。実行中のプロセスは起動時の実行ファイルを使い続け、次の起動から新しい版になる。
+新しい版に問題があれば、`bin/tl-<版>` と `bin/tl-runtime-<版>` に残る前の版を `install --from` に指定するか、前の commit でビルドし直して戻す。
 
 ## 検証
 
