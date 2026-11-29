@@ -5,7 +5,7 @@ task: tennis_scene
 sequence: 111
 recorded_at: '2026-11-29'
 title: 明治4カメラの人物heading・欠落と表示経路の診断
-issue: 2743
+issue: [2743, 2852]
 provider: codex
 date: '2026-11-29'
 status: done

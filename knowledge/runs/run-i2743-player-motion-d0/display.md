@@ -4,7 +4,7 @@
 
 | 契約 | 検出する不具合 | 検証 |
 |---|---|---|
-| 保存yawの±πを物理回転として扱う | Eulerの数値差やquaternion符号から余計な回転を作る | wrap候補と急変候補の両端で描画式を照合。既存のmesh配置テストと合成回転の境界テスト |
+| 保存yawの±π境界を跨いでも元の身体回転を復号する | Eulerの数値差やquaternion符号から余計な回転を作る | wrap候補と急変候補の両端で描画式を照合。既存のmesh配置テストと合成回転の境界テスト |
 | 元frameでmesh有効性を保持する | 保存値が有効な選手をrendererやexportだけで落とす | 全validationのrenderer呼び出しとBlender fill mask、代表clipの公開入口からPC2とmaskを読み戻す |
 | 欠落中の頂点線形補間の影響を測れる | 急な回転の間を埋めると身体を縮める、別の選手区間を接続する | 短い内部欠落の端点回転と形状の数値比較、代表frameの画像列。既存Blender exportテストを再利用 |
 | GVHMRの元frame gridと密化を再現できる | 30fps→元FPSで時刻をずらす、端の外挿や回転成分の線形平均を行う | 保存source frameと正式gridの照合、公開済み局所poseへのSO(3) SLERPの一致と区間外の有効性 |

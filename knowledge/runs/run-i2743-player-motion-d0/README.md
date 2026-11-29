@@ -17,7 +17,7 @@
 
 ## 入力固定
 
-対象は `meiji_4cam/multiview-v5`（SceneResult v5）。公開manifest SHA-256 は `50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7`。v3との `body_placement` と `gvhmr` の参照は69/69件一致した。47/11/11のclip割当、四視点の順序、各clipの原FPS、0始まりのclip frameとカメラ別の収録元frame範囲、media・scene・event・IDのハッシュを固定した。splitを跨ぐ収録元frameの重複は0。近接する異splitの収録区間の最短間隔は7.338秒。同一撮影内の評価であり、時間範囲の確認からラリーの同一性までは判定できない。train・testからは固定用メタデータを使用した。 [評価manifest](evaluation-manifest.json)
+対象は `meiji_4cam/multiview-v5`（SceneResult v5）。公開manifest SHA-256 は `50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7`、評価manifest SHA-256 は `6cd26882b242cdce2a3473e3261e6b52736b0e0083f530c6a9a7aa42cb4a2609`。v3との `body_placement` と `gvhmr` の参照は69/69件一致した。47/11/11のclip割当、四視点の順序、各clipの原FPS、0始まりのclip frameとカメラ別の収録元frame範囲、media・scene・event・IDのハッシュを固定した。splitを跨ぐ収録元frameの重複は0。近接する異splitの収録区間の最短間隔は7.338秒。同一撮影内の評価であり、時間範囲の確認からラリーの同一性までは判定できない。train・testからは固定用メタデータを使用した。 [評価manifest](evaluation-manifest.json)
 
 診断はvalidationの11clip（9,095 clip-frame、36,380 player-frame、59.94006 fps）。保存済みSceneResultの軽量配列と身体配置、固定の `multiview_scene_inputs` を照合した。#2446が参照した #2444 の候補、#2445 の統合track、#2363のDINO/ViTPoseをdescriptor SHAと配列SHAで検証し、2D rowを突合した。archiveのハッシュは公開manifestとindexから固定し、診断では使用した軽量配列を配置・観測と値で照合した。NPZ全体の再ハッシュは未実施。元動画は代表6clip×4視点をSHA検証した。 [元の保存済み実行](../run-meiji-multiview-scene/README.md) [集計の入力と実行版](metrics.json) [4視点の照合記録](review-evidence.json)
 
@@ -92,11 +92,13 @@ SO(3)距離は急変候補の診断に使用した。v5はquaternionを保存せ
 
 ## 人工破損に使える窓
 
-同じID・同じ身体区間で、meshと正面が有効、実観測3視点以上、実測関節13以上、最大胴体残差30 px以下、接戦と断片連結なしの連続44 frameを先頭から非重複で抽出した。44 frameは最大欠落30、左右の有効端点2、各側のcontext 6。11clipで672窓、強い符号付き参照との誤差が40°以下のframeが60%以上ある窓は554。その中で1/3/6/12/30 frameのheadingのみ・poseのみ・人物全状態の欠落と、headingスパイク・180°誤仮説を同じキーに注入する。注入は未実行。元推定への復元一致度を計測でき、実世界の独立GT・検出器からのend-to-end回復とは評価範囲が異なる。30 frameは0.20秒の上限超過を拒否する検査にも使う。
+選手ごとに観測あり、meshと正面が有効、実観測3視点以上、実測関節13以上、最大胴体残差30 px以下、IDと身体区間が確定し、接戦と断片連結なしの連続区間を取る。各区間の先頭から44 frameを検査し、窓内でIDか身体区間が変わる場合は開始位置を1 frame進める。採用したら窓の末尾の次から再開する。窓は0始まりの半開区間で、注入開始は窓の先頭から7 frame後。44 frameは最大欠落30、左右の有効端点2、各側のcontext 6を確保する。11 clipで672窓を得た。D0の強い参照と誤差40°以下を満たすframeが `round(0.60 × 44)` で求めた26 frame以上の554窓を `strong_heading_case` として記録した。 [固定した抽出実装](episodes.py) [規則と `episodes.json` のSHA-256](metrics.json)
+
+1/3/6/12/30 frameのheadingのみ・poseのみ・人物全状態の欠落と、headingスパイク・180°誤仮説の注入は後続の比較で行う。人工破損で測るのは元推定への復元一致度。独立GTとの精度や検出器からのend-to-end回復は別の実測が必要になる。30 frameは0.20秒の上限超過を拒否する検査にも使う。
 
 ## 身体表現と時間計測
 
-validation全11clipのGVHMR入力は63値（21局所回転）。v5 archiveも63値。ネイティブSMPL（FastHMR側）は69値（23局所回転）で、archiveには末尾の手の2回転が含まれない。SMPL-Xでの局所順序はルート0に続くjoint 1〜21、joint jはbody_poseのtriple j−1。Meiji v5ではGVHMRのSMPL-X 10,475頂点／20,908面を、固定の疎変換でSMPL 6,890頂点／13,776面へ写し、COCO17は17×6,890の固定regressor、joint0はSMPL regressorの0行を使った。 [joint順とアセットの契約](../../../src/tennis_scene/visualization/player_view/assets.py)
+validation全11clipのGVHMR入力とv5 archiveの `body_pose` は63値（21局所回転）。SMPL-Xでの局所順序はルート0に続くjoint 1〜21で、joint jはbody_poseのtriple j−1。Meiji v5では63値をSMPL-Xに渡し、出力の10,475頂点／20,908面から固定の疎変換でSMPL 6,890頂点／13,776面のメッシュを得る。COCO17は17×6,890の固定regressor、joint0はSMPL regressorの0行を使う。FastHMRのネイティブSMPLは手の2回転を含む69値（23局所回転）を受け取る別のモデル契約で、今回のCPU再生成の誤差は63値を入力としたGVHMR経路についての値。 [joint順とアセットの契約](../../../src/tennis_scene/visualization/player_view/assets.py) [63値と69値の型](../../../src/tennis_scene/pipeline/body_types.py)
 
 clip 024の4人・128保存frameを、CPU2 thread、保存betas/scaleと回転／rootで再生成した。保存meshに対するworld頂点最大差0.00465 mm、RMS 0.000645 mm。mesh回帰COCO17と高速COCO17経路の最大差0.332 mmを実測した。補完後のgeometryと関節は同じ変換・同じmeshのregressorに揃える。 [資産ハッシュと再生成結果](body-geometry.json)
 

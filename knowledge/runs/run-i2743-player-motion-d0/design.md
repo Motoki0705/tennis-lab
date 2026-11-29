@@ -24,7 +24,7 @@
 - mesh棄却でarchiveの姿勢が空でも、ネイティブのGVHMRパラメータが同時刻に残ることがある。Cの比較では姿勢の元位置・出所を確認し、rawにrootとheadingが残るframeではそれらを固定する。補完した後も元の棄却理由を保持し、固定採点点で、観測との不整合や床・足の破綻が増えた区間を特定する。
 - `standard_definition()` で `standard_scene_node()`（`scene_assembly` または `event_detection`）と配置／body／観測artifactに依存する後段nodeを登録する。`ClipExecution.scene_node` と `PlanExecutor.finalize_clip()` はraw型の公開に使用し、完了条件に後段refの検証を加える。 `multiview_scene/recipe.py::make_clip_execution()` の保存済み経路は同じcomponentへ異なる入力adapterで接続できる。
 - `scripts/visualization.py` の入口、`MultiviewSceneRenderer.__init__()/render()` と `TennisSceneRenderer._render_players_v2()` に必須の `raw|refined` 選択と型付き人物入力を通す。refined選択時はroot／heading／pose由来の描画maskを使用し、補完frameを表示で識別する。 `player_view/bundle.py::export_player_view_bundle()` も同じ選択を伝搬する。
-- `scripts/export_blender.py` と `visualization/blender/export/bundle.py::export_blender_bundle()` の `BlenderBundleConfig` に必須選択を加える。refined meshは別成果物のmask・出所と共にPC2へ保存し、`player_max_gap_frames` による既存の頂点補間をrefined経路で重ねない。raw表示の既存オプションは従来の用途が分かる形で扱う。 `export/placement.py` の配置診断bundleは独自のtrace入口なので、共有の表示選択が必要な場合に限りadapterを置く。
+- `scripts/export_blender.py` と `visualization/blender/export/bundle.py::export_blender_bundle()` の `BlenderBundleConfig` に必須選択を加える。raw選択時は保存済みmeshと `player_smpl_valid` を用い、頂点補間の上限を0 frameとする。refined選択時は後段で生成したmeshを別成果物のmask・出所と共にPC2へ保存する。 `export/placement.py` の配置診断bundleは独自のtrace入口なので、共有の表示選択が必要な場合に限りadapterを置く。 [#2743の表示方針](https://github.com/Motoki0705/tennis-lab/issues/2743#依存関係進め方)
 
 ## #2742に求めるtrace
 
@@ -38,9 +38,11 @@
 
 結合キーは `clip_id / raw_player_id / original_clip_frame` とraw・配置・観測のハッシュ。調査用traceは必須の本番入力にせず、B1の評価用にあれば明示して読む。両issueで共通化するのは保存形式と固定採点点、正面軸、円周誤差、SO(3)距離、候補前後の支持・coverage集計。生のkptやmaskが同一なら同じキーで集計し、上流が変わる対照では点を固定してmask差を保存する。
 
-draft #2823 HEAD `3f81fda3a8c7055cfe440226a5e155e47cf00cda` の `evaluation/body_placement/stages.py::StageRecorder.finish()` は `source_root_body_to_court`、`yaw_correction_rad`、`final_root_body_to_court` と物理角速度・角加速度を出す。v5保存値との照合用には、同PRのREADMEが示す追加列 `saved_*_valid` と `exported_root_body_to_court` を使う。CPU solver比較はfitとfinalの固有maskで採点する。次に足したい結合情報はv5のglobal ID／frame対応、カメラ別収録元frame、GVHMRの左右sample index、複数仮説の選択根拠。#2823の幾何参照は肩・腰の符号付き合意と鼻・両耳を使用する。両方の結果を共通指標にする際は一つの参照式とmaskを採用し、D0の両眼を含む条件は支持率の感度分析に利用する。 [#2742 draft PR](https://github.com/Motoki0705/tennis-lab/pull/2823)
+draft #2823 HEAD `3f81fda3a8c7055cfe440226a5e155e47cf00cda` の `evaluation/body_placement/stages.py::StageRecorder.finish()` は `source_root_body_to_court`、`yaw_correction_rad`、`final_root_body_to_court` と物理角速度・角加速度を出す。v5保存値との照合用には、同PRのREADMEが示す追加列 `saved_*_valid` と `exported_root_body_to_court` を使う。CPU solver比較はfitとfinalの固有maskで採点する。次に足したい結合情報はv5のglobal ID／frame対応、カメラ別収録元frame、GVHMRの左右sample index、複数仮説の選択根拠。 [#2742 draft PR](https://github.com/Motoki0705/tennis-lab/pull/2823)
 
-同HEADの `face_signed_heading(xyz, measured, torso_direction(xyz, measured))` を、D0表の `observed_xyz_court_m` と `observed_joint_mask` に直接適用した。36,380行のうち #2823 の参照は33,376行、D0の参照は31,995行、共通は31,742行。共通点の参照角差はP95で約0.000001°。採点規則の差は主にmaskに現れた。共通採点ではそのmaskを先に固定する。 [D0表のハッシュ](metrics.json)
+両issueで使う幾何参照と採点の基準maskは、固定した実測COCO17と関節有効maskに #2823 同HEADの `face_signed_heading(xyz, measured, torso_direction(xyz, measured))` を適用して得る。参照が有効なplayer-frameキーを先に固定し、方式間の誤差差分は、比較するすべての正面方位が有効な共通点で求める。参照が有効な全点を分母に、各方式の出力有効率も併記する。D0の両眼や強い支持を含む条件は診断と支持率の感度分析に使う。 [参照の実装](https://github.com/Motoki0705/tennis-lab/blob/3f81fda3a8c7055cfe440226a5e155e47cf00cda/src/tennis_scene/evaluation/body_placement/stages.py)
+
+D0表の `observed_xyz_court_m` と `observed_joint_mask` を使うと、36,380行のうち #2823 の参照は33,376行、D0の参照は31,995行、共通は31,742行。共通点の参照角差はP95で約0.000001°。採点規則の差は主にmaskに現れた。 [D0表のハッシュ](metrics.json)
 
 ## 並行変更の境界
 
