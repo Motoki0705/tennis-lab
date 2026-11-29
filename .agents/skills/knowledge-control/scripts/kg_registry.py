@@ -34,7 +34,7 @@ def registry_dir() -> Path:
 def _load(name: str, keys: set[str]) -> dict[str, Any]:
     path = registry_dir() / name
     if not path.is_file():
-        raise ValueError(f"{path}: missing registry file (see knowledge/README.md#レジストリ)")
+        raise ValueError(f"{path}: missing registry file (see knowledge/docs/format.md#レジストリ)")
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
     except (yaml.YAMLError, ValueError) as exc:

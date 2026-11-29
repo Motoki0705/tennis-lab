@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from src.tennis_scene.multiview_tracking.schema import TrackingConfig
@@ -30,6 +31,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "observations",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
             "output",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -51,12 +61,26 @@ def main() -> None:
     parser.add_argument(
         "--output", required=True, type=Path, help="Separate output clip store"
     )
+    parser.add_argument(
+        "--observations-store",
+        type=Path,
+        help="Original 2D observation and calibration store pinned by the candidates",
+    )
+    parser.add_argument(
+        "--legacy-fragment-linking",
+        action="store_true",
+        help="Use non-overlapping fragment links to reproduce the former assignment",
+    )
     parser.add_argument("--players-per-side", required=True, type=int, choices=(1, 2))
     args = parser.parse_args()
+    if args.legacy_fragment_linking and args.observations_store is not None:
+        parser.error("--observations-store requires overlap reassignment")
     paths = {
         "candidates": args.candidates.expanduser().resolve(),
         "output": args.output.expanduser().resolve(),
     }
+    if args.observations_store is not None:
+        paths["observations"] = args.observations_store.expanduser().resolve()
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
         data_root=PROJECT_ROOT,
@@ -69,11 +93,20 @@ def main() -> None:
     resolved = PATH_BOUNDARY.validate(
         paths, resolver=PathResolver(roots), independent_artifact_inputs=True
     )
+    if "observations" not in paths and not args.legacy_fragment_linking:
+        print(
+            "Overlap reassignment is enabled. Pass --observations-store to verify duplicate-person hypotheses by reprojection.",
+            file=sys.stderr,
+        )
     ref = track_store(
         resolved.declared("candidates").path,
         resolved.declared("output").path,
         TrackingConfig(players_per_side=args.players_per_side),
         expected_artifact_id=args.candidate_artifact,
+        observations=resolved.declared("observations").path
+        if "observations" in paths
+        else None,
+        reassign_overlaps=not args.legacy_fragment_linking,
     )
     print(args.output.expanduser() / ref.path)
 

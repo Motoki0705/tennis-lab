@@ -127,7 +127,7 @@ DEPENDENCY_CHANGES = {
         "tests/benchmarks/association_recalibration_dev.py",
         "src/tasks/player_association/association/config.py",
         "src/tasks/player_detection/evaluation/far_archive.py",
-        "src/tennis_scene/pipeline/definition.py",
+        "src/tennis_scene/pipeline/recipes/standard.py",
     ),
 }
 

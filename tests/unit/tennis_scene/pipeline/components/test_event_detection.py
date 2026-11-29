@@ -16,7 +16,7 @@ from src.tasks.ball_refiner_3d.model_io.contracts import RefinerPrediction
 from src.tennis_scene.ball_events import annotation as meiji_annotation
 from src.tennis_scene.ball_events import detect_scene_events
 from src.tennis_scene.ball_events.annotation import ANNOTATION_SCHEMA_FILENAME
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionConfig,
     EventDetectionInput,
     EventDetectionModule,

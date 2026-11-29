@@ -91,6 +91,7 @@
 
 ## 3. 在本地运行
 
+在全新克隆中运行 `bash .spin/bootstrap.sh --profile dev-cpu` 即可配置 CPU 开发环境。
 环境要求、环境配置和示例运行步骤见 **[安装指南](docs/installation/README.zh-CN.md)**。
 
 开发环境诊断、代码风格检查、类型检查和测试见 [spin README](.spin/README.md)。

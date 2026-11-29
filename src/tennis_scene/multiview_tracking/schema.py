@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 NODE = "multiview_tracking"
 SCHEMA = "multiview_pose_tracks"
 VERSION = 1
+DEFAULT_SLOT_TIME_LIMIT_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class FragmentConfig:
     endpoint_span_seconds: float = 0.20
     max_log_bone_difference: float = 0.35
     ambiguity_margin: float = 0.08
+    slot_time_limit_seconds: float = DEFAULT_SLOT_TIME_LIMIT_SECONDS
 
     def __post_init__(self) -> None:
         if (
@@ -33,6 +35,7 @@ class FragmentConfig:
                     self.endpoint_span_seconds,
                     self.max_log_bone_difference,
                     self.ambiguity_margin,
+                    self.slot_time_limit_seconds,
                 )
             )
             or self.ambiguity_margin >= 1
@@ -245,7 +248,13 @@ class PoseTracks:
             or (self.frame_gap[~self.frame_competing] != 0).any()
             or ((self.frame_gap < 0) | (self.frame_gap > 1)).any()
             or ((self.temporal_margin < 0) & (self.temporal_margin != -1)).any()
-            or (self.id_ambiguous & (self.temporal_margin < 0)).any()
+            # A join whose margin is unknown still carries ambiguity. A birth
+            # with a missing margin has no incoming association.
+            or (
+                self.id_ambiguous
+                & (self.temporal_margin == -1)
+                & (self.event == SampleEvent.BORN)
+            ).any()
         ):
             raise ValueError("Measurement, prediction or ambiguity masks disagree")
 

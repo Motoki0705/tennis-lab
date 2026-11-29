@@ -1,0 +1,43 @@
+{
+  "missingness_boundary": {
+    "clip_id": "video_000/clip_016",
+    "player_id": 3,
+    "source_frame": 1007,
+    "window": [
+      971,
+      1044
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "missingness_boundary.mp4",
+    "sha256": "cf3e08b7fb4c50d5ce57bc6b8df3f572b99cf89f36f1862b52d29e477da969ea",
+    "bytes": 456088,
+    "poster": "missingness_boundary.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      }
+    }
+  }
+}

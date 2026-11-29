@@ -12,22 +12,24 @@ from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenIn
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationOutput,
 )
-from src.tennis_scene.pipeline.components.body_placement import (
+from src.tennis_scene.pipeline.components.body.body_placement import (
     BodyPlacementInput,
     BodyPlacementModule,
 )
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionInput,
     BodyViewSelectionModule,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMRModule
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.scene_assembly import (
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.scene.scene_assembly import (
     SceneAssemblyInput,
     SceneAssemblyModule,
 )
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,
@@ -209,6 +211,17 @@ def prepare_store(
     )
 
 
+def body_placement_bindings() -> dict[str, dict[str, str]]:
+    """Input bindings for the body placement recipe and its frozen inputs."""
+    return {
+        INPUT_NODE: {},
+        "body_view_selection": {"tracked": INPUT_NODE},
+        "hmr2_features": {"selection": "body_view_selection"},
+        "gvhmr": {"selection": "body_view_selection", "features": "hmr2_features"},
+        "body_placement": {"tracked": INPUT_NODE, "recovered": "gvhmr"},
+    }
+
+
 def make_clip_execution(
     clip: PreparedClip,
     cfg: MultiviewSceneConfig,
@@ -217,7 +230,7 @@ def make_clip_execution(
     prepare_only: bool,
 ) -> ClipExecution:
     context = AssemblyContext(clip.source)
-    track_input = {"tracked": INPUT_NODE}
+    body_bindings = body_placement_bindings()
     imported = FrozenInput()
     nodes = [
         # The runner binds the exact import before it can assemble any downstream input.
@@ -226,7 +239,7 @@ def make_clip_execution(
             imported,
             imported.io,
             ViewInputs(),
-            {},
+            body_bindings[INPUT_NODE],
             context,
             {},
             implementation,
@@ -273,7 +286,12 @@ def make_clip_execution(
 
     views = CheckedViews(clip.source.camera_ids, max_frames=cfg.sampling_max_frames)
     views.io = replace(views.io, inputs={"tracked": InputPort(INPUT_NODE)})
-    add(views, ViewInputs(), track_input, {"max_frames": cfg.sampling_max_frames})
+    add(
+        views,
+        ViewInputs(),
+        body_bindings[views.io.name],
+        {"max_frames": cfg.sampling_max_frames},
+    )
     scene_node: str | None = None
     if not prepare_only:
         hmr2 = HMR2FeaturesModule(cfg.people)
@@ -291,20 +309,18 @@ def make_clip_execution(
                 "recovered": InputPort("body_parameters", 2),
             },
         )
-        add(
-            hmr2, HMR2FeaturesInputAssembler(), {"selection": "body_view_selection"}, {}
-        )
+        add(hmr2, HMR2FeaturesInputAssembler(), body_bindings[hmr2.io.name], {})
         add(
             gvhmr,
             GVHMRInputAssembler(),
-            {"selection": "body_view_selection", "features": "hmr2_features"},
+            body_bindings[gvhmr.io.name],
             {},
             after=("hmr2_features",),
         )
         add(
             placement,
             PlacementInputs(),
-            {**track_input, "recovered": "gvhmr"},
+            body_bindings[placement.io.name],
             {
                 "placement": cfg.player_placement,
                 "reprojection_px": cfg.player_reprojection_px,
@@ -315,7 +331,7 @@ def make_clip_execution(
         add(
             scene,
             SceneInputs(),
-            {**track_input, "placement": "body_placement"},
+            {"tracked": INPUT_NODE, "placement": "body_placement"},
             {},
         )
         scene_node = scene.io.name

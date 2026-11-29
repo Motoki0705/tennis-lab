@@ -11,6 +11,8 @@ import { layoutGraph } from "@/lib/layout";
 import type { KnowledgeGraph } from "@/lib/types";
 import { nodeTypes } from "./nodeTypes";
 
+const GRAPH_MIN_ZOOM = 0.005;
+
 export function GraphView({
   graph,
   onSelect,
@@ -60,14 +62,23 @@ export function GraphView({
         nodeTypes={nodeTypes}
         onNodeClick={(_, n) => onSelect(n.id)}
         fitView
-        minZoom={0.04}
+        // Low enough that the initial fit and the fit button include every
+        // node of the full library (hundreds of experiments).
+        minZoom={GRAPH_MIN_ZOOM}
         nodesDraggable={false}
         nodesConnectable={false}
         onlyRenderVisibleElements
       >
         <Background color="#293846" gap={24} />
         <Controls />
-        <MiniMap pannable zoomable nodeColor="#508f85" />
+        <MiniMap
+          pannable
+          zoomable
+          ariaLabel="知識グラフの縮小図"
+          nodeColor="#508f85"
+          maskColor="rgba(5, 12, 16, 0.7)"
+          style={{ background: "#0d1a20" }}
+        />
       </ReactFlow>
     </div>
   );

@@ -6,7 +6,14 @@ import json
 from pathlib import Path
 from typing import TypeVar
 
+import numpy as np
+from numpy.typing import NDArray
+
 from src.tennis_scene.multiview_pose import schema as frame_schema
+from src.tennis_scene.multiview_tracking.fragments import FragmentIntegration
+from src.tennis_scene.multiview_tracking.reprojection_inputs import (
+    load_reprojection_views,
+)
 from src.tennis_scene.multiview_tracking.schema import (
     NODE,
     SCHEMA,
@@ -70,7 +77,82 @@ def _read(
         or len(value.frame_offsets) != source.num_frames + 1
     ):
         raise ValueError(f"{node} and its source have different camera/frame axes")
+    if isinstance(value, PoseTracks):
+        reassignment = descriptor.get("provenance", {}).get("observation_reassignment")
+        if reassignment is not None:
+            _validate_reassignment(value, reassignment)
     return source, ref, value
+
+
+def _validate_reassignment(tracks: PoseTracks, receipt: object) -> None:
+    if not isinstance(receipt, dict) or receipt.get("version") != 1:
+        raise ValueError("Unknown observation reassignment provenance version")
+    sections = receipt.get("sections")
+    cores = receipt.get("core_sections")
+    groups = receipt.get("exclusive_groups")
+    if (
+        not isinstance(sections, list)
+        or not isinstance(cores, list)
+        or not isinstance(groups, list)
+    ):
+        raise ValueError("Incomplete observation reassignment provenance")
+    measured = tracks.observed
+    sample_frames: NDArray[np.int64] = np.repeat(
+        np.arange(len(tracks.frame_offsets) - 1), np.diff(tracks.frame_offsets)
+    )[measured]
+    to_candidate = np.argsort(tracks.candidate_indices[measured])
+    ids = tracks.track_ids[measured][to_candidate]
+    frames = sample_frames[to_candidate]
+    coverage: NDArray[np.int64] = np.zeros(len(ids), dtype=np.int64)
+    selected_ids = set(tracks.selection.selected_track_ids)
+    for section_id, record in enumerate(sections):
+        if not isinstance(record, dict):
+            raise ValueError("Invalid observation reassignment section")
+        rows = record.get("candidate_indices")
+        if (
+            record.get("section") != section_id
+            or not isinstance(rows, list)
+            or not rows
+            or any(type(row) is not int or not 0 <= row < len(ids) for row in rows)
+        ):
+            raise ValueError("Invalid candidate references in reassignment section")
+        track_id = record.get("track_id")
+        if (
+            (ids[rows] != track_id).any()
+            or (np.diff(frames[rows]) <= 0).any()
+            or (record.get("first_frame"), record.get("last_frame"))
+            != (frames[rows[0]], frames[rows[-1]])
+            or record.get("selected_slot_track_id")
+            != (track_id if track_id in selected_ids else None)
+        ):
+            raise ValueError(
+                "Reassignment candidate membership disagrees with measured tracks"
+            )
+        np.add.at(coverage, rows, 1)
+    if (coverage != 1).any():
+        raise ValueError(
+            "Reassignment must record every original candidate exactly once"
+        )
+    if any(
+        type(core) is not int or not 0 <= core < len(sections) for core in cores
+    ) or len(set(cores)) != len(cores):
+        raise ValueError("Invalid fixed core in observation reassignment")
+    for core in cores:
+        original = sections[core]["original_tracklet"]
+        if sum(item["original_tracklet"] == original for item in sections) != 1:
+            raise ValueError("A reassignment core has been split")
+    for group in groups:
+        if (
+            not isinstance(group, list)
+            or len(group) < 2
+            or any(type(i) is not int or not 0 <= i < len(sections) for i in group)
+            or len(set(group)) != len(group)
+        ):
+            raise ValueError("Invalid group of mutually exclusive observations")
+        if sum(sections[i]["selected_slot_track_id"] is not None for i in group) > 1:
+            raise ValueError(
+                "Mutually exclusive observations were simultaneously selected"
+            )
 
 
 def read_candidate_store(
@@ -106,6 +188,8 @@ def track_store(
     config: TrackingConfig,
     *,
     expected_artifact_id: str | None = None,
+    observations: Path | None = None,
+    reassign_overlaps: bool = True,
 ) -> ArtifactRef:
     origin, destination = candidates.resolve(), output.resolve()
     if origin.is_relative_to(destination) or destination.is_relative_to(origin):
@@ -113,10 +197,44 @@ def track_store(
     source, ref, frame_poses = read_candidate_store(
         origin, expected_artifact_id=expected_artifact_id
     )
+    views = None
+    if observations is not None:
+        if not reassign_overlaps or config.fragment_integration is None:
+            raise ValueError("An observations store requires overlap reassignment")
+        root = observations.resolve()
+        if root.is_relative_to(destination) or destination.is_relative_to(root):
+            raise ValueError(
+                "Tracking output and original observations must be separate"
+            )
+        descriptor = read_component_descriptor(
+            origin,
+            json_value(ref),
+            node=frame_schema.NODE,
+            source_sha256=document_digest(source),
+        )
+        views = load_reprojection_views(
+            root, source, frame_poses, descriptor["provenance"]
+        )
     tracks, integration = track_with_diagnostics(
-        frame_poses, fps=source.fps, config=config
+        frame_poses,
+        fps=source.fps,
+        config=config,
+        views=views,
+        reassign_overlaps=reassign_overlaps,
     )
-    store = ClipStore(destination, json_value(source))
+    return publish_tracks(destination, source, ref, config, tracks, integration)
+
+
+def publish_tracks(
+    output: Path,
+    source: ClipSource,
+    ref: ArtifactRef,
+    config: TrackingConfig,
+    tracks: PoseTracks,
+    integration: FragmentIntegration | None,
+) -> ArtifactRef:
+    """Publish solved tracks against the same revision read by the experiment."""
+    store = ClipStore(output, json_value(source))
     if store.references().keys() - {NODE}:
         raise ValueError(
             "Tracking output store already contains another recipe's artifacts"
@@ -132,7 +250,19 @@ def track_store(
         },
     }
     if integration is not None:
-        provenance["fragment_integration"] = json_value(integration)
+        diagnostics = json_value(integration)
+        del diagnostics[
+            "timing"
+        ]  # Wall-clock measurements do not identify an artifact.
+        provenance["slot_solver"] = diagnostics.pop("solver")
+        appearance = diagnostics.pop("appearance")
+        if appearance is not None:
+            provenance["appearance"] = appearance
+        reassignment = diagnostics.pop("reassignment")
+        if reassignment is not None:
+            _validate_reassignment(tracks, reassignment)
+            provenance["observation_reassignment"] = reassignment
+        provenance["fragment_integration"] = diagnostics
     identity = {
         "schema": SCHEMA,
         "version": VERSION,

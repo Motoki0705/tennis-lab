@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import importlib
 import json
 import zipfile
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 
+from tests.e2e.agents_ops.test_manual_worker_runs import store
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, request
@@ -163,11 +165,12 @@ def commit_base_change(root: Path, path: str) -> str:
     file.write_text("A parallel change on main.\n", encoding="utf-8")
     run_git(root, "add", "--", path)
     run_git(root, "commit", "-m", f"Advance main with {path}")
-    return run_git(root, "rev-parse", "HEAD")
+    head: str = run_git(root, "rev-parse", "HEAD")
+    return head
 
 
 def updated_test_merge(root: Path, base: str, head: str) -> str:
-    return run_git(
+    merge: str = run_git(
         root,
         "commit-tree",
         run_git(root, "merge-tree", "--write-tree", base, head),
@@ -178,6 +181,7 @@ def updated_test_merge(root: Path, base: str, head: str) -> str:
         "-m",
         "Updated test merge",
     )
+    return merge
 
 
 def test_knowledge_records_are_excluded_at_both_review_entry_points(
@@ -229,14 +233,55 @@ def test_knowledge_records_are_excluded_at_both_review_entry_points(
     assert calls.read_text() == ""
 
 
-@pytest.mark.parametrize("purpose", ["closing", "companion", "lost_response"])
+@pytest.mark.parametrize(
+    ("purpose", "parent_stop"),
+    [
+        ("closing", None),
+        ("companion", None),
+        ("lost_response", None),
+        pytest.param("companion", "registry", id="companion-retired-self"),
+        pytest.param("closing", "body", id="closing-retired-self-with-helper"),
+    ],
+)
 def test_public_knowledge_merge_and_acceptance(
-    parent_env: ParentEnv, purpose: str
+    parent_env: ParentEnv, purpose: str, parent_stop: str | None
 ) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
     original = numbers[0]
     state = p.state()
+    if parent_stop is not None:
+        with store(p).locked() as saved:
+            self_work: dict[str, Any] = {
+                "stopped": True,
+                "delegated": True,
+                "delegation_id": "before-split",
+                "worker_ended": {
+                    "delegation_id": "before-split",
+                    "evidence": "The primary worker ended before splitting.",
+                },
+            }
+            if parent_stop == "body":
+                self_work["helpers"] = {
+                    "helper": {
+                        "delegated": True,
+                        "delegation_id": "before-split-helper",
+                        "worker_ended": {
+                            "delegation_id": "before-split-helper",
+                            "evidence": "The helper ended before splitting.",
+                        },
+                    }
+                }
+            saved.parents["o/r#1"]["tasks"]["1"] = self_work
+            saved.save()
+        if parent_stop == "body":
+            work_status = importlib.import_module("issues.work_status")
+            state["issues"]["1"]["body"] += "\n\n## 作業状況・停止事項\n\n" + (
+                work_status.render(
+                    dict.fromkeys(work_status.DETAIL_FIELDS, "分割前の自作業を終了。"),
+                    "stopped",
+                )
+            )
     n = 101
     pr = pr_with_paths(p, n, [RECORD, SCRIPT])
     companion = purpose == "companion"

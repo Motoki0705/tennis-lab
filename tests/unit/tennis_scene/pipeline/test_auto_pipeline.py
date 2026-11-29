@@ -14,7 +14,7 @@ from hydra import compose, initialize_config_dir
 from numpy.typing import NDArray
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionModule,
     BallDetectionOutput,
@@ -26,6 +26,7 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
 from src.tennis_scene.pipeline.contracts import ComponentIO
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import PathRole
 from src.utils.geometry.triangulation import PinholeCamera
@@ -127,25 +128,25 @@ def inputs(*, empty: bool = False, frames: int = 24) -> tuple[CourtKPResult, Obj
 
 def camera_stages(court: CourtKPResult, people: ObjectObservations, balls: tuple[BallDetectionOutput, ...]) -> dict[str, FixedStage]:
     """Fixed outputs of every camera-scoped node (court, ball, person detection/tracking/pose)."""
-    from src.tennis_scene.pipeline.components.person_detection import (
+    from src.tennis_scene.pipeline.components.people.person_detection import (
         PersonDetectionModule,
         PersonDetectionOutput,
     )
-    from src.tennis_scene.pipeline.components.person_features import (
+    from src.tennis_scene.pipeline.components.people.person_features import (
         PersonAppearanceFeaturesModule,
         PersonAppearanceFeaturesOutput,
         PersonPoseFeaturesModule,
         PersonPoseFeaturesOutput,
     )
-    from src.tennis_scene.pipeline.components.person_tracking import (
+    from src.tennis_scene.pipeline.components.people.person_tracking import (
         PersonTrackingModule,
         PersonTrackingOutput,
     )
-    from src.tennis_scene.pipeline.components.player_selection import (
+    from src.tennis_scene.pipeline.components.people.player_selection import (
         PlayerSelectionModule,
         PlayerSelectionOutput,
     )
-    from src.tennis_scene.pipeline.components.pose_estimation import (
+    from src.tennis_scene.pipeline.components.people.pose_estimation import (
         PoseEstimationModule,
     )
     assert court.diagnostics is not None
@@ -214,12 +215,16 @@ class TrackIdentities:
     """Stands in for the association on the fixture's placeholder boxes: equal tracker IDs are one player."""
 
     def __init__(self, camera_ids: tuple[str, ...]) -> None:
-        from src.tennis_scene.pipeline.components.identity import player_association_io
+        from src.tennis_scene.pipeline.components.people.identity import (
+            player_association_io,
+        )
         self.io = player_association_io(camera_ids)
         self.calls = 0
 
     def process(self, request: Any) -> Any:
-        from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+        from src.tennis_scene.pipeline.components.people.identity import (
+            PlayerIdentitiesOutput,
+        )
         self.calls += 1
         cameras = request.side.camera_ids
         tracks = {t.camera_id: t for t in request.tracks}
@@ -282,6 +287,41 @@ def test_headless_declared_pipeline_and_disk_resume(tmp_path: Path, monkeypatch:
     np.testing.assert_array_equal(load_scene_result(output).ball_3d, scene.ball_3d)
 
 
+def test_placement_conditions_load_the_same_standard_player_triangulation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
+    options = {"video_role": PathRole.DATA, "camera_ids": ("cam0", "cam1", "cam2"), "store_root": None}
+    pipeline.run(paths, **options)
+    baseline = pipeline.last_runner
+    assert baseline is not None and baseline.statuses["player_triangulation"] == "executed"
+    source = baseline.nodes["player_triangulation"].context.source
+    key = (source.clip_id, "player_triangulation")
+    fixed_nodes = baseline.plan.target_nodes([key])
+    expected = {node: document_digest(baseline.plan.decisions[node].identity) for node in fixed_nodes}
+    assert expected[key] == baseline.references["player_triangulation"].execution_key
+    assert set(baseline.plan.decisions[key].identity["settings"]) == {
+        "enabled", "reprojection_px", "joint_confidence", "visibility",
+    }
+
+    placement_keys = {baseline.references["body_placement"].execution_key}
+    for setting in ("orientation_mode=off", "solver_method=window_then_whole"):
+        pipeline.config = runtime(tmp_path, overrides=(
+            "execution.player_triangulation=load", f"player_reconstruction.placement.{setting}",
+        ))
+        pipeline.run(paths, **options)
+        runner = pipeline.last_runner
+        assert runner is not None
+        assert runner.statuses["player_triangulation"] == "loaded"
+        assert runner.references["player_triangulation"] == baseline.references["player_triangulation"]
+        assert {node: document_digest(runner.plan.decisions[node].identity) for node in fixed_nodes} == expected
+        assert all(runner.plan.decisions[node].action == "cached" for node in fixed_nodes - {key})
+        assert runner.statuses["body_placement"] == "executed"
+        placement_keys.add(runner.references["body_placement"].execution_key)
+    assert len(placement_keys) == 3
+    assert all(stage.calls == 1 for stage in stages.values())
+
+
 def test_no_ball_observations_stop_at_the_side_decision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # No detector observations means zero supporting frames for court side.
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch, empty=True)
@@ -297,7 +337,7 @@ def test_no_ball_observations_stop_at_the_side_decision(tmp_path: Path, monkeypa
 def test_player_side_scene_plans_the_requested_ball_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include_ball: bool,
 ) -> None:
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 
     court, people, balls = inputs()
     stages: dict[str, Any] = {name: stage for name, stage in camera_stages(court, people, balls).items()
@@ -358,12 +398,15 @@ def test_v2_missing_mask_rejected_before_archive_write(tmp_path: Path, monkeypat
 def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_hips: bool) -> None:
     from scipy.spatial.transform import Rotation
 
-    from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-    from src.tennis_scene.pipeline.components.gvhmr import (
+    from src.tennis_scene.pipeline.components.body.gvhmr import (
         GVHMRModule,
         GVHMROutput,
         RecoveredBody,
         RecoveredBodySegment,
+    )
+    from src.tennis_scene.pipeline.components.body.types import (
+        BodyGeometry,
+        BodyParameters,
     )
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     if missing_hips:
@@ -413,7 +456,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
                 tuple(RecoveredBodySegment(request.source_frames, body.recover(request), count)
                     for request, count in zip(selected.requests, selected.observed_samples, strict=True)))
                 for selected in inputs.selection.selections))
-    from src.tennis_scene.pipeline.components.hmr2_features import (
+    from src.tennis_scene.pipeline.components.body.hmr2_features import (
         HMR2FeaturesModule,
         HMR2FeaturesOutput,
     )
@@ -425,7 +468,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
             return HMR2FeaturesOutput(inputs.source.clip_id, ())
     stages["hmr2_features"] = KnownFeatures()
     stages["gvhmr"] = KnownGVHMR()
-    monkeypatch.setattr("src.tennis_scene.pipeline.components.body_placement.SmplGeometry", lambda config: body)
+    monkeypatch.setattr("src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry", lambda config: body)
     config = replace(pipeline.config, enabled={**pipeline.config.enabled, "gvhmr": True}, processing_settings={**pipeline.config.processing_settings, "gvhmr": {"enabled": True}})
     materialize_assets(config.people.body_assets().values(), tmp_path)  # identity inputs of the real body_placement
     pipeline = TennisSceneOrchestrator(config, components=stages)
@@ -472,7 +515,7 @@ def test_missing_detector_frames_remain_missing_through_triangulation_and_reload
         points = runner.store.load(runner.references[f"ball_points/{camera}"], ArtifactCodec(BallPointsOutput))
         assert not points.observed[8:11].any()
         assert (points.uv_px[8:11] == 0).all()
-        assert runner.references[f"ball_points/{camera}"].version == 4
+        assert runner.references[f"ball_points/{camera}"].version == 5
     pipeline.config = replace(pipeline.config, cache_source="load")
     loaded = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=tmp_path / "store")
     np.testing.assert_array_equal(loaded.ball_3d_valid, scene.ball_3d_valid)
@@ -494,3 +537,70 @@ def test_load_rejects_historical_filtered_ball_points(tmp_path: Path, monkeypatc
     pipeline.config = replace(pipeline.config, cache_source="load")
     with pytest.raises(ValueError, match="Loaded component contract mismatch: ball_points/cam0"):
         pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=store_root)
+
+
+def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tennis_scene.pipeline.components.ball.selection.contracts import (
+        SelectionReason,
+    )
+    from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
+    from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
+    from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
+    from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+    from src.utils.io import json_value
+    from tests.support.tennis_scene.ball_selection import synthetic_evidence
+
+    pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
+    source = build_clip_source(paths, ("cam0", "cam1", "cam2"))
+    frames: NDArray[np.int64] = np.arange(source.num_frames, dtype=np.int64)
+    timestamps = frames.astype(np.float64) / source.fps
+    monkeypatch.setattr("src.tennis_scene.pipeline.input_assembly.ball_points.read_video_timestamps",
+                        lambda path, **kwargs: timestamps.copy())
+    maps: NDArray[np.float32] = np.zeros((len(frames), 36, 64), np.float32)
+    maps[frames, 6, 5 + frames] = .91
+    maps[8, 30, 55], maps[8, 6, 13] = .99, .72
+    maps[10] = 0
+    evidence = synthetic_evidence(maps, source.size)
+    observed = ~np.isin(frames, [8, 10])
+    uv = np.column_stack(((5 + frames) * 1279 / 63, np.full(len(frames), 6 * 719 / 35))).astype(np.float32)
+    detections = BallDetectionOutput(
+        "cam0", frames, np.where(observed[:, None], uv, 0), np.where(observed, .91, 0).astype(np.float32),
+        observed, observed.astype(np.uint8), "model_score", evidence,
+    )
+    stages["ball_detection/cam0"].result = detections
+    store = ClipStore(tmp_path / "selector-store", json_value(source))
+    current = ComponentRunner(standard_definition(pipeline.config, source, code_identity="test", overrides=stages), store)
+    node, detector = "ball_points/cam0", "ball_detection/cam0"
+    current.run([node])
+    baseline = current.output(node)
+    assert baseline.selection.reason[8] == SelectionReason.LINEAR_GATE
+    assert not baseline.observed[8] and baseline.selection.candidates.eligible[8, 0]
+
+    wasb = runtime(tmp_path, overrides=("ball_points.method=wasb", "ball_points.max_candidates=8", "execution.ball_detection=load"))
+    selected = ComponentRunner(standard_definition(wasb, source, code_identity="test", overrides=stages), store)
+    selected.run([node])
+    assert selected.references[detector] == current.references[detector]
+    assert selected.references[node].execution_key != current.references[node].execution_key
+    assert selected.statuses == {detector: "loaded", node: "executed"}
+    assert stages[detector].calls == 1
+    points = selected.output(node)
+    assert points.selection.selected_index[8] == 1 and points.selection.selected_rank[8] == 2
+    assert points.selection.reselected[8] and points.confidence[8] == np.float32(.72)
+    np.testing.assert_allclose(points.selection.before_loess_uv_px[8], uv[8], atol=1e-4)
+    np.testing.assert_array_equal(points.selection.timestamps_s, timestamps)
+    assert not points.smoothing.consensus_supported.any()
+    assert points.smoothing.interpolated[10] and not points.observed[10]
+    assert (points.uv_px[10] == 0).all() and points.confidence[10] == 0
+    one_camera = replace(source, videos=source.videos[:1])
+    assert not gather_balls(one_camera, {"ball_cam0": points}).observed[0, 10, 0]
+
+    tracklet_args = ("ball_points.method=tracklet_dp", "ball_points.max_candidates=8")
+    unmodified = runtime(tmp_path, overrides=tracklet_args)
+    no_turns = runtime(tmp_path, overrides=(*tracklet_args, "ball_points.tracklet_dp.enable_turns=false"))
+    before, after = ({n.name: n.settings for n in standard_definition(cfg, source, code_identity="test", overrides=stages)}
+                     for cfg in (unmodified, no_turns))
+    assert before[detector] == after[detector]
+    assert before[node]["tracklet_dp"]["enable_turns"] and not after[node]["tracklet_dp"]["enable_turns"]

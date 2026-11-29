@@ -11,8 +11,10 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo

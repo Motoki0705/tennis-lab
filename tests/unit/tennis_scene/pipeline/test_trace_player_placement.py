@@ -2,34 +2,46 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, fields, replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.evaluation.body_placement.metrics import input_support
+from src.tennis_scene.evaluation.body_placement.replay import PlacementClip
+from src.tennis_scene.evaluation.body_placement.stages import StageRecorder
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
+    fit_supported_track,
 )
-from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-from src.tennis_scene.pipeline.components.gvhmr import (
+from src.tennis_scene.multiview_scene.inputs import PlayerInputs
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
+from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMROutput,
     RecoveredBody,
     RecoveredBodySegment,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     PlacementTrace,
-    PlayerSkeleton,
     ReconstructedPlayers,
     reconstruct_player_bodies,
     trace_player_placement,
 )
+from src.tennis_scene.pipeline.components.body.types import BodyGeometry, BodyParameters
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
 )
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.triangulation import PinholeCamera
 
 FRAMES = 16
@@ -71,6 +83,9 @@ class _FakeGeometry:
     def __init__(self) -> None:
         self.unloaded = False
         self.calls: list[BodyParameters] = []
+
+    def load(self) -> None:
+        pass
 
     @property
     def root_regressor(self) -> NDArray[np.float64]:
@@ -197,7 +212,10 @@ def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
     )
 
 
-def _reconstruct(case: _Case) -> ReconstructedPlayers:
+def _reconstruct(
+    case: _Case,
+    trace_sink: Callable[[int, PlacementTrace], None] | None = None,
+) -> ReconstructedPlayers:
     return reconstruct_player_bodies(
         case.grouped,
         case.raw,
@@ -207,6 +225,7 @@ def _reconstruct(case: _Case) -> ReconstructedPlayers:
         body=case.geometry,
         reprojection_px=REPROJECTION_PX,
         placement_config=case.config,
+        trace_sink=trace_sink,
     )
 
 
@@ -297,8 +316,10 @@ def test_trace_recovers_known_transform(camera_quarter_turn: bool) -> None:
 
 def test_reconstruction_preserves_known_body_and_renderer_transform() -> None:
     case = _build_case()
-    trace = _trace(case)
-    players = _reconstruct(case)
+    traces: dict[int, PlacementTrace] = {}
+    players = _reconstruct(case, trace_sink=traces.__setitem__)
+    assert list(traces) == [0]
+    trace = traces[0]
     expected_valid: NDArray[np.bool_] = np.zeros(FRAMES, bool)
     expected_valid[[0, 1, 2, 4, 5]] = True
     for mask in (
@@ -473,6 +494,15 @@ def test_trace_does_not_unload_or_mutate_inputs() -> None:
 
 def test_speed_rejection_is_visible_and_matches_reconstruction() -> None:
     case = _build_case()
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            solver_method="window_then_whole",
+            window_seconds=2 / 30,
+            window_overlap_seconds=1 / 30,
+        ),
+    )
     case.skeleton.positions[0, 2] += np.array([20.0, 0, 0], np.float32)
     trace = _trace(case)
     players = _reconstruct(case)
@@ -483,6 +513,144 @@ def test_speed_rejection_is_visible_and_matches_reconstruction() -> None:
     np.testing.assert_array_equal(players.position[0, [0, 1, 2]], 0)
     np.testing.assert_array_equal(players.smpl_valid[0, [0, 1, 2]], False)
     assert (np.linalg.norm(trace.hip_position[trace.reasons == 6], axis=-1) > 0).all()
+    first = players.diagnostics["players"][str(IDENTITY)]["intervals"][0]
+    assert first["solver"]["attempts"][0]["final_solve"]["success"]
+    assert first["validity"] == {
+        "solver_valid_frames": 3,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 3,
+    }
+
+
+def test_placement_artifact_keeps_rejected_interval_diagnostics(tmp_path: Path) -> None:
+    case = _build_case()
+    case.skeleton.positions[0, 1, :, 0] += 0.3
+    case = replace(case, config=replace(case.config, max_nfev=1))
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    loaded = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert loaded is not None
+    first, second = loaded.diagnostics["players"][str(IDENTITY)]["intervals"]
+    assert first["status"] == "rejected"
+    assert first["solver"]["attempts"][0]["final_solve"]["status"] == 0
+    assert first["solver"]["initial_rotation"]["step_count"] == 2
+    assert first["validity"]["solver_valid_frames"] == 0
+    np.testing.assert_array_equal(
+        loaded.root_reasons[0, :3], PlacementRejection.SOLVER_FAILED
+    )
+    assert second["validity"]["mesh_valid_frames"] == 2
+
+
+def test_windowed_final_rotation_preserves_geometry_after_reload(
+    tmp_path: Path,
+) -> None:
+    # The baseline court transform has independent expectations in
+    # test_reconstruction_preserves_known_body_and_renderer_transform.
+    baseline = _reconstruct(_build_case())
+    case = _build_case(camera_quarter_turn=True)
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            orientation_mode="final_rotation",
+            solver_method="window_then_whole",
+            window_seconds=2 / 30,
+            window_overlap_seconds=1 / 30,
+        ),
+    )
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    loaded = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert loaded is not None
+    for name in ("root_valid", "heading_valid", "smpl_valid", "root_reasons"):
+        np.testing.assert_array_equal(getattr(loaded, name), getattr(baseline, name))
+    for name in (
+        "position",
+        "yaw",
+        "global_orient",
+        "vertices_local",
+        "body_pose",
+        "betas",
+    ):
+        np.testing.assert_allclose(
+            getattr(loaded, name), getattr(baseline, name), atol=2e-6
+        )
+    np.testing.assert_allclose(loaded.mesh_reprojection_px, 0, atol=1e-3)
+    first = loaded.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
+    assert first["orientation_mode"] == "final_rotation"
+    assert first["attempts"][0]["windows"]
+
+
+@pytest.mark.parametrize(
+    "orientation_weight", [None, 0.05, 0.20], ids=["B0", "R1", "R2"]
+)
+def test_placement_accepts_calibration_tolerance_after_body_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+    orientation_weight: float | None,
+) -> None:
+    case = _build_case()
+    stretch = 1.8e-5
+    camera = replace(
+        case.cameras[0], rotation=np.diag(np.sqrt([1 + stretch, 1 - stretch, 1]))
+    )
+    turn = Rotation.from_euler("z", np.pi / 4).as_matrix()
+    composed = camera.rotation.T @ turn
+    assert abs((composed.T @ composed)[0, 1]) > 1e-5
+    recovered = case.recovered.bodies[0]
+    segments = tuple(
+        replace(
+            segment,
+            parameters=replace(
+                segment.parameters,
+                global_orient=np.tile(
+                    np.array([0, 0, np.pi / 4], np.float32),
+                    (len(segment.source_frames), 1),
+                ),
+            ),
+        )
+        for segment in recovered.segments
+    )
+    config = (
+        case.config
+        if orientation_weight is None
+        else replace(
+            case.config,
+            orientation_mode="final_rotation",
+            orientation_weight=orientation_weight,
+        )
+    )
+    case = replace(
+        case,
+        cameras=(camera, case.cameras[1]),
+        config=config,
+        recovered=GVHMROutput((replace(recovered, segments=segments),)),
+    )
+    result = _reconstruct(case)
+    assert result.root_valid[0, [0, 1, 2, 4, 5]].all()
+    assert result.smpl_valid[0, [0, 1, 2, 4, 5]].all()
+    first = result.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
+    assert first["attempts"][0]["final_rotation"]["step_count"] == 2
+    if orientation_weight is None:
+
+        def without_rotation_diagnostics(*args: Any, **kwargs: Any) -> Any:
+            return fit_supported_track(*args, **{**kwargs, "source_rotations": None})
+
+        monkeypatch.setattr(
+            "src.tennis_scene.pipeline.components.body.reconstruction.fit_supported_track",
+            without_rotation_diagnostics,
+        )
+        unprojected = _reconstruct(case)
+        for name, value in vars(result).items():
+            if isinstance(value, np.ndarray):
+                np.testing.assert_array_equal(
+                    value, getattr(unprojected, name), err_msg=name
+                )
 
 
 def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
@@ -518,3 +686,61 @@ def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
     np.testing.assert_array_equal(players.root_reasons[0], np.ones(FRAMES, np.uint8))
     assert players.diagnostics["source_cameras"][str(IDENTITY)] == "cam0"
     assert str(IDENTITY) not in players.diagnostics["players"]
+
+
+def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
+    case = _build_case()
+    expected = _reconstruct(case)
+    observed = case.grouped.raw_indices
+    ambiguous = np.zeros_like(observed[:, 0], dtype=bool)
+    clip = cast(
+        PlacementClip,
+        SimpleNamespace(
+            source=SimpleNamespace(camera_ids=case.raw.camera_ids, fps=case.raw.fps),
+            people=PlayerInputs(
+                raw=case.raw,
+                grouped=case.grouped,
+                skeleton=case.skeleton,
+                source_rows=observed,
+                interpolated_joints=np.zeros_like(case.skeleton.valid),
+                frame_ambiguous=ambiguous,
+                id_ambiguous=ambiguous,
+                sides=(0,),
+            ),
+            cameras=case.cameras,
+            recovered=case.recovered,
+            resolved_config=lambda config: config,
+        ),
+    )
+    recorder = StageRecorder(clip, input_support(clip, case.config), case.config)
+
+    def edit_snapshot(player: int, snapshot: PlacementTrace) -> None:
+        assert type(snapshot) is PlacementTrace
+        recorder(player, snapshot)
+        with pytest.raises(ValueError, match="read-only"):
+            snapshot.hip_position[0, 0] = 100
+        for field in fields(PlacementTrace):
+            value = getattr(snapshot, field.name)
+            if isinstance(value, np.ndarray):
+                assert not value.flags.writeable
+                # Deliberately re-enable writes to verify the copy boundary too.
+                value.setflags(write=True)
+                value.fill(0)
+
+    placed = _reconstruct(case, trace_sink=edit_snapshot)
+    stages = recorder.finish(placed)
+    for name, original in (
+        ("root_valid", expected.root_valid),
+        ("heading_valid", expected.heading_valid),
+        ("mesh_valid", expected.smpl_valid),
+        ("root_reason", expected.root_reasons),
+    ):
+        np.testing.assert_array_equal(stages[name], original, err_msg=name)
+        stages[name][...] = 0 if name != "root_reason" else 255
+
+    for field in fields(ReconstructedPlayers):
+        original = getattr(expected, field.name)
+        if isinstance(original, np.ndarray):
+            np.testing.assert_array_equal(
+                getattr(placed, field.name), original, err_msg=field.name
+            )

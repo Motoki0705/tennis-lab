@@ -10,7 +10,7 @@ from hydra.errors import ConfigCompositionException
 from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
@@ -190,7 +190,8 @@ def test_missing_model_selection_fails_instead_of_guessing_checkpoint() -> None:
 
 
 def test_placement_override_is_typed_and_part_of_cache_settings() -> None:
-    value = _runtime(["player_reconstruction.placement.temporal_weight=0.2"])
+    prefix = "player_reconstruction.placement"
+    value = _runtime([f"{prefix}.temporal_weight=0.2", f"~{prefix}.orientation_mode"])
     assert value.player_placement.temporal_weight == 0.2
     assert (
         cast(dict[str, Any], value.processing_settings["player_reconstruction"])[
@@ -198,6 +199,37 @@ def test_placement_override_is_typed_and_part_of_cache_settings() -> None:
         ]["temporal_weight"]
         == 0.2
     )
+    assert value.player_placement.resolved_orientation_weight == 0.2
+
+
+def test_placement_comparison_overrides_reach_component_settings() -> None:
+    prefix = "player_reconstruction.placement"
+    runtime = _runtime([
+        f"{prefix}.orientation_mode=off",
+        f"{prefix}.solver_method=window_then_whole",
+        f"{prefix}.max_nfev=800",
+        f"{prefix}.window_overlap_seconds=0.25",
+    ])
+    assert runtime.player_placement.resolved_orientation_weight == 0
+    assert runtime.player_placement.temporal_weight == 0.05
+    settings = cast(dict[str, Any], runtime.processing_settings["player_reconstruction"])["placement"]
+    assert settings["orientation_mode"] == "off"
+    assert settings["solver_method"] == "window_then_whole"
+    assert settings["max_nfev"] == 800
+    assert settings["window_overlap_seconds"] == 0.25
+    assert settings["window_max_nfev"] == 200
+
+
+@pytest.mark.parametrize(("overrides", "field"), [
+    (["orientation_mode=other"], "orientation_mode"),
+    (["orientation_mode=off", "orientation_weight=0.001"], "orientation_weight"),
+    (["orientation_weight=0"], "orientation_weight"),
+    (["solver_method=other"], "solver_method"),
+    (["window_overlap_seconds=2"], "window_overlap_seconds"),
+])
+def test_placement_rejects_invalid_comparison_settings(overrides: list[str], field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        _runtime([f"player_reconstruction.placement.{override}" for override in overrides])
 
 
 def test_court_methods_and_paint_measurements_change_cache_identity() -> None:

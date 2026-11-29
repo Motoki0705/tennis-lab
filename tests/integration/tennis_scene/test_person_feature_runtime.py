@@ -11,25 +11,29 @@ import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.components import (
+from src.tennis_scene.pipeline.components.people import (
     person_features,
     person_tracking,
     player_selection,
 )
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionModule,
     PersonDetectionOutput,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionInput
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationInput
-from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-    standard_model_components,
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionInput,
 )
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationInput,
+)
+from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import (
+    enabled_model_assets,
+    standard_model_components,
+)
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -101,7 +105,7 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precision: str, *, 
     monkeypatch.setattr(person_features, 'ViTPosePose2D', Pose)
     monkeypatch.setattr(person_features, 'OpenCVVideoFrameReader', reader)
     monkeypatch.setattr(person_tracking, 'AFLink', Link)
-    monkeypatch.setattr('src.tennis_scene.pipeline.definition.build_encoder', encoder)
+    monkeypatch.setattr('src.tennis_scene.pipeline.recipes.assets.build_encoder', encoder)
     detector_spec = replace(PersonDetectionModule(cfg.people).model_specs()['detector'], factory=object,
                             initialize=lambda _: None, release=lambda _: None)
     class Detection(InferenceComponent[Any, PersonDetectionOutput]):
