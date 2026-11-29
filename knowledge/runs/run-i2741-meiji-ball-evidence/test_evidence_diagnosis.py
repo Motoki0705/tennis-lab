@@ -6,6 +6,7 @@ from typing import cast
 import numpy as np
 import pytest
 from diagnose_evidence import candidate_hits, nms_audit, summarize_val
+from diagnose_reference_offsets import candidate_sensitivity, temporal_residuals
 from publish_audit_reference import resolve_answer
 from render_audit_sheets import Image, tile_groups, tile_sheet
 
@@ -33,6 +34,41 @@ def test_val_matching_uses_strict_source_pixels_and_gross_limits() -> None:
     assert result["gross_error"]["20"]["raw"]["hits"] == 3
     assert result["gross_error"]["40"]["raw"]["hits"] == 1
     assert summarize_val(frame, np.zeros(8, dtype=bool))["top1_after"]["rate"] is None
+
+
+def test_candidate_sensitivity_scales_each_strict_width_and_keeps_a_fixed_raw_wrong_cohort() -> None:
+    frames = {
+        "scale": np.array([1, 2, 1, 1, 1]),
+        "raw_valid": np.array([True, True, True, True, False]),
+        "raw_error": np.array([4, 8, 9, 20, 2]),
+        "other_before": np.array([3, 7, np.inf, 19, np.inf]),
+        "other_after": np.array([np.inf, 7, np.inf, np.inf, np.inf]),
+    }
+    result = candidate_sensitivity(frames, np.ones(5, dtype=bool))
+    metrics = ("top1_before", "top8_before", "top1_after", "top8_after", "no_correct_top8_after")
+    assert [tuple(rates[name]["hits"] for name in metrics) for rates in result.values()] == [
+        (1, 3, 0, 1, 4), (4, 4, 3, 3, 2), (4, 5, 3, 3, 2),
+    ]
+    assert result["4"]["raw_wrong_top8_before"] == {"hits": 2, "eligible": 4, "rate": 0.5}
+    assert result["4"]["raw_wrong_top8_after"] == {"hits": 1, "eligible": 4, "rate": 0.25}
+    assert result["20"]["raw_wrong_top8_before"] == {"hits": 1, "eligible": 1, "rate": 1.0}
+    assert result["20"]["raw_wrong_top8_after"] == {"hits": 0, "eligible": 1, "rate": 0.0}
+
+
+def test_temporal_residuals_use_contiguous_pairs_and_omit_unobserved_shift_targets() -> None:
+    detection = np.array([[0, 0], [1, 4], [3, 8], [7, 12], [13, 16], [21, 20], [31, 24]])
+    reference = detection.copy()
+    reference[2] = [4, 10]
+    result = temporal_residuals(
+        reference, detection,
+        np.array([True, True, True, True, True, False, True]),
+        np.array([False, True, True, True, True, True, True]),
+    )
+    np.testing.assert_array_equal(result["residual"], [[1, 2], [0, 0]])
+    np.testing.assert_array_equal(result["velocity"], [[3, 4], [5, 4]])
+    shifts = ("-2", "-1", "-0.5", "0", "+0.5", "+1", "+2")
+    observed = [result[lag][0] for lag in shifts]
+    np.testing.assert_allclose(observed, np.sqrt([np.nan, 45, 20, 5, 1, 13, 117]))
 
 
 def test_nms_tied_max_preserves_distinct_cell_and_window_origin() -> None:

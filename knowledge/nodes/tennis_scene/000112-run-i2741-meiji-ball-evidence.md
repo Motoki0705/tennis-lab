@@ -51,6 +51,7 @@ artifacts:
   detection_settings: knowledge/runs/run-i2741-meiji-ball-evidence/replay-inputs.json
   resources: knowledge/runs/run-i2741-meiji-ball-evidence/gpu-resource-summary.json
   candidate_diagnostics: knowledge/runs/run-i2741-meiji-ball-evidence/val-candidate-diagnostics.json
+  reference_offsets: knowledge/runs/run-i2741-meiji-ball-evidence/val-reference-offsets.json
   visual_audit: knowledge/runs/run-i2741-meiji-ball-evidence/audit-reference/audit-reference-manifest.json
 parents:
 - run-i2733-meiji-event-labels-v4
@@ -67,6 +68,8 @@ tags:
 
 同一収録の69クリップ×4視点に既定のConvNeXt T8を適用し、gate前と現行採否・平滑化後の2D証拠を固定した。初回の計測JSONの保存に失敗した後、別storeで全552件のartifact参照を再現した。外部参照と媒体の対応、分割と時間区間、検出器の学習・checkpoint選定に使った収録を照合した。 [入力・学習来歴と再生記録](../../runs/run-i2741-meiji-ball-evidence/README.md)
 
-valの外部参照 `observed` では、閾値後のtop-8に参照位置から4 px未満の候補が残ったのは22,747件中3,538件（15.55%）だった。この集計で候補選択が利用できる位置の範囲を見積もる。AI目視のval/test各300件のうち、位置を確認できた177件と166件を下流の2D採点に使える。 [候補診断](../../runs/run-i2741-meiji-ball-evidence/val-candidate-diagnostics.json) · [目視監査ラベル](../../runs/run-i2741-meiji-ball-evidence/audit-reference/audit-reference-manifest.json)
+valの外部参照 `observed` 22,747件で、閾値後のrecall@1/@8は4 px幅で15.48% / 15.55%、20 px幅で50.63% / 51.13%だった。前後の観測がそろう11,290点では、参照と検出の距離は同時刻で中央値6.03 pxとなり、±0.5または±1 frameの移動で増えた。4 pxでの候補再選択の余地は小さく、下流の指標への効果は後段の比較で確かめる。 [候補診断](../../runs/run-i2741-meiji-ball-evidence/val-candidate-diagnostics.json) · [位置差と一致幅](../../runs/run-i2741-meiji-ball-evidence/val-reference-offsets.json)
+
+AI目視のval/test各300件のうち、位置を確認できた177件と166件を下流の2D採点に使える。印を選んだ302件は、その印の位置をラベルに使った。 [目視監査ラベル](../../runs/run-i2741-meiji-ball-evidence/audit-reference/audit-reference-manifest.json)
 
 既定i935での同一収録内の診断を追加した。標準pipelineの構成と後処理の採否判断に対応する比較は親 #2741 の範囲となるため、summaryの判定は `none` とした。

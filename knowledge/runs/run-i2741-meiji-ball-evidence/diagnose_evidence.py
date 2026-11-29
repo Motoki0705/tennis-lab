@@ -105,9 +105,10 @@ def nms_audit(
     return counts, float(uv_error[same_cell].max(initial=0.0)), mismatches
 
 
-def candidate_hits(
+def candidate_distances(
     reference_xy: NDArray, raw_cells: NDArray, evidence: BallHeatmapEvidence,
 ) -> tuple[NDArray, NDArray]:
+    """Nearest of the up to seven peaks that can accompany the raw argmax."""
     cells = evidence.candidate_cells
     available = evidence.candidate_valid
     # Saved NMS slots are sorted by score. Use only distinct native cells and
@@ -118,8 +119,18 @@ def candidate_hits(
         raise ValueError("NMS contains duplicate native cells")
     other = available & (cells != raw_cells[:, None, :]).any(axis=-1)
     added = other & (np.cumsum(other, axis=1) <= 7)
-    near = np.linalg.norm(evidence.candidate_uv_px.astype(np.float64) - reference_xy[:, None, :], axis=-1) < MATCH_PX
-    return (near & added).any(axis=1), (near & added & (evidence.candidate_scores >= SCORE_CUTOFF)).any(axis=1)
+    errors = np.linalg.norm(evidence.candidate_uv_px.astype(np.float64) - reference_xy[:, None, :], axis=-1)
+    return (
+        np.min(errors, axis=1, where=added, initial=np.inf),
+        np.min(errors, axis=1, where=added & (evidence.candidate_scores >= SCORE_CUTOFF), initial=np.inf),
+    )
+
+
+def candidate_hits(
+    reference_xy: NDArray, raw_cells: NDArray, evidence: BallHeatmapEvidence,
+) -> tuple[NDArray, NDArray]:
+    before, after = candidate_distances(reference_xy, raw_cells, evidence)
+    return before < MATCH_PX, after < MATCH_PX
 
 
 def reference_masks(reference: ExternalBallPositions, index: int) -> dict[str, NDArray]:
@@ -138,12 +149,29 @@ def distances(values: NDArray) -> dict[str, Any]:
     return {**distribution(values), "p95": float(np.percentile(values, 95)) if len(values) else None}
 
 
+def candidate_rates(
+    known: NDArray, raw_valid: NDArray, raw_near: NDArray, other_before: NDArray, other_after: NDArray,
+) -> dict[str, Any]:
+    top1_after = raw_valid & raw_near
+    top8_before = raw_near | other_before
+    top8_after = top1_after | other_after
+    wrong = known & raw_valid & ~raw_near
+    return {
+        "top1_before": rate(raw_near, known), "top1_after": rate(top1_after, known),
+        "top8_before": rate(top8_before, known), "top8_after": rate(top8_after, known),
+        "no_correct_top8_before": rate(~top8_before, known),
+        "no_correct_top8_after": rate(~top8_after, known),
+        "raw_wrong_top8_before": rate(top8_before, wrong), "raw_wrong_top8_after": rate(top8_after, wrong),
+        "raw_wrong_no_correct_top8_before": rate(~top8_before, wrong),
+        "raw_wrong_no_correct_top8_after": rate(~top8_after, wrong),
+    }
+
+
 def summarize_val(frames: dict[str, NDArray], known: NDArray) -> dict[str, Any]:
     raw_valid, gated, accepted = (frames[name] for name in ("raw_valid", "gated", "accepted"))
     raw_error, after_error = frames["raw_error"], frames["after_error"]
     top1_before = raw_error < MATCH_PX
     top1_after = raw_valid & top1_before
-    top8_before = top1_before | frames["other_before"]
     top8_after = top1_after | frames["other_after"]
     wrong = known & raw_valid & ~top1_before
     correct = known & top1_after
@@ -156,13 +184,7 @@ def summarize_val(frames: dict[str, NDArray], known: NDArray) -> dict[str, Any]:
         for threshold in GROSS_FHD_PX
     }
     return {
-        "top1_before": rate(top1_before, known), "top1_after": rate(top1_after, known),
-        "top8_before": rate(top8_before, known), "top8_after": rate(top8_after, known),
-        "no_correct_top8_before": rate(~top8_before, known),
-        "no_correct_top8_after": rate(~top8_after, known),
-        "raw_wrong_top8_before": rate(top8_before, wrong), "raw_wrong_top8_after": rate(top8_after, wrong),
-        "raw_wrong_no_correct_top8_before": rate(~top8_before, wrong),
-        "raw_wrong_no_correct_top8_after": rate(~top8_after, wrong),
+        **candidate_rates(known, raw_valid, top1_before, frames["other_before"], frames["other_after"]),
         "raw_gross_20_top8_after": rate(top8_after, known & raw_valid & (raw_error > 20 * frames["scale"])),
         "false_rejected_current": rate(~accepted, correct),
         "false_rejected_linear_gate": rate(~gated, correct),

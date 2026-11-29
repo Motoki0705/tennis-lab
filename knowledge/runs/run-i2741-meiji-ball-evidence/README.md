@@ -52,6 +52,45 @@ inference区間は追加CUDA同期なしのホスト時間で計測した。生�
 
 `observed` に一致したraw 3,521件のうち、現行の採否処理は43件（1.22%）を棄却した。内訳はlinear gateで6件、その後のconsensusとturn restorationを含む処理で37件。採用点12,678件のLOESS変位は中央値3.17 px、p95 9.85 px。採用されたraw正解3,478件中798件が4 px境界を越え、採用されたraw誤検出9,200件中2,515件が4 px未満に入った。同じ採用maskで比較した20 px超はLOESS前1,341件、LOESS後1,375件だった。
 
+### 一致幅による候補recallの変化
+
+一致は外部参照からの距離が幅未満の候補とした。各幅を元画像とFHDの対角長の比で換算した。全映像の元解像度は1920×1080で、FHD相当4 pxの50集計（5 status区分×10指標）は元画素4 pxの保存値と一致した。raw誤検出の分母は幅ごとに、score ≥ 0.5で距離が幅以上のargmaxとした。閾値前と後で同じ分母を使った。 [status別の一致幅と母数](val-reference-offsets.json)
+
+| 一致幅（FHD相当） | recall@1 / @8 閾値前 | recall@1 / @8 閾値後 | top-8に一致候補なし 前 → 後 | raw誤検出内でtop-8に一致候補あり 前 → 後 |
+| --- | ---: | ---: | ---: | ---: |
+| 4 px | 18.52% / 23.20% | 15.48% / 15.55% | 76.80% → 84.45% | 2.69% → 0.17%（273 → 17 / 10,132） |
+| 10 px | 54.14% / 68.24% | 42.94% / 43.32% | 31.76% → 56.68% | 22.96% → 2.24%（892 → 87 / 3,885） |
+| 20 px | 66.29% / 85.59% | 50.63% / 51.13% | 14.41% → 48.87% | 57.21% → 5.34%（1,222 → 114 / 2,136） |
+
+表のrecallと一致候補なしの分母はvalの外部参照 `observed` 22,747件。4 px幅ではscore閾値を固定したまま候補を1個から最大8個に広げても、一致が増えたのは17件（0.07ポイント）だった。同じ閾値で候補を再選択する余地は、この幅での位置一致に限ると小さい。下流の指標への効果は後段の比較で確かめる。
+
+### 外部2D参照とlinear gate後の位置差
+
+valの各clip・cameraで、参照が `observed` かつ画像内でvisible、linear gate後の検出が `observed` である状態が t−1、t、t+1 にそろう11,290点を調べた。clip端の各2 frameを中心から除き、固定した参照の時刻 t に対して検出の時刻を変更した。半frameは隣接する2検出点の平均。±2 frameの列は、ずらした先にも検出がある例を集計した。 [位置差の分布と計算結果](val-reference-offsets.json)
+
+| 検出の時刻オフセット（frame） | 件数 | 距離の中央値（px） |
+| ---: | ---: | ---: |
+| −2 | 10,669 | 15.84 |
+| −1 | 11,290 | 9.84 |
+| −0.5 | 11,290 | 6.70 |
+| 0 | 11,290 | 6.03 |
+| +0.5 | 11,290 | 7.23 |
+| +1 | 11,290 | 10.51 |
+| +2 | 10,686 | 16.66 |
+
+同時刻の距離は4 px未満が28.7%、10 px未満が76.9%、20 px超が11.1%。中央値は4 pxの一致幅を上回った。距離40 px未満・検出速度3 px/frame超の8,556点で、残差（参照−検出）を検出速度方向に射影した時刻差の中央値は−0.046 frame（p25 −0.375、p75 +0.264）。速度方向に直交する絶対距離の中央値は3.21 pxだった。試した一律の時刻移動では、同時刻より位置の一致が悪化した。
+
+検出速度は `(d[t+1] − d[t−1]) / 2` のノルムを使った。速度0–3、3–8、8–15、15–100 px/frameの区間（上端を含まない）で、同時刻の距離の中央値は順に7.15、6.05、5.45、5.95 px。100 px/frame以上の110件では79.54 pxだった。この速度には検出位置の飛びも含まれうる。
+
+| camera | 距離20 px未満の件数 | dx中央値（px） | dy中央値（px） | dx / dy 四分位範囲の幅（px） |
+| --- | ---: | ---: | ---: | ---: |
+| cam0 | 2,409 | −1.70 | −1.17 | 5.44 / 7.39 |
+| cam1 | 2,838 | +0.24 | −0.98 | 4.70 / 5.78 |
+| cam2 | 2,944 | −0.64 | −1.04 | 4.59 / 6.33 |
+| cam3 | 1,846 | +1.17 | −4.46 | 5.01 / 6.48 |
+
+dxとdyは元画素の参照座標から検出座標を引いた値。cam3は残差が画像の上方向に偏った。この位置差は参照と検出の両方の誤差を含み、4 pxのrecallが一致幅に敏感な理由を読むための目安になる。両者の誤差を個別に求めるには独立した中心座標が要る。
+
 ## 監査subsetの抽出
 
 固定する入力はmultiview-v3〜v5の共通47/11/11分割、外部2D参照（clip_012/015/026は承認済みrev1を使用）、multiview-v4と同じイベントラベル、同一検出器のgate前heatmapと候補である。 `select_audit_subset.py` は検出artifactのevidenceだけを読み、保存heatmapを元のargmax・subpixel decoder・W−1/H−1変換で元画素に戻す。外部2D参照は別AIツール由来で、目視判定でも映像上の確認を記録する。
@@ -91,7 +130,15 @@ Codexが匿名ID順に、全体縮小と印の周囲を切り出した前後各2
 | val | 300 | 156 | 21 | 4 | 0 | 119 |
 | test | 300 | 146 | 20 | 3 | 0 | 131 |
 
-無作為層75件で位置を確認できたのはval 45件、test 40件。外部参照の不確実層ではval 24件、test 19件だった。判定はCodexによる1巡で、候補印を選んだ行の中心座標にはその印の位置を使った。今回のラベルで2D採点の位置があるのはval 177件、test 166件。評価で使う確定負例は0件。 [監査ラベルと層別件数](audit-reference/audit-reference-manifest.json)
+無作為層75件で位置を確認できたのはval 45件、test 40件。外部参照の不確実層ではval 24件、test 19件だった。判定はCodexによる1巡で、2D採点の位置があるのはval 177件、test 166件。評価で使う確定負例は0件。 [監査ラベルと層別件数](audit-reference/audit-reference-manifest.json)
+
+印は外部参照や検出候補の座標そのものを示す。印を選んだ行では、その印の位置がラベルになるため、同じ印を出力する方式が位置一致で有利になる。時系列で平滑化した座標は球の近くでも印から数px離れうる。印を選んだ302件を判定固定後にprivate keyと照合した。外部参照の印を選んだ259件では、印とraw argmaxの距離の中央値は12.48 pxだった。 [印の出自の集計](val-reference-offsets.json)
+
+| split | 選んだ印 | 外部2D参照 | raw argmax | その他の局所peak |
+| --- | ---: | ---: | ---: | ---: |
+| val | 156 | 130 | 17 | 9 |
+| test | 146 | 129 | 5 | 12 |
+| 合計 | 302 | 259 | 22 | 21 |
 
 参照変換はシート3,396枚のSHA-256を照合し、22クリップの `ball_2d_visual_audit.v1` を出力した。変換は17.56秒、ピークRSS 46,848 KiB、終了値0。 [評価形式](../../../src/tennis_scene/evaluation/ball3d/README.md)
 
@@ -104,7 +151,9 @@ Codexが匿名ID順に、全体縮小と印の周囲を切り出した前後各2
 
 同梱のpytest 9件で抽出の再現性、clip端のイベント窓、候補・argmaxの境界、NMS同点、閾値とFHD換算、拡大シート、判定の変換を検証した。#2831の既存参照テスト2件も実行した。評価側のローダーで公開ラベル22ファイルを開き、媒体SHA-256とフレーム軸、600件の一意性と座標を確認した。
 
-本体のモジュール移動に合わせ、同梱スクリプトのimportを更新した。GPUの実行と同じ実装を再生する場合は上記jobのcommitを使う。現行checkoutのpreflightでは、固定したcheckpoint、設定、clip_000の4視点×2 nodeの組み立てを照合した。
+一致幅診断で解像度換算・厳密な境界・raw誤検出の共通分母を、時刻ずらしでclip端・欠測・半frameを確認するテストを2件追加した。既存分と合わせて13件を実行した。
+
+本体のモジュール移動に合わせ、同梱スクリプトのimportを更新した。GPUの実行と同じ実装を再生する場合は上記jobのcommitを使う。記録初版のpreflightでは、固定したcheckpoint、設定、clip_000の4視点×2 nodeの組み立てを照合した。
 
 ## 入力と来歴の照合
 
@@ -160,6 +209,19 @@ PYTHONPATH=. .venv/bin/python -B "$run/publish_audit_reference.py" \
 ```
 
 `REPLAY_JOB` は `.job` を除いたID。目視回答をJSONLに固定してから、[参照変換](publish_audit_reference.py) に `--input-manifest`、`--selection`、`--sheets`、`--decisions`、`--output` を渡す。各行は `case_id`、`answer`、`reason` を持ち、座標回答（`coordinate`）には `center_px` を加える。印の文字、`occluded`、`out_of_frame`、`unknown` を受け付ける。変換後は #2831 の `ball_2d_visual_audit.v1` で保存する。
+
+位置差と一致幅の診断では上記の初回storeを `OUT` に指定する。検証済みmanifestに固定されたval 11 clip×4視点の検出artifactと外部2D参照を読み、判定を固定した後のprivate keyを照合する。 [診断スクリプト](diagnose_reference_offsets.py)
+
+```bash
+run=knowledge/runs/run-i2741-meiji-ball-evidence
+check_dir=$(mktemp -d)
+PYTHONPATH=. OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
+  .venv/bin/python -B "$run/diagnose_reference_offsets.py" \
+  --evidence-root "$OUT" --output "$check_dir/val-reference-offsets.json"
+cmp "$check_dir/val-reference-offsets.json" "$run/val-reference-offsets.json"
+```
+
+位置差と一致幅の診断は82.55秒、ピークRSS 1,013,868 KiB、終了値0だった。保存したJSONのSHA-256は `8eaf6edeb87366a03acce13b190b4b1dada2b163ec8979ee273b2e21711f9af9`。 [診断結果](val-reference-offsets.json)
 
 初回の入力監査は62.34秒・ピークRSS 1,041,136 KiB、来歴照合は38.86秒・1,042,456 KiBで終了値0。保存したCPU成果物のSHA-256を次に示す。
 
