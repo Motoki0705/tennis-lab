@@ -6,7 +6,9 @@
  * table never rewrites, merges or aliases tags — `meiji_4cam` and `meiji-4cam`
  * stay separate chips, and `dino` (model) is unrelated to `no-dino` (other).
  * Node frontmatter is the source of truth; this only decides where a raw tag
- * is shown in the filter UI.
+ * is shown in the filter UI. The one explicit exception is
+ * `TASK_TAG_ALIASES`, which points a few hyphenated task-name tags at their
+ * task condition without changing how the raw tag is selected or matched.
  */
 export type TagGroupId =
   "model" | "data" | "training" | "evaluation" | "runtime" | "outcome";
@@ -161,6 +163,21 @@ export const TAG_GROUPS: readonly TagGroup[] = [
 ];
 
 /**
+ * Tags that spell a task name with hyphens. Each entry is listed by hand after
+ * checking the library; nothing is normalised by rule. Such a tag is shown with
+ * the task-name tags and offers the task condition, while the raw tag stays
+ * selectable and `?tag=` stays an exact match.
+ */
+export const TASK_TAG_ALIASES: Readonly<Record<string, string>> = {
+  "ball-detection": "ball_detection",
+  "court-detection": "court_detection",
+  "player-detection": "player_detection",
+};
+
+/** Task directory names, as enforced when nodes are loaded. */
+const TASK_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+
+/**
  * Issue references written as tags (`issue1044`, `issue-983`, `i2520`). The
  * number is exposed so the UI can point to the Issue condition; the raw tag
  * keeps its own meaning and stays selectable.
@@ -195,16 +212,49 @@ export function buildTagGroupIndex(
 
 const TAG_GROUP_INDEX = buildTagGroupIndex(TAG_GROUPS);
 
+/** Index the task aliases, rejecting entries that could route a tag two ways. */
+export function buildTaskTagAliasIndex(
+  aliases: Readonly<Record<string, string>>,
+  groupIndex: ReadonlyMap<string, TagGroupId>,
+): ReadonlyMap<string, string> {
+  const index = new Map<string, string>();
+  for (const [tag, task] of Object.entries(aliases)) {
+    if (!TASK_NAME_PATTERN.test(task))
+      throw new Error(
+        `task alias "${tag}" points to "${task}", not a task name`,
+      );
+    if (tag === task)
+      throw new Error(`task alias "${tag}" is the task name itself`);
+    if (groupIndex.has(tag))
+      throw new Error(
+        `tag "${tag}" is listed in both ${groupIndex.get(tag)} and the task aliases`,
+      );
+    if (ISSUE_TAG_PATTERN.test(tag))
+      throw new Error(`tag "${tag}" is an Issue reference, not a task alias`);
+    index.set(tag, task);
+  }
+  return index;
+}
+
+const TASK_TAG_ALIAS_INDEX = buildTaskTagAliasIndex(
+  TASK_TAG_ALIASES,
+  TAG_GROUP_INDEX,
+);
+
 /**
- * Decide where a raw tag is shown. Exact task names and Issue references come
- * first because they duplicate a dedicated condition; then the explicit table;
- * anything else is "other".
+ * Decide where a raw tag is shown. Exact task names, listed task aliases and
+ * Issue references come first because they duplicate a dedicated condition;
+ * then the explicit table; anything else is "other". An alias is a task tag
+ * even when its task has no loaded node; the route is then withheld by
+ * `linkedCondition`, as for an unrecorded Issue number.
  */
 export function classifyTag(
   tag: string,
   taskNames: ReadonlySet<string>,
 ): TagKind {
   if (taskNames.has(tag)) return { kind: "task", task: tag };
+  const aliased = TASK_TAG_ALIAS_INDEX.get(tag);
+  if (aliased) return { kind: "task", task: aliased };
   const issue = ISSUE_TAG_PATTERN.exec(tag);
   if (issue) return { kind: "issue", issue: String(Number(issue[1])) };
   const group = TAG_GROUP_INDEX.get(tag);

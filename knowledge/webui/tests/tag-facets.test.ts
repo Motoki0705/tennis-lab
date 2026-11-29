@@ -24,8 +24,10 @@ import {
 } from "../src/lib/tag-facets";
 import {
   buildTagGroupIndex,
+  buildTaskTagAliasIndex,
   classifyTag,
   TAG_GROUPS,
+  TASK_TAG_ALIASES,
 } from "../src/lib/tag-groups";
 import { getGraph } from "../src/lib/nodes";
 import type { KnowledgeNode } from "../src/lib/types";
@@ -322,7 +324,7 @@ test("linked tags route to the task or Issue condition", () => {
     EMPTY_FILTERS,
     TASKS,
   ).sort((a, b) => a.tag.localeCompare(b.tag));
-  const known = new Set(["1", "2"]);
+  const known = { tasks: TASKS, issues: new Set(["1", "2"]) };
   assert.deepEqual(
     linkedCondition(filtersWith({ tag: "alpha" }), task, known),
     filtersWith({ task: "alpha" }),
@@ -339,6 +341,99 @@ test("linked tags route to the task or Issue condition", () => {
       known,
     ),
     null,
+  );
+  // A task listed in the sidebar (e.g. from Papers) but without nodes gets no route.
+  assert.equal(
+    linkedCondition(EMPTY_FILTERS, task, {
+      tasks: new Set(),
+      issues: known.issues,
+    }),
+    null,
+  );
+});
+
+test("listed hyphenated task tags route to their task and stay raw tags", () => {
+  const tasks = new Set(["court_detection", "alpha"]);
+  const nodes = [
+    node({
+      task: "court_detection",
+      tags: ["court-detection", "court_detection"],
+    }),
+    node({
+      task: "alpha",
+      tags: ["court-detection", "ball-detection", "alpha-detection"],
+    }),
+  ];
+  assert.deepEqual(classifyTag("court-detection", tasks), {
+    kind: "task",
+    task: "court_detection",
+  });
+  // Listed aliases are classified even when the task has no loaded node.
+  assert.deepEqual(classifyTag("ball-detection", tasks), {
+    kind: "task",
+    task: "ball_detection",
+  });
+  // Nothing is inferred: an unlisted look-alike stays an ordinary tag.
+  assert.deepEqual(classifyTag("alpha-detection", tasks), { kind: "other" });
+
+  const candidates = tagCandidates(nodes, EMPTY_FILTERS, tasks);
+  const byTag = new Map(candidates.map((c) => [c.tag, c]));
+  // The alias and the exact task-name tag remain separate raw tags with their own counts.
+  assert.equal(byTag.get("court-detection")!.count, 2);
+  assert.equal(byTag.get("court_detection")!.count, 1);
+  assert.equal(
+    filterNodes(nodes, filtersWith({ tag: "court-detection" })).length,
+    2,
+  );
+  const shown = groupTagCandidates(candidates).flatMap((s) =>
+    s.items.map((c) => c.tag),
+  );
+  assert.ok(
+    !shown.includes("court-detection") && !shown.includes("ball-detection"),
+  );
+  assert.ok(shown.includes("alpha-detection"));
+
+  const known = {
+    tasks: new Set(nodes.map((n) => n.task)),
+    issues: new Set<string>(),
+  };
+  assert.deepEqual(
+    linkedCondition(
+      filtersWith({ tag: "court-detection" }),
+      byTag.get("court-detection")!,
+      known,
+    ),
+    filtersWith({ task: "court_detection" }),
+  );
+  assert.equal(
+    linkedCondition(EMPTY_FILTERS, byTag.get("ball-detection")!, known),
+    null,
+  );
+});
+
+test("the task alias table cannot route a tag two ways or to a non-task", () => {
+  const groups = buildTagGroupIndex(TAG_GROUPS);
+  const shipped = buildTaskTagAliasIndex(TASK_TAG_ALIASES, groups);
+  assert.equal(shipped.size, Object.keys(TASK_TAG_ALIASES).length);
+  for (const [tag, task] of shipped) {
+    assert.notEqual(tag, task);
+    assert.ok(!groups.has(tag));
+  }
+  assert.throws(
+    () => buildTaskTagAliasIndex({ dino: "alpha" }, groups),
+    /both model and the task aliases/,
+  );
+  assert.throws(
+    () => buildTaskTagAliasIndex({ i12: "alpha" }, groups),
+    /Issue reference/,
+  );
+  assert.throws(
+    () => buildTaskTagAliasIndex({ "a-b": "Not-A-Task" }, groups),
+    /not a task name/,
+  );
+  assert.throws(
+    () => buildTaskTagAliasIndex({ alpha: "alpha" }, groups),
+    /the task name itself/,
   );
 });
 

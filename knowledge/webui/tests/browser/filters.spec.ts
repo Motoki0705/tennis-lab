@@ -3,7 +3,7 @@ import matter from "gray-matter";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { classifyTag, ISSUE_TAG_PATTERN } from "../../src/lib/tag-groups";
+import { classifyTag, TASK_TAG_ALIASES } from "../../src/lib/tag-groups";
 
 // Expectations come from the live node frontmatter, never from fixed counts.
 const nodeRoot = fileURLToPath(new URL("../../../nodes/", import.meta.url));
@@ -25,7 +25,8 @@ const nodes = readdirSync(nodeRoot, { withFileTypes: true })
   );
 type Meta = (typeof nodes)[number];
 const tasks = new Set(nodes.map((n) => n.task));
-const linked = (tag: string) => tasks.has(tag) || ISSUE_TAG_PATTERN.test(tag);
+const linked = (tag: string) =>
+  ["task", "issue"].includes(classifyTag(tag, tasks).kind);
 const inTask = (task: string) => nodes.filter((n) => n.task === task);
 function tagCounts(subset: Meta[]): [string, number][] {
   const counts = new Map<string, number>();
@@ -181,6 +182,56 @@ test("a selected tag that drops to zero stays visible, removable, and clear-all 
   );
   await nodeCount(page, nodes.length);
   await expect(page.getByText("なし（すべてを表示）")).toBeVisible();
+});
+
+test("a listed hyphenated task tag offers the task condition and stays an exact raw tag", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const alias = Object.entries(TASK_TAG_ALIASES).find(
+    ([tag, task]) =>
+      tasks.has(task) &&
+      nodes.some((n) => n.task === task && n.tags.includes(tag)),
+  );
+  expect(alias).toBeDefined();
+  const [tag, task] = alias!;
+  const tagged = nodes.filter((n) => n.tags.includes(tag)).length;
+  await page.goto("/?view=timeline");
+  await detailToggle(page).click();
+  await page.getByRole("textbox", { name: "タグ名で絞り込む" }).fill(tag);
+  const section = page.locator(".tag-section--linked");
+  // Scope to the alias row: the search also matches an exact task-name tag.
+  const item = section.locator("li.tag-linked").filter({
+    has: page.getByRole("button", {
+      name: new RegExp(`^タグ ${escape(tag)}（\\d+件）$`),
+    }),
+  });
+  const chip = item.getByRole("button", {
+    name: `タグ ${tag}（${tagged}件）`,
+    exact: true,
+  });
+  const label = `タスク ${task.replaceAll("_", " ")}`;
+  const route = item.getByRole("button", {
+    name: `${label}で絞る（${inTask(task).length}件）`,
+    exact: true,
+  });
+  await expect(item).toHaveCount(1);
+  await expect(chip).toBeVisible();
+  await expect(route).toBeVisible();
+
+  // Selecting the raw tag still matches the tag exactly.
+  await chip.click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("tag") === tag);
+  await nodeCount(page, tagged);
+
+  // The route replaces that tag with the task condition.
+  await route.click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("task") === task && !url.searchParams.has("tag"),
+  );
+  await nodeCount(page, inTask(task).length);
+  await expect(item.getByText(`${label}: 適用中`)).toBeVisible();
 });
 
 test("?tag= stays an exact match after reload and in the knowledge graph", async ({

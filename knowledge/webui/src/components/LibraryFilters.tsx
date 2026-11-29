@@ -273,9 +273,10 @@ function FilterDetail({
     () => Array.from(new Set(nodes.flatMap((n) => n.tags))),
     [nodes],
   );
-  const knownIssues = useMemo(
-    () =>
-      new Set(
+  const linkedTargets = useMemo(
+    () => ({
+      tasks: new Set(nodes.map((n) => n.task)),
+      issues: new Set(
         nodes.flatMap((n) =>
           [n.issue]
             .flat()
@@ -283,6 +284,7 @@ function FilterDetail({
             .map(String),
         ),
       ),
+    }),
     [nodes],
   );
   const candidates = useMemo(
@@ -308,7 +310,7 @@ function FilterDetail({
     (v) => papers.find((p) => p.id === v)?.title ?? `${v}（Papers未登録）`,
   );
   function routeFor(candidate: TagCandidate): LinkedRoute | null {
-    const next = linkedCondition(filters, candidate, knownIssues);
+    const next = linkedCondition(filters, candidate, linkedTargets);
     if (!next) return null;
     return {
       label:

@@ -102,21 +102,28 @@ export function visibleTagCandidates(
   return { shown, hidden: items.length - shown.length };
 }
 
+/** Tasks and Issue numbers that at least one loaded node is recorded under. */
+export interface LinkedTargets {
+  tasks: ReadonlySet<string>;
+  issues: ReadonlySet<string>;
+}
+
 /**
  * The dedicated condition for a linked tag: the task condition for a task-name
  * tag, the Issue condition for an Issue-reference tag. If the linked tag is the
  * current tag selection it is replaced, otherwise the tag selection is kept.
- * Returns null for unlinked tags and for Issue numbers no node is recorded under.
+ * Returns null for unlinked tags and for tasks or Issue numbers no loaded node
+ * is recorded under.
  */
 export function linkedCondition(
   filters: Filters,
   candidate: TagCandidate,
-  knownIssues: ReadonlySet<string>,
+  known: LinkedTargets,
 ): Filters | null {
   const tag = filters.tag === candidate.tag ? "" : filters.tag;
-  if (candidate.kind.kind === "task")
+  if (candidate.kind.kind === "task" && known.tasks.has(candidate.kind.task))
     return { ...filters, task: candidate.kind.task, tag };
-  if (candidate.kind.kind === "issue" && knownIssues.has(candidate.kind.issue))
+  if (candidate.kind.kind === "issue" && known.issues.has(candidate.kind.issue))
     return { ...filters, issue: candidate.kind.issue, tag };
   return null;
 }
