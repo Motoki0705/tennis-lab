@@ -71,12 +71,20 @@ def person_signature(node: str, document: dict[str, Any]) -> Any:
             if key.startswith(("player_", "human_", "smpl_"))
         }
     return (
-        document["identity"]["implementation"],
+        "implementation" in document["identity"],
+        document["identity"].get("implementation"),
         replace_array_references(payload, document["arrays"]),
     )
 
 
-def pin(benchmark: Path, reference: Path, models: Path, output: Path) -> None:
+def pin(
+    benchmark: Path,
+    reference: Path,
+    models: Path,
+    output: Path,
+    verified_log: Path | None = None,
+) -> None:
+    code_commit = head()
     plan = read_json(PROTOCOL)
     released = read_json(benchmark / "manifest.json", plan["manifest_sha256"])
     historical = read_json(reference / "manifest.json", plan["v1_manifest_sha256"])
@@ -104,13 +112,24 @@ def pin(benchmark: Path, reference: Path, models: Path, output: Path) -> None:
     receipt = output / "input-receipt.json"
     if receipt.exists():
         raise FileExistsError(receipt)
-    with (output / "release-sha256.log").open("x", encoding="utf-8") as log:
-        subprocess.run(
-            ["sha256sum", "--strict", "-c", "SHA256SUMS"],
-            cwd=benchmark,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=True,
+    if verified_log is None:
+        verified_log = output / "release-sha256.log"
+        with verified_log.open("x", encoding="utf-8") as log:
+            subprocess.run(
+                ["sha256sum", "--strict", "-c", "SHA256SUMS"],
+                cwd=benchmark,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+    listed_files = [
+        line.split("  ", 1)[1]
+        for line in inventory.read_text(encoding="utf-8").splitlines()
+    ]
+    check_log = verified_log.read_text(encoding="utf-8").splitlines()
+    if check_log != [f"{name}: OK" for name in listed_files]:
+        raise ValueError(
+            "The release checksum log must cover every pinned file successfully"
         )
 
     assets = {
@@ -118,6 +137,7 @@ def pin(benchmark: Path, reference: Path, models: Path, output: Path) -> None:
     }
     clips = {}
     relinked = []
+    absent_implementation = set()
     for new, old in zip(released["clips"], historical["clips"], strict=True):
         ident = new["clip_id"]
         if any(
@@ -136,6 +156,13 @@ def pin(benchmark: Path, reference: Path, models: Path, output: Path) -> None:
                 raise ValueError(
                     f"Person payload or array checksum changed in {ident} {node}"
                 )
+            if "implementation" not in after["identity"]:
+                absent_implementation.add(node)
+            if (
+                node in PERSON_COMPONENTS[1:-1]
+                and before["identity"]["settings"] != after["identity"]["settings"]
+            ):
+                raise ValueError(f"Person model settings changed in {ident} {node}")
             if past.references[node] != current.references[node]:
                 changed.append(node)
             nodes[node] = current.references[node]["sha256"]
@@ -172,17 +199,17 @@ def pin(benchmark: Path, reference: Path, models: Path, output: Path) -> None:
             "benchmark_id": plan["benchmark_id"],
             "benchmark_manifest_sha256": plan["manifest_sha256"],
             "sha256sums_sha256": plan["sha256sums_sha256"],
-            "verified_release_files": len(
-                inventory.read_text(encoding="utf-8").splitlines()
-            ),
+            "verified_release_files": len(listed_files),
+            "verified_release_log_sha256": dual_sha256(verified_log),
             "v1_manifest_sha256": plan["v1_manifest_sha256"],
             "v1_code_commit": plan["v1_code_commit"],
             "person_components_equal_clips": len(clips),
             "person_components_relinked_clips": relinked,
+            "components_without_implementation_id": sorted(absent_implementation),
             "body_assets_sha256": assets,
             "validation_to_test_gap_s": source_gap,
             "protocol_sha256": dual_sha256(PROTOCOL),
-            "code_commit": head(),
+            "code_commit": code_commit,
             "clips": clips,
         },
     )
@@ -193,5 +220,12 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for option in ("benchmark", "v1", "body-models", "output"):
         cli.add_argument(f"--{option}", type=Path, required=True)
+    cli.add_argument("--verified-release-log", type=Path)
     args = cli.parse_args()
-    pin(args.benchmark, args.v1, args.body_models, args.output)
+    pin(
+        args.benchmark,
+        args.v1,
+        args.body_models,
+        args.output,
+        args.verified_release_log,
+    )
