@@ -14,7 +14,7 @@ import pytest
 from omegaconf import OmegaConf
 
 from src.tennis_scene import archive
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts import run_pipeline

@@ -27,7 +27,7 @@ arrays stay in the shared queue's `repro/<job>/predictions/`, which automatic hi
 collection does not delete; the script prints that location. Checkpoint pruning
 (`--prune-ckpt`, `prune_ckpts.py`) keeps these arrays, so do not delete a queue
 bundle whose predictions may be needed for re-evaluation. The
-[storage policy](../../../../knowledge/README.md#run成果物の保存基準)
+[storage policy](../../../../knowledge/docs/artifacts-and-maintenance.md#run成果物の保存基準)
 defines limits and the format for approved deletion records. Registration rejects
 oversized evidence before copying; reduce future captures at their source rather
 than editing historical commands or silently omitting required reproduction files.
@@ -100,7 +100,7 @@ $PY "$SKILL/kg_papers.py" --id "$PAPER_ID" --title "$PAPER_TITLE" --authors "$AU
 Add known IDs with repeated `--external-id doi=10.1234/example` or
 `--external-id arxiv=2409.06662v1`; they are normalized before saving. No PDF or
 attachment is registered. Source URLs retain the read version. Identity rules
-and field/enumeration definitions live only in [the storage contract](../../../../knowledge/README.md#引用探索文書の仕様).
+and field definitions are in the [Papers and citation storage contract](../../../../knowledge/docs/papers-and-citations.md).
 
 To adopt a paper explicitly selected from a search:
 
@@ -125,7 +125,7 @@ paper. Keep temporary full-text downloads outside the versioned library.
 ## Citation exploration
 
 Run the independent exploration CLI with one or more roles and a maximum depth.
-It reuses the [storage contract](../../../../knowledge/README.md#引用探索文書の仕様)
+It reuses the [citation storage contract](../../../../knowledge/docs/papers-and-citations.md#引用探索文書の仕様)
 and never registers Papers automatically. Depth 0 records only the root; depth 1
 reads the root's bibliography; depth 2 also reads its selected-role targets.
 
