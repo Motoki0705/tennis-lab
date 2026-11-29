@@ -12,7 +12,7 @@ from typing import Any
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig, OmegaConf
 
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,

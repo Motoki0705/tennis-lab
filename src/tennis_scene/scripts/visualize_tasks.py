@@ -16,7 +16,9 @@ import numpy as np
 from omegaconf import DictConfig
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.configuration import validate_visualize_tasks_boundary
+from src.tennis_scene.configuration.visualization import (
+    validate_visualize_tasks_boundary,
+)
 from src.tennis_scene.visualization.review.trajectory import mask_intervals
 from src.utils.hydra import hydra_main, register_boundary_validator
 from src.utils.schema.player import COCO17_SKELETON
@@ -633,7 +635,9 @@ _VIDEO_TASKS = {"ball_detection", "court_kp", "gvhmr", "person_observations"}
 )
 def main(cfg: DictConfig) -> int:
     """Render the requested per-task visualizations for one run directory."""
-    from src.tennis_scene.configuration import parse_visualize_tasks_config
+    from src.tennis_scene.configuration.visualization import (
+        parse_visualize_tasks_config,
+    )
 
     runtime = parse_visualize_tasks_config(cfg)
     tasks = list(runtime.tasks)

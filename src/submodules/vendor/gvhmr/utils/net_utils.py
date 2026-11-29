@@ -4,10 +4,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from einops import rearrange
-from pytorch_lightning.utilities.memory import recursive_detach
 
 
 def detach_to_cpu(in_dict):
+    from pytorch_lightning.utilities.memory import recursive_detach
+
     return recursive_detach(in_dict, to_cpu=True)
 
 

@@ -8,7 +8,7 @@ from typing import Any, cast
 
 from omegaconf import DictConfig, OmegaConf
 
-from src.tennis_scene.configuration import PATHS_SCHEMA
+from src.tennis_scene.configuration.common import PATHS_SCHEMA
 from src.tennis_scene.visualization.blender.export.diffusion import DiffusionConfig
 from src.utils.configuration import (
     ConfigField,
