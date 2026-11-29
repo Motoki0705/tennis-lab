@@ -5,6 +5,7 @@
 - [親CLIのローカルE2Eは実セッションのAGY識別子を引き継ぐと登録に失敗する](agents-ops-local-failures-not-regressions.md)
 - [合意の改訂は進行中のレビュー・マージ後確認を止める](agreement-revision-strands-progression.md)
 - [実行中のbashスクリプトをその場で書き換えると、実行中のプロセスが新しい内容を途中から実行する](bash-script-edit-while-running.md)
+- [掲示板の本文で日本語の語をスラッシュで区切ると私的パスとして拒否される](board-japanese-slash-private-path.md)
 - [互換表の対象ファイルを触るPRは、PR CIが通ってもマージ後のmain CIを落とす](cache-compat-table-cross-pr-break.md)
 - [Claude Codeのbackgroundの監視は、会話のプロセスが終わると一緒に止まり、再開した会話へ通知は届かない](claude-background-monitor-dies-with-session.md) (claude)
 - [codex-scheduled-followupのtimerは登録時のcli_heartbeat.pyを絶対パスで参照する](codex-followup-timer-script-path.md)
