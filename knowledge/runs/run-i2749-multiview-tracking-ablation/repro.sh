@@ -47,8 +47,25 @@ case "$mode" in
     replay-structural)
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/replay.py "${common[@]}" --output "$output/structural" --nonholdout-structural "$@"
         ;;
+    review-atlas)
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/annotation_atlas.py "${common[@]}" --output "$output/atlas" --packets "$output/annotation" "$@"
+        ;;
+    candidate-gt)
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/candidate_labels.py "${common[@]}" --output "$output/ground_truth" --packets "$output/annotation" --atlases "$output/atlas" --visual-reviews knowledge/runs/run-i2749-multiview-tracking-ablation/visual_reviews.json "$@"
+        ;;
+    missing-causes)
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/missing_causes.py "${common[@]}" --output "$output" --ground-truth "$output/ground_truth" --baseline "$output/baseline/baseline.json" "$@"
+        ;;
+    ablation-dev)
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/ablation.py "${common[@]}" --output "$output/dev" --ground-truth "$output/ground_truth" --appearance-audit "$output/appearance.json" "$@"
+        ;;
+    freeze|ablation-test)
+        action=run
+        if [[ "$mode" == freeze ]]; then action=freeze; fi
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/frozen_test.py "$action" "${common[@]}" --output "$output/test" --ground-truth "$output/ground_truth" --appearance-audit "$output/appearance.json" --dev "$output/dev/dev.json" --frozen "$output/frozen.json" "$@"
+        ;;
     *)
-        printf 'Usage: %s [baseline|baseline-diagnostic|review|annotation|cache-audit|replay-diagnostic|downstream|score-diagnostic|render-diagnostic|replay-structural]\n' "$0" >&2
+        printf 'Usage: %s [baseline|baseline-diagnostic|review|annotation|cache-audit|replay-diagnostic|downstream|score-diagnostic|render-diagnostic|replay-structural|review-atlas|candidate-gt|missing-causes|ablation-dev|freeze|ablation-test]\n' "$0" >&2
         exit 2
         ;;
 esac

@@ -35,6 +35,8 @@ class TrialFrame:
     frame: int
     present: tuple[str, ...]
     candidate_labels: dict[int, str]
+    possible_people: dict[int, frozenset[str]]
+    confirmed_presence: frozenset[str]
 
 
 def candidate_label(labels: list[str], allowed: set[str]) -> str:
@@ -97,6 +99,7 @@ def load_labels(
                 "Ground truth must account for every candidate at a reviewed frame"
             )
         labels = {}
+        possible = {}
         for position, item in enumerate(record["candidates"], start=first):
             emitted_rows = tuple(tuple(entry) for entry in item["support"])
             if item.get("candidate_index") != position or len(emitted_rows) != len(
@@ -119,14 +122,22 @@ def load_labels(
                     raise ValueError(
                         "A support label is absent from the frame's adjudicated people"
                     )
-            labels[position] = candidate_label(values, expected)
-        results.append(TrialFrame(frame, present, labels))
+            label = candidate_label(values, expected)
+            labels[position] = label
+            if label == UNKNOWN:
+                named = set(values) - {UNKNOWN, ABSENT}
+                possible[position] = frozenset(named & expected if named else present)
+        confirmed = frozenset(record.get("confirmed_2d_presence", present))
+        if not confirmed <= set(present):
+            raise ValueError("Confirmed presence differs from the playing roster")
+        results.append(TrialFrame(frame, present, labels, possible, confirmed))
     return names, results
 
 
 @dataclass(frozen=True)
 class Prediction:
     track_id: int
+    candidate: int
     person: str
     ambiguous: bool
 
@@ -137,6 +148,7 @@ def _predictions(tracks: PoseTracks, frame: TrialFrame) -> list[Prediction]:
     return [
         Prediction(
             int(tracks.track_ids[row]),
+            int(tracks.candidate_indices[row]),
             frame.candidate_labels[int(tracks.candidate_indices[row])],
             bool(tracks.id_ambiguous[row] or tracks.frame_ambiguous[row]),
         )
@@ -195,6 +207,7 @@ def score(
     frame_totals: Counter[str] = Counter()
     rates: dict[str, Counter[str]] = {"all": Counter(), "unambiguous": Counter()}
     previous_frame = -2
+    confirmed_correct_frames = []
     gap_lengths: dict[str, int] = dict.fromkeys(players, 0)
     finished_gaps = []
     for gt, rows in zip(frames, predicted, strict=True):
@@ -207,6 +220,7 @@ def score(
         present = {name for name in gt.present}
         frame_totals["frames"] += 1
         frame_totals["gt_four"] += len(present) == 4
+        frame_totals["gt_four_confirmed_in_2d"] += len(gt.confirmed_presence) == 4
         frame_totals["candidate_complete_four"] += (
             len(set(gt.candidate_labels.values()) & present) == 4
         )
@@ -221,6 +235,13 @@ def score(
             row.person for row in rows if matcher.get(row.track_id) == row.person
         }
         frame_totals["correct_four"] += len(matched_set) == 4
+        if len(matched_set) == 4:
+            confirmed_correct_frames.append(gt.frame)
+        frame_totals["possibly_correct_four"] += len(rows) == 4 and all(
+            matcher.get(row.track_id) == row.person
+            or matcher.get(row.track_id) in gt.possible_people.get(row.candidate, ())
+            for row in rows
+        )
         for key, subset in (
             ("all", rows),
             ("unambiguous", [row for row in rows if not row.ambiguous]),
@@ -280,13 +301,14 @@ def score(
         hota_counts, union, out=np.zeros_like(hota_counts), where=union > 0
     )
     ass_sum = float(np.sum(hota_counts * association))
-    det_a = tp / (tp + fp + fn) if len(frames) else 0
+    det_a = tp / max(1, tp + fp + fn)
     ass_a = ass_sum / tp if tp else 0
     correct, seen = rates["all"]["correct"], rates["all"]["retained"]
     actual = int(gt_total.sum())
     continuous = len(frames) == tracks.frame_offsets.size - 1
     return {
         "frames": dict(frame_totals),
+        "confirmed_correct_frames": confirmed_correct_frames,
         "id_map": matcher,
         "idf1": 2 * idtp / max(1, seen + actual),
         "idtp": idtp,
@@ -300,6 +322,8 @@ def score(
         "hota_fn": fn,
         "hota_association_sum": ass_sum,
         "correct_four_coverage": frame_totals["correct_four"]
+        / max(1, frame_totals["gt_four"]),
+        "possible_four_coverage": frame_totals["possibly_correct_four"]
         / max(1, frame_totals["gt_four"]),
         "candidate_conditioned_correct_four_coverage": frame_totals["correct_four"]
         / max(1, frame_totals["candidate_complete_four"]),
