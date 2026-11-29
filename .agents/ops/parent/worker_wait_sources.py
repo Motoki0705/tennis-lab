@@ -111,22 +111,25 @@ def ci_result(
             }
         )
     if ci["status"] == "failure":
-        failure = backend.failure({"number": pr}, ci)
+        failing = backend.failed_job_logs(ci)
         result.update(
             failed_jobs=[
                 {
-                    **{key: job[key] for key in ("name", "run_id", "attempt", "url")},
+                    "name": job["name"],
+                    "run_id": run["id"],
+                    "attempt": run["run_attempt"],
+                    "url": job["html_url"],
                     "failed_steps": [
                         step["name"]
-                        for step in job["steps"]
+                        for step in job.get("steps", [])
                         if step.get("conclusion") == "failure"
                     ],
-                    "log_excerpt": _log_excerpt(job["log"]),
-                    "log_unavailable_reason": job["log_unavailable_reason"],
+                    "log_excerpt": _log_excerpt(log.body),
+                    "log_unavailable_reason": log.reason,
                 }
-                for job in failure["failed_jobs"]
+                for run, job, log in failing
             ],
-            missing_details=failure["missing_details"],
+            missing_details=backend.missing_failure_details(ci, failing),
         )
     require_ci_target(backend.pr(pr), backend.repo, branch, request)
     return result
