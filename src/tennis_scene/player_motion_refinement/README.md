@@ -27,11 +27,10 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 .venv/bin/python -m src.tennis_scene.pl
   --output outputs/player-motion-refinement-clip033
 ```
 
-The comparison requires a separate output directory. Repeat `--clip` to select
-more clips, or omit it to replay the specified split. Use `--split test` with
-`--validation-record` pointing to the issue record where the validation settings
-and adoption thresholds were fixed. Run long comparisons through the repository's
-local jobs runner.
+Use a new or empty output directory separate from the inputs. The CLI stages
+the clip stores and reports together and publishes the directory after every
+clip succeeds. Repeat `--clip` to select more clips, or omit it to replay the
+specified split. Run long comparisons through the repository's local jobs runner.
 
 | Configuration | Heading | Gap fill |
 |---|---|---|
@@ -61,11 +60,10 @@ E4 and E5 require internal gaps of at most `round(0.20 * fps)` missing original
 frames and observed anchors. They keep every available field and respect body
 segments, source camera and frame order, court discontinuities, cuts, exit risk
 and resolved identity. The v5 adapter uses the frozen clip gauge and timeline,
-tracking and fragment evidence, and a conservative projection test for short
-unobserved spans. The projection test requires a two-sided torso estimate to
-fall away from the image edge in at least two views. This is a geometric proxy
-for continued presence. E5 fits the residual about a linear bridge with a
-squared-exponential kernel, exact gap endpoints and noise on context samples.
+tracking and fragment evidence. Each frame without a measured tracking row is
+marked as an exit risk. A gap crossing such a frame is rejected with `exit_risk`,
+even when its two sides share an accepted ID. E5 fits the residual about a linear
+bridge with a squared-exponential kernel, exact gap endpoints and noise on context samples.
 `--gp-context-frames` and `--gp-length-s` provide six combinations. E5 acts only
 where the root field is missing.
 
@@ -76,6 +74,32 @@ placed scale. The explicit `native_smpl_parameters()` adapter exposes a 69-value
 SMPL vector with the same 21 body rotations followed by neutral left and right
 hand rotations. The v5 geometry path uses its source representation. All
 refined COCO17 joints are regressed from the same posed mesh and court transform.
+
+## Freeze the test settings on validation
+
+Save the selected settings and adoption thresholds as a UTF-8 JSON file and
+record its SHA-256 in #2743 before running the test split. The file has three keys.
+
+| Key | Required value |
+|---|---|
+| `schema` | `player_motion_validation_record_v1` |
+| `settings` | Exactly the keys below, with the effective values for the planned test run |
+| `adoption_thresholds` | A nonempty object mapping threshold names, including their units where applicable, to finite numbers |
+
+Copy `benchmark_manifest_sha256`, `evaluation_manifest_sha256`, `faces_sha256`,
+`code_sha256`, `configurations`, `seed`, `device` and `torch_threads` from the
+validation comparison's top-level `metrics.json`. `configurations` contains the
+full resolved filter and interpolation parameters for each selected condition.
+Set `settings.clip_ids` to the planned test clip IDs in evaluation manifest
+order. With no `--clip` filter, use the full frozen test split.
+
+For `--split test`, supply the file with `--validation-record` and the digest
+recorded in the issue with `--validation-record-sha256`. Use the chosen filter,
+seed, clip and configuration options. Before loading a test clip, the CLI
+verifies the input manifests, hashes the record bytes and matches every field in
+`settings` against the run. The top-level report's `validation_record` contains
+the matching SHA-256, `status: matched`, and the frozen `adoption_thresholds` for
+the downstream adoption decision.
 
 ## Results and consumers
 
@@ -97,7 +121,9 @@ codes. The v1 codes reserve `recovered` for additional observations and
 evidence includes supporting views, anchors, latest known source frame, latest
 refinement frame, gap frames, signed heading correction, and rejection code.
 The recorded additional future access is measured from timestamps and excludes
-lookahead already present in the saved reconstruction. Confidence describes
+lookahead already present in the saved reconstruction. For an interpolated
+field it includes the right mesh anchor used to check eligibility and any later
+sample used by that field, including GP context. Confidence describes
 the original observations. This artifact has no uncertainty estimate.
 
 Mesh coverage uses the selected player frames as its denominator. Reprojection

@@ -6,6 +6,7 @@ import argparse
 import resource
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
@@ -55,6 +56,9 @@ from src.tennis_scene.player_motion_refinement.v5_replay import (
     load_replay,
     read_manifest,
 )
+from src.tennis_scene.player_motion_refinement.validation import (
+    verify_validation_record,
+)
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -101,6 +105,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathDirection.INPUT,
             PathKind.FILE,
             must_exist=True,
+        ),
+        BoundaryPathField(
+            "validation_record",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
         ),
         BoundaryPathField(
             "output",
@@ -210,6 +223,8 @@ def _output_path(output: Path, *input_paths: Path) -> Path:
             raise ValueError(
                 "Comparison output must be separate from all pinned inputs"
             )
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise FileExistsError(f"Comparison requires a new or empty directory: {output}")
     return output
 
 
@@ -219,13 +234,18 @@ def run(args: argparse.Namespace, paths: ResolvedBoundaryPaths) -> dict[str, Any
     manifest = paths.declared("manifest").path
     tracks = paths.declared("tracks").path
     faces = paths.declared("faces").path
-    output = _output_path(
-        paths.declared("output").path, benchmark, tracks, manifest, faces
-    )
+    input_paths = [benchmark, manifest, tracks, faces]
+    if "validation_record" in paths:
+        input_paths.append(paths.declared("validation_record").path)
+    output = _output_path(paths.declared("output").path, *input_paths)
     evaluation = read_manifest(benchmark, manifest)
     allowed = evaluation["splits"][args.split]
     selected = args.clip or allowed
-    if len(set(selected)) != len(selected) or not set(selected) <= set(allowed):
+    if (
+        not selected
+        or len(set(selected)) != len(selected)
+        or not set(selected) <= set(allowed)
+    ):
         raise ValueError(
             "Every requested clip must occur once in the requested frozen split"
         )
@@ -244,62 +264,79 @@ def run(args: argparse.Namespace, paths: ResolvedBoundaryPaths) -> dict[str, Any
     }
     code_commit = source_commit()
     code_sha256 = document_digest(source_digests(PROJECT_ROOT / "src"))
+    entries = [entry for entry in evaluation["clips"] if entry["clip_id"] in selected]
+    settings = {
+        "benchmark_manifest_sha256": BENCHMARK_SHA256,
+        "evaluation_manifest_sha256": EVALUATION_SHA256,
+        "faces_sha256": FACES_SHA256,
+        "code_sha256": code_sha256,
+        "configurations": json_value(specifications),
+        "seed": args.seed,
+        "device": "cpu",
+        "torch_threads": args.cpu_threads,
+        "clip_ids": [entry["clip_id"] for entry in entries],
+    }
+    validation = None
+    if args.split == "test":
+        validation = verify_validation_record(
+            paths.declared("validation_record").path,
+            args.validation_record_sha256,
+            settings,
+        )
     torch.set_num_threads(args.cpu_threads)
     model: MeshGeometry | None = None
     current_spec: dict[str, Any] | None = None
     receipts = []
-    for entry in evaluation["clips"]:
-        if entry["clip_id"] not in selected:
-            continue
-        tick = perf_counter()
-        clip = load_replay(benchmark, entry, tracks, code_commit, code_sha256)
-        input_s = perf_counter() - tick
-        tick = perf_counter()
-        if model is None or current_spec != clip.body_spec:
-            model = load_geometry(
-                clip.body_spec, faces, expected_faces_sha256=FACES_SHA256
-            )
-            current_spec = clip.body_spec
-        model_s = perf_counter() - tick
-        tick = perf_counter()
-        clip_dir = (output / entry["clip_id"]).resolve()
-        if not clip_dir.is_relative_to(output):
-            raise ValueError("Clip output resolves outside the comparison directory")
-        result = compare_clip(clip, model, specifications, clip_dir, args.seed)
-        duration = {
-            "verified_input": input_s,
-            "model": model_s,
-            "comparison": perf_counter() - tick,
-        }
-        result["duration_s"] = duration
-        path = clip_dir / "metrics.json"
-        write_json_atomic(path, result)
-        receipts.append(
-            {
-                "clip_id": entry["clip_id"],
-                "metrics": str(path.relative_to(output)),
-                "duration_s": duration,
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".player-motion-", dir=output.parent) as temporary:
+        staging = Path(temporary) / "comparison"
+        for entry in entries:
+            tick = perf_counter()
+            clip = load_replay(benchmark, entry, tracks, code_commit, code_sha256)
+            input_s = perf_counter() - tick
+            tick = perf_counter()
+            if model is None or current_spec != clip.body_spec:
+                model = load_geometry(
+                    clip.body_spec, faces, expected_faces_sha256=FACES_SHA256
+                )
+                current_spec = clip.body_spec
+            model_s = perf_counter() - tick
+            tick = perf_counter()
+            clip_dir = (staging / entry["clip_id"]).resolve()
+            if not clip_dir.is_relative_to(staging):
+                raise ValueError(
+                    "Clip output resolves outside the comparison directory"
+                )
+            result = compare_clip(clip, model, specifications, clip_dir, args.seed)
+            duration = {
+                "verified_input": input_s,
+                "model": model_s,
+                "comparison": perf_counter() - tick,
             }
-        )
-        print(f"{entry['clip_id']} {duration}", flush=True)
-        del clip
-    report = {
-        "schema": "player_motion_comparison_v1",
-        "benchmark_manifest_sha256": BENCHMARK_SHA256,
-        "evaluation_manifest_sha256": EVALUATION_SHA256,
-        "code_commit": code_commit,
-        "code_sha256": code_sha256,
-        "split": args.split,
-        "validation_record": args.validation_record,
-        "configurations": json_value(specifications),
-        "seed": args.seed,
-        "device": "cpu",
-        "torch_threads": torch.get_num_threads(),
-        "clips": receipts,
-        "elapsed_s": perf_counter() - started,
-        "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-    }
-    write_json_atomic(output / "metrics.json", report)
+            result["duration_s"] = duration
+            path = clip_dir / "metrics.json"
+            write_json_atomic(path, result)
+            receipts.append(
+                {
+                    "clip_id": entry["clip_id"],
+                    "metrics": str(path.relative_to(staging)),
+                    "duration_s": duration,
+                }
+            )
+            print(f"{entry['clip_id']} {duration}", flush=True)
+            del clip
+        report = {
+            "schema": "player_motion_comparison_v1",
+            **settings,
+            "code_commit": code_commit,
+            "split": args.split,
+            "validation_record": validation,
+            "clips": receipts,
+            "elapsed_s": perf_counter() - started,
+            "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        }
+        write_json_atomic(staging / "metrics.json", report)
+        staging.rename(output)
     return report
 
 
@@ -324,7 +361,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--split", choices=("val", "test"), required=True)
     parser.add_argument(
         "--validation-record",
-        help="Issue record fixing thresholds and settings before the test run",
+        type=Path,
+        help="JSON file fixing test settings and adoption thresholds on validation",
+    )
+    parser.add_argument(
+        "--validation-record-sha256",
+        help="SHA-256 of the validation record registered before test evaluation",
     )
     parser.add_argument(
         "--clip", action="append", help="Restrict the specified split to this clip ID"
@@ -346,10 +388,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--gp-noise-ratio", type=float, default=0.01)
     args = parser.parse_args(argv)
-    if args.split == "test" and not args.validation_record:
-        parser.error(
-            "--split test requires the Issue record of the frozen validation protocol"
-        )
+    if args.split == "test":
+        if args.validation_record is None or not args.validation_record_sha256:
+            parser.error(
+                "--split test requires --validation-record and --validation-record-sha256"
+            )
+    elif (
+        args.validation_record is not None or args.validation_record_sha256 is not None
+    ):
+        parser.error("Validation record arguments require --split test")
     if len(set(args.config)) != len(args.config) or args.cpu_threads < 1:
         parser.error(
             "Configurations must be distinct and --cpu-threads must be positive"
@@ -361,6 +408,8 @@ def main(argv: list[str] | None = None) -> None:
         "faces": args.faces.expanduser().resolve(),
         "output": args.output.expanduser().resolve(),
     }
+    if args.validation_record is not None:
+        path_args["validation_record"] = args.validation_record.expanduser().resolve()
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
         data_root=path_args["benchmark"],

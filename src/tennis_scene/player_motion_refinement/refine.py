@@ -277,6 +277,8 @@ def _fill_field(
     player: int,
     start: int,
     stop: int,
+    *,
+    mesh_gap_end: int,
 ) -> None:
     first, last = start - 1, stop
     times, frames = support.timeline.time_s, support.timeline.frames
@@ -328,12 +330,15 @@ def _fill_field(
     evidence.method[player, targets] = method
     evidence.rejection[player, targets] = GapRejection.none
     evidence.anchor_frames[player, targets] = frames[[first, last]]
-    evidence.latest_refinement_frame[player, targets] = max(
+    # Eligibility uses the right mesh anchor even when this field recovers earlier.
+    latest_refinement = max(
+        frames[mesh_gap_end],
         frames[samples[-1]],
         evidence.latest_refinement_frame[player, samples].max(),
     )
+    evidence.latest_refinement_frame[player, targets] = latest_refinement
     evidence.latest_source_frame[player, targets] = max(
-        frames[samples[-1]],
+        latest_refinement,
         evidence.latest_source_frame[player, samples].max(),
     )
     evidence.support_views[player, targets] = evidence.support_views[
@@ -375,6 +380,7 @@ def _fill_gaps(
                             player,
                             f,
                             end,
+                            mesh_gap_end=stop,
                         )
 
 

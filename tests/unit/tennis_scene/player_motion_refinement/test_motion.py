@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -9,8 +10,19 @@ import torch
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
-from src.tennis_scene.pipeline.body_types import BodyParameters
+from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
+from src.tennis_scene.multiview_tracking.schema import SCHEMA as TRACK_SCHEMA
+from src.tennis_scene.multiview_tracking.schema import VERSION as TRACK_VERSION
+from src.tennis_scene.multiview_tracking.schema import (
+    PlayerDecision,
+    PlayerSelection,
+    PoseTracks,
+    SampleEvent,
+    TrackEnd,
+)
+from src.tennis_scene.pipeline.components.body.types import BodyParameters
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_motion_refinement.artificial import (
     artificial_metrics,
     artificial_windows,
@@ -49,6 +61,7 @@ from src.tennis_scene.player_motion_refinement.heading import (
 )
 from src.tennis_scene.player_motion_refinement.metrics import (
     fixed_reprojection,
+    natural_metrics,
     reprojection_metrics,
 )
 from src.tennis_scene.player_motion_refinement.refine import (
@@ -62,9 +75,12 @@ from src.tennis_scene.player_motion_refinement.storage import (
 )
 from src.tennis_scene.player_motion_refinement.v5_replay import (
     ReplayClip,
+    _Artifact,
+    _tracking,
     read_manifest,
 )
 from src.utils.geometry.triangulation import PinholeCamera
+from src.utils.io import json_value
 
 
 def test_one_euro_crosses_pi_using_real_intervals_and_is_causal() -> None:
@@ -364,6 +380,183 @@ def test_gp_can_use_local_curvature_and_preserves_raw_root(
     assert abs(gp.root_m[0, 21, 1]) < linear.root_m[0, 21, 1]
     np.testing.assert_array_equal(gp.root.anchor_frames[0, 21], [17, 25])
     assert gp.root.latest_refinement_frame[0, 21] == 31
+
+
+def test_tracking_adapter_rejects_unobserved_frame_inside_views(
+    example: tuple[RefinementInputs, MeshGeometry], tmp_path: Path
+) -> None:
+    inputs, _ = example
+    timeline = inputs.support.timeline
+    frames = timeline.frames
+    count, missing = len(frames), 11
+    observed = frames != missing
+    rows = np.repeat(
+        np.where(observed, 0, -1)[:, None], len(timeline.camera_ids), axis=1
+    )
+    torso = np.tile(np.array([0.0, 0.1, 1.0], np.float32), (count, 1))
+    torso[[missing - 1, missing + 1], 0] = [-0.48, 0.48]
+    midpoint = torso[[missing - 1, missing + 1]].mean(axis=0, keepdims=True)
+    intrinsic = np.array([[1000.0, 0.0, 500.0], [0.0, 1000.0, 500.0], [0.0, 0.0, 1.0]])
+    for camera_id, offset in zip(timeline.camera_ids[:2], [-0.1, 0.1], strict=True):
+        camera = PinholeCamera(
+            camera_id, intrinsic, np.eye(3), np.array([offset, 0.0, 0.0])
+        )
+        pixel, front = camera.project(midpoint)
+        assert front.item() and ((pixel > 50) & (pixel < 950)).all()
+    event: NDArray[np.uint8] = np.full(count, SampleEvent.OBSERVED, np.uint8)
+    event[[0, missing, missing + 1]] = [
+        SampleEvent.BORN,
+        SampleEvent.OCCLUDED,
+        SampleEvent.REAPPEARED,
+    ]
+    measured = np.repeat(observed[:, None], 17, axis=1)
+    clear: NDArray[np.bool_] = np.zeros(count, bool)
+    saved_tracks = PoseTracks(
+        camera_ids=timeline.camera_ids,
+        frame_offsets=np.arange(count + 1, dtype=np.int64),
+        track_ids=np.zeros(count, np.int64),
+        candidate_indices=np.where(observed, frames - (frames > missing), -1),
+        source_rows=rows,
+        positions_m=np.repeat(torso[:, None], 17, axis=1),
+        measured_joints=measured,
+        predicted_joints=~measured,
+        torso_m=torso,
+        velocity_mps=np.zeros_like(torso),
+        velocity_valid=clear,
+        event=event,
+        frame_competing=clear,
+        frame_gap=np.zeros(count, np.float32),
+        frame_ambiguous=clear,
+        temporal_margin=np.full(count, -1, np.float32),
+        id_ambiguous=clear,
+        end_frames=np.array([count], np.int64),
+        end_reasons=np.array([TrackEnd.CLIP_BOUNDARY], np.uint8),
+        selection=PlayerSelection(
+            1,
+            1,
+            (
+                PlayerDecision(
+                    count - 1, count - 1, (0, count - 1), 0, 1, 0.0, 0, 1.0, "selected"
+                ),
+            ),
+        ),
+    )
+    store = ClipStore(
+        tmp_path,
+        {
+            "clip_id": timeline.clip_id,
+            "videos": [{"camera_id": camera} for camera in timeline.camera_ids],
+        },
+    )
+    ref = store.publish(
+        TRACK_NODE,
+        saved_tracks,
+        ArtifactCodec(PoseTracks),
+        schema=TRACK_SCHEMA,
+        version=TRACK_VERSION,
+        identity={},
+        dependencies={},
+        provenance={"fragment_integration": {"slots": [{"track_id": 0, "joins": []}]}},
+    )
+    artifact = _Artifact(
+        tmp_path,
+        json_value(ref),
+        TRACK_NODE,
+        store.source_key,
+        (TRACK_SCHEMA, TRACK_VERSION),
+    )
+    tracked, present, joins, exit_risk = _tracking(
+        timeline,
+        np.array([0], np.int64),
+        artifact,
+        rows[None],
+        (clear[None], clear[None]),
+    )
+    np.testing.assert_array_equal(tracked[0], observed)
+    assert present.all() and not joins.any()
+    assert np.flatnonzero(exit_risk[0]).tolist() == [missing]
+    support = replace(
+        inputs.support,
+        tracks=replace(
+            inputs.support.tracks,
+            track_observed=tracked,
+            track_present=present,
+            fragment_join=joins,
+            exit_risk=exit_risk,
+        ),
+    )
+    saved = _gap(inputs.saved, missing, missing + 1)
+    for config in (
+        RefinementConfig(gap="linear"),
+        RefinementConfig(gap="gaussian_process"),
+    ):
+        state = refine_state(saved, support, config)
+        for evidence in (state.root, state.heading, state.pose):
+            assert not evidence.valid[0, missing]
+            assert evidence.rejection[0, missing] == GapRejection.exit_risk
+
+
+@pytest.mark.parametrize(
+    ("gap", "late_root_frame"), [("linear", 22), ("gaussian_process", 28)]
+)
+def test_overlapping_gaps_record_gate_and_gp_lookahead(
+    example: tuple[RefinementInputs, MeshGeometry],
+    tmp_path: Path,
+    gap: Literal["linear", "gaussian_process"],
+    late_root_frame: int,
+) -> None:
+    inputs, geometry = example
+    saved = _gap(inputs.saved, 10, 22, pose_only=True)
+    saved.root_valid[0, [10, 21]] = False
+    saved.heading_valid[0, 15:17] = False
+    inputs = replace(
+        inputs,
+        saved=saved,
+        raw=replace(
+            inputs.raw,
+            root_valid=saved.root_valid,
+            heading_valid=saved.heading_valid,
+            mesh_valid=saved.pose_valid,
+        ),
+    )
+    result = refine_player_motion(inputs, geometry, RefinementConfig(gap=gap))
+    timeline = result.timeline
+    store = ClipStore(
+        tmp_path,
+        {
+            "clip_id": timeline.clip_id,
+            "videos": [{"camera_id": camera} for camera in timeline.camera_ids],
+        },
+    )
+    loaded = read_motion(tmp_path, publish_motion(store, result))
+    assert loaded.state.mesh_valid.all()
+    np.testing.assert_array_equal(
+        loaded.state.root.anchor_frames[0, [10, 21]], [[9, 11], [20, 22]]
+    )
+    np.testing.assert_array_equal(loaded.state.heading.anchor_frames[0, 15], [14, 17])
+    for evidence, targets, expected in (
+        (loaded.state.root, [10, 21], [22, late_root_frame]),
+        (loaded.state.heading, [15, 16], [22, 22]),
+        (loaded.state.pose, [10, 21], [22, 22]),
+    ):
+        np.testing.assert_array_equal(
+            evidence.latest_refinement_frame[0, targets], expected
+        )
+        np.testing.assert_array_equal(
+            evidence.latest_source_frame[0, targets], expected
+        )
+
+    visible = inputs.raw.inlier_views
+    uv: NDArray[np.float32] = np.zeros((*visible.shape, 2), np.float32)
+    clip = ReplayClip(inputs, {}, {}, (), uv, visible)
+    delays = natural_metrics(clip, loaded)["additional_future_seconds"]
+    fps = timeline.fps
+    assert delays["root"]["max"] == pytest.approx(12 / fps)
+    assert delays["root"]["rms"] == pytest.approx(
+        np.hypot(12, late_root_frame - 21) / (fps * np.sqrt(len(timeline.frames)))
+    )
+    assert delays["heading"]["max"] == pytest.approx(7 / fps)
+    assert delays["pose"]["max"] == pytest.approx(12 / fps)
 
 
 def test_pose_only_regenerates_consistent_mesh_and_roundtrips_provenance(

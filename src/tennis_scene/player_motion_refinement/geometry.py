@@ -13,7 +13,10 @@ from numpy.typing import NDArray
 from src.submodules.configuration import SmplAssetPaths
 from src.submodules.models import SmplVertexReconstructor
 from src.submodules.vendor.gvhmr.body_model import load_smpl_faces
-from src.tennis_scene.pipeline.body_types import BodyParameters, NativeSMPLParameters
+from src.tennis_scene.pipeline.components.body.types import (
+    BodyParameters,
+    NativeSMPLParameters,
+)
 from src.tennis_scene.player_motion_refinement.contracts import (
     LOCAL_JOINTS,
     BodyModelIdentity,

@@ -17,11 +17,13 @@ from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
 from src.tennis_scene.multiview_tracking.schema import SCHEMA as TRACK_SCHEMA
 from src.tennis_scene.multiview_tracking.schema import VERSION as TRACK_VERSION
 from src.tennis_scene.multiview_tracking.schema import PoseTracks
-from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_placement import (
+    BodyPlacementOutput,
+)
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import (
@@ -41,7 +43,6 @@ from src.tennis_scene.player_motion_refinement.contracts import (
 from src.tennis_scene.player_motion_refinement.geometry import GVHMR_GEOMETRY
 from src.tennis_scene.player_motion_refinement.heading import (
     MIN_AXIS_PROJECTION,
-    runs,
     wrap,
     z_rotation,
 )
@@ -227,8 +228,6 @@ def _tracking(
     artifact: _Artifact,
     source_rows: NDArray[np.int64],
     ambiguity: tuple[NDArray[np.bool_], NDArray[np.bool_]],
-    cameras: tuple[PinholeCamera, ...],
-    size: tuple[int, int],
 ) -> tuple[NDArray[np.bool_], NDArray[np.bool_], NDArray[np.bool_], NDArray[np.bool_]]:
     tracks = artifact.decode(PoseTracks)
     if (
@@ -271,29 +270,8 @@ def _tracking(
                 raise ValueError("Tracking fragment join outside the pinned clip")
             joins[player_index, a + 1 : b + 1] = True
 
-    # Unknown torso location stays risky. A short unobserved section with two
-    # anchors must project away from the image edge in at least two cameras.
-    torso = np.zeros((p_count, count, 3), np.float32)
-    torso[player, frame] = tracks.torso_m[selected]
-    risky = ~observed
-    image_size = np.asarray(size)
-    for p, row in enumerate(observed):
-        for start, stop in runs(~row):
-            if start == 0 or stop == count or stop - start > round(0.20 * timeline.fps):
-                continue
-            t = timeline.time_s
-            alpha = (t[start:stop] - t[start - 1]) / (t[stop] - t[start - 1])
-            anchor = (1 - alpha[:, None]) * torso[p, start - 1] + alpha[
-                :, None
-            ] * torso[p, stop]
-            inside: NDArray[np.int64] = np.zeros(stop - start, np.int64)
-            for camera in cameras:
-                uv, front = camera.project(anchor)
-                inside += front & (
-                    (uv >= 0.05 * image_size) & (uv < 0.95 * image_size)
-                ).all(-1)
-            risky[p, start:stop] = inside < 2
-    return observed, present, joins, risky
+    # Only a measured tracking row supplies presence evidence in this frame.
+    return observed, present, joins, ~observed
 
 
 def _body_timeline(
@@ -589,8 +567,6 @@ def load_replay(
         tracking,
         source_rows,
         ambiguous,
-        cameras,
-        (scene.width, scene.height),
     )
     if (
         scene.player_frame_global_id_index is None
