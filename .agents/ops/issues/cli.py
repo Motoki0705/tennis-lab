@@ -279,8 +279,11 @@ class GitHub:
     ) -> tuple[subprocess.CompletedProcess[str], int]:
         # Only REST GET reaches this loop. An HTTP response ends transport
         # retries even for auth/rate-limit/server errors or malformed bodies.
+        from parent import metrics
+
         for attempt, delay in enumerate((0.0, *_GET_RETRY_DELAYS), start=1):
             if delay:
+                metrics.count("github_retry_wait_seconds", delay)
                 time.sleep(delay)
             try:
                 result = self._run(
@@ -324,6 +327,8 @@ class GitHub:
         )
 
     def get(self, endpoint: str, *, missing_parent: bool = False) -> object:
+        from parent import metrics
+
         result, attempts = self._get_response(endpoint)
         headers, separator, body = result.stdout.replace("\r\n", "\n").partition("\n\n")
         status = _HTTP_STATUS.match(headers)
@@ -349,7 +354,9 @@ class GitHub:
         if not separator:
             raise ValueError(f"{context} last_error_kind=missing_http_body_separator")
         try:
-            payload: object = json.loads(self._http.redact_json(body))
+            redacted = self._http.redact_json(body)
+            with metrics.timed("github.decode"):
+                payload: object = json.loads(redacted)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"{context} last_error_kind=invalid_json_response ({exc})"
@@ -385,11 +392,15 @@ class GitHub:
     def _poll_limit(
         self, response: HTTPResponse, principal: str, clock: Callable[[], float]
     ) -> RateLimit | None:
+        from parent import metrics
+
         limit = rate_limit(
             response,
             now=clock(),
             secondary_attempt=self._secondary_limits.get(principal, 0) + 1,
         )
+        if limit is not None:
+            metrics.count("github_rate_limited")
         if limit is not None and limit.kind == "secondary":
             self._secondary_limits[principal] = limit.secondary_attempt
         elif response.status in {200, 304}:
@@ -430,7 +441,8 @@ class GitHub:
                 self._http.redact(endpoint), response.status, response.http_error()
             )
         try:
-            payload: object = json.loads(response.body)
+            with metrics.timed("github.decode"):
+                payload: object = json.loads(response.body)
         except ValueError:
             raise ValueError("GitHub conditional GET returned invalid JSON") from None
         if payload is None:

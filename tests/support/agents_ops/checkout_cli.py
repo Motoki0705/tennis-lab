@@ -113,6 +113,9 @@ def install_cli(repo: Path, entry: Entry = PARENT, project: str = PROJECT_WAIT) 
     """Copy the actual bootstrap and its package initializers, not a second CLI."""
     ops = repo / ".agents/ops"
     sources = ["lib/checkout_lock.py", entry.source]
+    if entry.source.startswith("parent/"):
+        # The parent entry starts its metrics timeline before the guard.
+        sources.append("parent/metrics.py")
     if entry.dependency.startswith("review/"):
         sources.append("lib/ops_review/__init__.py")
     if entry.source.endswith(".sh"):

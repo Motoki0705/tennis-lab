@@ -89,7 +89,8 @@ class GitHub(IssueGitHub):
             and key in self._cache
         ):
             metrics.count("cache_hits")
-            return copy.deepcopy(self._cache[key])
+            with metrics.timed("github.cache_copy"):
+                return copy.deepcopy(self._cache[key])
         with self.io_scope():
             started = time.monotonic()
             metrics.count("github_requests")
@@ -100,7 +101,8 @@ class GitHub(IssueGitHub):
             finally:
                 metrics.count("github_seconds", time.monotonic() - started)
         if self._store is not None or self._read_only_cache:
-            self._cache[key] = copy.deepcopy(result)
+            with metrics.timed("github.cache_copy"):
+                self._cache[key] = copy.deepcopy(result)
         if (
             (self._store is not None or self._read_only_cache)
             and "/sub_issues?" in endpoint

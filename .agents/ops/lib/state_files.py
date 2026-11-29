@@ -7,6 +7,7 @@ import grp
 import os
 import pwd
 import stat
+import time
 from collections.abc import Callable, Iterator
 from contextlib import (
     AbstractContextManager,
@@ -21,6 +22,14 @@ from typing import Literal, TextIO
 from uuid import uuid4
 
 Entry = Literal["file", "directory", "legacy_temporary", "temporary"]
+ReadObserver = Callable[[Path, int, float], None]
+_read_observer: ReadObserver | None = None
+
+
+def observe_reads(observer: ReadObserver | None) -> None:
+    """Report each state-file read as its path, byte size and seconds."""
+    global _read_observer
+    _read_observer = observer
 
 
 class StateFileError(OSError):
@@ -253,11 +262,17 @@ def _open_file(
 def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> str:
     # Atomic replacement can unlink the inode between open and fstat for a
     # lock-free reader. Open the current name again with the same checks.
+    started = time.perf_counter()
     for _ in range(3):
         try:
             with _open_file(path, "r", directory) as stream:
                 try:
-                    return stream.read()
+                    text = stream.read()
+                    observer = _read_observer
+                    if observer is not None:
+                        size = os.fstat(stream.fileno()).st_size
+                        observer(path, size, time.perf_counter() - started)
+                    return text
                 except OSError as exc:
                     raise StateFileError(
                         path, "access_failed", error_number=exc.errno

@@ -1394,7 +1394,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    with metrics.phase("parser_build"):
+        command_parser = parser()
+    with metrics.phase("argument_parse"):
+        args = command_parser.parse_args(argv)
     destination = os.environ.get("PARENT_METRICS_FILE")
     with metrics.command(
         args.command, Path(destination) if destination else None

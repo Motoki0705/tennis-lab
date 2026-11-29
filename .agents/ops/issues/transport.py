@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -187,6 +188,12 @@ class HTTPClient:
 
     def redact_json(self, text: str) -> str:
         """Also scrub credentials reconstructed by JSON escape decoding."""
+        from parent import metrics
+
+        with metrics.timed("github.redact"):
+            return self._redact_json(text)
+
+    def _redact_json(self, text: str) -> str:
         text = self.redact(text)
         try:
             value = json.loads(text)
@@ -318,6 +325,35 @@ class HTTPClient:
         *,
         headers: Mapping[str, str] | None = None,
         plain_text: bool = False,
+    ) -> HTTPResponse:
+        from parent import metrics
+
+        started = time.perf_counter()
+        response: HTTPResponse | None = None
+        try:
+            with metrics.timed("github.http"):
+                response = self._exchange_response(
+                    session, method, url, payload, headers, plain_text
+                )
+            return response
+        finally:
+            metrics.github_exchange(
+                method,
+                url,
+                _API_URL,
+                response.status if response is not None else None,
+                time.perf_counter() - started,
+                len(response.body) if response is not None else 0,
+            )
+
+    def _exchange_response(
+        self,
+        session: requests.Session,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: Mapping[str, str] | None,
+        plain_text: bool,
     ) -> HTTPResponse:
         from parent import metrics
 

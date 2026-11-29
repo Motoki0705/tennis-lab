@@ -11,8 +11,9 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+import time
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from itertools import pairwise
 from pathlib import Path
@@ -29,6 +30,14 @@ _registry_context: ContextVar[tuple[Path, int, str] | None] = ContextVar(
 _CAP_FD = "TENNIS_LAB_CHECKOUT_PARENT_FD"
 _CAP_DIRECTORY = "TENNIS_LAB_CHECKOUT_PARENT_DIRECTORY"
 _registry_stacks: dict[int, ExitStack] = {}
+LockObserver = Callable[[str, bool, float], Callable[[], None]]
+_lock_observer: LockObserver | None = None
+
+
+def observe_locks(observer: LockObserver | None) -> None:
+    """Report each acquired lock's file name, mode and wait; get its release."""
+    global _lock_observer
+    _lock_observer = observer
 
 
 class CheckoutRefused(SystemExit):
@@ -306,20 +315,27 @@ def run_cli(
     finite_commands: tuple[str, ...] = (),
     maintenance_commands: tuple[str, ...] = (),
     release_before_main: bool = False,
+    phase: Callable[[str], AbstractContextManager[None]] | None = None,
 ) -> None:
-    """Thin entries load all operational implementation only after the guard."""
-    parser = argparse.ArgumentParser(add_help=False)
-    for option in root_options:
-        parser.add_argument(option)
-    _, remaining = parser.parse_known_args()
-    command = remaining[0] if remaining else ""
-    guard_interactive_cli(
-        allow_exclusive=command in maintenance_commands,
-        recovery_owner=release_before_main,
-    )
-    if command in finite_commands:
-        require_checkout_job()
-    implementation = importlib.import_module(module)
+    """Thin entries load all operational implementation only after the guard.
+
+    ``phase`` times the guard and the implementation import for metrics.
+    """
+    timed = phase or (lambda _name: nullcontext())
+    with timed("checkout_guard"):
+        parser = argparse.ArgumentParser(add_help=False)
+        for option in root_options:
+            parser.add_argument(option)
+        _, remaining = parser.parse_known_args()
+        command = remaining[0] if remaining else ""
+        guard_interactive_cli(
+            allow_exclusive=command in maintenance_commands,
+            recovery_owner=release_before_main,
+        )
+        if command in finite_commands:
+            require_checkout_job()
+    with timed("implementation_import"):
+        implementation = importlib.import_module(module)
     if release_before_main:
         _release_cli_lock()
     raise SystemExit(implementation.main())
@@ -487,12 +503,21 @@ def _file_lock(
 ) -> Iterator[int | None]:
     with path.open("a", encoding="utf-8") as stream:
         mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        started = time.monotonic()
         try:
             fcntl.flock(stream, mode | (0 if blocking else fcntl.LOCK_NB))
         except BlockingIOError:
             yield None
         else:
-            yield stream.fileno()
+            observer = _lock_observer
+            if observer is None:
+                yield stream.fileno()
+                return
+            release = observer(path.name, exclusive, time.monotonic() - started)
+            try:
+                yield stream.fileno()
+            finally:
+                release()
 
 
 def _release_forked_locks() -> None:

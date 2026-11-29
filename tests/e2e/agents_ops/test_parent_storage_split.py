@@ -6,7 +6,9 @@ import errno
 import importlib
 import json
 import os
+import re
 import shutil
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -237,6 +239,52 @@ def test_metrics_are_private_and_requests_are_reused(parent_env: ParentEnv) -> N
     assert p.env["CLAUDE_CODE_SESSION_ID"] not in log.read_text()
     assert str(p.root) not in log.read_text()
     assert result.returncode == 0
+
+
+def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    log = p.root / "metrics.jsonl"
+    p.cli(
+        "register",
+        extra={
+            "PARENT_METRICS_FILE": str(log),
+            "TL_RUNTIME_LAUNCH_NS": str(time.monotonic_ns()),
+        },
+    )
+    text = log.read_text()
+    row = json.loads(text)
+    assert row["schema_version"] == 2 and row["entry"] is True
+    # T0-T3: launcher to entry, the checkout guard, imports, parse, command.
+    assert row["launch_source"] == "tl_runtime" and row["launch_seconds"] > 0
+    assert {
+        "entry_import",
+        "checkout_guard",
+        "implementation_import",
+        "parser_build",
+        "argument_parse",
+    } <= set(row["phases"])
+    assert row["process_elapsed_seconds"] > row["python_elapsed_seconds"]
+    assert row["startup_cpu_seconds"] > 0
+    # T4/T5/T8: registry work, its exclusive lock and the files it read.
+    assert {"import", "registry.read", "registry.save"} <= set(row["components"])
+    assert row["locks"]["registry:ex"]["acquisitions"] >= 1
+    assert row["locks"]["registry:ex"]["held_at_exit"] == 0
+    assert row["files"]["registry_index"]["count"] >= 1
+    # T6/T7: requests by endpoint shape and children by program only.
+    assert row["github_endpoints"]
+    for name in row["github_endpoints"]:
+        assert re.fullmatch(r"(GET|POST|PATCH|PUT|DELETE) [a-z_:/-]+", name)
+    for name in row["subprocesses"]:
+        assert re.fullmatch(r"[A-Za-z0-9 ._:+-]+", name)
+    assert sum(e["requests"] for e in row["github_endpoints"].values()) == (
+        row["github_requests"]
+    )
+    # T9: resources of this process.
+    assert row["resources"]["peak_rss_kib"] > 0
+    for private in (p.env["CLAUDE_CODE_SESSION_ID"], str(p.root), "o/r", "#1"):
+        assert private not in text
 
 
 def test_parent_does_not_enumerate_repository_pulls(parent_env: ParentEnv) -> None:

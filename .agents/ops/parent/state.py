@@ -174,18 +174,20 @@ class Store:
 
     def checkpoint(self) -> Checkpoint:
         self.require_transaction()
-        return Checkpoint(
-            self.data["version"], self._focus, copy.deepcopy(self.parents)
-        )
+        with metrics.timed("registry.deepcopy"):
+            parents = copy.deepcopy(self.parents)
+        return Checkpoint(self.data["version"], self._focus, parents)
 
     def revalidate(self, checkpoint: Checkpoint) -> None:
         self.require_transaction()
         key = checkpoint.key
-        if self.data["version"] != checkpoint.version or (
-            self.parents != checkpoint.parents
-            if key is None
-            else self.parents.get(key) != checkpoint.parents.get(key)
-        ):
+        with metrics.timed("registry.compare"):
+            changed = self.data["version"] != checkpoint.version or (
+                self.parents != checkpoint.parents
+                if key is None
+                else self.parents.get(key) != checkpoint.parents.get(key)
+            )
+        if changed:
             self.conflict(
                 "parent registry changed between transactions; retry the command"
             )
@@ -222,16 +224,21 @@ class Store:
             self._files(create=True) as files,
             open_state_lock(path, directory=files.root) as lock,
         ):
-            metrics.flock(lock, mode)
-            files.verify()
-            files.root.verify_lock(path, lock)
-            if name == "registry.lock":
-                files.lock = lock
             try:
-                yield lock
+                metrics.flock(
+                    lock, mode, kind=name.partition("-")[0].removesuffix(".lock")
+                )
+                files.verify()
+                files.root.verify_lock(path, lock)
+                if name == "registry.lock":
+                    files.lock = lock
+                try:
+                    yield lock
+                finally:
+                    if files.lock is lock:
+                        files.lock = None
             finally:
-                if files.lock is lock:
-                    files.lock = None
+                metrics.closed(lock)
 
     @contextmanager
     def operation(self, key: str) -> Iterator[None]:
@@ -266,7 +273,8 @@ class Store:
 
     def _validate_loaded(self) -> None:
         try:
-            self._validate_rows()
+            with metrics.timed("registry.validate"):
+                self._validate_rows()
         except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
             raise RegistryStateError("registry_format", self.path, str(exc)) from exc
 
@@ -386,7 +394,8 @@ class Store:
             self._lock = lock
             try:
                 self.data = self.read_data()
-                self._saved = copy.deepcopy(self.data)
+                with metrics.timed("registry.deepcopy"):
+                    self._saved = copy.deepcopy(self.data)
                 self._validate_loaded()
                 yield self
             finally:
@@ -427,7 +436,9 @@ class Store:
                 raise RegistryConflict(
                     "parent registry could not be revalidated"
                 ) from exc
-            if after != before:
+            with metrics.timed("registry.compare"):
+                changed = after != before
+            if changed:
                 key = self._focus
                 if (
                     key is None
@@ -443,16 +454,26 @@ class Store:
                 for peer in set(before["parents"]) | set(after["parents"]):
                     if peer == key:
                         continue
-                    if before["parents"].get(peer) != after["parents"].get(peer):
-                        if self.parents.get(peer) != before["parents"].get(peer):
+                    with metrics.timed("registry.compare"):
+                        peer_changed = before["parents"].get(peer) != after[
+                            "parents"
+                        ].get(peer)
+                        stale = peer_changed and self.parents.get(peer) != before[
+                            "parents"
+                        ].get(peer)
+                    if peer_changed:
+                        if stale:
                             raise RegistryConflict(
                                 "concurrent changes to a peer parent"
                             )
                         if peer in after["parents"]:
-                            self.parents[peer] = copy.deepcopy(after["parents"][peer])
-                            self._saved["parents"][peer] = copy.deepcopy(
-                                after["parents"][peer]
-                            )
+                            with metrics.timed("registry.deepcopy"):
+                                self.parents[peer] = copy.deepcopy(
+                                    after["parents"][peer]
+                                )
+                                self._saved["parents"][peer] = copy.deepcopy(
+                                    after["parents"][peer]
+                                )
                         else:
                             self.parents.pop(peer, None)
                             self._saved["parents"].pop(peer, None)
@@ -480,7 +501,7 @@ class Store:
 
     def read_data(self) -> dict[str, Any]:
         try:
-            with self._files() as files:
+            with metrics.timed("registry.read"), self._files() as files:
                 self._verify_files(files)
                 return self._read_registry(files)
         except FileNotFoundError:
@@ -489,10 +510,10 @@ class Store:
     @staticmethod
     def _read_object(path: Path, directory: StateDirectory) -> dict[str, Any]:
         try:
-            value = json.loads(
-                read_state_text(path, directory=directory),
-                object_pairs_hook=unique_object,
-            )
+            with metrics.timed("registry.read_text"):
+                text = read_state_text(path, directory=directory)
+            with metrics.timed("registry.parse"):
+                value = json.loads(text, object_pairs_hook=unique_object)
         except (ValueError, RecursionError) as exc:
             raise RegistryStateError("registry_json", path, str(exc)) from exc
         if not isinstance(value, dict):
@@ -583,13 +604,14 @@ class Store:
             raise ValueError(
                 "registry contains multiple active parents for one session"
             )
-        with self._files() as files:
+        with metrics.timed("registry.save"), self._files() as files:
             self._verify_files(files)
             if self.data["version"] == 1:
                 self._write_json(self.path, self.data, files.root)
             else:
                 self._save_split(files)
-        self._saved = copy.deepcopy(self.data)
+        with metrics.timed("registry.deepcopy"):
+            self._saved = copy.deepcopy(self.data)
 
     def _save_split(self, files: _RegistryFiles) -> None:
         index = {
@@ -604,11 +626,12 @@ class Store:
         previous_parents = (
             self._saved["parents"] if self._saved.get("version") == 2 else {}
         )
-        changed = [
-            (key, row)
-            for key, row in self.parents.items()
-            if previous_parents.get(key) != row
-        ]
+        with metrics.timed("registry.compare"):
+            changed = [
+                (key, row)
+                for key, row in self.parents.items()
+                if previous_parents.get(key) != row
+            ]
         try:
             current_index = self._read_object(self.path, files.root)
         except FileNotFoundError:
@@ -661,7 +684,8 @@ class Store:
     ) -> tuple[PreparedStateWrite, PreparedStateWrite | None]:
         backup = None
         try:
-            previous = read_state_text(path, directory=directory)
+            with metrics.timed("registry.save_backup_read"):
+                previous = read_state_text(path, directory=directory)
         except FileNotFoundError:
             pass
         else:
@@ -679,8 +703,9 @@ class Store:
 
     @staticmethod
     def _dump_json(stream: TextIO, value: Any) -> None:
-        json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
-        stream.write("\n")
+        with metrics.timed("state.serialize"):
+            json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
 
     @staticmethod
     def write_json(path: Path, value: Any) -> None:
