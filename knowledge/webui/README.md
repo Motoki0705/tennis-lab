@@ -16,11 +16,16 @@ npm run build && npm start      # production
 
 - タスクはノードと論文metadataから自動発見。新しいトピックにも対応。
 - 実験一覧: 実験日順、6桁連番、全文/設定検索、status/provider/tag/issue/論文の絞り込み、30件ずつのページ表示。
-- グラフ: 前提から後続への有向線、グループの囲み、任意の関連線、zoom/minimap。
+- グラフ: 前提から後続への有向線、グループの囲み、任意の関連線、zoom/minimap。初期表示と全体表示は全ノードを収める。
 - 詳細: 考察、実測metrics、config、曲線、再現bundleのパス、前提・後続・関連実験、論文参照。Escapeで閉じる。
 - 実験比較: 最大4件の条件・metricsを並置しCSV出力。異なる評価条件に自動の優劣を付けない。
 - Papers: 論文情報・要約・採録理由・読解ノート・一次資料URL・参照実験への逆引き。
 - 引用探索: Papersから保存済み探索の起点を選び、役割付きマップと役割別ランキングを閲覧。件数から引用元ごとの判断理由・根拠位置へ移り、外部IDで対応した登録済みPapersの詳細を開ける。完了/中断と停止理由、照会待ち・一意性未確認・未同定・役割判定不能・本文取得失敗を区別する。問題箇所と未完了の照会情報は役割の絞り込み中も表示し、未展開論文は集計に含めない。
+  - 概観: 役割ごとの関係数（押すと絞り込み）、問題箇所の数と種別、照会未完了の論文数を地図の上に常に表示する。
+  - 地図: 高さは画面高の60%（320〜600px）。拡大は「拡大表示」で全画面にし、Escで戻る。起点へ・選択論文へ・全体表示・ズームの操作を持ち、描画が12ノードを超えるとミニマップ（幅700px以下は非表示）を出す。
+  - 大きい探索（16論文超）: 探索で到達した論文間の関係（最大16論文）と起点の主な関係6件から始め、各論文の「+数」や引用元チップで6件ずつ追加する。選択した論文は起点からの最短経路とともに描く。表示中/全体の関係・論文数と省略数を常に示し、「全N関係を地図に表示」と「関係一覧で全件を読む」（50件ずつ）で全関係へ移れる。優先順は、展開済み論文、探索で辿った役割、複数の引用元から引かれる論文、同定済みの順。
+  - 問題箇所: 引用元ごと/問題種別ごとにまとめ、10件を超えると折りたたんで10件ずつ表示する。各項目から引用原文・判断理由・根拠の位置・取得失敗理由を読める。
+  - 詳細: 幅1200px以上は結果の横に固定表示、それ未満と拡大表示中はドロワー（700px以下は下からのシート）。Escか閉じるで、開いた要素へフォーカスと表示位置を戻す。
 - 研究サマリー: `summary.md` を表示し、根拠ノードへ遷移。
 - URLにタスク・検索・フィルタ・表示・選択ノードを保持。`/?node=<id>`、`/?paper=<id>` で直接開ける。実験の論文絞り込みには別キー `paperFilter` を使う。
 - 引用探索のURLは `citationSearch`（探索ID）・`citationRole`（役割）・`citationPaper`（論文文書ID）・`citationView`（`map` / `ranking`）。例: `/?citationSearch=search-example&citationRole=comparison`。探索やPapers登録はCLIで行い、Web UIは読み取り専用。
@@ -68,10 +73,13 @@ KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
 - `src/lib/explorer.ts`: 絞り込み・並び順・CSV。
 - `src/components/ResearchExplorer.tsx`: ライブラリの状態と各ビュー。
 - `src/components/{GraphView,DetailPanel}.tsx`: グラフとノード詳細。
-- `src/components/{CitationExplorer,CitationMap}.tsx`: 引用マップ・ランキング・根拠と問題箇所の表示。
+- `src/lib/citation-view.ts`: 地図に描く関係の選択、役割別の関係数、問題箇所のまとめ（表示だけを決め、集計は変えない）。
+- `src/components/{CitationExplorer,CitationMap,CitationDetail,CitationIssues,CitationEvidence}.tsx`: 概観・引用マップ・ランキング・論文詳細・根拠と問題箇所の表示。
 - `src/app/api/curves/[id]/route.ts`: 曲線。
 
 共有の状態・lookup・部分展開の正常/異常ケースは `tests/fixtures/knowledge/citation-boundaries.json` にあり、PythonとTSが同じ例を読む。unitとe2eは保存済みWASBの実データも検証し、探索・外部照会は実行しない。
+
+![WASB 深さ2・全役割の概観と探索の骨格](assets/wasb-citation-overview.png)
 
 ![WASB 比較対象・深さ2の引用マップ](assets/wasb-citation-map.png)
 

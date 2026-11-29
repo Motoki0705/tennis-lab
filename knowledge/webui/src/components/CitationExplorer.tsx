@@ -1,29 +1,44 @@
 "use client";
-import { useEffect, useRef } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import {
   CITATION_ROLES,
-  DECISION_LABELS,
-  IDENTIFICATION_LABELS,
   ROLE_LABELS,
   SEARCH_LABELS,
   TEXT_LABELS,
 } from "@/lib/citation-types";
 import type {
-  CitationLibrary,
   CitationLoadResult,
-  CitationPaper,
-  CitationReference,
   CitationReadLibrary,
   CitationRole,
-  CitationSearch,
 } from "@/lib/citation-types";
 import {
   citationRelations,
   identificationPending,
   rankCitations,
   searchReferences,
+  type CitationRelation,
 } from "@/lib/citations";
+import {
+  citationIssueRows,
+  groupCitationIssues,
+  roleRelationCounts,
+} from "@/lib/citation-view";
+import { CitationDetail } from "./CitationDetail";
+import { Evidence } from "./CitationEvidence";
+import { CitationIssues } from "./CitationIssues";
 import { CitationMap } from "./CitationMap";
+import { ROLE_COLORS, SHORT_ROLES } from "./citationStyle";
+
+/** Relations listed per page in the full relation list. */
+const RELATION_PAGE_SIZE = 50;
 
 function CitationError({ children }: { children: React.ReactNode }) {
   return (
@@ -139,204 +154,60 @@ export function CitationSearchList({
   );
 }
 
-function Evidence({ reference }: { reference: CitationReference }) {
-  return (
-    <div className="citation-evidence">
-      <div className="citation-badges">
-        <b>{reference.ref_id}</b>
-        <span>{IDENTIFICATION_LABELS[reference.identification_status]}</span>
-        <span>{DECISION_LABELS[reference.decision_status]}</span>
-        {reference.roles.map((r) => (
-          <span key={r}>{ROLE_LABELS[r]}</span>
-        ))}
-      </div>
-      <p className="citation-original">{reference.citation}</p>
-      <dl>
-        <dt>判断理由</dt>
-        <dd>{reference.reason}</dd>
-        <dt>根拠の位置</dt>
-        <dd>
-          {reference.evidence.length ? (
-            <ul>
-              {reference.evidence.map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
-          ) : (
-            "根拠の記録なし"
-          )}
-        </dd>
-      </dl>
-      {reference.lookup && (
-        <details className="citation-lookup">
-          <summary>照会に使う情報</summary>
-          <dl>
-            <dt>題名</dt>
-            <dd>{reference.lookup.title || "未記録"}</dd>
-            <dt>年 / 著者</dt>
-            <dd>
-              {reference.lookup.year ?? "年不明"} /{" "}
-              {reference.lookup.authors.join(", ") || "著者不明"}
-            </dd>
-            <dt>照会元リンク</dt>
-            <dd>
-              {reference.lookup.links.length
-                ? reference.lookup.links.map((link) => (
-                    <div key={link}>
-                      <a href={link} target="_blank" rel="noreferrer">
-                        {link}
-                      </a>
-                    </div>
-                  ))
-                : "リンクの記録なし"}
-            </dd>
-          </dl>
-        </details>
-      )}
-    </div>
-  );
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "auto"
+    : "smooth";
 }
 
-function CitationDetail({
-  paper,
-  library,
-  search,
-  role,
+/** Every relation of the role filter, paged; the map may draw only a subset. */
+function RelationList({
+  relations,
+  listRef,
   onSelect,
-  onClose,
-  onPaper,
 }: {
-  paper: CitationPaper;
-  library: CitationLibrary;
-  search: CitationSearch;
-  role: CitationRole | "";
+  relations: CitationRelation[];
+  listRef: RefObject<HTMLDetailsElement>;
   onSelect: (id: string) => void;
-  onClose: () => void;
-  onPaper: (id: string) => void;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected)
-        previous.focus({ preventScroll: true });
-    };
-  }, []);
-  useEffect(() => {
-    heading.current?.focus();
-  }, [paper.id, role]);
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
-  const rows = searchReferences(library, search).filter(
-    (r) => !role || r.reference.roles.includes(role),
-  );
-  const incoming = rows.filter((r) => r.target?.id === paper.id);
-  const outgoing = rows.filter((r) => r.source.id === paper.id);
-  const expanded = search.generations.some((g) =>
-    g.expanded_ids.includes(paper.id),
-  );
+  const [shown, setShown] = useState(RELATION_PAGE_SIZE);
+  const rest = relations.length - shown;
   return (
-    <aside className="citation-detail" aria-label="引用論文の詳細">
-      <button className="text-button citation-close" onClick={onClose}>
-        閉じる (Esc)
-      </button>
-      <p className="eyebrow">CITATION / {paper.year ?? "年不明"}</p>
-      <h3 ref={heading} tabIndex={-1}>
-        {paper.title}
-      </h3>
-      <p>{paper.authors.join(", ") || "著者不明"}</p>
-      <div className="citation-badges">
-        <span>{TEXT_LABELS[paper.text_status]}</span>
-        <span>{expanded ? "この探索で展開" : "この探索では未展開"}</span>
-      </div>
-      {paper.text_reason && <p>{paper.text_reason}</p>}
-      <p>{paper.summary || "研究要約の記録なし"}</p>
-      <dl>
-        {Object.entries(paper.external_ids).map(([key, value]) => (
-          <div key={key}>
-            <dt>{key}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="paper-actions">
-        <a href={paper.source} target="_blank" rel="noreferrer">
-          一次資料を開く ↗
-        </a>
-        {library.registeredIds[paper.id] && (
-          <button onClick={() => onPaper(library.registeredIds[paper.id])}>
-            Papersの詳細へ →
+    <details
+      className="citation-relations"
+      ref={listRef}
+      id="citation-relations"
+    >
+      <summary>
+        引用関係の一覧 ({relations.length})
+        <small>地図の表示範囲にかかわらず全件</small>
+      </summary>
+      {relations.slice(0, shown).map((rel) => (
+        <article key={rel.id}>
+          <button onClick={() => onSelect(rel.source.id)}>
+            {rel.source.title}
           </button>
-        )}
-      </div>
-      <p className="citation-note">
-        {role
-          ? `${ROLE_LABELS[role]}の引用を表示中。`
-          : "すべての役割を表示中。"}{" "}
-        範囲はこの探索の展開済み引用元です。
-      </p>
-      <section aria-label="引用元と判定根拠">
-        <h4>引用元 {new Set(incoming.map((r) => r.source.id)).size} 論文</h4>
-        {!incoming.length && <p>この条件での引用元なし。</p>}
-        {incoming.map((r) => (
-          <article
-            className="citation-incoming"
-            key={`${r.source.id}/${r.reference.ref_id}`}
-          >
-            <button
-              className="related-link"
-              onClick={() => onSelect(r.source.id)}
-            >
-              {r.source.title} → {paper.title}
-            </button>
-            <Evidence reference={r.reference} />
-          </article>
-        ))}
-      </section>
-      <section aria-label="この論文の参考文献">
-        <h4>この論文が引用した文献</h4>
-        {!expanded ? (
-          <>
-            <p>この探索では未展開です。</p>
-            {identificationPending(paper) && (
-              <>
-                <p className="citation-note">
-                  照会が完了していない参考文献です。展開・集計には含めず、役割の絞り込みにかかわらず表示します。
-                </p>
-                {paper.references
-                  .filter((r) =>
-                    ["pending", "unverified"].includes(r.identification_status),
-                  )
-                  .map((r) => (
-                    <Evidence key={r.ref_id} reference={r} />
-                  ))}
-              </>
-            )}
-          </>
-        ) : !outgoing.length ? (
-          <p>この条件での参考文献なし。</p>
-        ) : (
-          outgoing.map((r) => (
-            <article key={r.reference.ref_id}>
-              {r.target && (
-                <button
-                  className="related-link"
-                  onClick={() => onSelect(r.target!.id)}
-                >
-                  {r.target.title} →
-                </button>
-              )}
-              <Evidence reference={r.reference} />
-            </article>
-          ))
-        )}
-      </section>
-    </aside>
+          <span> → </span>
+          <button onClick={() => onSelect(rel.target?.id ?? rel.source.id)}>
+            {rel.target?.title ?? "未同定"}
+          </button>
+          <p>
+            {rel.roles.length
+              ? rel.roles.map((r) => ROLE_LABELS[r]).join(" / ")
+              : "役割未確定"}{" "}
+            · 参考文献 {rel.references.map((r) => r.ref_id).join(", ")}
+          </p>
+        </article>
+      ))}
+      {rest > 0 && (
+        <button
+          className="citation-more"
+          onClick={() => setShown((n) => n + RELATION_PAGE_SIZE)}
+        >
+          さらに {Math.min(RELATION_PAGE_SIZE, rest)} 件を表示（残り {rest} 件）
+        </button>
+      )}
+    </details>
   );
 }
 
@@ -363,15 +234,81 @@ export function CitationExplorer({
   onMode: (mode: string) => void;
   onPaper: (id: string) => void;
 }) {
+  const explorer = useRef<HTMLDivElement>(null);
+  const issuesHeading = useRef<HTMLHeadingElement>(null);
+  const pendingHeading = useRef<HTMLHeadingElement>(null);
+  const relationList = useRef<HTMLDetailsElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const anchor = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const remember = (el: HTMLElement | null) => {
+    anchor.current =
+      el && el.isConnected ? { el, top: el.getBoundingClientRect().top } : null;
+  };
+  // Opening or closing the detail may reflow the results; keep the element
+  // that opened it at the same screen position.
+  const select = useCallback(
+    (id: string) => {
+      const active = document.activeElement;
+      if (id && !selected && active instanceof HTMLElement) {
+        opener.current = active;
+        remember(active);
+      }
+      onSelect(id);
+    },
+    [selected, onSelect],
+  );
+  const close = useCallback(() => {
+    remember(opener.current);
+    onSelect("");
+  }, [onSelect]);
+  const detailOpen = Boolean(selected);
+  useLayoutEffect(() => {
+    const mark = anchor.current;
+    anchor.current = null;
+    if (!mark || !mark.el.isConnected) return;
+    const delta = mark.el.getBoundingClientRect().top - mark.top;
+    if (Math.abs(delta) < 1) return;
+    const box = explorer.current;
+    if (
+      box &&
+      box.scrollHeight > box.clientHeight + 1 &&
+      getComputedStyle(box).overflowY !== "visible"
+    )
+      box.scrollTop += delta;
+    else window.scrollBy(0, delta);
+  }, [detailOpen]);
+  const library = result.ok ? result.library : null;
+  const search = library?.searches.find((s) => s.id === searchId);
+  const rows = useMemo(
+    () => (library && search ? searchReferences(library, search) : []),
+    [library, search],
+  );
+  const role = (
+    CITATION_ROLES.includes(roleValue as CitationRole) ? roleValue : ""
+  ) as CitationRole | "";
+  const relations = useMemo(() => citationRelations(rows, role), [rows, role]);
+  const roleCounts = useMemo(() => roleRelationCounts(rows), [rows]);
+  const issueKinds = useMemo(
+    () =>
+      library && search
+        ? groupCitationIssues(
+            citationIssueRows(library, search),
+            search,
+            "kind",
+          ).map((g) => [g.label, g.rows.length] as const)
+        : [],
+    [library, search],
+  );
+
   if (!result.ok) return <CitationError>{result.error}</CitationError>;
-  const library = result.library;
+  if (!library) throw new Error("citation library missing from an ok result");
   if (!searchId)
     return (
       <div className="citation-explorer">
         <CitationSearchList result={result} onOpen={onSearch} />
       </div>
     );
-  const search = library.searches.find((s) => s.id === searchId);
   if (!search) {
     const failed = library.searchErrors.find((s) => s.id === searchId);
     return (
@@ -403,10 +340,7 @@ export function CitationExplorer({
     return <CitationError>不正な役割: {roleValue}</CitationError>;
   if (!["map", "ranking"].includes(mode))
     return <CitationError>不正な引用表示: {mode}</CitationError>;
-  const role = roleValue as CitationRole | "";
   const root = library.papers.find((p) => p.id === search.root_id)!;
-  const rows = searchReferences(library, search);
-  const relations = citationRelations(rows, role);
   const scopeIds = new Set([
     search.root_id,
     ...rows.flatMap((r) => [r.source.id, ...(r.target ? [r.target.id] : [])]),
@@ -419,8 +353,25 @@ export function CitationExplorer({
   const waitingPapers = library.papers.filter(
     (p) => reached.has(p.id) && !expanded.has(p.id) && identificationPending(p),
   );
+  const maxRoleCount = Math.max(1, ...roleCounts.map((c) => c.relations));
+  const jump = (heading: RefObject<HTMLHeadingElement>) => {
+    setMapExpanded(false);
+    heading.current?.scrollIntoView({
+      behavior: scrollBehavior(),
+      block: "start",
+    });
+    heading.current?.focus({ preventScroll: true });
+  };
+  const showList = () => {
+    setMapExpanded(false);
+    const list = relationList.current;
+    if (!list) return;
+    list.open = true;
+    list.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    list.querySelector("summary")?.focus({ preventScroll: true });
+  };
   return (
-    <div className="citation-explorer">
+    <div className="citation-explorer" ref={explorer}>
       <CitationDiagnostics library={library} onOpen={onSearch} />
       <div className="citation-controls">
         <label>
@@ -453,82 +404,136 @@ export function CitationExplorer({
             ))}
           </select>
         </label>
+        <nav className="citation-modes" aria-label="引用表示切替">
+          <button
+            aria-pressed={mode === "map"}
+            onClick={() => {
+              setMapExpanded(false);
+              onMode("map");
+            }}
+          >
+            引用マップ
+          </button>
+          <button
+            aria-pressed={mode === "ranking"}
+            onClick={() => {
+              setMapExpanded(false);
+              onMode("ranking");
+            }}
+          >
+            役割別ランキング
+          </button>
+        </nav>
       </div>
       <header className="citation-header">
-        <p className="eyebrow">CITATION EXPLORATION · 閲覧専用</p>
         <h2>起点: {root.title}</h2>
-        <p>
-          展開条件: {search.roles.map((r) => ROLE_LABELS[r]).join(" / ")} ·
-          最大深さ {search.max_depth} · 展開 {expanded.size} 論文
-        </p>
-        <p className="citation-note">
-          {search.created_at} ·
-          表示・集計は展開済み論文の参考文献。役割の絞り込みは保存済み探索の範囲を変更しません。
-        </p>
+        <div className="citation-meta">
+          <section
+            className={`citation-search-state ${search.status}`}
+            aria-label="探索の状態"
+          >
+            <strong>{SEARCH_LABELS[search.status]}</strong>
+            {search.status === "interrupted" && (
+              <>
+                <p>中断理由: {search.stop_reason}</p>
+                <p className="citation-note">
+                  展開を完了した引用元の参考文献を表示・集計しています。未展開・照会未完了の文献は集計に含めません。
+                </p>
+              </>
+            )}
+          </section>
+          <span>閲覧専用</span>
+          <span>
+            展開条件: {search.roles.map((r) => ROLE_LABELS[r]).join(" / ")}
+          </span>
+          <span>最大深さ {search.max_depth}</span>
+          <span>展開 {expanded.size} 論文</span>
+          <span>{search.created_at}</span>
+        </div>
       </header>
-      <section
-        className={`citation-search-state ${search.status}`}
-        aria-label="探索の状態"
-      >
-        <strong>{SEARCH_LABELS[search.status]}</strong>
-        {search.status === "interrupted" && (
-          <>
-            <p>中断理由: {search.stop_reason}</p>
-            <p className="citation-note">
-              展開を完了した引用元の参考文献を表示・集計しています。未展開・照会未完了の文献は集計に含めません。
-            </p>
-          </>
-        )}
-      </section>
-      <nav className="citation-modes" aria-label="引用表示切替">
-        <button aria-pressed={mode === "map"} onClick={() => onMode("map")}>
-          引用マップ
-        </button>
-        <button
-          aria-pressed={mode === "ranking"}
-          onClick={() => onMode("ranking")}
+      <section className="citation-overview" aria-label="探索の概要">
+        <div
+          className="citation-role-chips"
+          role="group"
+          aria-label="役割ごとの引用関係"
         >
-          役割別ランキング
-        </button>
-      </nav>
-      <div className={`citation-layout ${selected ? "with-detail" : ""}`}>
+          {roleCounts.map(({ role: r, relations: count }) => (
+            <button
+              key={r || "all"}
+              aria-pressed={role === r}
+              title={r ? ROLE_LABELS[r] : "すべての役割"}
+              aria-label={`${r ? ROLE_LABELS[r] : "すべての役割"} ${count} 関係`}
+              style={
+                {
+                  "--role-color": r ? ROLE_COLORS[r] : "#9fb7c2",
+                  "--role-share": `${Math.round((count / maxRoleCount) * 100)}%`,
+                } as CSSProperties
+              }
+              onClick={() => onRole(r)}
+            >
+              <i />
+              {r ? SHORT_ROLES[r] : "すべて"}
+              <b>{count}</b>
+            </button>
+          ))}
+        </div>
+        <div
+          className="citation-health"
+          role="group"
+          aria-label="問題と照会の状態"
+        >
+          <button
+            className={search.issues.length ? "warn" : "ok"}
+            onClick={() => jump(issuesHeading)}
+          >
+            問題箇所 <b>{search.issues.length}</b>
+          </button>
+          {issueKinds.map(([kind, count]) => (
+            <span key={kind} className="citation-kind">
+              {kind} <b>{count}</b>
+            </span>
+          ))}
+          <button
+            className={waitingPapers.length ? "warn" : "ok"}
+            onClick={() => jump(pendingHeading)}
+            disabled={!waitingPapers.length}
+          >
+            照会未完了 <b>{waitingPapers.length}</b> 論文
+          </button>
+        </div>
+        <p className="citation-note">
+          表示・集計は展開済み論文の参考文献。件数は引用関係（引用元→引用先）の数で、複数の役割を持つ関係は各役割に数えます。役割の絞り込みは探索の範囲を変えず、問題箇所と照会状態は常に探索全体の件数です。
+        </p>
+      </section>
+      <div
+        className={`citation-layout ${paper ? "with-detail" : ""} ${mapExpanded ? "map-expanded" : ""}`}
+      >
         <div className="citation-results">
           {mode === "map" ? (
             <>
               <CitationMap
+                key={search.id}
                 root={root}
+                search={search}
                 relations={relations}
+                role={role}
                 selected={selected}
-                onSelect={onSelect}
+                onSelect={select}
+                expanded={mapExpanded}
+                onExpanded={setMapExpanded}
+                onShowList={showList}
               />
               {!relations.length && (
                 <p className="empty-state">
                   この条件での展開済み引用関係はありません。
                 </p>
               )}
-              <details className="citation-relations">
-                <summary>引用関係の一覧 ({relations.length})</summary>
-                {relations.map((rel) => (
-                  <article key={rel.id}>
-                    <button onClick={() => onSelect(rel.source.id)}>
-                      {rel.source.title}
-                    </button>
-                    <span> → </span>
-                    <button
-                      onClick={() => onSelect(rel.target?.id ?? rel.source.id)}
-                    >
-                      {rel.target?.title ?? "未同定"}
-                    </button>
-                    <p>
-                      {rel.roles.length
-                        ? rel.roles.map((r) => ROLE_LABELS[r]).join(" / ")
-                        : "役割未確定"}{" "}
-                      · 参考文献{" "}
-                      {rel.references.map((r) => r.ref_id).join(", ")}
-                    </p>
-                  </article>
-                ))}
-              </details>
+              <RelationList
+                key={`${search.id}/${role}`}
+                relations={relations}
+                listRef={relationList}
+                onSelect={select}
+              />
             </>
           ) : (
             <div className="citation-rankings">
@@ -536,57 +541,63 @@ export function CitationExplorer({
                 件数 =
                 この探索で展開済みの論文のうち、その役割で引用した異なる論文数。同じ引用元の複数行は1件です。件数を選ぶと引用元・判断理由・根拠へ移れます。
               </p>
-              {(role ? [role] : CITATION_ROLES).map((r) => (
-                <section key={r} aria-label={`${ROLE_LABELS[r]}ランキング`}>
-                  <h3>{ROLE_LABELS[r]}</h3>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>引用された論文</th>
-                        <th>引用元の論文数</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rankCitations(rows, r).map((rank) => (
-                        <tr key={rank.paper.id}>
-                          <td>
-                            <button onClick={() => onSelect(rank.paper.id)}>
-                              {rank.paper.title}
-                            </button>
-                          </td>
-                          <td>
-                            <button
-                              className="citation-count"
-                              aria-label={`${rank.paper.title} の${ROLE_LABELS[r]} ${rank.count}件の根拠`}
-                              onClick={() => {
-                                onRole(r);
-                                onSelect(rank.paper.id);
-                              }}
-                            >
-                              {rank.count} 件 →
-                            </button>
-                          </td>
+              {(role ? [role] : CITATION_ROLES).map((r) => {
+                const ranks = rankCitations(rows, r);
+                return (
+                  <section key={r} aria-label={`${ROLE_LABELS[r]}ランキング`}>
+                    <h3>
+                      <i style={{ background: ROLE_COLORS[r] }} />
+                      {ROLE_LABELS[r]}
+                      <small>{ranks.length} 論文</small>
+                    </h3>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>引用された論文</th>
+                          <th>引用元の論文数</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {!rankCitations(rows, r).length && <p>該当する引用なし。</p>}
-                </section>
-              ))}
+                      </thead>
+                      <tbody>
+                        {ranks.map((rank) => (
+                          <tr key={rank.paper.id}>
+                            <td>
+                              <button onClick={() => select(rank.paper.id)}>
+                                {rank.paper.title}
+                              </button>
+                            </td>
+                            <td>
+                              <button
+                                className="citation-count"
+                                aria-label={`${rank.paper.title} の${ROLE_LABELS[r]} ${rank.count}件の根拠`}
+                                onClick={() => {
+                                  onRole(r);
+                                  select(rank.paper.id);
+                                }}
+                              >
+                                {rank.count} 件 →
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!ranks.length && <p>該当する引用なし。</p>}
+                  </section>
+                );
+              })}
             </div>
           )}
           {waitingPapers.length > 0 && (
             <section className="citation-pending" aria-label="照会未完了の論文">
-              <h3>照会未完了の論文 ({waitingPapers.length})</h3>
+              <h3 ref={pendingHeading} tabIndex={-1}>
+                照会未完了の論文 ({waitingPapers.length})
+              </h3>
               <p className="citation-note">
                 本文や役割の記録を保持し、同定が完了するまで展開・集計に含めません。役割の絞り込みにかかわらず表示します。
               </p>
               {waitingPapers.map((p) => (
                 <article key={p.id}>
-                  <button
-                    className="related-link"
-                    onClick={() => onSelect(p.id)}
-                  >
+                  <button className="related-link" onClick={() => select(p.id)}>
                     {p.title}
                   </button>
                   <span className="citation-badges">
@@ -605,40 +616,13 @@ export function CitationExplorer({
               ))}
             </section>
           )}
-          <section className="citation-issues" aria-label="探索の問題箇所">
-            <h3>問題箇所 ({search.issues.length})</h3>
-            <p className="citation-note">
-              役割の絞り込みにかかわらず、展開済み引用元の全問題箇所を表示します。
-            </p>
-            {!search.issues.length && <p>記録された問題箇所なし。</p>}
-            {search.issues.map((issue) => {
-              const source = library.papers.find(
-                (p) => p.id === issue.paper_id,
-              )!;
-              const ref = source.references.find(
-                (r) => r.ref_id === issue.ref_id,
-              );
-              return (
-                <article key={`${issue.paper_id}/${issue.ref_id}`}>
-                  <button
-                    className="related-link"
-                    onClick={() => onSelect(source.id)}
-                  >
-                    {source.title}
-                    {issue.ref_id ? ` / ${issue.ref_id}` : ""}
-                  </button>
-                  {ref ? (
-                    <Evidence reference={ref} />
-                  ) : (
-                    <>
-                      <strong>{TEXT_LABELS[source.text_status]}</strong>
-                      <p>{source.text_reason}</p>
-                    </>
-                  )}
-                </article>
-              );
-            })}
-          </section>
+          <CitationIssues
+            key={search.id}
+            ref={issuesHeading}
+            library={library}
+            search={search}
+            onSelect={select}
+          />
         </div>
         {selected && !paper && (
           <CitationError>
@@ -647,15 +631,22 @@ export function CitationExplorer({
           </CitationError>
         )}
         {paper && (
-          <CitationDetail
-            paper={paper}
-            library={library}
-            search={search}
-            role={role}
-            onSelect={onSelect}
-            onClose={() => onSelect("")}
-            onPaper={onPaper}
-          />
+          <>
+            <div
+              className="citation-detail-backdrop"
+              aria-hidden="true"
+              onClick={close}
+            />
+            <CitationDetail
+              paper={paper}
+              library={library}
+              search={search}
+              role={role}
+              onSelect={select}
+              onClose={close}
+              onPaper={onPaper}
+            />
+          </>
         )}
       </div>
     </div>

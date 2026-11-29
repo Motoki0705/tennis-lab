@@ -433,3 +433,263 @@ test("WASB remains viewable with unchanged counts while another search is invali
     await Promise.all(added.map((file) => fs.rm(file, { force: true })));
   }
 });
+
+const sizes = [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+];
+const noHorizontalScroll = async (page: import("@playwright/test").Page) =>
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+const scrollTop = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => {
+    const box = document.querySelector(".citation-explorer")!;
+    return getComputedStyle(box).overflowY === "visible"
+      ? scrollY
+      : box.scrollTop;
+  });
+
+test("the narrow-screen detail is a keyboard drawer that returns focus and scroll position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/?citationSearch=${mixed}&citationRole=comparison`);
+  const d = page.getByRole("button", {
+    name: "Fixture D の引用詳細",
+    exact: true,
+  });
+  await d.scrollIntoViewIfNeeded();
+  await d.focus();
+  const before = await scrollTop(page);
+  await page.keyboard.press("Enter");
+  const panel = detail(page);
+  await expect(
+    panel.getByRole("heading", { name: "Fixture D", exact: true }),
+  ).toBeFocused();
+  expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe(
+    "fixed",
+  );
+  // A bottom sheet inside the screen once its entry transition ends.
+  await expect
+    .poll(async () => {
+      const box = (await panel.boundingBox())!;
+      return [
+        box.x >= 0,
+        box.x + box.width <= 391,
+        box.y >= 0,
+        box.y + box.height <= 845,
+      ];
+    })
+    .toEqual([true, true, true, true]);
+  await expect(
+    panel.getByRole("button", { name: "閉じる (Esc)" }),
+  ).toBeInViewport();
+  // Tab and Shift+Tab stay inside the drawer.
+  const inside = () =>
+    panel.evaluate((el) => el.contains(document.activeElement));
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    expect(await inside()).toBeTruthy();
+  }
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await inside()).toBeTruthy();
+  }
+  await noHorizontalScroll(page);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(d).toBeFocused();
+  expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(2);
+  // The close button and the backdrop close it the same way.
+  await page.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "閉じる (Esc)" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(d).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.locator(".citation-detail-backdrop").click({
+    position: { x: 20, y: 20 },
+  });
+  await expect(panel).toHaveCount(0);
+  await expect(d).toBeFocused();
+  expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(2);
+});
+
+test("the wide-screen detail opens beside the selection and closing keeps the opener in place", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?citationSearch=${mixed}`);
+  const issues = page.getByRole("region", { name: "探索の問題箇所" });
+  const opener = issues.locator(".related-link").last();
+  await opener.scrollIntoViewIfNeeded();
+  await opener.focus();
+  const top = (await opener.boundingBox())!.y;
+  await page.keyboard.press("Enter");
+  const panel = detail(page);
+  await expect(panel).toBeVisible();
+  expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe(
+    "sticky",
+  );
+  // Beside the results and visible where the selection was made.
+  const results = (await page.locator(".citation-results").boundingBox())!;
+  const box = (await panel.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(results.x + results.width);
+  await expect(panel.locator("h3")).toBeInViewport();
+  // The opener stays at the same screen position across open and close.
+  expect(Math.abs((await opener.boundingBox())!.y - top)).toBeLessThanOrEqual(
+    2,
+  );
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(Math.abs((await opener.boundingBox())!.y - top)).toBeLessThanOrEqual(
+    2,
+  );
+});
+
+test("map height, issue state and detail stay usable at three sizes", async ({
+  page,
+}) => {
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto(`/?citationSearch=${mixed}`);
+    const canvas = page.locator(".citation-canvas");
+    await expect(canvas.locator(".react-flow__node").first()).toBeVisible();
+    const expected = Math.min(
+      size.width <= 700 ? 520 : 600,
+      Math.max(320, size.height * 0.6),
+    );
+    expect(
+      Math.abs((await canvas.boundingBox())!.height - expected),
+    ).toBeLessThanOrEqual(1);
+    // A small search draws everything and says so.
+    await expect(
+      page.getByRole("status", { name: "地図の表示範囲" }),
+    ).toContainText("すべての関係を表示中");
+    await expect(page.locator(".citation-scope-panel")).toHaveCount(0);
+    const health = page.getByRole("group", { name: "問題と照会の状態" });
+    const issueCount = await page.locator("#citation-issues h3").textContent();
+    const n = Number(issueCount!.match(/\((\d+)\)/)![1]);
+    await expect(health).toContainText(`問題箇所 ${n}`);
+    const text = await health.textContent();
+    for (const role of ["comparison", "benchmark", ""]) {
+      await page.getByLabel("引用の役割", { exact: true }).selectOption(role);
+      await expect(health).toHaveText(text!);
+      await expect(page.locator("#citation-issues h3")).toHaveText(issueCount!);
+    }
+    // Few issues: every group is open with its evidence.
+    const issues = page.getByRole("region", { name: "探索の問題箇所" });
+    await expect(issues.locator("details.citation-issue-group")).toHaveCount(
+      await issues.locator("details.citation-issue-group[open]").count(),
+    );
+    await expect(issues).toContainText("判断理由");
+    await expect(issues).toContainText("根拠の位置");
+    await issues.getByRole("button", { name: "問題種別ごと" }).click();
+    await expect(issues.locator(".citation-issue")).toHaveCount(n);
+    await page
+      .getByRole("button", { name: "Fixture D の引用詳細", exact: true })
+      .click();
+    const panel = detail(page);
+    await expect(panel).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: "閉じる (Esc)" }),
+    ).toBeInViewport();
+    await noHorizontalScroll(page);
+    await panel.getByRole("button", { name: "閉じる (Esc)" }).click();
+    await expect(panel).toHaveCount(0);
+    await noHorizontalScroll(page);
+  }
+});
+
+test("direct links with all four citation parameters open the same screen", async ({
+  page,
+}) => {
+  const url = `/?citationSearch=${mixed}&citationRole=comparison&citationPaper=${fixtureIds.D}&citationView=ranking`;
+  const check = async () => {
+    await expect(page.getByLabel("保存済み探索", { exact: true })).toHaveValue(
+      mixed,
+    );
+    await expect(page.getByLabel("引用の役割", { exact: true })).toHaveValue(
+      "comparison",
+    );
+    await expect(
+      page.getByRole("button", { name: "役割別ランキング", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.getByRole("region", { name: "比較対象ランキング" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^比較対象 \d+ 関係$/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(detail(page)).toContainText("引用元 2 論文");
+  };
+  await page.goto(url);
+  await check();
+  await page.reload();
+  await check();
+  // The same state reached through the UI writes the same parameters.
+  await page.goto(`/?citationSearch=${mixed}`);
+  await page.getByRole("button", { name: /^比較対象 \d+ 関係$/ }).click();
+  await page
+    .getByRole("button", { name: "役割別ランキング", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Fixture D の比較対象 2件の根拠" })
+    .click();
+  await check();
+  const params = (href: string) =>
+    Object.fromEntries(new URL(href, "http://x").searchParams);
+  // The UI also names the tab; the four citation parameters are identical.
+  const { view, ...citation } = params(page.url());
+  expect(view).toBe("citations");
+  expect(citation).toEqual(params(url));
+  // The map view with a selection marks the node.
+  await page.goto(
+    `/?citationSearch=${mixed}&citationRole=comparison&citationPaper=${fixtureIds.D}`,
+  );
+  await expect(
+    page.locator(`.react-flow__node[data-id='${fixtureIds.D}']`),
+  ).toHaveClass(/selected/);
+  await expect(detail(page)).toContainText("引用元 2 論文");
+});
+
+test("the map enlarges on request and Escape closes the detail before the enlarged map", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/?citationSearch=${mixed}`);
+  const frame = page.locator(".citation-map-frame");
+  await page.getByRole("button", { name: "拡大表示", exact: true }).click();
+  expect(await frame.boundingBox()).toEqual({
+    x: 0,
+    y: 0,
+    width: 1280,
+    height: 720,
+  });
+  await page
+    .getByRole("button", { name: "Fixture D の引用詳細", exact: true })
+    .click();
+  const panel = detail(page);
+  await expect(panel).toBeVisible();
+  // Over the enlarged map the detail is a drawer.
+  expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe(
+    "fixed",
+  );
+  await expect(
+    panel.getByRole("button", { name: "閉じる (Esc)" }),
+  ).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(frame).toHaveClass(/expanded/);
+  await page.keyboard.press("Escape");
+  await expect(frame).not.toHaveClass(/expanded/);
+  await page.getByRole("button", { name: "拡大表示", exact: true }).click();
+  await page
+    .getByRole("button", { name: "拡大表示を閉じる (Esc)", exact: true })
+    .click();
+  await expect(frame).not.toHaveClass(/expanded/);
+});
