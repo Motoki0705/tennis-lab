@@ -1,0 +1,178 @@
+{
+  "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "pin_manifest_sha256": "4dad8faee31e02bdb927db32f3b0ad92b9c3097dc2a34c2a2f0379cf326dbfda",
+  "code_commit": "3f81fda3a8c7055cfe440226a5e155e47cf00cda",
+  "environment": {
+    "python": "3.11.15",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "numpy": "2.3.5",
+    "scipy": "1.17.1",
+    "torch": "2.13.0+cu130",
+    "torch_threads": 1
+  },
+  "clips": [
+    "video_000/clip_000",
+    "video_000/clip_001",
+    "video_000/clip_002",
+    "video_000/clip_003",
+    "video_000/clip_004",
+    "video_000/clip_005",
+    "video_000/clip_006",
+    "video_000/clip_007",
+    "video_000/clip_008",
+    "video_000/clip_009",
+    "video_000/clip_010",
+    "video_000/clip_011",
+    "video_000/clip_012",
+    "video_000/clip_013",
+    "video_000/clip_014",
+    "video_000/clip_015",
+    "video_000/clip_016",
+    "video_000/clip_017",
+    "video_000/clip_018",
+    "video_000/clip_019",
+    "video_000/clip_020",
+    "video_000/clip_021",
+    "video_000/clip_022",
+    "video_000/clip_023",
+    "video_000/clip_024",
+    "video_000/clip_025",
+    "video_000/clip_026",
+    "video_000/clip_027",
+    "video_000/clip_028",
+    "video_000/clip_029",
+    "video_000/clip_030",
+    "video_000/clip_031",
+    "video_000/clip_032",
+    "video_000/clip_033",
+    "video_000/clip_034",
+    "video_000/clip_035",
+    "video_000/clip_036",
+    "video_000/clip_037",
+    "video_000/clip_038",
+    "video_000/clip_039",
+    "video_000/clip_040",
+    "video_000/clip_041",
+    "video_000/clip_042",
+    "video_000/clip_043",
+    "video_000/clip_044",
+    "video_000/clip_045",
+    "video_000/clip_046",
+    "video_000/clip_047",
+    "video_000/clip_048",
+    "video_000/clip_049",
+    "video_000/clip_050",
+    "video_000/clip_051",
+    "video_000/clip_052",
+    "video_000/clip_053",
+    "video_000/clip_054",
+    "video_000/clip_055",
+    "video_000/clip_056",
+    "video_000/clip_057",
+    "video_000/clip_058",
+    "video_000/clip_059",
+    "video_000/clip_060",
+    "video_000/clip_061",
+    "video_000/clip_062",
+    "video_000/clip_063",
+    "video_000/clip_064",
+    "video_000/clip_065",
+    "video_000/clip_066",
+    "video_000/clip_067",
+    "video_000/clip_068"
+  ],
+  "overrides": {},
+  "reason_priority": [
+    "no_id_observation",
+    "no_body_camera_unobserved",
+    "no_body_sampling_or_selection",
+    "insufficient_joints",
+    "unobservable_yaw",
+    "insufficient_scale",
+    "scale_out_of_range",
+    "solver_failed",
+    "excessive_root_speed",
+    "heading_degenerate",
+    "mesh_reprojection"
+  ],
+  "saved_missing_by_reason": {
+    "no_id_observation": {
+      "player_frames": 2555,
+      "times_any_player": 2502,
+      "times_exclusive": 2502
+    },
+    "no_body_camera_unobserved": {
+      "player_frames": 115,
+      "times_any_player": 115,
+      "times_exclusive": 115
+    },
+    "no_body_sampling_or_selection": {
+      "player_frames": 244,
+      "times_any_player": 149,
+      "times_exclusive": 125
+    },
+    "insufficient_joints": {
+      "player_frames": 24,
+      "times_any_player": 24,
+      "times_exclusive": 22
+    },
+    "unobservable_yaw": {
+      "player_frames": 0,
+      "times_any_player": 0,
+      "times_exclusive": 0
+    },
+    "insufficient_scale": {
+      "player_frames": 0,
+      "times_any_player": 0,
+      "times_exclusive": 0
+    },
+    "scale_out_of_range": {
+      "player_frames": 0,
+      "times_any_player": 0,
+      "times_exclusive": 0
+    },
+    "solver_failed": {
+      "player_frames": 1006,
+      "times_any_player": 1006,
+      "times_exclusive": 1006
+    },
+    "excessive_root_speed": {
+      "player_frames": 0,
+      "times_any_player": 0,
+      "times_exclusive": 0
+    },
+    "heading_degenerate": {
+      "player_frames": 0,
+      "times_any_player": 0,
+      "times_exclusive": 0
+    },
+    "mesh_reprojection": {
+      "player_frames": 590,
+      "times_any_player": 577,
+      "times_exclusive": 509
+    }
+  },
+  "saved_four_mesh_valid_times": 41949,
+  "times": 46228,
+  "saved_times_any_missing": 4279,
+  "saved_times_multiple_reasons": 94,
+  "saved_user_diagnostic_deltas": {
+    "no_id_observation": 0,
+    "solver_failed": 0,
+    "no_body_camera_unobserved": 0,
+    "no_body_sampling_or_selection": 0,
+    "insufficient_joints": 0,
+    "mesh_reprojection": 0,
+    "times_any_missing": 0,
+    "four_mesh_valid_times": 0,
+    "times": 0
+  },
+  "clip_total_wall_s": {
+    "count": 69,
+    "median": 2.2082585820025997,
+    "p95": 4.94888173040235,
+    "max": 7.245316847009235
+  },
+  "total_cpu_s": 107.96791173400004,
+  "peak_process_rss_kib": 932864
+}
