@@ -25,8 +25,8 @@ from src.tasks.person_tracking.archive import load_features
 from src.tasks.player_association.appearance.kpr import WEIGHT_SHA256, KprEncoder
 from src.tasks.player_association.appearance.sampling import crop
 from src.tasks.player_detection.evaluation.person_sources import DEV_CLIPS
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 from src.utils.video import OpenCVVideoFrameReader
 
 CODE = Path(__file__).resolve().parents[2]

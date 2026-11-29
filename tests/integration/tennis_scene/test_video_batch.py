@@ -15,15 +15,15 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.pipeline.batching import BatchConfig
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
-from src.tennis_scene.pipeline.video_batch import run_video_batch
 from src.tennis_scene.pipeline.video_court import VideoCourtConfig
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
@@ -284,7 +284,7 @@ def test_batch_keeps_the_single_entry_data_path_authority(tmp_path: Path, monkey
 
 
 def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.tennis_scene.pipeline.video_batch as batch
+    import src.tennis_scene.pipeline.orchestration.video_batch as batch
     from src.tennis_scene.pipeline.components.court_side import CourtSideModule
 
     pipeline, dataset, clips, _, _ = harness(tmp_path, monkeypatch, 3)
@@ -408,7 +408,7 @@ def test_corrupt_cache_and_completed_export_cannot_be_reported_as_success(tmp_pa
 @pytest.mark.parametrize("entry", ["batch", "single"])
 def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str) -> None:
     import src.tennis_scene.generate_dataset.pseudo_annotation as single
-    import src.tennis_scene.pipeline.video_batch as batch
+    import src.tennis_scene.pipeline.orchestration.video_batch as batch
     from src.tennis_scene.pipeline.storage.scene_export import validate_scene_export
     from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 
@@ -465,13 +465,13 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
 def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="player", *, drift=False):
     import src.tennis_scene.pipeline.video_court_side as side_api
-    from src.tennis_scene.pipeline.artifacts import json_value
-    from src.tennis_scene.pipeline.clip_inputs import prepare_clip_source
     from src.tennis_scene.pipeline.definition import standard_definition
-    from src.tennis_scene.pipeline.runner import ComponentRunner
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_clip_source
+    from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+    from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
-    from src.tennis_scene.pipeline.video_artifact import VideoArtifactConfig
     from src.utils.checksum import dual_sha256
+    from src.utils.io import json_value
     pipeline, dataset, clips, court = shared_batch_fixture(tmp_path, monkeypatch)
     if evidence == "player":
         cfg = runtime(tmp_path, overrides=("court_side.evidence=player", "ball_detection.enabled=false", "ball_reconstruction.enabled=false"))
@@ -568,7 +568,7 @@ def test_shared_side_is_acquired_once_before_plan_and_publishes_each_clip(tmp_pa
 
 
 def test_shared_side_scope_is_rejected_before_acquisition(tmp_path, monkeypatch):
-    from src.tennis_scene.pipeline.video_artifact import VideoArtifactConfig
+    from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 
     pipeline, dataset, clips, _ = shared_batch_fixture(tmp_path, monkeypatch)
     pipeline.config = replace(pipeline.config, video_court_side=VideoArtifactConfig(
@@ -584,7 +584,7 @@ def test_shared_side_scope_is_rejected_before_acquisition(tmp_path, monkeypatch)
 def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import shutil
 
-    from src.tennis_scene.pipeline.runner import PlanExecutor
+    from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
     from src.tennis_scene.pipeline.storage import scene_export
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 
@@ -661,7 +661,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
 @pytest.mark.parametrize("entry", ["batch", "single"])
 @pytest.mark.parametrize("product", ["court", "drift", "side"])
 def test_shared_products_changed_after_last_node_cannot_be_exported(tmp_path, monkeypatch, entry, product):
-    from src.tennis_scene.pipeline.runner import PlanExecutor
+    from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
     pipeline, dataset, clips, court, side = shared_side_batch_fixture(tmp_path, monkeypatch, drift=product == "drift")
     if product == "court":
         path = court.root / "objects" / f"{court.manifest['cameras']['cam0']}.json"
@@ -694,10 +694,10 @@ def test_shared_products_changed_after_last_node_cannot_be_exported(tmp_path, mo
 
 @pytest.mark.parametrize("boundary", ["after_identity", "during_definition"])
 def test_publication_and_plan_cannot_adopt_different_weight_snapshots(tmp_path, monkeypatch, boundary):
-    from src.tennis_scene.pipeline import orchestrator as orchestration
-    from src.tennis_scene.pipeline import video_batch as batch
-    from src.tennis_scene.pipeline.artifacts import document_digest
     from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.orchestration import orchestrator as orchestration
+    from src.tennis_scene.pipeline.orchestration import video_batch as batch
+    from src.tennis_scene.pipeline.provenance.artifacts import document_digest
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
 
     pipeline, dataset, _, stages, events = harness(tmp_path, monkeypatch)

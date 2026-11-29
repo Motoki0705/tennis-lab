@@ -22,9 +22,8 @@ from src.tennis_scene.multiview_scene.publication import (
     open_legacy_store,
     read_pointers,
 )
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.dataset_publication import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
     scene_array_manifest,
 )
@@ -38,6 +37,7 @@ from src.tennis_scene.visualization.pose_comparison import __main__ as compare_c
 from src.tennis_scene.visualization.pose_comparison.inputs import ClipPlan, _read_scene
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
 
@@ -134,7 +134,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         "scene_result",
         deps={"alignment": alignment, "ball": ball},
     )
-    original_export = export_scene(old, legacy, legacy_ref)
+    original_export = export_scene(old, legacy, legacy_ref, node="scene_assembly")
     (old.root / "annotation.json").write_text(
         json.dumps(
             {
@@ -180,7 +180,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         "scene_result",
         deps={"tracked": frozen},
     )
-    export_scene(new, replacement, new_ref)
+    export_scene(new, replacement, new_ref, node="scene_assembly")
     progress = tmp_path / "progress.json"
     another = "video_000/clip_001"
     progress.write_text(

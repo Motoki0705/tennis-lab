@@ -22,16 +22,16 @@ from src.tasks.player_association.appearance.encoders import (
     AppearanceEncoder,
     ClipReIDEncoder,
 )
-from src.tennis_scene.pipeline.inference_runtime import ModelSpec
-from src.tennis_scene.pipeline.inference_runtime import (
-    model_identities as model_identities,
-)
-from src.tennis_scene.pipeline.model_assets import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
+from src.tennis_scene.pipeline.runtime.model_assets import (
     BodyModelConfig,
     PeopleModelConfig,
     file_identity,
 )
-from src.tennis_scene.pipeline.tensorrt_assets import TensorRTModel, tensorrt_identity
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import (
+    TensorRTModel,
+    tensorrt_identity,
+)
 from src.utils.io import json_value
 from src.utils.models.loading.dinov3 import dinov3_source_assets
 from src.utils.models.tensorrt_artifacts import (

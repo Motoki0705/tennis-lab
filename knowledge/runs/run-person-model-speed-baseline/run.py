@@ -37,7 +37,7 @@ from speed_models import (
     two_stage,
 )
 
-from src.tennis_scene.pipeline.model_resources import (
+from src.tennis_scene.pipeline.runtime.model_resources import (
     dino_tensorrt,
     gvhmr_tensorrt,
     hmr2_tensorrt,

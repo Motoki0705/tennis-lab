@@ -43,7 +43,6 @@ from src.tasks.player_detection.evaluation.person_sources import (
     summarize_sources,
     write_csv,
 )
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
 )
@@ -51,6 +50,7 @@ from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingO
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 SOURCES = ('ft_base_0.01', 'coco_0.30', 'union_0.30')
 CODE_ROOT = Path(__file__).resolve().parents[2]

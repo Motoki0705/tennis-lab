@@ -24,7 +24,7 @@ from src.tennis_scene.evaluation.player_pose.bundle import (
     pinned_file,
 )
 from src.tennis_scene.evaluation.player_pose.scoring import FrameKey
-from src.tennis_scene.pipeline.source_identity import source_commit
+from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.checksum import dual_sha256
 from src.utils.inference_benchmark import Backend
 from src.utils.io import write_json_atomic

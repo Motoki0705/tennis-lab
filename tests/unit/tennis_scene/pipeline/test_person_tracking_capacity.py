@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 
 from src.tasks.person_tracking.sequence import TrackingConfig
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components import person_tracking as module
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
 from src.tennis_scene.pipeline.contracts import SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from tests.unit.tennis_scene.pipeline.config_factories import (
     fake_encoder_spec,
     fake_pose_spec,

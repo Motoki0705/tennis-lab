@@ -64,7 +64,7 @@ shape・dtype・bytesが元配列checksumと一致する場合だけ復元する
 
 ```python
 from src.tennis_scene.pipeline.imports import BallAnnotationImporter, FixedGeometryImporter
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 
 # source/store/nodesは呼出元のclip recipeで構築する。
 # 幾何とball_detectionのnodeは事前にload指定する。

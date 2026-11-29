@@ -18,7 +18,6 @@ from src.tennis_scene.multiview_tracking.storage import (
     read_candidate_store,
     read_tracks,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.components.ball_reconstruction import (
     BallReconstructionResult,
 )
@@ -38,15 +37,17 @@ from src.tennis_scene.pipeline.observation_types import (
     ObjectObservations,
     group_observations,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PointRejection
+from src.utils.io import json_value
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from src.tennis_scene.pipeline.clip_inputs import DatasetClipInputs
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import DatasetClipInputs
 
 RECIPE = "multiview_3d_tracking"
 INPUT_NODE = "multiview_scene_inputs"

@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 T = TypeVar("T")
 
@@ -67,6 +67,7 @@ def load_typed(
     document = read_json(directory / "result.json")
     if set(document) != {"schema", "payload", "arrays"} or document["schema"] != schema:
         raise ValueError("Unsupported result schema")
-    return ArtifactCodec(output_type).load(
+    result: T = ArtifactCodec(output_type).load(
         document["payload"], directory, document["arrays"]
     )
+    return result

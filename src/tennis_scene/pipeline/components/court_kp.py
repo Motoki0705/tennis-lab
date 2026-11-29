@@ -26,16 +26,16 @@ from src.tasks.court_detection.inference.regions import (
     region_proposals,
     select_court_region,
 )
-from src.tennis_scene.pipeline.batching import (
+from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
+from src.tennis_scene.pipeline.court_assets import CourtAssetCatalog
+from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchAddress,
     BatchSource,
     BatchUnit,
     SourceMemory,
 )
-from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
-from src.tennis_scene.pipeline.court_assets import CourtAssetCatalog
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,

@@ -11,20 +11,18 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
-from src.tennis_scene.pipeline.appearance_media import (
-    APPEARANCE_MEDIA,
-    appearance_media_identity,
-    require_appearance_media,
-)
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.clip_inputs import DatasetClipInputs
 from src.tennis_scene.pipeline.components.event_detection import (
     EVENT_DETECTION,
     annotation_assets,
     annotation_digests,
 )
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.model_assets import people_model_names
+from src.tennis_scene.pipeline.orchestration.clip_inputs import DatasetClipInputs
+from src.tennis_scene.pipeline.provenance.appearance_media import (
+    APPEARANCE_MEDIA,
+    appearance_media_identity,
+    require_appearance_media,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.recipes import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
@@ -33,6 +31,8 @@ from src.tennis_scene.pipeline.recipes import (
     parse_recipe,
     recipe_directory,
 )
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.model_assets import people_model_names
 from src.tennis_scene.pipeline.storage.clip_store import clip_store_lock
 from src.tennis_scene.pipeline.storage.scene_export import validate_scene_export
 from src.tennis_scene.pipeline.storage.scene_index import (
@@ -165,7 +165,9 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
     # Custom SceneRunner identities retain their own declared output contract.
     if identity.get('schema') != 'declared_component_pipeline_v1':
         return {}
-    from src.tennis_scene.pipeline.body_artifacts import require_current_body_artifacts
+    from src.tennis_scene.pipeline.orchestration.body_artifacts import (
+        require_current_body_artifacts,
+    )
 
     root = annotation_root(inputs.clip_dir, identity)
     document = json.loads((root / 'scene.json').read_text())
@@ -195,13 +197,13 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
             raise ValueError("Published scene differs from its declared event_detection inputs or settings")
         required[EVENT_DETECTION] = event_ref
     if recipe == ECPOSE_RECIPE:
-        from src.tennis_scene.pipeline.ecpose_artifacts import (
+        from src.tennis_scene.pipeline.orchestration.ecpose_artifacts import (
             require_current_ecpose_artifacts,
         )
 
         required.update(require_current_ecpose_artifacts(root.resolve(), document, inputs.camera_ids, identity))
     if "people_models" in identity:
-        from src.tennis_scene.pipeline.people_artifacts import (
+        from src.tennis_scene.pipeline.orchestration.people_artifacts import (
             require_current_people_artifacts,
         )
 

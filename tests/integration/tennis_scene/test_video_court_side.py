@@ -9,17 +9,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.court_side import CourtSideModule
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
 )
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
-from src.tennis_scene.pipeline.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.video_court_side import (
     PinnedSideInputs,
     build_video_court_side,
@@ -27,6 +26,7 @@ from src.tennis_scene.pipeline.video_court_side import (
 )
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 from tests.integration.tennis_scene.test_video_court import (
     CAMERAS,
     CLIPS,
@@ -129,11 +129,11 @@ def republish_second_ball_stream(pipeline, court, store, source):
 def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch):
     import shutil
 
-    from src.tennis_scene.pipeline.clip_inputs import (
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import (
         resolve_dataset_clip,
         select_dataset_clips,
     )
-    from src.tennis_scene.pipeline.dataset_publication import (
+    from src.tennis_scene.pipeline.orchestration.dataset_publication import (
         ANNOTATION_RELATIVE_DIR,
         completed_annotation,
         publish_annotation,
@@ -588,17 +588,17 @@ def test_shared_load_requires_its_component_and_an_admissible_clip(tmp_path, mon
 def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp_path, monkeypatch):
     import shutil
 
-    from src.tennis_scene.pipeline.artifacts import document_digest
-    from src.tennis_scene.pipeline.clip_inputs import (
+    from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import (
         resolve_dataset_clip,
         select_dataset_clips,
     )
-    from src.tennis_scene.pipeline.dataset_publication import (
+    from src.tennis_scene.pipeline.orchestration.dataset_publication import (
         ANNOTATION_RELATIVE_DIR,
         completed_annotation,
         publish_annotation,
     )
-    from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
+    from src.tennis_scene.pipeline.provenance.artifacts import document_digest
     from tests.integration.tennis_scene.test_video_court import make_build_request
 
     pipeline, paths, sources, court, pins = prefix_stores(tmp_path, monkeypatch, "conflict")

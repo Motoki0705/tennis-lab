@@ -21,19 +21,19 @@ from src.tennis_scene.pipeline.contracts import (
     InputPort,
     SourceVideo,
 )
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
+    model_identities,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
-from src.tennis_scene.pipeline.model_resources import model_identities
-from src.tennis_scene.pipeline.runner import ComponentRunner, PlanExecutor
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner, PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 
 

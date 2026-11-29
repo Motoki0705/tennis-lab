@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.paths import PROJECT_ROOT
 
 

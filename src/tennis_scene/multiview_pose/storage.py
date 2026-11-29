@@ -15,16 +15,17 @@ from src.tennis_scene.multiview_pose.schema import (
     FramePoseCandidates,
     PoseConfig,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.model_assets import LEGACY_PEOPLE_MODELS
-from src.tennis_scene.pipeline.source_identity import (
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.source_identity import (
     compatible_people_model_source_digests,
     source_digests,
 )
+from src.tennis_scene.pipeline.runtime.model_assets import LEGACY_PEOPLE_MODELS
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.utils.io import json_value
 
 
 def publish_candidates(

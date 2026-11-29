@@ -8,21 +8,22 @@
 | `components/` | 検出、追跡、pose、人物対応、幾何、身体復元・配置、ボールイベント。各IO契約の所有者 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
 | `definition.py` | 実装の選択、入力portとproducerの明示的な接続、モデル資産・設定の束縛 |
-| `execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
-| `runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの互換入口 |
-| `batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
-| `inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
-| `model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
-| `clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
-| `dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
+| `runtime/execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
+| `runtime/runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの入口 |
+| `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
+| `runtime/inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
+| `runtime/model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
+| `provenance/` | source digestと互換manifest、成果物・外観media・固定動画観測のidentity |
+| `orchestration/clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
+| `orchestration/dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
 | `storage/codec.py` | componentが宣言したOutput型をJSONと数値配列へ保存・復元。pickleや動的class importは使わない |
 | `storage/clip_store.py` | clipを正本とする永続store、原子的な成果物公開、`scene.json`、メモリcache |
 | `storage/scene_pointers.py` | 公開・復元時に `scene.json` と `annotation.json` を切り替え、保留中の読み込みを止める |
 | `storage/scene_export.py` | 統合sceneのimmutableなexportと`scene.json`への採用 |
-| `orchestrator.py` | 共通入力部品への動画束縛、標準recipeから1clipの計画を作成・実行・最終化、実行receipt |
-| `video_batch.py` | 同じvideoの固定clip群を1計画へ束縛し、失敗を分離してclip完成直後に公開する入口 |
+| `orchestration/orchestrator.py` | 共通入力部品への動画束縛、標準recipeから1clipの計画を作成・実行・最終化、実行receipt |
+| `orchestration/video_batch.py` | 同じvideoの固定clip群を1計画へ束縛し、失敗を分離してclip完成直後に公開する入口 |
 | `direct_annotation/` | 白紙注釈request・固定幾何参照と、scene完了・公開だけの再開 |
-| `feature_flags.py` | 無効化できる出力機能（`OPTIONAL_FEATURES`）とその依存関係 |
+| `orchestration/feature_flags.py` | 無効化できる出力機能（`OPTIONAL_FEATURES`）とその依存関係 |
 
 component名の一覧は`contracts.STANDARD_COMPONENTS`が正本で、`pipeline.yaml`の`execution`はその全てを1回ずつ持つ。
 `ball_detection.method=model`が既定。`gpt_annotation`の設定・分離したreceipt・復旧・後続受入は
@@ -51,7 +52,7 @@ TensorRTのモデルexportではイベント方式の指定は不要。
 
 ## 実行計画と入口
 
-`ExecutionPlan`は`ClipExecution(clip_id, nodes, store, overwrite, targets)`の列を受け取り、
+`ExecutionPlan`は`ClipExecution`の列を受け取り、
 nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducerだけを参照し、
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
@@ -68,7 +69,9 @@ cache/load判定は依存artifactが確定してから1回だけ行い、完了�
 計画中のclip一覧・実行順・選択方針はidentityに加えず、componentの設定全体
 （モデル種別・前処理を含む）・資産・実装・source・上流参照の既存identityを保持する。
 
-`finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点でsceneをexportする。
+シーンを公開するrecipeは、`ClipExecution.scene_node`に終端ノードを指定する。
+`finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点で、指定ノードの`SceneResult`をexportする。
+終端ノードの宣言と成果物参照が同じ`scene_result`の版を示し、`SceneResult.schema_version`も一致する場合に公開する。
 `run(on_clip_complete=callback)`はclipが完成した直後に1回通知するため、
 callbackから最終化とdataset公開を呼び、後続clipの処理を待たずに公開できる。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を

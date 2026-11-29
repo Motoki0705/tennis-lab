@@ -160,9 +160,11 @@ def _exercise_direct_scene(tmp_path: Path) -> None:
     from src.tasks.base.annotation.artifacts import annotation_reference, read_document
     from src.tasks.base.annotation.contracts import ArtifactRef, PublicationReceipt
     from src.tennis_scene.archive import load_scene_result
-    from src.tennis_scene.pipeline import TennisSceneOrchestrator
     from src.tennis_scene.pipeline.components.annotation_triangulation import (
         BallAnnotationTriangulationOutput,
+    )
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
     )
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.scripts import run_pipeline

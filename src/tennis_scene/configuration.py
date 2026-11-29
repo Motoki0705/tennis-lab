@@ -40,7 +40,6 @@ from src.tasks.player_association.association.config import (
 from src.tasks.player_association.association.config import load_association_config
 from src.tennis_scene.ball_event_schema import EventSource
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.batching import BatchConfig, BatchSizes
 from src.tennis_scene.pipeline.components.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.camera_geometry import CameraGeometryConfig
 from src.tennis_scene.pipeline.components.court_kp import (
@@ -53,11 +52,11 @@ from src.tennis_scene.pipeline.components.event_detection import (
 )
 from src.tennis_scene.pipeline.contracts import STANDARD_COMPONENTS
 from src.tennis_scene.pipeline.direct_annotation import DirectAnnotationConfig
-from src.tennis_scene.pipeline.feature_flags import (
+from src.tennis_scene.pipeline.orchestration.feature_flags import (
     OPTIONAL_FEATURES,
     validate_requested_features,
 )
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig, people_model_names
+from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.recipes import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
@@ -66,7 +65,11 @@ from src.tennis_scene.pipeline.recipes import (
     parse_recipe,
     recipe_directory,
 )
-from src.tennis_scene.pipeline.video_artifact import VideoArtifactConfig
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, BatchSizes
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    PeopleModelConfig,
+    people_model_names,
+)
 from src.tennis_scene.pipeline.video_court.diagnostics import DriftReference
 from src.tennis_scene.pipeline.video_court.policy import validate_unobservable_policy
 from src.tennis_scene.pipeline.video_court.prepare import VideoCourtConfig

@@ -22,7 +22,6 @@ from src.submodules.models.ecpose.runtime import (
     load_backend,
     read_engine,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components.person_detection import (
     PersonDetectionInput,
     PersonDetectionOutput,
@@ -33,13 +32,14 @@ from src.tennis_scene.pipeline.components.person_features import (
     require_alignment,
 )
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes import ECPOSE_RECIPE
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
-from src.tennis_scene.pipeline.recipes import ECPOSE_RECIPE
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.device import resolve_device
 from src.utils.inference_recording import span
 

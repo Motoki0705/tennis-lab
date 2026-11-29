@@ -21,7 +21,7 @@ from src.tennis_scene.ball_events.meiji_benchmark import (
     BenchmarkInputs,
     read_benchmark_sums,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.scene_export import (
     verify_scene_archive_extension,
     write_scene_archive_extension,
@@ -40,6 +40,7 @@ from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
 )
 from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.io import write_json_atomic
 
 GROUND_TRUTH_PATH = Path("knowledge/runs/run-i2746-cross-clip-player-id-ablation/gt_cross_clip.json")
 GROUND_TRUTH_SHA256 = "830ed2e0cbfccc9e77ac8c3b5dbbb399dcd5e8a4a810098034c1ffac37661ee8"

@@ -5,13 +5,15 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.pipeline.feature_flags import validate_requested_features
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.feature_flags import (
+    validate_requested_features,
+)
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.video import VideoInfo
 
 
 def flags() -> dict[str, bool]:
-    from src.tennis_scene.pipeline.feature_flags import OPTIONAL_FEATURES
+    from src.tennis_scene.pipeline.orchestration.feature_flags import OPTIONAL_FEATURES
     return dict.fromkeys(OPTIONAL_FEATURES, True)
 
 
@@ -38,7 +40,7 @@ def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -
         CameraAlignmentInputAssembler,
         CourtSideInputAssembler,
     )
-    from src.tennis_scene.pipeline.runner import ComponentRunner
+    from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     source = _source(tmp_path)
     runner = ComponentRunner(standard_definition(_runtime_with_assets(tmp_path), source, code_identity="test"), ClipStore(tmp_path / "store", {"clip": "clip"}))
@@ -73,7 +75,9 @@ def test_stage_only_runtime_stops_at_assembly_and_cannot_publish_a_scene(tmp_pat
     from dataclasses import replace
 
     from src.tennis_scene.pipeline.definition import standard_definition
-    from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
     from src.utils.configuration import PathRole
 
     cfg = replace(_runtime_with_assets(tmp_path), event_detection=None)
@@ -172,7 +176,9 @@ def test_every_standard_component_has_one_execution_mode_and_node(tmp_path: Path
 @pytest.mark.parametrize("asset", ["backbone", "dinov3_source/hubconf.py"])
 def test_completed_clip_identity_includes_external_court_assets(tmp_path: Path, asset: str) -> None:
     from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
-    from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
 
     cfg = _runtime_with_assets(tmp_path)
     pipeline = TennisSceneOrchestrator(cfg)
@@ -186,7 +192,7 @@ def test_completed_clip_identity_includes_external_court_assets(tmp_path: Path, 
 def test_unsynchronized_sources_fail_before_inference(monkeypatch: pytest.MonkeyPatch, different: VideoInfo) -> None:
     def probe(path: Path) -> VideoInfo:
         return VideoInfo(30., 1920, 1080, 20) if path.name == "a.mp4" else different
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.probe_video_info", probe)
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.dual_sha256", lambda _: "source_hash")
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", probe)
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.dual_sha256", lambda _: "source_hash")
     with pytest.raises(ValueError, match="FPS|frame count"):
         build_clip_source([Path("a.mp4"), Path("b.mp4"), Path("c.mp4")], ["a", "b", "c"])

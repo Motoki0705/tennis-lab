@@ -135,9 +135,18 @@ namespaces = false
 "src.tasks.court_side.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tasks.player_association.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tennis_scene.visualization.review" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
-"src.tennis_scene.pipeline" = [
+"src.tennis_scene.pipeline.provenance" = [
     "ball_court_side_cache_compatibility.json",
+    "batched_tensorrt_fp32_cache_compatibility.json",
+    "ecpose_recipe_cache_compatibility.json",
+    "event_detection_cache_compatibility.json",
     "fp32_cache_compatibility.json",
+    "multiview_pose_cache_compatibility.json",
+    "multiview_scene_cache_compatibility.json",
+    "multiview_tracking_cache_compatibility.json",
+    "people_models_cache_compatibility.json",
+    "pose_comparison_cache_compatibility.json",
+    "standard_recipe_cache_compatibility.json",
     "tensorrt_fp32_cache_compatibility.json",
 ]
 "src.tasks.player_detection.annotation.pose" = ["WORKER.md"]

@@ -11,8 +11,8 @@ from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
 

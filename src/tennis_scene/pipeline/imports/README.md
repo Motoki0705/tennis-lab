@@ -80,7 +80,7 @@ A mismatch fails; there is no automatic fallback or court inference.
 
 ```python
 from src.tennis_scene.pipeline.imports import BallAnnotationImporter, FixedGeometryImporter
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 
 # source/store/nodes come from the caller's declared clip recipe.
 # Geometry and ball_detection nodes must already be declared load-only.

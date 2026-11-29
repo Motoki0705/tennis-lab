@@ -13,7 +13,7 @@ from player_association_clips import track_sheet  # type: ignore[import-not-foun
 
 from src.tasks.player_association.evaluation.labels import ReviewedTrack, materialize
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 

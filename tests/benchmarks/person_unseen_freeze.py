@@ -18,9 +18,10 @@ from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
 from src.tasks.player_association.association.config import DEFAULT_CONFIG
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.definition import enabled_model_assets, file_identity
+from src.tennis_scene.pipeline.definition import enabled_model_assets
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from src.utils.schema.court import HALF_DOUBLES_WIDTH
 
 CODE = Path(__file__).resolve().parents[2]

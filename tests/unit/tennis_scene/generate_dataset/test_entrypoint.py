@@ -14,7 +14,7 @@ import pytest
 from hydra import compose, initialize_config_dir
 
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts.generate_dataset import main
 from src.utils.configuration import PathRole
@@ -87,7 +87,7 @@ def test_real_hydra_cli_fails_when_a_clip_fails(
 import runpy
 from types import SimpleNamespace
 from unittest.mock import patch
-from src.tennis_scene.pipeline import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 
 def fail(**kwargs):
     raise ValueError("deliberate clip failure")

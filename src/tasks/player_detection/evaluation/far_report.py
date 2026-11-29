@@ -25,11 +25,11 @@ from src.tasks.player_detection.evaluation.far_player import (
     unit_rows,
 )
 from src.tasks.player_detection.evaluation.partial_labels import PartialDetectionMetrics
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 
 def load_baseline(record: dict[str, Any]) -> PersonDetectionOutput:

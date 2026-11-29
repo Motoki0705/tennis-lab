@@ -13,8 +13,8 @@ from src.tennis_scene.pipeline.components.camera_geometry import (
     resolve_camera_geometry,
 )
 from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.geometry.triangulation import PinholeCamera
 
 

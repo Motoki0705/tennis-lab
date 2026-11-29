@@ -31,7 +31,7 @@ from src.tennis_scene.pipeline.components.person_features import (
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
 from src.tennis_scene.pipeline.contracts import SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import ModelSpec
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.utils.video.reader import OpenCVDecodeIdentity
 
 

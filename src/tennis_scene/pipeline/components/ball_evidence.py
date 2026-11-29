@@ -16,8 +16,8 @@ from src.tasks.ball_detection.model_io.contracts import (
 from src.utils.geometry.keypoints import denormalize_grid_keypoints
 
 if TYPE_CHECKING:
-    from src.tennis_scene.pipeline.batching import SourceMemory
     from src.tennis_scene.pipeline.contracts import SourceVideo
+    from src.tennis_scene.pipeline.runtime.batching import SourceMemory
 
 
 @dataclass(frozen=True)

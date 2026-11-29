@@ -7,7 +7,7 @@ import math
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 
 TARGET_FPS = 30.0
 MIN_SOURCE_FPS = 28.0

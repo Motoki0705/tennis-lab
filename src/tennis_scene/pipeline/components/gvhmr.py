@@ -20,14 +20,17 @@ from src.tennis_scene.pipeline.components.hmr2_features import (
     validate_body_selection,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.model_assets import BodyModelConfig, PeopleModelConfig
-from src.tennis_scene.pipeline.model_resources import gvhmr_tensorrt
-from src.tennis_scene.pipeline.tensorrt_assets import tensorrt_identity
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    BodyModelConfig,
+    PeopleModelConfig,
+)
+from src.tennis_scene.pipeline.runtime.model_resources import gvhmr_tensorrt
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import tensorrt_identity
 from src.utils.models.tensorrt_artifacts import EXPORT_MANIFEST, ExportManifest
 
 

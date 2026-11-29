@@ -47,16 +47,16 @@ from src.tennis_scene.generate_dataset.pseudo_annotation import (
     ANNOTATION_RELATIVE_DIR,
     generate_pseudo_annotations,
 )
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.imports.ball_annotations import import_ball_annotations
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "src/tennis_scene/configs"
 

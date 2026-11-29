@@ -40,33 +40,37 @@ from src.tasks.person_tracking.features import (
 )
 from src.tasks.person_tracking.sequence import CLIP_ENCODER
 from src.tasks.player_association.appearance.encoders import AppearanceEncoder
-from src.tennis_scene.pipeline.appearance_media import (
+from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
+from src.tennis_scene.pipeline.provenance.appearance_media import (
     APPEARANCE_MEDIA,
     appearance_crop_settings,
     require_appearance_media,
     require_current_appearance_crop,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.batching import (
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchAddress,
     BatchSource,
     BatchUnit,
     SourceMemory,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
-)
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig, file_identity
-from src.tennis_scene.pipeline.model_resources import (
     model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    PeopleModelConfig,
+    file_identity,
+)
+from src.tennis_scene.pipeline.runtime.model_resources import (
     rtmpose_model,
     vitpose_model,
 )
+from src.utils.io import json_value
 from src.utils.video import OpenCVVideoFrameReader
 from src.utils.video.reader import OpenCVDecodeIdentity
 

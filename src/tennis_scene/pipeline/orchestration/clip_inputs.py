@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
 
 if TYPE_CHECKING:

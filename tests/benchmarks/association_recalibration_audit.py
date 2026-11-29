@@ -14,15 +14,15 @@ from association_recalibration_features import (  # type: ignore[import-not-foun
 
 from src.tasks.person_tracking.archive import load_features, save_features
 from src.tasks.person_tracking.features import FeatureConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 
 def audit(repo: Path, report: Path, plan_path: Path, preflight_path: Path) -> None:
@@ -105,8 +105,8 @@ def audit(repo: Path, report: Path, plan_path: Path, preflight_path: Path) -> No
         reference = store.active('court_calibration')
         if reference is None:
             raise ValueError(f'{clip}: missing calibration')
-        descriptor = store.descriptor(reference)
-        if descriptor['identity']['settings'] != full['nodes']['court_calibration']['settings']:
+        calibration_descriptor = store.descriptor(reference)
+        if calibration_descriptor['identity']['settings'] != full['nodes']['court_calibration']['settings']:
             raise ValueError('Court calibration settings differ')
         calibration = store.load(reference, ArtifactCodec(CourtCalibrationOutput)).calibration
         if {view.camera.camera_id for view in calibration.views} != {'cam0', 'cam1', 'cam2'}:

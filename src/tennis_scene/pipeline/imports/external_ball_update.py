@@ -14,9 +14,7 @@ from src.tennis_scene.ball_event_schema import (
     validate_scene_ball_events,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, DatasetClipRecord
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.assembly import assemble_automatic_scene
-from src.tennis_scene.pipeline.clip_inputs import InputSnapshot, resolve_dataset_clip
 from src.tennis_scene.pipeline.components.annotation_triangulation import (
     ANNOTATION_GEOMETRY_POLICY,
     triangulate_annotation_positions,
@@ -33,11 +31,6 @@ from src.tennis_scene.pipeline.components.event_detection import (
     EventDetectionResult,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
-    DECLARED_PIPELINE_CONTRACT,
-    validate_dataset_result,
-)
 from src.tennis_scene.pipeline.imports import external_ball_positions
 from src.tennis_scene.pipeline.imports.external_ball_geometry import PinnedBallCourt
 from src.tennis_scene.pipeline.imports.external_ball_positions import (
@@ -51,6 +44,16 @@ from src.tennis_scene.pipeline.imports.external_ball_publication import (
     current_publication,
     publish_scene_revision,
 )
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    InputSnapshot,
+    resolve_dataset_clip,
+)
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
+    DECLARED_PIPELINE_CONTRACT,
+    validate_dataset_result,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.clip_store import (
     ArtifactRef,
     ClipStore,
@@ -65,7 +68,7 @@ from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.keypoints import normalize_keypoints
 from src.utils.geometry.triangulation import PointRejection
-from src.utils.io import load_json
+from src.utils.io import json_value, load_json
 from src.utils.video import VideoInfo
 
 Value = TypeVar("Value")

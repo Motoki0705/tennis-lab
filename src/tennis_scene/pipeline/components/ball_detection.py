@@ -23,19 +23,19 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallPrediction,
 )
 from src.tasks.ball_detection.preprocessing.rgb_mdd import rgb_mdd_working_bytes
-from src.tennis_scene.pipeline.batching import (
+from src.tennis_scene.pipeline.components.ball_evidence import (
+    BallHeatmapEvidence,
+    BallWindowEvidence,
+)
+from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
+from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchAddress,
     BatchSource,
     BatchUnit,
     SourceMemory,
 )
-from src.tennis_scene.pipeline.components.ball_evidence import (
-    BallHeatmapEvidence,
-    BallWindowEvidence,
-)
-from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,

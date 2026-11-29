@@ -22,22 +22,25 @@ from src.submodules.models import (
 )
 from src.submodules.models.rfdetr.person_detector import RESOLUTION as RFDETR_RESOLUTION
 from src.tasks.person_tracking.duplicate_boxes import DuplicateMerge, merge_person_boxes
-from src.tennis_scene.pipeline.batching import (
+from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
+from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchAddress,
     BatchSource,
     BatchUnit,
     SourceMemory,
 )
-from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
-from src.tennis_scene.pipeline.model_resources import dino_tensorrt, rfdetr_model
-from src.tennis_scene.pipeline.tensorrt_assets import tensorrt_identity
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
+from src.tennis_scene.pipeline.runtime.model_resources import (
+    dino_tensorrt,
+    rfdetr_model,
+)
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import tensorrt_identity
 from src.utils.inference_recording import span
 from src.utils.io import json_value
 from src.utils.models.tensorrt_artifacts import EXPORT_MANIFEST, ExportManifest

@@ -77,7 +77,9 @@ def main(cfg: DictConfig) -> int:
     from src.tennis_scene.generate_dataset.pseudo_annotation import (
         ANNOTATION_RELATIVE_DIR,
     )
-    from src.tennis_scene.pipeline import TennisSceneOrchestrator
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
     from src.tennis_scene.schema import SceneResult
 
     runtime = parse_generate_dataset_config(cfg)

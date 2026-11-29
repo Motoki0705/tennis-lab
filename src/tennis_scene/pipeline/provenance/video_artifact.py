@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from src.tennis_scene.generate_dataset.manifest import validate_id_component
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.configuration import PathResolver, PathRole
+from src.utils.io import write_json_atomic
 
 
 def validate_digest(value: str) -> str:

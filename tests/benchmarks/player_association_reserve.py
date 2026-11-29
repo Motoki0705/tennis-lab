@@ -12,8 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 
 def select_clips(manifests: list[dict[str, Any]], excluded: set[str]) -> tuple[list[str], list[dict[str, Any]]]:

@@ -12,21 +12,19 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from src.tennis_scene.pipeline.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
+from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    DatasetClipInputs,
+    InputSnapshot,
 )
-from src.tennis_scene.pipeline.clip_inputs import DatasetClipInputs, InputSnapshot
-from src.tennis_scene.pipeline.dataset_publication import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
     scene_array_manifest,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.video_artifact import validate_digest
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, clip_store_lock
-from src.tennis_scene.pipeline.storage.scene_export import (
-    scene_export_node,
-    write_scene_export,
-)
+from src.tennis_scene.pipeline.storage.scene_export import write_scene_export
 from src.tennis_scene.pipeline.storage.scene_index import (
     read_component_descriptor,
     resolve_indexed_scene,
@@ -35,10 +33,9 @@ from src.tennis_scene.pipeline.storage.scene_pointers import (
     read_pending_scene_update,
     replace_scene_pointers,
 )
-from src.tennis_scene.pipeline.video_artifact import validate_digest
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
-from src.utils.io import utc_now_iso
+from src.utils.io import json_value, utc_now_iso, write_json_atomic
 
 PUBLICATION = "external_ball_publication"
 SCHEMA = "external_ball_publication_v1"
@@ -48,6 +45,11 @@ _RECOVERY = (
     "or run '.venv/bin/python -m src.tennis_scene.scripts.import_external_ball "
     "restore --dataset <dataset> --video <video> --clip <clip>'."
 )
+
+
+def _scene_export_node(version: int) -> str:
+    """Resolve the producer recorded in the original publication format."""
+    return EVENT_DETECTION if version in (3, 4) else "scene_assembly"
 
 
 def _encode(document: dict[str, Any]) -> str:
@@ -106,7 +108,7 @@ class ScenePointers:
             assembly.get("version"),
         ) != ("scene_result", 2):
             raise ValueError("Saved scene requires an adopted SceneResult v2 assembly")
-        node = scene_export_node(version)
+        node = _scene_export_node(version)
         reference = artifacts.get(node)
         export = index["exports"].get("scene")
         if (
@@ -317,7 +319,7 @@ def _stage_publication(
     identity: dict[str, Any],
     statistics: dict[str, Any],
 ) -> PublicationReceipt:
-    node = scene_export_node(scene.schema_version)
+    node = _scene_export_node(scene.schema_version)
     reference = nodes[node]
     assembly_id = nodes["scene_assembly"].artifact_id
     destination = root / "exports" / reference.artifact_id

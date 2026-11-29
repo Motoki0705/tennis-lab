@@ -23,7 +23,6 @@ from src.tennis_scene.motion_alignment.mesh_placement import (
     interpolate_rotations,
 )
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.body_types import (
     BodyGeometry,
     BodyParameters,
@@ -89,6 +88,7 @@ from src.tennis_scene.visualization.blender.export.placement_ranking import (
 from src.tennis_scene.visualization.blender.export.pointcache import read_pc2
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PinholeCamera
+from src.utils.io import json_value
 from src.utils.schema.player import COCO17_SKELETON
 from src.utils.video.writer import save_video_rgb
 
@@ -103,10 +103,10 @@ SIZE = (1280, 720)
 def test_placement_reader_accepts_current_and_historical_pose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int) -> None:
     from types import SimpleNamespace
 
-    from src.tennis_scene.pipeline.artifacts import json_value
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.visualization.blender.export import placement
+    from src.utils.io import json_value
     source = ClipSource('reader', (SourceVideo('cam0', tmp_path / 'missing.mp4', 'media', 2, 30., 64, 48),))
     pose = ObjectObservations(('cam0',), (64, 48), 30., np.full((1, 2, 1, 17, 2), [17, 23], np.float32),
         np.ones((1, 2, 1, 17), np.float32), np.ones((1, 2, 1), bool), np.array([[42]], np.int64))
@@ -428,7 +428,7 @@ def _build_case(
 
 
 def _export(case: _Case, output_dir: Path) -> Path:
-    return export_placement_bundle(
+    exported: Path = export_placement_bundle(
         case.inputs,
         body=case.geometry,
         output_dir=output_dir,
@@ -437,6 +437,7 @@ def _export(case: _Case, output_dir: Path) -> Path:
         resolved_config={"mode": "export", "identity": IDENTITY},
         git_commit="a" * 40,
     )
+    return exported
 
 
 def test_export_writes_schema_shapes_and_nan(tmp_path: Path) -> None:

@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from src.tasks.court_side.hypothesis import EvidenceKind
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components.ball_points import (
     BALL_POINTS_PORT,
     BallPointsOutput,
@@ -27,6 +26,11 @@ from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource
 from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     CourtSideInputAssembler,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.video_artifact import (
+    VideoArtifactConfig,
+    validate_digest,
+)
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.tennis_scene.pipeline.storage.codec import (
     ArtifactCodec,
@@ -36,10 +40,6 @@ from src.tennis_scene.pipeline.storage.codec import (
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
     read_component_descriptor,
-)
-from src.tennis_scene.pipeline.video_artifact import (
-    VideoArtifactConfig,
-    validate_digest,
 )
 from src.utils.configuration import PathResolver, PathRole
 
@@ -125,7 +125,8 @@ class PinnedSideInputs:
             artifacts[key] = codec.load(payload, directory, arrays)
         if self.evidence == "player":
             return PlayerCourtSideInput(self.source, artifacts["calibration"], player_boxes)
-        return CourtSideInputAssembler(0.0).assemble(AssemblyContext(self.source), artifacts)
+        inputs: CourtSideInput = CourtSideInputAssembler(0.0).assemble(AssemblyContext(self.source), artifacts)
+        return inputs
 
 
 def selected_evidence_clips(members: Collection[str], requested: Sequence[str] | None) -> tuple[str, ...]:
