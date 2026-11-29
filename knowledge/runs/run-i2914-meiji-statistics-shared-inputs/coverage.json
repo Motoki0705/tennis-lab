@@ -2438,7 +2438,7 @@
       "unit": "persisted_crossing_rows"
     },
     "points.ace": {
-      "available": 60,
+      "available": 55,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_001",
@@ -2448,15 +2448,12 @@
         "video_000/clip_006",
         "video_000/clip_007",
         "video_000/clip_008",
-        "video_000/clip_009",
         "video_000/clip_010",
         "video_000/clip_012",
         "video_000/clip_014",
         "video_000/clip_015",
-        "video_000/clip_016",
         "video_000/clip_017",
         "video_000/clip_018",
-        "video_000/clip_019",
         "video_000/clip_020",
         "video_000/clip_021",
         "video_000/clip_022",
@@ -2488,8 +2485,6 @@
         "video_000/clip_052",
         "video_000/clip_053",
         "video_000/clip_054",
-        "video_000/clip_055",
-        "video_000/clip_056",
         "video_000/clip_057",
         "video_000/clip_059",
         "video_000/clip_060",
@@ -2501,15 +2496,15 @@
         "video_000/clip_067",
         "video_000/clip_068"
       ],
-      "clip_rate": 0.8695652173913043,
-      "clips_available": 60,
-      "rate": 0.8695652173913043,
+      "clip_rate": 0.7971014492753623,
+      "clips_available": 55,
+      "rate": 0.7971014492753623,
       "total": 69,
       "total_clips": 69,
       "unit": "persisted_point_rows"
     },
     "points.double_fault": {
-      "available": 62,
+      "available": 58,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_001",
@@ -2519,16 +2514,13 @@
         "video_000/clip_006",
         "video_000/clip_007",
         "video_000/clip_008",
-        "video_000/clip_009",
         "video_000/clip_010",
         "video_000/clip_012",
         "video_000/clip_013",
         "video_000/clip_014",
         "video_000/clip_015",
-        "video_000/clip_016",
         "video_000/clip_017",
         "video_000/clip_018",
-        "video_000/clip_019",
         "video_000/clip_020",
         "video_000/clip_021",
         "video_000/clip_022",
@@ -2561,7 +2553,6 @@
         "video_000/clip_052",
         "video_000/clip_053",
         "video_000/clip_054",
-        "video_000/clip_055",
         "video_000/clip_056",
         "video_000/clip_057",
         "video_000/clip_059",
@@ -2574,9 +2565,9 @@
         "video_000/clip_067",
         "video_000/clip_068"
       ],
-      "clip_rate": 0.8985507246376812,
-      "clips_available": 62,
-      "rate": 0.8985507246376812,
+      "clip_rate": 0.8405797101449275,
+      "clips_available": 58,
+      "rate": 0.8405797101449275,
       "total": 69,
       "total_clips": 69,
       "unit": "persisted_point_rows"
@@ -2602,7 +2593,7 @@
       "unit": "persisted_point_rows"
     },
     "points.rally_completed_ids": {
-      "available": 13,
+      "available": 12,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_003",
@@ -2613,20 +2604,19 @@
         "video_000/clip_034",
         "video_000/clip_038",
         "video_000/clip_042",
-        "video_000/clip_056",
         "video_000/clip_057",
         "video_000/clip_061",
         "video_000/clip_063"
       ],
-      "clip_rate": 0.18840579710144928,
-      "clips_available": 13,
-      "rate": 0.18840579710144928,
+      "clip_rate": 0.17391304347826086,
+      "clips_available": 12,
+      "rate": 0.17391304347826086,
       "total": 69,
       "total_clips": 69,
       "unit": "persisted_point_rows"
     },
     "points.rally_contact_ids": {
-      "available": 13,
+      "available": 12,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_003",
@@ -2637,20 +2627,19 @@
         "video_000/clip_034",
         "video_000/clip_038",
         "video_000/clip_042",
-        "video_000/clip_056",
         "video_000/clip_057",
         "video_000/clip_061",
         "video_000/clip_063"
       ],
-      "clip_rate": 0.18840579710144928,
-      "clips_available": 13,
-      "rate": 0.18840579710144928,
+      "clip_rate": 0.17391304347826086,
+      "clips_available": 12,
+      "rate": 0.17391304347826086,
       "total": 69,
       "total_clips": 69,
       "unit": "persisted_point_rows"
     },
     "points.return_in_play": {
-      "available": 46,
+      "available": 41,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_001",
@@ -2659,12 +2648,9 @@
         "video_000/clip_005",
         "video_000/clip_007",
         "video_000/clip_008",
-        "video_000/clip_009",
         "video_000/clip_012",
         "video_000/clip_014",
         "video_000/clip_015",
-        "video_000/clip_016",
-        "video_000/clip_019",
         "video_000/clip_020",
         "video_000/clip_021",
         "video_000/clip_022",
@@ -2687,8 +2673,6 @@
         "video_000/clip_051",
         "video_000/clip_052",
         "video_000/clip_054",
-        "video_000/clip_055",
-        "video_000/clip_056",
         "video_000/clip_057",
         "video_000/clip_059",
         "video_000/clip_060",
@@ -2699,9 +2683,9 @@
         "video_000/clip_067",
         "video_000/clip_068"
       ],
-      "clip_rate": 0.6666666666666666,
-      "clips_available": 46,
-      "rate": 0.6666666666666666,
+      "clip_rate": 0.5942028985507246,
+      "clips_available": 41,
+      "rate": 0.5942028985507246,
       "total": 69,
       "total_clips": 69,
       "unit": "persisted_point_rows"
@@ -3272,8 +3256,83 @@
       "total_clips": 69,
       "unit": "persisted_serve_attempt_rows"
     },
+    "shots.confirmed_landing_call": {
+      "available": 145,
+      "clip_ids": [
+        "video_000/clip_000",
+        "video_000/clip_001",
+        "video_000/clip_002",
+        "video_000/clip_003",
+        "video_000/clip_004",
+        "video_000/clip_005",
+        "video_000/clip_006",
+        "video_000/clip_007",
+        "video_000/clip_008",
+        "video_000/clip_009",
+        "video_000/clip_010",
+        "video_000/clip_011",
+        "video_000/clip_012",
+        "video_000/clip_014",
+        "video_000/clip_015",
+        "video_000/clip_016",
+        "video_000/clip_017",
+        "video_000/clip_018",
+        "video_000/clip_020",
+        "video_000/clip_021",
+        "video_000/clip_022",
+        "video_000/clip_023",
+        "video_000/clip_025",
+        "video_000/clip_026",
+        "video_000/clip_027",
+        "video_000/clip_028",
+        "video_000/clip_029",
+        "video_000/clip_030",
+        "video_000/clip_031",
+        "video_000/clip_032",
+        "video_000/clip_033",
+        "video_000/clip_034",
+        "video_000/clip_035",
+        "video_000/clip_036",
+        "video_000/clip_037",
+        "video_000/clip_038",
+        "video_000/clip_039",
+        "video_000/clip_040",
+        "video_000/clip_041",
+        "video_000/clip_042",
+        "video_000/clip_043",
+        "video_000/clip_044",
+        "video_000/clip_045",
+        "video_000/clip_046",
+        "video_000/clip_047",
+        "video_000/clip_048",
+        "video_000/clip_049",
+        "video_000/clip_050",
+        "video_000/clip_051",
+        "video_000/clip_052",
+        "video_000/clip_053",
+        "video_000/clip_054",
+        "video_000/clip_057",
+        "video_000/clip_058",
+        "video_000/clip_059",
+        "video_000/clip_060",
+        "video_000/clip_061",
+        "video_000/clip_062",
+        "video_000/clip_063",
+        "video_000/clip_064",
+        "video_000/clip_065",
+        "video_000/clip_066",
+        "video_000/clip_067",
+        "video_000/clip_068"
+      ],
+      "clip_rate": 0.927536231884058,
+      "clips_available": 64,
+      "rate": 0.6415929203539823,
+      "total": 226,
+      "total_clips": 69,
+      "unit": "adopted_in_point_shots_with_observed_landing"
+    },
     "shots.immediate": {
-      "available": 225,
+      "available": 220,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_001",
@@ -3346,7 +3405,7 @@
       ],
       "clip_rate": 0.9855072463768116,
       "clips_available": 68,
-      "rate": 0.6818181818181818,
+      "rate": 0.6666666666666666,
       "total": 330,
       "total_clips": 69,
       "unit": "adopted_in_point_shots"
@@ -3512,7 +3571,7 @@
       "unit": "adopted_in_point_shots"
     },
     "shots.role": {
-      "available": 290,
+      "available": 285,
       "clip_ids": [
         "video_000/clip_000",
         "video_000/clip_001",
@@ -3586,7 +3645,7 @@
       ],
       "clip_rate": 1.0,
       "clips_available": 69,
-      "rate": 0.8787878787878788,
+      "rate": 0.8636363636363636,
       "total": 330,
       "total_clips": 69,
       "unit": "adopted_in_point_shots"
@@ -3673,9 +3732,9 @@
     }
   },
   "cells_by_status": {
-    "complete": 65,
-    "partial": 799,
-    "unavailable": 494
+    "complete": 52,
+    "partial": 775,
+    "unavailable": 531
   },
   "clip_count": 69,
   "clips_by_split": {
@@ -3691,9 +3750,9 @@
   "coverage": {
     "pair": {
       "cells_by_status": {
-        "complete": 4,
-        "partial": 228,
-        "unavailable": 90
+        "complete": 2,
+        "partial": 220,
+        "unavailable": 100
       },
       "subjects": [
         "[\"player_01\",\"player_03\"]",
@@ -3702,9 +3761,9 @@
     },
     "player": {
       "cells_by_status": {
-        "complete": 12,
-        "partial": 360,
-        "unavailable": 204
+        "complete": 5,
+        "partial": 352,
+        "unavailable": 219
       },
       "subjects": [
         "player_01",
@@ -3715,9 +3774,9 @@
     },
     "team": {
       "cells_by_status": {
-        "complete": 23,
-        "partial": 211,
-        "unavailable": 88
+        "complete": 21,
+        "partial": 203,
+        "unavailable": 98
       },
       "subjects": [
         "A",
@@ -3730,16 +3789,14 @@
       "cell": {
         "bin_version": "s4_bins.v2",
         "candidate_count": 69,
-        "definition_version": "1",
+        "definition_version": "2",
         "denominator": 27,
-        "excluded_by_reason": {
-          "no_qualifying_shot": 8
-        },
+        "excluded_by_reason": {},
         "filters": {
           "bins": {
             "contact_height": "0.5-1.0m"
           },
-          "generation": "abdffd494b6a91b6543cec8e71cb97a097d640641e243430c6a0a4d9dcfc355d"
+          "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b"
         },
         "id": 325,
         "metric_id": "conditional.point_win_rate",
@@ -3840,13 +3897,15 @@
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_height_boundary_spanned": 23,
+          "contact_height_boundary_spanned": 21,
           "contact_not_certain": 2,
           "court_roster_incomplete": 1,
           "global_identity_unresolved": 1,
-          "multiple_unresolved_shots": 7
+          "multiple_unresolved_shots": 7,
+          "point_contact_bounds_unconfirmed": 8,
+          "serve_restart_interrupted": 2
         },
-        "unknown_count": 34,
+        "unknown_count": 42,
         "value": 0.4074074074074074
       },
       "sample": {
@@ -3870,17 +3929,14 @@
       "cell": {
         "bin_version": "s4_bins.v2",
         "candidate_count": 69,
-        "definition_version": "1",
+        "definition_version": "2",
         "denominator": 17,
-        "excluded_by_reason": {
-          "no_qualifying_shot": 18,
-          "other_shot_subject": 4
-        },
+        "excluded_by_reason": {},
         "filters": {
           "bins": {
             "contact_height": "0.5-1.0m"
           },
-          "generation": "abdffd494b6a91b6543cec8e71cb97a097d640641e243430c6a0a4d9dcfc355d"
+          "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b"
         },
         "id": 330,
         "metric_id": "conditional.point_win_rate",
@@ -3955,9 +4011,10 @@
           "contact_height_boundary_spanned": 25,
           "contact_not_certain": 1,
           "hitter_unresolved": 2,
-          "multiple_unresolved_shots": 2
+          "multiple_unresolved_shots": 2,
+          "point_contact_bounds_unconfirmed": 22
         },
-        "unknown_count": 30,
+        "unknown_count": 52,
         "value": 0.35294117647058826
       },
       "sample": {
@@ -3981,16 +4038,14 @@
       "cell": {
         "bin_version": "s4_bins.v2",
         "candidate_count": 69,
-        "definition_version": "1",
+        "definition_version": "2",
         "denominator": 27,
-        "excluded_by_reason": {
-          "no_qualifying_shot": 8
-        },
+        "excluded_by_reason": {},
         "filters": {
           "bins": {
             "contact_height": "0.5-1.0m"
           },
-          "generation": "abdffd494b6a91b6543cec8e71cb97a097d640641e243430c6a0a4d9dcfc355d"
+          "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b"
         },
         "id": 324,
         "metric_id": "conditional.point_win_rate",
@@ -4091,12 +4146,14 @@
         "subject_id": "B",
         "subject_type": "team",
         "unknown_by_reason": {
-          "contact_height_boundary_spanned": 23,
+          "contact_height_boundary_spanned": 21,
           "contact_not_certain": 2,
           "court_pair_unresolved": 2,
-          "multiple_unresolved_shots": 7
+          "multiple_unresolved_shots": 7,
+          "point_contact_bounds_unconfirmed": 8,
+          "serve_restart_interrupted": 2
         },
-        "unknown_count": 34,
+        "unknown_count": 42,
         "value": 0.4074074074074074
       },
       "sample": {
@@ -4117,7 +4174,7 @@
       "source_frame_lookups": 124
     }
   },
-  "generation": "abdffd494b6a91b6543cec8e71cb97a097d640641e243430c6a0a4d9dcfc355d",
+  "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b",
   "geometry_availability": {
     "analysis_contact_position": {
       "available": 327,
@@ -4365,26 +4422,30 @@
   },
   "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
   "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
-  "replay_sha256": "09599ee1e2ba01d9a62d31e112e4e04a78b252f349dfff8e2fc6f2cc8a2606a1",
+  "replay_sha256": "3bb1e04fbff8e05ad1bea3e4ef44c4bdb6cfb279f939ffee11ed7d8521974ee2",
+  "serve_context_holds": {
+    "serve_after_live_play": 2,
+    "serve_restart_interrupted": 6
+  },
   "shot_excluded_by_reason": {
     "excluded_in_v4": 91,
     "service_let": 3
   },
   "snapshot_count": 1358,
-  "source_head": "4a2b61c360be6891a2a9fe71d2e482df3bdd84a0",
+  "source_head": "c9d76f7a4ffc1b4451e0dfe587b3bd5b5c530d4a",
   "timing_seconds": {
-    "attributions": 3.912,
-    "db-check": 3.01,
-    "db-upgrade": 2.767,
-    "evidence-pair": 3.686,
-    "evidence-player": 3.517,
-    "evidence-team": 3.866,
-    "export": 3.434,
-    "gen-first": 6.785,
-    "gen-second": 5.621,
-    "geometry": 32.915,
-    "hitter": 77.156,
-    "identity": 19.819,
-    "ingest": 81.225
+    "attributions": 2.959,
+    "db-check": 2.472,
+    "db-upgrade": 2.771,
+    "evidence-pair": 3.429,
+    "evidence-player": 3.468,
+    "evidence-team": 3.394,
+    "export": 3.338,
+    "gen-first": 7.016,
+    "gen-second": 5.519,
+    "geometry": 30.31,
+    "hitter": 97.415,
+    "identity": 20.908,
+    "ingest": 111.608
   }
 }

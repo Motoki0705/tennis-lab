@@ -42,6 +42,27 @@ def save(path: Path, value: Any) -> None:
     )
 
 
+def numbering_by_basis(cells: list[dict[str, Any]]) -> dict[str, Any]:
+    by_basis: dict[str, Any] = {}
+    for cell in cells:
+        evidence = cell["filters"].get("serve_number_evidence", {})
+        for basis, counts in evidence.get("by_basis", {}).items():
+            total = by_basis.setdefault(
+                basis,
+                {
+                    "candidates": 0,
+                    "adopted": 0,
+                    "excluded_by_reason": Counter(),
+                    "unknown_by_reason": Counter(),
+                },
+            )
+            for field in ("candidates", "adopted"):
+                total[field] += counts[field]
+            for field in ("excluded_by_reason", "unknown_by_reason"):
+                total[field].update(counts[field])
+    return by_basis
+
+
 def metrics_coverage(cells: list[dict[str, Any]]) -> dict[str, Any]:
     grouped: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
@@ -65,9 +86,26 @@ def metrics_coverage(cells: list[dict[str, Any]]) -> dict[str, Any]:
                 "unknown_by_reason": dict(unknown),
                 "excluded_by_reason": dict(excluded),
             }
+            numbering = numbering_by_basis(rows)
+            if numbering:
+                counts["numbering_cell_sums_by_basis"] = numbering
             if metric.startswith(("serve.", "return.")):
                 counts["cells"] = [
-                    {key: row[key] for key in ("subject_id", "id", "status", *COUNTS)}
+                    {
+                        **{
+                            key: row[key]
+                            for key in ("subject_id", "id", "status", *COUNTS)
+                        },
+                        **(
+                            {
+                                "serve_number_evidence": row["filters"][
+                                    "serve_number_evidence"
+                                ]
+                            }
+                            if "serve_number_evidence" in row["filters"]
+                            else {}
+                        ),
+                    }
                     for row in rows
                 ]
             report[metric][kind] = counts
@@ -369,6 +407,11 @@ def run() -> None:
         row["id"] for row in exported["metric_snapshots"]
     }:
         raise ValueError("The replay did not return the persisted snapshot IDs")
+    exported_filters = {
+        row["id"]: row["filters"] for row in exported["metric_snapshots"]
+    }
+    if any(exported_filters[cell["id"]] != cell["filters"] for cell in cells):
+        raise ValueError("Export did not preserve the snapshot's population evidence")
     verify_attributions(attributions, report["shot_results"])
 
     examples = {}
@@ -445,7 +488,19 @@ def run() -> None:
             Counter(row["terminal_binding_reason"] or "(none)" for row in points)
         ),
         "point_diagnostics": dict(
-            Counter(reason for row in points for reason in row["diagnostics"])
+            Counter(
+                diagnostic["reason"]
+                for row in points
+                for diagnostic in row["diagnostics"]
+            )
+        ),
+        "serve_context_holds": dict(
+            Counter(
+                reason
+                for row in report["shot_results"]
+                for view in row["views"]
+                if (reason := view.get("serve_context_hold")) is not None
+            )
         ),
         "shot_excluded_by_reason": dict(
             Counter(

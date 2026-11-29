@@ -3,9 +3,10 @@
     "pair": {
       "candidate_count": 30312,
       "cells_by_status": {
-        "partial": 72
+        "partial": 64,
+        "unavailable": 8
       },
-      "denominator": 1888,
+      "denominator": 1444,
       "excluded_by_reason": {
         "ambiguous_event_order": 288,
         "bounce_outside_point": 72,
@@ -20,26 +21,28 @@
         "service_let": 216,
         "tracking_gap": 576
       },
-      "numerator": 104,
-      "resolved_count": 1888,
+      "numerator": 0,
+      "resolved_count": 1444,
       "unknown_by_reason": {
         "boundary_spanned": 1088,
         "contact_not_certain": 184,
-        "court_roster_incomplete": 224,
+        "court_roster_incomplete": 200,
         "global_identity_unresolved": 104,
         "landing_course_unassigned": 112,
-        "landing_line_call_unknown": 224,
-        "opponent_half_ambiguous": 28
+        "landing_line_call_unknown": 596,
+        "opponent_half_ambiguous": 28,
+        "serve_after_live_play": 24,
+        "serve_restart_interrupted": 72
       },
-      "unknown_count": 1964
+      "unknown_count": 2408
     },
     "player": {
       "candidate_count": 60624,
       "cells_by_status": {
-        "partial": 140,
-        "unavailable": 4
+        "partial": 128,
+        "unavailable": 16
       },
-      "denominator": 1980,
+      "denominator": 1488,
       "excluded_by_reason": {
         "ambiguous_event_order": 576,
         "bounce_outside_point": 144,
@@ -54,24 +57,27 @@
         "service_let": 432,
         "tracking_gap": 1152
       },
-      "numerator": 110,
-      "resolved_count": 1980,
+      "numerator": 0,
+      "resolved_count": 1488,
       "unknown_by_reason": {
         "boundary_spanned": 1076,
         "contact_not_certain": 208,
         "hitter_unresolved": 208,
         "landing_course_unassigned": 112,
-        "landing_line_call_unknown": 244,
-        "opponent_half_ambiguous": 28
+        "landing_line_call_unknown": 652,
+        "opponent_half_ambiguous": 28,
+        "serve_after_live_play": 24,
+        "serve_restart_interrupted": 60
       },
-      "unknown_count": 1876
+      "unknown_count": 2368
     },
     "team": {
       "candidate_count": 30312,
       "cells_by_status": {
-        "partial": 72
+        "partial": 64,
+        "unavailable": 8
       },
-      "denominator": 1888,
+      "denominator": 1444,
       "excluded_by_reason": {
         "ambiguous_event_order": 288,
         "bounce_outside_point": 72,
@@ -86,17 +92,19 @@
         "service_let": 216,
         "tracking_gap": 576
       },
-      "numerator": 104,
-      "resolved_count": 1888,
+      "numerator": 0,
+      "resolved_count": 1444,
       "unknown_by_reason": {
         "boundary_spanned": 1088,
         "contact_not_certain": 184,
-        "court_pair_unresolved": 328,
+        "court_pair_unresolved": 304,
         "landing_course_unassigned": 112,
-        "landing_line_call_unknown": 224,
-        "opponent_half_ambiguous": 28
+        "landing_line_call_unknown": 596,
+        "opponent_half_ambiguous": 28,
+        "serve_after_live_play": 24,
+        "serve_restart_interrupted": 72
       },
-      "unknown_count": 1964
+      "unknown_count": 2408
     }
   },
   "conditional.landing_point_win_rate": {
@@ -105,24 +113,23 @@
       "cells_by_status": {
         "partial": 18
       },
-      "denominator": 431,
-      "excluded_by_reason": {
-        "no_qualifying_shot": 497,
-        "other_bin": 74,
-        "other_shot_subject": 3
-      },
-      "numerator": 202,
-      "resolved_count": 431,
+      "denominator": 418,
+      "excluded_by_reason": {},
+      "numerator": 199,
+      "resolved_count": 418,
       "unknown_by_reason": {
         "boundary_spanned": 156,
         "contact_not_certain": 14,
-        "court_roster_incomplete": 21,
+        "court_roster_incomplete": 18,
         "global_identity_unresolved": 8,
         "landing_course_unassigned": 12,
-        "multiple_unresolved_shots": 21,
-        "opponent_half_ambiguous": 5
+        "multiple_unresolved_shots": 28,
+        "opponent_half_ambiguous": 5,
+        "point_contact_bounds_unconfirmed": 574,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 7
       },
-      "unknown_count": 237
+      "unknown_count": 824
     },
     "player": {
       "candidate_count": 2484,
@@ -130,124 +137,116 @@
         "partial": 35,
         "unavailable": 1
       },
-      "denominator": 466,
-      "excluded_by_reason": {
-        "no_qualifying_shot": 1527,
-        "other_bin": 148,
-        "other_shot_subject": 29
-      },
-      "numerator": 218,
-      "resolved_count": 466,
+      "denominator": 451,
+      "excluded_by_reason": {},
+      "numerator": 215,
+      "resolved_count": 451,
       "unknown_by_reason": {
         "boundary_spanned": 195,
         "contact_not_certain": 34,
         "hitter_unresolved": 34,
         "landing_course_unassigned": 18,
-        "multiple_unresolved_shots": 6,
+        "multiple_unresolved_shots": 9,
         "opponent_half_ambiguous": 7,
-        "shot_scoring_team_unknown": 20
+        "point_contact_bounds_unconfirmed": 1704,
+        "serve_after_live_play": 3,
+        "serve_restart_interrupted": 7,
+        "shot_scoring_team_unknown": 22
       },
-      "unknown_count": 314
+      "unknown_count": 2033
     },
     "team": {
       "candidate_count": 1242,
       "cells_by_status": {
         "partial": 18
       },
-      "denominator": 431,
-      "excluded_by_reason": {
-        "no_qualifying_shot": 497,
-        "other_bin": 74,
-        "other_shot_subject": 3
-      },
-      "numerator": 202,
-      "resolved_count": 431,
+      "denominator": 418,
+      "excluded_by_reason": {},
+      "numerator": 199,
+      "resolved_count": 418,
       "unknown_by_reason": {
         "boundary_spanned": 156,
         "contact_not_certain": 14,
-        "court_pair_unresolved": 31,
+        "court_pair_unresolved": 27,
         "landing_course_unassigned": 12,
-        "multiple_unresolved_shots": 19,
-        "opponent_half_ambiguous": 5
+        "multiple_unresolved_shots": 27,
+        "opponent_half_ambiguous": 5,
+        "point_contact_bounds_unconfirmed": 574,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 7
       },
-      "unknown_count": 237
+      "unknown_count": 824
     }
   },
   "conditional.point_win_rate": {
     "pair": {
       "candidate_count": 2484,
       "cells_by_status": {
-        "complete": 2,
-        "partial": 30,
+        "partial": 32,
         "unavailable": 4
       },
-      "denominator": 543,
-      "excluded_by_reason": {
-        "no_qualifying_shot": 632,
-        "other_bin": 596,
-        "other_shot_subject": 9
-      },
-      "numerator": 248,
-      "resolved_count": 543,
+      "denominator": 532,
+      "excluded_by_reason": {},
+      "numerator": 243,
+      "resolved_count": 532,
       "unknown_by_reason": {
-        "contact_height_boundary_spanned": 480,
+        "contact_height_boundary_spanned": 465,
         "contact_not_certain": 25,
-        "court_roster_incomplete": 43,
+        "court_roster_incomplete": 33,
         "court_roster_not_stable": 2,
-        "global_identity_unresolved": 22,
-        "multiple_unresolved_shots": 98,
-        "shot_role_unknown": 34
+        "global_identity_unresolved": 17,
+        "multiple_unresolved_shots": 118,
+        "point_contact_bounds_unconfirmed": 1233,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 12,
+        "shot_role_unknown": 45
       },
-      "unknown_count": 704
+      "unknown_count": 1952
     },
     "player": {
       "candidate_count": 4968,
       "cells_by_status": {
-        "complete": 7,
-        "partial": 50,
+        "partial": 57,
         "unavailable": 15
       },
-      "denominator": 584,
-      "excluded_by_reason": {
-        "no_qualifying_shot": 2174,
-        "other_bin": 1192,
-        "other_shot_subject": 51
-      },
-      "numerator": 264,
-      "resolved_count": 584,
+      "denominator": 573,
+      "excluded_by_reason": {},
+      "numerator": 259,
+      "resolved_count": 573,
       "unknown_by_reason": {
-        "contact_height_boundary_spanned": 700,
+        "contact_height_boundary_spanned": 684,
         "contact_not_certain": 76,
-        "hitter_unresolved": 64,
-        "multiple_unresolved_shots": 51,
-        "shot_role_unknown": 44,
-        "shot_scoring_team_unknown": 32
+        "hitter_unresolved": 55,
+        "multiple_unresolved_shots": 62,
+        "point_contact_bounds_unconfirmed": 3402,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 11,
+        "shot_role_unknown": 70,
+        "shot_scoring_team_unknown": 33
       },
-      "unknown_count": 967
+      "unknown_count": 4395
     },
     "team": {
       "candidate_count": 2484,
       "cells_by_status": {
-        "complete": 2,
-        "partial": 30,
+        "partial": 32,
         "unavailable": 4
       },
-      "denominator": 543,
-      "excluded_by_reason": {
-        "no_qualifying_shot": 632,
-        "other_bin": 596,
-        "other_shot_subject": 9
-      },
-      "numerator": 248,
-      "resolved_count": 543,
+      "denominator": 532,
+      "excluded_by_reason": {},
+      "numerator": 243,
+      "resolved_count": 532,
       "unknown_by_reason": {
-        "contact_height_boundary_spanned": 480,
+        "contact_height_boundary_spanned": 465,
         "contact_not_certain": 25,
-        "court_pair_unresolved": 70,
-        "multiple_unresolved_shots": 95,
-        "shot_role_unknown": 34
+        "court_pair_unresolved": 55,
+        "multiple_unresolved_shots": 115,
+        "point_contact_bounds_unconfirmed": 1233,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 12,
+        "shot_role_unknown": 45
       },
-      "unknown_count": 704
+      "unknown_count": 1952
     }
   },
   "conditional.shot_error_rate": {
@@ -255,90 +254,153 @@
       "candidate_count": 50520,
       "cells_by_status": {
         "complete": 2,
-        "partial": 43,
-        "unavailable": 75
+        "partial": 42,
+        "unavailable": 76
       },
-      "denominator": 368,
+      "denominator": 356,
       "excluded_by_reason": {
         "excluded_in_v4": 10920,
-        "other_bin": 12950,
-        "other_shot_role": 17220,
-        "other_shot_subject": 2928,
+        "other_bin": 13162,
+        "other_shot_role": 16920,
+        "other_shot_subject": 2964,
         "serve_attempt": 2730,
+        "serve_number_depends_on_own_result": 4,
         "service_let": 360
       },
-      "numerator": 48,
-      "resolved_count": 368,
-      "unknown_by_reason": {
-        "contact_height_bin_unassigned": 42,
-        "contact_height_boundary_spanned": 1743,
-        "contact_not_certain": 296,
-        "court_roster_incomplete": 86,
-        "court_roster_not_stable": 8,
-        "global_identity_unresolved": 42,
-        "immediate_result_unknown": 182,
-        "serve_number_unknown": 109,
-        "shot_role_unknown": 536
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 99,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_unknown": 99
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 4,
+          "candidates": 8,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 4
+          },
+          "unknown_by_reason": {}
+        }
       },
-      "unknown_count": 3044
+      "numerator": 44,
+      "resolved_count": 356,
+      "unknown_by_reason": {
+        "contact_height_bin_unassigned": 35,
+        "contact_height_boundary_spanned": 1694,
+        "contact_not_certain": 296,
+        "court_roster_incomplete": 82,
+        "court_roster_not_stable": 8,
+        "global_identity_unresolved": 26,
+        "immediate_result_unknown": 182,
+        "serve_after_live_play": 10,
+        "serve_number_unknown": 99,
+        "serve_restart_interrupted": 32,
+        "shot_role_unknown": 640
+      },
+      "unknown_count": 3104
     },
     "player": {
       "candidate_count": 101040,
       "cells_by_status": {
         "complete": 5,
-        "partial": 67,
-        "unavailable": 168
+        "partial": 66,
+        "unavailable": 169
       },
-      "denominator": 396,
+      "denominator": 384,
       "excluded_by_reason": {
         "excluded_in_v4": 21840,
-        "other_bin": 25900,
-        "other_shot_role": 34440,
-        "other_shot_subject": 9318,
+        "other_bin": 26324,
+        "other_shot_role": 33840,
+        "other_shot_subject": 9426,
         "serve_attempt": 5460,
+        "serve_number_depends_on_own_result": 4,
         "service_let": 720
       },
-      "numerator": 54,
-      "resolved_count": 396,
-      "unknown_by_reason": {
-        "contact_height_bin_unassigned": 42,
-        "contact_height_boundary_spanned": 1722,
-        "contact_not_certain": 280,
-        "hitter_unresolved": 84,
-        "immediate_result_unknown": 194,
-        "serve_number_unknown": 116,
-        "shot_role_unknown": 528
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 104,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_unknown": 104
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 4,
+          "candidates": 8,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 4
+          },
+          "unknown_by_reason": {}
+        }
       },
-      "unknown_count": 2966
+      "numerator": 50,
+      "resolved_count": 384,
+      "unknown_by_reason": {
+        "contact_height_bin_unassigned": 35,
+        "contact_height_boundary_spanned": 1673,
+        "contact_not_certain": 280,
+        "hitter_unresolved": 52,
+        "immediate_result_unknown": 194,
+        "serve_after_live_play": 10,
+        "serve_number_unknown": 104,
+        "serve_restart_interrupted": 30,
+        "shot_role_unknown": 664
+      },
+      "unknown_count": 3042
     },
     "team": {
       "candidate_count": 50520,
       "cells_by_status": {
         "complete": 2,
-        "partial": 43,
-        "unavailable": 75
+        "partial": 42,
+        "unavailable": 76
       },
-      "denominator": 368,
+      "denominator": 356,
       "excluded_by_reason": {
         "excluded_in_v4": 10920,
-        "other_bin": 12950,
-        "other_shot_role": 17220,
-        "other_shot_subject": 2928,
+        "other_bin": 13162,
+        "other_shot_role": 16920,
+        "other_shot_subject": 2964,
         "serve_attempt": 2730,
+        "serve_number_depends_on_own_result": 4,
         "service_let": 360
       },
-      "numerator": 48,
-      "resolved_count": 368,
-      "unknown_by_reason": {
-        "contact_height_bin_unassigned": 42,
-        "contact_height_boundary_spanned": 1743,
-        "contact_not_certain": 296,
-        "court_pair_unresolved": 136,
-        "immediate_result_unknown": 182,
-        "serve_number_unknown": 109,
-        "shot_role_unknown": 536
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 99,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_unknown": 99
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 4,
+          "candidates": 8,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 4
+          },
+          "unknown_by_reason": {}
+        }
       },
-      "unknown_count": 3044
+      "numerator": 44,
+      "resolved_count": 356,
+      "unknown_by_reason": {
+        "contact_height_bin_unassigned": 35,
+        "contact_height_boundary_spanned": 1694,
+        "contact_not_certain": 296,
+        "court_pair_unresolved": 116,
+        "immediate_result_unknown": 182,
+        "serve_after_live_play": 10,
+        "serve_number_unknown": 99,
+        "serve_restart_interrupted": 32,
+        "shot_role_unknown": 640
+      },
+      "unknown_count": 3104
     }
   },
   "game.return_win_rate": {
@@ -576,34 +638,34 @@
     "point": {
       "candidate_count": 69,
       "cells_by_status": {
-        "complete": 13,
-        "unavailable": 56
+        "complete": 12,
+        "unavailable": 57
       },
-      "denominator": 13,
+      "denominator": 12,
       "excluded_by_reason": {},
-      "numerator": 34,
-      "resolved_count": 13,
+      "numerator": 32,
+      "resolved_count": 12,
       "unknown_by_reason": {
-        "rally_boundaries_or_contacts_unknown": 56
+        "rally_boundaries_or_contacts_unknown": 57
       },
-      "unknown_count": 56
+      "unknown_count": 57
     }
   },
   "rally.contact_count": {
     "point": {
       "candidate_count": 69,
       "cells_by_status": {
-        "complete": 13,
-        "unavailable": 56
+        "complete": 12,
+        "unavailable": 57
       },
-      "denominator": 13,
+      "denominator": 12,
       "excluded_by_reason": {},
-      "numerator": 47,
-      "resolved_count": 13,
+      "numerator": 44,
+      "resolved_count": 12,
       "unknown_by_reason": {
-        "rally_boundaries_or_contacts_unknown": 56
+        "rally_boundaries_or_contacts_unknown": 57
       },
-      "unknown_count": 56
+      "unknown_count": 57
     }
   },
   "return.in_play_rate": {
@@ -622,30 +684,30 @@
         },
         {
           "candidate_count": 69,
-          "denominator": 18,
+          "denominator": 17,
           "id": 84,
-          "numerator": 17,
-          "resolved_count": 18,
+          "numerator": 16,
+          "resolved_count": 17,
           "status": "partial",
           "subject_id": "[\"player_02\",\"player_04\"]",
-          "unknown_count": 35
+          "unknown_count": 36
         }
       ],
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 29,
+      "denominator": 28,
       "excluded_by_reason": {
         "other_point_role": 42
       },
-      "numerator": 27,
-      "resolved_count": 29,
+      "numerator": 26,
+      "resolved_count": 28,
       "unknown_by_reason": {
-        "legal_serve_unknown": 12,
+        "legal_serve_unknown": 21,
         "return_result_unknown": 9,
-        "scoring_team_unknown": 46
+        "scoring_team_unknown": 38
       },
-      "unknown_count": 67
+      "unknown_count": 68
     },
     "player": {
       "candidate_count": 276,
@@ -699,8 +761,8 @@
       "numerator": 0,
       "resolved_count": 0,
       "unknown_by_reason": {
-        "designated_receiver_unknown": 244,
-        "legal_serve_unknown": 32
+        "designated_receiver_unknown": 224,
+        "legal_serve_unknown": 52
       },
       "unknown_count": 276
     },
@@ -709,39 +771,39 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 29,
+          "denominator": 25,
           "id": 81,
-          "numerator": 27,
-          "resolved_count": 29,
+          "numerator": 23,
+          "resolved_count": 25,
           "status": "partial",
           "subject_id": "A",
-          "unknown_count": 13
+          "unknown_count": 17
         },
         {
           "candidate_count": 69,
-          "denominator": 17,
+          "denominator": 16,
           "id": 82,
-          "numerator": 16,
-          "resolved_count": 17,
+          "numerator": 15,
+          "resolved_count": 16,
           "status": "partial",
           "subject_id": "B",
-          "unknown_count": 10
+          "unknown_count": 11
         }
       ],
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 46,
+      "denominator": 41,
       "excluded_by_reason": {
         "other_point_role": 69
       },
-      "numerator": 43,
-      "resolved_count": 46,
+      "numerator": 38,
+      "resolved_count": 41,
       "unknown_by_reason": {
-        "legal_serve_unknown": 8,
+        "legal_serve_unknown": 13,
         "return_result_unknown": 15
       },
-      "unknown_count": 23
+      "unknown_count": 28
     }
   },
   "return.point_win_rate": {
@@ -1020,13 +1082,13 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 23,
+          "denominator": 22,
           "id": 59,
           "numerator": 0,
-          "resolved_count": 23,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "[\"player_01\",\"player_03\"]",
-          "unknown_count": 30
+          "unknown_count": 31
         },
         {
           "candidate_count": 69,
@@ -1042,17 +1104,17 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 38,
+      "denominator": 37,
       "excluded_by_reason": {
         "other_point_role": 42
       },
       "numerator": 0,
-      "resolved_count": 38,
+      "resolved_count": 37,
       "unknown_by_reason": {
-        "ace_status_unknown": 4,
+        "ace_status_unknown": 5,
         "pair_participation_unknown": 54
       },
-      "unknown_count": 58
+      "unknown_count": 59
     },
     "player": {
       "candidate_count": 276,
@@ -1065,7 +1127,7 @@
           "resolved_count": 15,
           "status": "partial",
           "subject_id": "player_01",
-          "unknown_count": 5
+          "unknown_count": 7
         },
         {
           "candidate_count": 69,
@@ -1075,17 +1137,17 @@
           "resolved_count": 8,
           "status": "partial",
           "subject_id": "player_02",
-          "unknown_count": 3
+          "unknown_count": 6
         },
         {
           "candidate_count": 69,
-          "denominator": 22,
+          "denominator": 18,
           "id": 63,
           "numerator": 0,
-          "resolved_count": 22,
+          "resolved_count": 18,
           "status": "partial",
           "subject_id": "player_03",
-          "unknown_count": 4
+          "unknown_count": 9
         },
         {
           "candidate_count": 69,
@@ -1095,61 +1157,61 @@
           "resolved_count": 13,
           "status": "partial",
           "subject_id": "player_04",
-          "unknown_count": 5
+          "unknown_count": 8
         }
       ],
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 58,
+      "denominator": 54,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192
       },
       "numerator": 0,
-      "resolved_count": 58,
+      "resolved_count": 54,
       "unknown_by_reason": {
-        "ace_status_unknown": 9,
-        "server_player_unknown": 8
+        "ace_status_unknown": 10,
+        "server_player_unknown": 20
       },
-      "unknown_count": 17
+      "unknown_count": 30
     },
     "team": {
       "candidate_count": 138,
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 23,
+          "denominator": 22,
           "id": 57,
           "numerator": 0,
-          "resolved_count": 23,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "A",
-          "unknown_count": 4
+          "unknown_count": 5
         },
         {
           "candidate_count": 69,
-          "denominator": 37,
+          "denominator": 33,
           "id": 58,
           "numerator": 0,
-          "resolved_count": 37,
+          "resolved_count": 33,
           "status": "partial",
           "subject_id": "B",
-          "unknown_count": 5
+          "unknown_count": 9
         }
       ],
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 60,
+      "denominator": 55,
       "excluded_by_reason": {
         "other_point_role": 69
       },
       "numerator": 0,
-      "resolved_count": 60,
+      "resolved_count": 55,
       "unknown_by_reason": {
-        "ace_status_unknown": 9
+        "ace_status_unknown": 14
       },
-      "unknown_count": 9
+      "unknown_count": 14
     }
   },
   "serve.ace_rate": {
@@ -1158,13 +1220,13 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 23,
+          "denominator": 22,
           "id": 67,
           "numerator": 0,
-          "resolved_count": 23,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "[\"player_01\",\"player_03\"]",
-          "unknown_count": 30
+          "unknown_count": 31
         },
         {
           "candidate_count": 69,
@@ -1180,17 +1242,17 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 38,
+      "denominator": 37,
       "excluded_by_reason": {
         "other_point_role": 42
       },
       "numerator": 0,
-      "resolved_count": 38,
+      "resolved_count": 37,
       "unknown_by_reason": {
-        "ace_status_unknown": 4,
+        "ace_status_unknown": 5,
         "pair_participation_unknown": 54
       },
-      "unknown_count": 58
+      "unknown_count": 59
     },
     "player": {
       "candidate_count": 276,
@@ -1203,7 +1265,7 @@
           "resolved_count": 15,
           "status": "partial",
           "subject_id": "player_01",
-          "unknown_count": 5
+          "unknown_count": 7
         },
         {
           "candidate_count": 69,
@@ -1213,17 +1275,17 @@
           "resolved_count": 8,
           "status": "partial",
           "subject_id": "player_02",
-          "unknown_count": 3
+          "unknown_count": 6
         },
         {
           "candidate_count": 69,
-          "denominator": 22,
+          "denominator": 18,
           "id": 71,
           "numerator": 0,
-          "resolved_count": 22,
+          "resolved_count": 18,
           "status": "partial",
           "subject_id": "player_03",
-          "unknown_count": 4
+          "unknown_count": 9
         },
         {
           "candidate_count": 69,
@@ -1233,61 +1295,61 @@
           "resolved_count": 13,
           "status": "partial",
           "subject_id": "player_04",
-          "unknown_count": 5
+          "unknown_count": 8
         }
       ],
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 58,
+      "denominator": 54,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192
       },
       "numerator": 0,
-      "resolved_count": 58,
+      "resolved_count": 54,
       "unknown_by_reason": {
-        "ace_status_unknown": 9,
-        "server_player_unknown": 8
+        "ace_status_unknown": 10,
+        "server_player_unknown": 20
       },
-      "unknown_count": 17
+      "unknown_count": 30
     },
     "team": {
       "candidate_count": 138,
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 23,
+          "denominator": 22,
           "id": 65,
           "numerator": 0,
-          "resolved_count": 23,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "A",
-          "unknown_count": 4
+          "unknown_count": 5
         },
         {
           "candidate_count": 69,
-          "denominator": 37,
+          "denominator": 33,
           "id": 66,
           "numerator": 0,
-          "resolved_count": 37,
+          "resolved_count": 33,
           "status": "partial",
           "subject_id": "B",
-          "unknown_count": 5
+          "unknown_count": 9
         }
       ],
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 60,
+      "denominator": 55,
       "excluded_by_reason": {
         "other_point_role": 69
       },
       "numerator": 0,
-      "resolved_count": 60,
+      "resolved_count": 55,
       "unknown_by_reason": {
-        "ace_status_unknown": 9
+        "ace_status_unknown": 14
       },
-      "unknown_count": 9
+      "unknown_count": 14
     }
   },
   "serve.double_fault_count": {
@@ -1296,13 +1358,13 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 23,
+          "denominator": 22,
           "id": 43,
           "numerator": 0,
-          "resolved_count": 23,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "[\"player_01\",\"player_03\"]",
-          "unknown_count": 30
+          "unknown_count": 31
         },
         {
           "candidate_count": 69,
@@ -1318,17 +1380,17 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 38,
+      "denominator": 37,
       "excluded_by_reason": {
         "other_point_role": 42
       },
       "numerator": 0,
-      "resolved_count": 38,
+      "resolved_count": 37,
       "unknown_by_reason": {
-        "double_fault_status_unknown": 4,
+        "double_fault_status_unknown": 5,
         "pair_participation_unknown": 54
       },
-      "unknown_count": 58
+      "unknown_count": 59
     },
     "player": {
       "candidate_count": 276,
@@ -1341,7 +1403,7 @@
           "resolved_count": 16,
           "status": "partial",
           "subject_id": "player_01",
-          "unknown_count": 4
+          "unknown_count": 6
         },
         {
           "candidate_count": 69,
@@ -1351,17 +1413,17 @@
           "resolved_count": 8,
           "status": "partial",
           "subject_id": "player_02",
-          "unknown_count": 3
+          "unknown_count": 6
         },
         {
           "candidate_count": 69,
-          "denominator": 22,
+          "denominator": 18,
           "id": 47,
           "numerator": 0,
-          "resolved_count": 22,
+          "resolved_count": 18,
           "status": "partial",
           "subject_id": "player_03",
-          "unknown_count": 4
+          "unknown_count": 9
         },
         {
           "candidate_count": 69,
@@ -1371,61 +1433,61 @@
           "resolved_count": 14,
           "status": "partial",
           "subject_id": "player_04",
-          "unknown_count": 4
+          "unknown_count": 7
         }
       ],
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 60,
+      "denominator": 56,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192
       },
       "numerator": 0,
-      "resolved_count": 60,
+      "resolved_count": 56,
       "unknown_by_reason": {
-        "double_fault_status_unknown": 7,
-        "server_player_unknown": 8
+        "double_fault_status_unknown": 8,
+        "server_player_unknown": 20
       },
-      "unknown_count": 15
+      "unknown_count": 28
     },
     "team": {
       "candidate_count": 138,
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 24,
+          "denominator": 23,
           "id": 41,
           "numerator": 0,
-          "resolved_count": 24,
+          "resolved_count": 23,
           "status": "partial",
           "subject_id": "A",
-          "unknown_count": 3
+          "unknown_count": 4
         },
         {
           "candidate_count": 69,
-          "denominator": 38,
+          "denominator": 35,
           "id": 42,
           "numerator": 0,
-          "resolved_count": 38,
+          "resolved_count": 35,
           "status": "partial",
           "subject_id": "B",
-          "unknown_count": 4
+          "unknown_count": 7
         }
       ],
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 62,
+      "denominator": 58,
       "excluded_by_reason": {
         "other_point_role": 69
       },
       "numerator": 0,
-      "resolved_count": 62,
+      "resolved_count": 58,
       "unknown_by_reason": {
-        "double_fault_status_unknown": 7
+        "double_fault_status_unknown": 11
       },
-      "unknown_count": 7
+      "unknown_count": 11
     }
   },
   "serve.double_fault_rate": {
@@ -1434,13 +1496,13 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 23,
+          "denominator": 22,
           "id": 51,
           "numerator": 0,
-          "resolved_count": 23,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "[\"player_01\",\"player_03\"]",
-          "unknown_count": 30
+          "unknown_count": 31
         },
         {
           "candidate_count": 69,
@@ -1456,17 +1518,17 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 38,
+      "denominator": 37,
       "excluded_by_reason": {
         "other_point_role": 42
       },
       "numerator": 0,
-      "resolved_count": 38,
+      "resolved_count": 37,
       "unknown_by_reason": {
-        "double_fault_status_unknown": 4,
+        "double_fault_status_unknown": 5,
         "pair_participation_unknown": 54
       },
-      "unknown_count": 58
+      "unknown_count": 59
     },
     "player": {
       "candidate_count": 276,
@@ -1479,7 +1541,7 @@
           "resolved_count": 16,
           "status": "partial",
           "subject_id": "player_01",
-          "unknown_count": 4
+          "unknown_count": 6
         },
         {
           "candidate_count": 69,
@@ -1489,17 +1551,17 @@
           "resolved_count": 8,
           "status": "partial",
           "subject_id": "player_02",
-          "unknown_count": 3
+          "unknown_count": 6
         },
         {
           "candidate_count": 69,
-          "denominator": 22,
+          "denominator": 18,
           "id": 55,
           "numerator": 0,
-          "resolved_count": 22,
+          "resolved_count": 18,
           "status": "partial",
           "subject_id": "player_03",
-          "unknown_count": 4
+          "unknown_count": 9
         },
         {
           "candidate_count": 69,
@@ -1509,61 +1571,61 @@
           "resolved_count": 14,
           "status": "partial",
           "subject_id": "player_04",
-          "unknown_count": 4
+          "unknown_count": 7
         }
       ],
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 60,
+      "denominator": 56,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192
       },
       "numerator": 0,
-      "resolved_count": 60,
+      "resolved_count": 56,
       "unknown_by_reason": {
-        "double_fault_status_unknown": 7,
-        "server_player_unknown": 8
+        "double_fault_status_unknown": 8,
+        "server_player_unknown": 20
       },
-      "unknown_count": 15
+      "unknown_count": 28
     },
     "team": {
       "candidate_count": 138,
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 24,
+          "denominator": 23,
           "id": 49,
           "numerator": 0,
-          "resolved_count": 24,
+          "resolved_count": 23,
           "status": "partial",
           "subject_id": "A",
-          "unknown_count": 3
+          "unknown_count": 4
         },
         {
           "candidate_count": 69,
-          "denominator": 38,
+          "denominator": 35,
           "id": 50,
           "numerator": 0,
-          "resolved_count": 38,
+          "resolved_count": 35,
           "status": "partial",
           "subject_id": "B",
-          "unknown_count": 4
+          "unknown_count": 7
         }
       ],
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 62,
+      "denominator": 58,
       "excluded_by_reason": {
         "other_point_role": 69
       },
       "numerator": 0,
-      "resolved_count": 62,
+      "resolved_count": 58,
       "unknown_by_reason": {
-        "double_fault_status_unknown": 7
+        "double_fault_status_unknown": 11
       },
-      "unknown_count": 7
+      "unknown_count": 11
     }
   },
   "serve.first_in_rate": {
@@ -1572,11 +1634,49 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 2,
+          "denominator": 0,
           "id": 19,
           "numerator": 0,
-          "resolved_count": 2,
-          "status": "partial",
+          "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 22,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 22
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 2
+                },
+                "unknown_by_reason": {}
+              },
+              "serve_after_live_play": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
+          "status": "unavailable",
           "subject_id": "[\"player_01\",\"player_03\"]",
           "unknown_count": 51
         },
@@ -1586,21 +1686,69 @@
           "id": 20,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 16,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 16
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "[\"player_02\",\"player_04\"]",
           "unknown_count": 43
         }
       ],
       "cells_by_status": {
-        "partial": 1,
-        "unavailable": 1
+        "unavailable": 2
       },
-      "denominator": 2,
+      "denominator": 0,
       "excluded_by_reason": {
-        "other_point_role": 42
+        "other_point_role": 42,
+        "serve_number_depends_on_own_result": 2
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 38,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 38
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 1
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 0,
+          "candidates": 2,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 2
+          },
+          "unknown_by_reason": {}
+        },
+        "serve_after_live_play": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 1
+          }
+        }
       },
       "numerator": 0,
-      "resolved_count": 2,
+      "resolved_count": 0,
       "unknown_by_reason": {
         "first_serve_result_unknown": 40,
         "pair_participation_unknown": 54
@@ -1612,13 +1760,43 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 1,
+          "denominator": 0,
           "id": 21,
           "numerator": 0,
-          "resolved_count": 1,
-          "status": "partial",
+          "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 15,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 15
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 1
+                },
+                "unknown_by_reason": {}
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
+          "status": "unavailable",
           "subject_id": "player_01",
-          "unknown_count": 19
+          "unknown_count": 21
         },
         {
           "candidate_count": 69,
@@ -1626,19 +1804,63 @@
           "id": 22,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 9,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 9
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_02",
-          "unknown_count": 11
+          "unknown_count": 14
         },
         {
           "candidate_count": 69,
-          "denominator": 2,
+          "denominator": 0,
           "id": 23,
           "numerator": 0,
-          "resolved_count": 2,
-          "status": "partial",
+          "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 18,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 18
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 2
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 2
+                },
+                "unknown_by_reason": {}
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
+          "status": "unavailable",
           "subject_id": "player_03",
-          "unknown_count": 24
+          "unknown_count": 25
         },
         {
           "candidate_count": 69,
@@ -1646,26 +1868,66 @@
           "id": 24,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 16,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 16
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_04",
-          "unknown_count": 18
+          "unknown_count": 21
         }
       ],
       "cells_by_status": {
-        "partial": 2,
-        "unavailable": 2
+        "unavailable": 4
       },
-      "denominator": 3,
+      "denominator": 0,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192,
+        "serve_number_depends_on_own_result": 3
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 58,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 58
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 3
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 3
+          },
+          "unknown_by_reason": {}
+        }
       },
       "numerator": 0,
-      "resolved_count": 3,
+      "resolved_count": 0,
       "unknown_by_reason": {
-        "first_serve_result_unknown": 64,
-        "server_player_unknown": 8
+        "first_serve_result_unknown": 61,
+        "server_player_unknown": 20
       },
-      "unknown_count": 72
+      "unknown_count": 81
     },
     "team": {
       "candidate_count": 138,
@@ -1676,31 +1938,125 @@
           "id": 17,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 26,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 26
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "A",
           "unknown_count": 27
         },
         {
           "candidate_count": 69,
-          "denominator": 3,
+          "denominator": 0,
           "id": 18,
           "numerator": 0,
-          "resolved_count": 3,
-          "status": "partial",
+          "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 33,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 33
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 5,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 5
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 3,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 3
+                },
+                "unknown_by_reason": {}
+              },
+              "serve_after_live_play": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
+          "status": "unavailable",
           "subject_id": "B",
           "unknown_count": 39
         }
       ],
       "cells_by_status": {
-        "partial": 1,
-        "unavailable": 1
+        "unavailable": 2
       },
-      "denominator": 3,
+      "denominator": 0,
       "excluded_by_reason": {
-        "other_point_role": 69
+        "other_point_role": 69,
+        "serve_number_depends_on_own_result": 3
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 59,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 59
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 6,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 6
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 3
+          },
+          "unknown_by_reason": {}
+        },
+        "serve_after_live_play": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 1
+          }
+        }
       },
       "numerator": 0,
-      "resolved_count": 3,
+      "resolved_count": 0,
       "unknown_by_reason": {
         "first_serve_result_unknown": 66
       },
@@ -1717,6 +2073,44 @@
           "id": 27,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 22,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 22
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 2
+                },
+                "unknown_by_reason": {}
+              },
+              "serve_after_live_play": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "[\"player_01\",\"player_03\"]",
           "unknown_count": 51
@@ -1727,6 +2121,20 @@
           "id": 28,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 16,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 16
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "[\"player_02\",\"player_04\"]",
           "unknown_count": 43
@@ -1738,13 +2146,47 @@
       "denominator": 0,
       "excluded_by_reason": {
         "other_point_role": 42,
-        "other_serve_number": 2
+        "serve_number_depends_on_own_result": 2
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 38,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 38
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 1
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 0,
+          "candidates": 2,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 2
+          },
+          "unknown_by_reason": {}
+        },
+        "serve_after_live_play": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 1
+          }
+        }
       },
       "numerator": 0,
       "resolved_count": 0,
       "unknown_by_reason": {
-        "pair_participation_unknown": 54,
-        "serve_number_or_result_unknown": 40
+        "first_serve_result_unknown": 40,
+        "pair_participation_unknown": 54
       },
       "unknown_count": 94
     },
@@ -1757,9 +2199,39 @@
           "id": 29,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 15,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 15
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 1
+                },
+                "unknown_by_reason": {}
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_01",
-          "unknown_count": 19
+          "unknown_count": 21
         },
         {
           "candidate_count": 69,
@@ -1767,9 +2239,23 @@
           "id": 30,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 9,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 9
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_02",
-          "unknown_count": 11
+          "unknown_count": 14
         },
         {
           "candidate_count": 69,
@@ -1777,9 +2263,39 @@
           "id": 31,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 18,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 18
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 2
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 2
+                },
+                "unknown_by_reason": {}
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_03",
-          "unknown_count": 24
+          "unknown_count": 25
         },
         {
           "candidate_count": 69,
@@ -1787,9 +2303,23 @@
           "id": 32,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 16,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 16
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_04",
-          "unknown_count": 18
+          "unknown_count": 21
         }
       ],
       "cells_by_status": {
@@ -1797,16 +2327,42 @@
       },
       "denominator": 0,
       "excluded_by_reason": {
-        "other_player": 201,
-        "other_serve_number": 3
+        "other_player": 192,
+        "serve_number_depends_on_own_result": 3
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 58,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 58
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 3
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 3
+          },
+          "unknown_by_reason": {}
+        }
       },
       "numerator": 0,
       "resolved_count": 0,
       "unknown_by_reason": {
-        "serve_number_or_result_unknown": 64,
-        "server_player_unknown": 8
+        "first_serve_result_unknown": 61,
+        "server_player_unknown": 20
       },
-      "unknown_count": 72
+      "unknown_count": 81
     },
     "team": {
       "candidate_count": 138,
@@ -1817,6 +2373,28 @@
           "id": 25,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 26,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 26
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "A",
           "unknown_count": 27
@@ -1827,6 +2405,44 @@
           "id": 26,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 33,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 33
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 5,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 5
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 0,
+                "candidates": 3,
+                "excluded_by_reason": {
+                  "serve_number_depends_on_own_result": 3
+                },
+                "unknown_by_reason": {}
+              },
+              "serve_after_live_play": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "first_serve_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "B",
           "unknown_count": 39
@@ -1838,12 +2454,46 @@
       "denominator": 0,
       "excluded_by_reason": {
         "other_point_role": 69,
-        "other_serve_number": 3
+        "serve_number_depends_on_own_result": 3
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 59,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 59
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 6,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 6
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {
+            "serve_number_depends_on_own_result": 3
+          },
+          "unknown_by_reason": {}
+        },
+        "serve_after_live_play": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "first_serve_result_unknown": 1
+          }
+        }
       },
       "numerator": 0,
       "resolved_count": 0,
       "unknown_by_reason": {
-        "serve_number_or_result_unknown": 66
+        "first_serve_result_unknown": 66
       },
       "unknown_count": 66
     }
@@ -1892,13 +2542,13 @@
       "cells": [
         {
           "candidate_count": 69,
-          "denominator": 18,
+          "denominator": 17,
           "id": 13,
           "numerator": 8,
-          "resolved_count": 18,
+          "resolved_count": 17,
           "status": "partial",
           "subject_id": "player_01",
-          "unknown_count": 2
+          "unknown_count": 5
         },
         {
           "candidate_count": 69,
@@ -1908,17 +2558,17 @@
           "resolved_count": 9,
           "status": "partial",
           "subject_id": "player_02",
-          "unknown_count": 2
+          "unknown_count": 5
         },
         {
           "candidate_count": 69,
-          "denominator": 24,
+          "denominator": 22,
           "id": 15,
-          "numerator": 13,
-          "resolved_count": 24,
+          "numerator": 12,
+          "resolved_count": 22,
           "status": "partial",
           "subject_id": "player_03",
-          "unknown_count": 2
+          "unknown_count": 5
         },
         {
           "candidate_count": 69,
@@ -1928,22 +2578,22 @@
           "resolved_count": 16,
           "status": "partial",
           "subject_id": "player_04",
-          "unknown_count": 2
+          "unknown_count": 5
         }
       ],
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 67,
+      "denominator": 64,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192
       },
-      "numerator": 31,
-      "resolved_count": 67,
+      "numerator": 30,
+      "resolved_count": 64,
       "unknown_by_reason": {
-        "server_player_unknown": 8
+        "server_player_unknown": 20
       },
-      "unknown_count": 8
+      "unknown_count": 20
     },
     "team": {
       "candidate_count": 138,
@@ -1992,6 +2642,42 @@
           "id": 35,
           "numerator": 1,
           "resolved_count": 2,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 22,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 22
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 1
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 2,
+                "candidates": 2,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {}
+              },
+              "serve_after_live_play": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "partial",
           "subject_id": "[\"player_01\",\"player_03\"]",
           "unknown_count": 51
@@ -2002,6 +2688,20 @@
           "id": 36,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 16,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 16
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "[\"player_02\",\"player_04\"]",
           "unknown_count": 43
@@ -2014,6 +2714,38 @@
       "denominator": 2,
       "excluded_by_reason": {
         "other_point_role": 42
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 38,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 38
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 1
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 2,
+          "candidates": 2,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {}
+        },
+        "serve_after_live_play": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 1
+          }
+        }
       },
       "numerator": 1,
       "resolved_count": 2,
@@ -2032,9 +2764,37 @@
           "id": 37,
           "numerator": 1,
           "resolved_count": 1,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 15,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 15
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 1
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 1,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {}
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "partial",
           "subject_id": "player_01",
-          "unknown_count": 19
+          "unknown_count": 21
         },
         {
           "candidate_count": 69,
@@ -2042,9 +2802,23 @@
           "id": 38,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 9,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 9
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_02",
-          "unknown_count": 11
+          "unknown_count": 14
         },
         {
           "candidate_count": 69,
@@ -2052,9 +2826,37 @@
           "id": 39,
           "numerator": 1,
           "resolved_count": 2,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 18,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 18
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 2,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 2
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 2,
+                "candidates": 2,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {}
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "partial",
           "subject_id": "player_03",
-          "unknown_count": 24
+          "unknown_count": 25
         },
         {
           "candidate_count": 69,
@@ -2062,9 +2864,23 @@
           "id": 40,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 16,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 16
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "player_04",
-          "unknown_count": 18
+          "unknown_count": 21
         }
       ],
       "cells_by_status": {
@@ -2073,15 +2889,39 @@
       },
       "denominator": 3,
       "excluded_by_reason": {
-        "other_player": 201
+        "other_player": 192
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 58,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 58
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 3,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 3
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 3,
+          "candidates": 3,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {}
+        }
       },
       "numerator": 2,
       "resolved_count": 3,
       "unknown_by_reason": {
-        "serve_number_or_result_unknown": 64,
-        "server_player_unknown": 8
+        "serve_number_or_result_unknown": 61,
+        "server_player_unknown": 20
       },
-      "unknown_count": 72
+      "unknown_count": 81
     },
     "team": {
       "candidate_count": 138,
@@ -2092,6 +2932,28 @@
           "id": 33,
           "numerator": 0,
           "resolved_count": 0,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 26,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 26
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "unavailable",
           "subject_id": "A",
           "unknown_count": 27
@@ -2102,6 +2964,42 @@
           "id": 34,
           "numerator": 2,
           "resolved_count": 3,
+          "serve_number_evidence": {
+            "by_basis": {
+              "initial_or_transition_unconfirmed": {
+                "adopted": 0,
+                "candidates": 33,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 33
+                }
+              },
+              "multiple_numbering_bases": {
+                "adopted": 0,
+                "candidates": 5,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 5
+                }
+              },
+              "observed_fault_transition": {
+                "adopted": 3,
+                "candidates": 3,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {}
+              },
+              "serve_after_live_play": {
+                "adopted": 0,
+                "candidates": 1,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "serve_number_or_result_unknown": 1
+                }
+              }
+            },
+            "population": "subject_points_with_relevant_serve_context",
+            "unit": "point"
+          },
           "status": "partial",
           "subject_id": "B",
           "unknown_count": 39
@@ -2114,6 +3012,38 @@
       "denominator": 3,
       "excluded_by_reason": {
         "other_point_role": 69
+      },
+      "numbering_cell_sums_by_basis": {
+        "initial_or_transition_unconfirmed": {
+          "adopted": 0,
+          "candidates": 59,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 59
+          }
+        },
+        "multiple_numbering_bases": {
+          "adopted": 0,
+          "candidates": 6,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 6
+          }
+        },
+        "observed_fault_transition": {
+          "adopted": 3,
+          "candidates": 3,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {}
+        },
+        "serve_after_live_play": {
+          "adopted": 0,
+          "candidates": 1,
+          "excluded_by_reason": {},
+          "unknown_by_reason": {
+            "serve_number_or_result_unknown": 1
+          }
+        }
       },
       "numerator": 2,
       "resolved_count": 3,
@@ -2129,62 +3059,68 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 261,
+      "denominator": 251,
       "excluded_by_reason": {
         "excluded_in_v4": 182,
         "other_shot_subject": 299,
         "service_let": 6
       },
-      "numerator": 261,
-      "resolved_count": 261,
+      "numerator": 251,
+      "resolved_count": 251,
       "unknown_by_reason": {
         "contact_not_certain": 16,
-        "court_roster_incomplete": 32,
+        "court_roster_incomplete": 30,
         "court_roster_not_stable": 2,
-        "global_identity_unresolved": 16,
-        "shot_role_unknown": 28
+        "global_identity_unresolved": 12,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 7,
+        "shot_role_unknown": 35
       },
-      "unknown_count": 94
+      "unknown_count": 104
     },
     "player": {
       "candidate_count": 1684,
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 278,
+      "denominator": 267,
       "excluded_by_reason": {
         "excluded_in_v4": 364,
         "other_shot_subject": 954,
         "service_let": 12
       },
-      "numerator": 278,
-      "resolved_count": 278,
+      "numerator": 267,
+      "resolved_count": 267,
       "unknown_by_reason": {
         "contact_not_certain": 17,
-        "hitter_unresolved": 32,
-        "shot_role_unknown": 27
+        "hitter_unresolved": 24,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 6,
+        "shot_role_unknown": 38
       },
-      "unknown_count": 76
+      "unknown_count": 87
     },
     "team": {
       "candidate_count": 842,
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 261,
+      "denominator": 251,
       "excluded_by_reason": {
         "excluded_in_v4": 182,
         "other_shot_subject": 299,
         "service_let": 6
       },
-      "numerator": 261,
-      "resolved_count": 261,
+      "numerator": 251,
+      "resolved_count": 251,
       "unknown_by_reason": {
         "contact_not_certain": 16,
-        "court_pair_unresolved": 50,
-        "shot_role_unknown": 28
+        "court_pair_unresolved": 44,
+        "serve_after_live_play": 2,
+        "serve_restart_interrupted": 7,
+        "shot_role_unknown": 35
       },
-      "unknown_count": 94
+      "unknown_count": 104
     }
   },
   "shot.terminal_error_rate": {
@@ -2193,7 +3129,7 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 120,
+      "denominator": 117,
       "excluded_by_reason": {
         "excluded_in_v4": 182,
         "other_shot_subject": 215,
@@ -2201,23 +3137,23 @@
         "service_let": 6
       },
       "numerator": 13,
-      "resolved_count": 120,
+      "resolved_count": 117,
       "unknown_by_reason": {
         "contact_not_certain": 15,
         "court_roster_incomplete": 24,
         "court_roster_not_stable": 2,
-        "global_identity_unresolved": 10,
+        "global_identity_unresolved": 6,
         "immediate_result_unknown": 58,
-        "shot_role_unknown": 28
+        "shot_role_unknown": 35
       },
-      "unknown_count": 137
+      "unknown_count": 140
     },
     "player": {
       "candidate_count": 1684,
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 129,
+      "denominator": 126,
       "excluded_by_reason": {
         "excluded_in_v4": 364,
         "other_shot_subject": 690,
@@ -2225,21 +3161,21 @@
         "service_let": 12
       },
       "numerator": 15,
-      "resolved_count": 129,
+      "resolved_count": 126,
       "unknown_by_reason": {
         "contact_not_certain": 16,
-        "hitter_unresolved": 20,
+        "hitter_unresolved": 12,
         "immediate_result_unknown": 62,
-        "shot_role_unknown": 27
+        "shot_role_unknown": 38
       },
-      "unknown_count": 125
+      "unknown_count": 128
     },
     "team": {
       "candidate_count": 842,
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 120,
+      "denominator": 117,
       "excluded_by_reason": {
         "excluded_in_v4": 182,
         "other_shot_subject": 215,
@@ -2247,14 +3183,14 @@
         "service_let": 6
       },
       "numerator": 13,
-      "resolved_count": 120,
+      "resolved_count": 117,
       "unknown_by_reason": {
         "contact_not_certain": 15,
-        "court_pair_unresolved": 36,
+        "court_pair_unresolved": 32,
         "immediate_result_unknown": 58,
-        "shot_role_unknown": 28
+        "shot_role_unknown": 35
       },
-      "unknown_count": 137
+      "unknown_count": 140
     }
   },
   "shot.type_share": {
@@ -2263,62 +3199,68 @@
       "cells_by_status": {
         "partial": 16
       },
-      "denominator": 2088,
+      "denominator": 2008,
       "excluded_by_reason": {
         "excluded_in_v4": 1456,
         "other_shot_subject": 2392,
         "service_let": 48
       },
-      "numerator": 261,
-      "resolved_count": 2088,
+      "numerator": 251,
+      "resolved_count": 2008,
       "unknown_by_reason": {
         "contact_not_certain": 128,
-        "court_roster_incomplete": 256,
+        "court_roster_incomplete": 240,
         "court_roster_not_stable": 16,
-        "global_identity_unresolved": 128,
-        "shot_role_unknown": 224
+        "global_identity_unresolved": 96,
+        "serve_after_live_play": 16,
+        "serve_restart_interrupted": 56,
+        "shot_role_unknown": 280
       },
-      "unknown_count": 752
+      "unknown_count": 832
     },
     "player": {
       "candidate_count": 13472,
       "cells_by_status": {
         "partial": 32
       },
-      "denominator": 2224,
+      "denominator": 2136,
       "excluded_by_reason": {
         "excluded_in_v4": 2912,
         "other_shot_subject": 7632,
         "service_let": 96
       },
-      "numerator": 278,
-      "resolved_count": 2224,
+      "numerator": 267,
+      "resolved_count": 2136,
       "unknown_by_reason": {
         "contact_not_certain": 136,
-        "hitter_unresolved": 256,
-        "shot_role_unknown": 216
+        "hitter_unresolved": 192,
+        "serve_after_live_play": 16,
+        "serve_restart_interrupted": 48,
+        "shot_role_unknown": 304
       },
-      "unknown_count": 608
+      "unknown_count": 696
     },
     "team": {
       "candidate_count": 6736,
       "cells_by_status": {
         "partial": 16
       },
-      "denominator": 2088,
+      "denominator": 2008,
       "excluded_by_reason": {
         "excluded_in_v4": 1456,
         "other_shot_subject": 2392,
         "service_let": 48
       },
-      "numerator": 261,
-      "resolved_count": 2088,
+      "numerator": 251,
+      "resolved_count": 2008,
       "unknown_by_reason": {
         "contact_not_certain": 128,
-        "court_pair_unresolved": 400,
-        "shot_role_unknown": 224
+        "court_pair_unresolved": 352,
+        "serve_after_live_play": 16,
+        "serve_restart_interrupted": 56,
+        "shot_role_unknown": 280
       },
-      "unknown_count": 752
+      "unknown_count": 832
     }
   },
   "shot.unreturned_point_count": {
@@ -2327,59 +3269,58 @@
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 27,
+      "denominator": 26,
       "excluded_by_reason": {
         "other_shot_subject": 1
       },
-      "numerator": 13,
-      "resolved_count": 27,
+      "numerator": 12,
+      "resolved_count": 26,
       "unknown_by_reason": {
-        "multiple_unresolved_shots": 4,
-        "shot_role_unknown": 1,
+        "multiple_unresolved_shots": 5,
+        "shot_role_unknown": 2,
         "unreturned_attribution_unknown": 2,
-        "unreturned_shot_unknown": 103
+        "unreturned_shot_unknown": 102
       },
-      "unknown_count": 110
+      "unknown_count": 111
     },
     "player": {
       "candidate_count": 276,
       "cells_by_status": {
         "partial": 4
       },
-      "denominator": 39,
+      "denominator": 38,
       "excluded_by_reason": {
         "no_qualifying_shot": 22,
         "other_shot_subject": 49
       },
-      "numerator": 14,
-      "resolved_count": 39,
+      "numerator": 13,
+      "resolved_count": 38,
       "unknown_by_reason": {
         "contact_not_certain": 8,
-        "hitter_unresolved": 13,
-        "shot_role_unknown": 5,
-        "unreturned_shot_unknown": 140
+        "hitter_unresolved": 9,
+        "shot_role_unknown": 11,
+        "unreturned_shot_unknown": 139
       },
-      "unknown_count": 166
+      "unknown_count": 167
     },
     "team": {
       "candidate_count": 138,
       "cells_by_status": {
         "partial": 2
       },
-      "denominator": 27,
+      "denominator": 26,
       "excluded_by_reason": {
         "other_shot_subject": 1
       },
-      "numerator": 13,
-      "resolved_count": 27,
+      "numerator": 12,
+      "resolved_count": 26,
       "unknown_by_reason": {
-        "court_pair_unresolved": 2,
-        "multiple_unresolved_shots": 2,
-        "shot_role_unknown": 1,
+        "multiple_unresolved_shots": 5,
+        "shot_role_unknown": 2,
         "unreturned_attribution_unknown": 2,
-        "unreturned_shot_unknown": 103
+        "unreturned_shot_unknown": 102
       },
-      "unknown_count": 110
+      "unknown_count": 111
     }
   }
 }
