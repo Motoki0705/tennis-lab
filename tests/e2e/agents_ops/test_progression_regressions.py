@@ -311,6 +311,102 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
     }
 
 
+def test_rerun_merge_confirm_releases_a_confirmation_blocked_before_takeover(
+    parent_env: ParentEnv,
+) -> None:
+    # #2875: a confirmation saved before takeover existed stopped on the
+    # paused run's lease. Re-running merge-confirm hands the PR over, and
+    # merge-continue then finishes the same confirmation.
+    import sys
+
+    p = parent_env
+    numbers, fake, _ = prepared(p, count=1)
+    (n,) = numbers
+    remote = p.state()
+    remote["prs"][0]["labels"] = [{"name": "needs-human"}]
+    p.save(remote)
+    paused = request(p, numbers, fake)
+    assert paused["status"] == "parent_wait"
+    join_controller(progression_path(p, paused))
+    remote = p.state()
+    remote["prs"][0]["labels"] = []
+    p.save(remote)
+    head = remote["prs"][0]["head"]["sha"]
+    merged = subprocess.run(
+        ["gh", "pr", "merge", str(n), "--merge", "--match-head-commit", head],
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert merged.returncode == 0, merged.stderr
+    p.env.pop("AGENT_AUTO_MERGE", None)
+    script = p.root / "confirm-without-takeover.py"
+    script.write_text(f"""\
+import contextlib, json, os
+from lib.ops_review import post_merge
+from parent.github import GitHub
+from parent.session import ParentSession
+from parent.state import Store, state_directory
+
+@contextlib.contextmanager
+def before_takeover(*args):
+    yield lambda: None
+
+post_merge.parked_claims = before_takeover
+store = Store(state_directory())
+with store.locked():
+    session = ParentSession(
+        GitHub("o/r", store=store),
+        store,
+        1,
+        "claude:" + os.environ["CLAUDE_CODE_SESSION_ID"],
+    )
+    print(json.dumps(post_merge.register(session, [{n}])))
+""")
+    saved = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert saved.returncode == 0, saved.stderr
+    identifier = json.loads(saved.stdout)["review_run_id"]
+    blocked = p.cli(
+        "merge-continue",
+        "--run-id",
+        identifier,
+        "--instruction-file",
+        p.note("確認を続ける。"),
+        "--wait",
+        ok=None,
+    )
+    assert "PR has an unfinished progression" in blocked.stdout + blocked.stderr
+
+    reused = json.loads(p.cli("merge-confirm", "--prs", str(n)).stdout)
+    assert reused["review_run_id"] == identifier and reused["reused"] is True
+    prior = json.loads(progression_path(p, paused).read_text())
+    assert prior["targets"][str(n)]["transferred_to"] == identifier
+    finished = json.loads(
+        p.cli(
+            "merge-continue",
+            "--run-id",
+            identifier,
+            "--instruction-file",
+            p.note("止まったrunから引き継いだ。"),
+            "--wait",
+        ).stdout
+    )
+    assert finished["status"] == "completed"
+    check = importlib.import_module("lib.ops_review.merge_gate_impl").completion
+    with registry(p).locked() as row:
+        assert check(row, "o/r", 1, n)["issues_confirmed"]
+
+
 def test_review_context_and_mcp_include_bound_evidence_and_dependency_pr(
     parent_env: ParentEnv,
     monkeypatch: pytest.MonkeyPatch,
