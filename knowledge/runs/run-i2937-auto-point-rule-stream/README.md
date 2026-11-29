@@ -6,7 +6,7 @@
 
 | 項目 | 値 |
 |---|---|
-| コード | `5b9be1a74`（実行中にsrcの変更なし） |
+| コード | `5b9be1a74`（実行中にsrcの変更なし。最終HEADとの差は `stored.py` の型エイリアスだけ） |
 | Autoの入力 | multiview-v5 `50851e22…c830e7`、69クリップ、59.94 fps |
 | auto_linkのsidecar | C2（#2935）の出力。links pin `960d652c…1ab5c8` |
 | 試合設定 | [match-settings.json](match-settings.json)。ソフトテニス9ゲーム、ダブルス、初期0-0、先サーブA、`team_a_court_side: 1` |
