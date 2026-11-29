@@ -518,8 +518,44 @@ def run(args: argparse.Namespace) -> None:
             f"Pilot {pilot}: {pilot_data['cpu_seconds']:.1f} CPU s, {pilot_data['peak_rss_kib_worker_high_water'] / 2**20:.2f} GiB peak RSS",
             flush=True,
         )
+        pilot_cases = pilot_data["cases"]
+        solver_cases = (*plan["solver"], *CONTROLS)
+        pilot_s0_cpu = pilot_cases["S0"]["replay_cpu_seconds"]
+        diagnostic_s0_cpu = 29.99 * 60.0
+        solver_cpu_estimate = diagnostic_s0_cpu * sum(
+            pilot_cases[case]["replay_cpu_seconds"] / pilot_s0_cpu
+            for case in solver_cases
+        )
+        orientation_clips = (
+            set(plan["validation"]) | {window["clip"] for window in plan["windows"]}
+        ) - {"clip_016"}
+        orientation_cpu_estimate = (
+            sum(
+                pilot_cases[case]["replay_cpu_seconds"]
+                for case in plan["orientation"]
+                if case != "B0"
+            )
+            * sum(pin["clips"][name]["frames"] for name in orientation_clips)
+            / pilot_data["frames"]
+        )
+        overhead_estimate = len(names) * (
+            pilot_data["cpu_seconds"]
+            - sum(case["replay_cpu_seconds"] for case in pilot_cases.values())
+        )
+        estimated_cpu = (
+            solver_cpu_estimate + orientation_cpu_estimate + overhead_estimate
+        )
+        print(
+            f"Phase 1 projection from {pilot}: {estimated_cpu / 3600:.2f} CPU h "
+            f"(allocation {args.cpu_budget_seconds / 3600:.2f} h)",
+            flush=True,
+        )
         if args.pilot_only:
             return
+        if estimated_cpu > args.cpu_budget_seconds:
+            raise RuntimeError(
+                "The pilot projection exceeds the phase 1 CPU allocation"
+            )
         for offset in range(1, len(names), args.workers):
             group = names[offset : offset + args.workers]
             pending = [submit(name) for name in group]
@@ -540,6 +576,7 @@ def run(args: argparse.Namespace) -> None:
             },
             "wall_seconds": perf_counter() - wall,
             "cpu_seconds_this_invocation": cpu,
+            "pilot_projected_cpu_seconds": estimated_cpu,
             "workers": args.workers,
         },
     )
