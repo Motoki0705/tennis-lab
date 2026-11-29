@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from math import isclose, isfinite
 from pathlib import Path
-from typing import Any, cast, get_args
+from typing import Any, Literal, cast, get_args
 
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
 from src.tennis_scene.analytics.ingest.score_adapter import (
@@ -20,9 +20,7 @@ from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide, FaultCause
 
 GT_SCHEMA = "tennis_point_outcome_gt"
-TERMINAL_GT_SHA256: str | None = (
-    None  # Filled when the parent freezes the reviewed file.
-)
+TERMINAL_GT_SHA256 = "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02"
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,8 +28,11 @@ class GroundTruthPoint:
     terminal_cause: TerminalCause
     cause_detail: str | None
     winner_side: CourtSide
+    deciding_contact_event_id: str | None
+    terminal_event_id: str | None
     terminal_frame: int | None
     terminal_time_s: float | None
+    confidence: Literal["high", "low"]
     provenance: str
     winner_consistency: str
     undetermined_reason: str | None
@@ -181,6 +182,7 @@ def _read_point(row: dict[str, Any], clip: ScoredClip) -> GroundTruthPoint:
         raise ValueError("Invalid deciding contact for this point")
     _validate_attempts(row["serve_attempts"], adopted)
 
+    confidence = row["confidence"]
     provenance = row["provenance"]
     consistency = row["winner_consistency"]
     if (
@@ -188,7 +190,7 @@ def _read_point(row: dict[str, Any], clip: ScoredClip) -> GroundTruthPoint:
         or not _text(row["reviewer"], "reviewer").startswith(
             "ai:" if provenance == "ai_draft" else "human:"
         )
-        or row["confidence"] not in ("high", "low")
+        or confidence not in ("high", "low")
         or consistency not in ("consistent", "conflict")
     ):
         raise ValueError("Invalid review provenance")
@@ -206,19 +208,24 @@ def _read_point(row: dict[str, Any], clip: ScoredClip) -> GroundTruthPoint:
     ):
         raise ValueError("Review evidence lies outside the V4 clip")
     return GroundTruthPoint(
-        cast(TerminalCause, cause),
-        detail,
-        cast(CourtSide, winner_side),
-        frame,
-        time_s,
-        provenance,
-        consistency,
-        reason,
+        terminal_cause=cast(TerminalCause, cause),
+        cause_detail=detail,
+        winner_side=cast(CourtSide, winner_side),
+        deciding_contact_event_id=contact.source_event_id
+        if contact is not None
+        else None,
+        terminal_event_id=terminal.source_event_id if terminal is not None else None,
+        terminal_frame=frame,
+        terminal_time_s=time_s,
+        confidence=confidence,
+        provenance=provenance,
+        winner_consistency=consistency,
+        undetermined_reason=reason,
     )
 
 
 def load_ground_truth(
-    path: Path, video: ScoredVideo, *, expected_sha256: str
+    path: Path, video: ScoredVideo, *, expected_sha256: str = TERMINAL_GT_SHA256
 ) -> GroundTruth:
     """Read exactly one frozen v1 row for every clip and validate against V4."""
     raw = path.read_bytes()

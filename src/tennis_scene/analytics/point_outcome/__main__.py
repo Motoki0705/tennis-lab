@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import get_args
 
@@ -92,9 +93,11 @@ def _evaluate(
         raise ValueError("Full evaluation requires the frozen --terminal-gt")
     if args.terminal_gt is None and args.terminal_gt_sha256 is not None:
         raise ValueError("--terminal-gt-sha256 requires --terminal-gt")
-    gt_sha = args.terminal_gt_sha256 or TERMINAL_GT_SHA256
-    if args.terminal_gt is not None and gt_sha is None:
-        raise ValueError("Provide the confirmed --terminal-gt-sha256")
+    if (
+        args.terminal_gt_sha256 is not None
+        and args.terminal_gt_sha256 != TERMINAL_GT_SHA256
+    ):
+        raise ValueError("--terminal-gt-sha256 differs from the frozen Meiji pin")
     if args.rows_csv is not None and args.rows_csv.exists():
         raise FileExistsError(f"CSV destination already exists: {args.rows_csv}")
     release = read_v4(benchmark, verify_scene_exports=False)
@@ -102,8 +105,8 @@ def _evaluate(
         release, args.projects, resolver, projects_sha256=args.projects_sha256
     )
     gt = (
-        load_ground_truth(args.terminal_gt, video, expected_sha256=gt_sha)
-        if args.terminal_gt is not None and gt_sha is not None
+        load_ground_truth(args.terminal_gt, video)
+        if args.terminal_gt is not None
         else None
     )
     profile = resolve_profile(
@@ -158,6 +161,7 @@ def _evaluate(
                 **outcome,
                 "input_sha256": prediction.input_sha256,
                 "provenance": prediction.provenance,
+                "input_events": [asdict(event) for event in prediction.input_events],
             }
     if args.rows_csv is not None:
         with args.rows_csv.open("x", encoding="utf-8", newline="") as stream:

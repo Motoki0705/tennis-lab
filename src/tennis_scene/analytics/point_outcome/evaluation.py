@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, get_args
 
-from src.tennis_scene.analytics.geometry import MatchFormat
+import numpy as np
+
+from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
@@ -67,6 +69,7 @@ class Prediction:
     input_sha256: str
     provenance: dict[str, Any]
     outcome: PointOutcome
+    input_events: tuple[GeometryEvent, ...] = ()
 
 
 def infer_mode(
@@ -143,6 +146,7 @@ def infer_mode(
             digest_json(provenance),
             provenance,
             outcome,
+            events,
         )
     return predictions
 
@@ -206,7 +210,7 @@ def score_chains(
     }
 
 
-def _ratio(num: int, denom: int) -> float | None:
+def _ratio(num: float, denom: int) -> float | None:
     return num / denom if denom else None
 
 
@@ -362,20 +366,45 @@ def _reference(
     }
 
 
+def _absolute_quantiles(errors: Sequence[float]) -> dict[str, float | None]:
+    if not errors:
+        return {"median": None, "p90": None, "max": None}
+    absolute = np.abs(np.asarray(errors))
+    return {
+        "median": float(np.median(absolute)),
+        "p90": float(np.percentile(absolute, 90)),
+        "max": float(absolute.max()),
+    }
+
+
 def _outcome_stats(rows: Sequence[dict[str, Any]], mode: InputMode) -> dict[str, Any]:
     points = [(row["predictions"][mode], row["reference"]) for row in rows]
+    labeled = [(p, r["terminal_gt"]) for p, r in points if r["terminal_gt"] is not None]
     causes = [
-        (p["terminal_cause"], r["terminal_gt"]["terminal_cause"])
-        for p, r in points
-        if r["terminal_gt"] is not None
-        and r["terminal_gt"]["terminal_cause"] != "unknown"
+        (p["terminal_cause"], gt["terminal_cause"])
+        for p, gt in labeled
+        if gt["terminal_cause"] != "unknown"
     ]
-    paired = [
-        p["terminal_time_s"] - r["terminal_gt"]["terminal_time_s"]
-        for p, r in points
-        if r["terminal_gt"] is not None
-        and r["terminal_gt"]["terminal_time_s"] is not None
-        and p["terminal_time_s"] is not None
+    by_label = {
+        cause: _confusion(causes, cause)
+        for cause in get_args(TerminalCause)
+        if cause != "unknown"
+    }
+    supported_f1 = [
+        f1
+        for score in by_label.values()
+        if score["support"] and (f1 := score["f1"]) is not None
+    ]
+    timed = [(p, gt) for p, gt in labeled if gt["terminal_time_s"] is not None]
+    paired_seconds = [
+        p["terminal_time_s"] - gt["terminal_time_s"]
+        for p, gt in timed
+        if p["terminal_time_s"] is not None
+    ]
+    paired_frames = [
+        p["terminal_frame"] - gt["terminal_frame"]
+        for p, gt in timed
+        if p["terminal_frame"] is not None and gt["terminal_frame"] is not None
     ]
     decided = sum(p["winner_side"] is not None for p, _ in points)
     return {
@@ -386,20 +415,20 @@ def _outcome_stats(rows: Sequence[dict[str, Any]], mode: InputMode) -> dict[str,
             [(p["winner_side"], r["winner_side"]) for p, r in points]
         ),
         "cause": _accuracy([(p if p != "unknown" else None, r) for p, r in causes]),
-        "cause_by_label": {
-            cause: _confusion(causes, cause)
-            for cause in get_args(TerminalCause)
-            if cause != "unknown"
-        },
+        "cause_by_label": by_label,
+        "cause_macro_f1": _ratio(sum(supported_f1), len(supported_f1)),
+        "unknown_gt_cause_count": len(labeled) - len(causes),
         "terminal_time": {
-            "reference_count": sum(
-                r["terminal_gt"] is not None
-                and r["terminal_gt"]["terminal_time_s"] is not None
-                for _, r in points
+            "reference_count": len(timed),
+            "missing_reference_count": len(labeled) - len(timed),
+            "paired_count": len(paired_seconds),
+            "paired_frame_count": len(paired_frames),
+            "mae_s": _ratio(
+                sum(abs(error) for error in paired_seconds), len(paired_seconds)
             ),
-            "paired_count": len(paired),
-            "mae_s": _ratio(sum(abs(error) for error in paired), len(paired)),
-            "signed_mean_s": _ratio(sum(paired), len(paired)),
+            "signed_mean_s": _ratio(sum(paired_seconds), len(paired_seconds)),
+            "absolute_error_s": _absolute_quantiles(paired_seconds),
+            "absolute_error_frames": _absolute_quantiles(paired_frames),
         },
         "hold_reasons": dict(
             Counter(p["hold_reason"] for p, _ in points if p["hold_reason"] is not None)
@@ -515,7 +544,7 @@ def evaluate(
         group = [
             row for row in rows if row["clip_id"] in ids and row["outcome_eligible"]
         ]
-        return {
+        result = {
             "point_outcome": {
                 mode: _outcome_stats(group, mode) for mode in predictions
             },
@@ -527,6 +556,16 @@ def evaluate(
                 for scenario, policies in timelines.items()
             },
         }
+        if gt is not None:
+            high = [
+                row
+                for row in group
+                if row["reference"]["terminal_gt"]["confidence"] == "high"
+            ]
+            result["point_outcome_high_confidence"] = {
+                mode: _outcome_stats(high, mode) for mode in predictions
+            }
+        return result
 
     return {
         "metrics": {

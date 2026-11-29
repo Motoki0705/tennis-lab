@@ -7,6 +7,7 @@ import pytest
 
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.point_outcome.__main__ import main
 from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
@@ -96,16 +97,65 @@ def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
     gt_inputs: tuple[ScoredVideo, dict[str, Any]],
 ) -> None:
     video, data = gt_inputs
+    data["points"][0].update(confidence="high", provenance="human_corrected")
+    data["points"][1].update(provenance="ai_draft", reviewer="ai:fixture")
     file = tmp_path / "synthetic-labels.json"
     write_json(file, data)
     checksum = digest(file)
     gt = load_ground_truth(file, video, expected_sha256=checksum)
     first, second, _ = gt.points.values()
     assert first.terminal_time_s == pytest.approx(26 / 30)
+    assert (first.deciding_contact_event_id, first.terminal_event_id) == (
+        "e006",
+        "e007",
+    )
+    assert (first.confidence, first.provenance) == ("high", "human_corrected")
     assert (second.terminal_cause, second.terminal_frame) == ("unknown", None)
+    assert (second.confidence, second.provenance) == ("low", "ai_draft")
     file.write_bytes(file.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="Terminal GT SHA-256 mismatch"):
         load_ground_truth(file, video, expected_sha256=checksum)
+
+
+def test_loader_rejects_unfrozen_file_by_default(
+    tmp_path: Path,
+    gt_inputs: tuple[ScoredVideo, dict[str, Any]],
+) -> None:
+    video, data = gt_inputs
+    file = tmp_path / "synthetic-labels.json"
+    write_json(file, data)
+    with pytest.raises(ValueError, match="Terminal GT SHA-256 mismatch"):
+        load_ground_truth(file, video)
+
+
+def test_cli_rejects_an_explicit_alternate_gt_pin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    labels = tmp_path / "synthetic-labels.json"
+    projects = tmp_path / "projects.json"
+    write_json(labels, {})
+    write_json(projects, {})
+    assert (
+        main(
+            [
+                "evaluate",
+                "--scope",
+                "full",
+                "--data-root",
+                str(tmp_path),
+                "--benchmark",
+                str(tmp_path),
+                "--projects",
+                str(projects),
+                "--terminal-gt",
+                str(labels),
+                "--terminal-gt-sha256",
+                digest(labels),
+            ]
+        )
+        == 1
+    )
+    assert "differs from the frozen Meiji pin" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

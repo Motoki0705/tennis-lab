@@ -2,9 +2,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
-from src.tennis_scene.analytics.point_outcome.evaluation import Prediction, evaluate
+from src.tennis_scene.analytics.point_outcome.evaluation import (
+    Prediction,
+    _outcome_stats,
+    evaluate,
+)
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
     GroundTruthPoint,
@@ -27,7 +33,19 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     for index, scored in enumerate(video.clips):
         clip = scored.v4
         truth[clip.clip_id] = GroundTruthPoint(
-            "net_error", None, 1, 24, 0.8, "human_reviewed", "consistent", None
+            terminal_cause=(
+                "out_long" if index == 1 else "unknown" if index == 4 else "net_error"
+            ),
+            cause_detail=None,
+            winner_side=1,
+            deciding_contact_event_id=None,
+            terminal_event_id=None,
+            terminal_frame=None if index == 4 else 24,
+            terminal_time_s=None if index == 4 else 0.8,
+            confidence="low" if index == 1 else "high",
+            provenance="ai_draft",
+            winner_consistency="consistent",
+            undetermined_reason="clip_truncated" if index == 4 else None,
         )
         if clip.split not in splits:
             continue
@@ -64,8 +82,18 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     points = combined["point_outcome"]["oracle_v4"]
     assert points["point_count"] == 5
     assert points["cause_by_label"]["net_error"]["tp"] == 1
-    assert points["cause_by_label"]["net_error"]["fn"] == 4
+    assert points["cause_by_label"]["net_error"]["fn"] == 2
+    assert points["cause_macro_f1"] == 0.25
+    assert points["unknown_gt_cause_count"] == 1
+    assert points["cause"]["reference_count"] == 4
+    assert points["terminal_time"]["reference_count"] == 4
+    assert points["terminal_time"]["missing_reference_count"] == 1
     assert points["terminal_time"]["paired_count"] == 1
+    assert points["terminal_time"]["absolute_error_frames"]["median"] == 3
+    high = combined["point_outcome_high_confidence"]["oracle_v4"]
+    assert high["point_count"] == 4
+    assert high["cause_macro_f1"] == 0.5
+    assert high["winner_side"]["reference_count"] == 4
     a_scores, b_scores = (
         combined["score_chain"]["A"],
         combined["score_chain"]["B/oracle_v4"],
@@ -75,6 +103,39 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     assert b_scores["P2"]["after_score"]["correct"] == 1
     assert b_scores["P2"]["unknown_count"] == 4
     assert not report["chain_match_complete"]["A"]["P2"]
+
+
+def test_terminal_error_quantiles_use_absolute_offsets_in_each_timebase() -> None:
+    rows = [
+        {
+            "reference": {
+                "winner_side": 1,
+                "terminal_gt": {
+                    "terminal_cause": "net_error",
+                    "terminal_frame": 120,
+                    "terminal_time_s": 120 / fps,
+                },
+            },
+            "predictions": {
+                "oracle_v4": {
+                    "winner_side": 1,
+                    "terminal_cause": "net_error",
+                    "terminal_frame": 120 + offset,
+                    "terminal_time_s": (120 + offset) / fps,
+                    "hold_reason": None,
+                    "cause_hold_reason": None,
+                }
+            },
+        }
+        for offset, fps in [(-3, 60), (9, 30), (15, 75)]
+    ]
+    time = _outcome_stats(rows, "oracle_v4")["terminal_time"]
+    assert time["absolute_error_frames"] == pytest.approx(
+        {"median": 9, "p90": 13.8, "max": 15}
+    )
+    assert time["absolute_error_s"] == pytest.approx(
+        {"median": 0.2, "p90": 0.28, "max": 0.3}
+    )
 
 
 def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
