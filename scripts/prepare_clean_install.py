@@ -9,11 +9,9 @@ checkpoint root, verified, copied (never linked), and verified again.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -22,59 +20,11 @@ from typing import Any
 SAMPLE_PIPELINE_OVERRIDES = ("event_detection.method=rule",)
 
 
-def file_hash(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def copy_local_assets(source_root: Path, destination_root: Path, assets: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Verify the entire local selection before copying; never follow an output symlink."""
-    pairs = []
-    errors = []
-    for asset in assets:
-        if not asset["local_acquisition"]:
-            continue
-        filename = Path(asset["filename"])
-        if filename.is_absolute() or ".." in filename.parts:
-            raise ValueError(f"Catalog path must be checkpoint-root relative: {filename}")
-        original, target = source_root / filename, destination_root / filename
-        if target.exists() or target.is_symlink() or not target.resolve().is_relative_to(destination_root.resolve()):
-            errors.append(f"Conflicting or escaping destination: {target}")
-            continue
-        if not original.is_file():
-            errors.append(f"Missing user-acquired asset: {original}")
-            continue
-        actual = file_hash(original)
-        if actual != asset["sha256"]:
-            errors.append(f"SHA-256 mismatch: {original}; expected {asset['sha256']}, got {actual}")
-            continue
-        pairs.append((asset, original, target))
-    if errors:
-        raise ValueError("\n".join(errors))
-    records = []
-    for asset, original, target in pairs:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with original.open("rb") as source, target.open("xb") as destination:
-            shutil.copyfileobj(source, destination, length=1024 * 1024)
-        actual = file_hash(target)
-        if actual != asset["sha256"]:
-            raise ValueError(f"Copied asset failed SHA-256 validation: {target}")
-        records.append({"source": str(original), "destination": str(target), "sha256": actual,
-                        "bytes": target.stat().st_size, "acquisition": "copy of locally user-acquired file",
-                        "official_source": asset["source"]})
-    return records
-
-
-def preflight_command(repo: Path) -> list[str]:
-    return [str(repo / ".venv/bin/python"), "-m", "src.tennis_scene.scripts.preflight", *SAMPLE_PIPELINE_OVERRIDES]
-
-
-def gpu_commands(repo: Path, build: Path) -> tuple[str, str]:
+def gpu_commands(repo: Path) -> tuple[str, str]:
     """Return shell-safe, explicit commands for the sample and its visualization."""
     prefix = f"cd {shlex.quote(str(repo))} && "
     python = shlex.quote(str(repo / ".venv/bin/python"))
-    pipeline = (f"{prefix}PYTHONPATH={shlex.quote(str(build / 'lib'))} "
-                f"TENNIS_LAB_DINO_EXTENSION={shlex.quote(str(build / 'lib/MultiScaleDeformableAttention.so'))} "
+    pipeline = (f"{prefix}source {shlex.quote(str(repo / '.spin/scene.env'))} && "
                 "OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 "
                 f"{python} -m src.tennis_scene.scripts.run_pipeline "
                 "output_directory=tennis_scene/generate/clean_install output_name=scene "
@@ -93,15 +43,16 @@ def prepare(args: argparse.Namespace) -> None:
         raise FileExistsError(f"Use a new workspace; existing runs are never overwritten: {workspace}")
     source_root: Path = args.local_checkpoint_root.resolve(strict=True)
     workspace.mkdir(parents=True)
-    repo, build = workspace / "repo", workspace / "repo/outputs/dino_extension"
+    repo = workspace / "repo"
     env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2",
-           "CUDA_HOME": str(args.cuda_home.resolve(strict=True)), "TORCH_CUDA_ARCH_LIST": args.cuda_arch,
            "MAX_JOBS": "2", "UV_CACHE_DIR": str(workspace / "cache/uv"),
            "HF_HOME": str(workspace / "cache/huggingface"), "HF_HUB_DISABLE_PROGRESS_BARS": "1",
            "TORCH_HOME": str(workspace / "cache/torch"), "XDG_CACHE_HOME": str(workspace / "cache"),
            "PYTHONDONTWRITEBYTECODE": "1"}
     # Do not inherit an extension or a Python environment from the caller.
-    for variable in ("PYTHONPATH", "TENNIS_LAB_DINO_EXTENSION", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "PYTHONHOME"):
+    for variable in ("PYTHONPATH", "TENNIS_LAB_DINO_EXTENSION", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT",
+                     "PYTHONHOME", "PYTHONPYCACHEPREFIX", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                     "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "HF_ASSETS_CACHE", "HUGGINGFACE_ASSETS_CACHE"):
         env.pop(variable, None)
     report: dict[str, Any] = {"status": "running", "gpu_executed": False, "steps": [], "workspace": str(workspace)}
     started = time.monotonic()
@@ -132,29 +83,20 @@ def prepare(args: argparse.Namespace) -> None:
         # No inherited symlink to the main environment is ever installed.
         if (repo / ".venv").exists() or (repo / ".venv").is_symlink():
             raise FileExistsError("Fresh clone unexpectedly contains .venv")
-        run("uv-sync", ["uv", "sync", "--locked"], cwd=repo)
+        run("scene-setup", ["bash", ".spin/bootstrap.sh", "--profile", "scene", "--no-hooks",
+                            "--assets-from", str(source_root), "--cuda-home", str(args.cuda_home.resolve()),
+                            "--cuda-arch", args.cuda_arch], cwd=repo)
+        (setup_logs,) = (repo / "outputs/spin-setup").glob("run.*")
+        report["setup_logs"] = str(setup_logs)
+        report["preflight_log"] = str(setup_logs / "preflight.log")
+        report["local_asset_copies"] = json.loads((setup_logs / "local-assets.json").read_text(encoding="utf-8"))
         python = str(repo / ".venv/bin/python")
         run("python-environment", [python, "-c",
             "import sys,torch; from pathlib import Path; "
             "assert Path(sys.prefix) == Path.cwd()/'.venv'; assert not Path('.venv').is_symlink(); "
             "print(sys.prefix); print(torch.__version__,torch.version.cuda)"], cwd=repo)
-        run("ffmpeg", ["ffmpeg", "-version"], cwd=repo)
-        run("submodules", ["git", "submodule", "update", "--init", "third_party/DINO", "third_party/dinov3"], cwd=repo)
-        run("build-dino", ["bash", "scripts/build_dino_extension.sh", str(repo), str(build)], cwd=repo)
-        catalog = run("asset-catalog", [python, "-c",
-            "import json; from dataclasses import asdict; from src.tennis_scene.installation_assets import INSTALLATION_ASSETS; "
-            "print(json.dumps([asdict(a) for a in INSTALLATION_ASSETS]))"], cwd=repo)
-        tick = time.monotonic()
-        report["local_asset_copies"] = copy_local_assets(source_root, repo / "ckpt", json.loads(catalog))
-        report["steps"].append({"name": "copy-user-acquired-assets", "seconds": time.monotonic() - tick, "exit_code": 0})
-        save()
-        run("download-models", [python, "-m", "src.utils.model_weights", "--checkpoint-root", str(repo / "ckpt")], cwd=repo)
-        run("download-sample", [python, "-m", "src.utils.sample_dataset", "--data-root", str(repo / "data")], cwd=repo)
-        env["PYTHONPATH"] = str(build / "lib")
-        env["TENNIS_LAB_DINO_EXTENSION"] = str(build / "lib/MultiScaleDeformableAttention.so")
-        run("preflight", preflight_command(repo), cwd=repo)
         run("git-status", ["git", "status", "--short", "--untracked-files=all"], cwd=repo)
-        pipeline, visualization = gpu_commands(repo, build)
+        pipeline, visualization = gpu_commands(repo)
         for filename, command in (("run_pipeline.sh", pipeline), ("visualize.sh", visualization)):
             (workspace / filename).write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + command + "\n")
         report.update(status="ready_for_gpu", pipeline_command=pipeline, visualization_command=visualization,

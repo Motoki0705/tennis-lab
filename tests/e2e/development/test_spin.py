@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import sysconfig
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -25,6 +27,131 @@ def _run_spin(
         text=True,
         env=dict(environment) if environment is not None else None,
     )
+
+
+def _executable(path: Path, contents: str) -> None:
+    path.write_text(f"#!/bin/bash\nset -euo pipefail\n{contents}", encoding="utf-8")
+    path.chmod(0o755)
+
+
+@pytest.fixture
+def bootstrap_checkout(tmp_path: Path) -> Path:
+    repo = tmp_path / "clone with spaces"
+    (repo / ".spin").mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / ".spin/bootstrap.sh", repo / ".spin/bootstrap.sh")
+    (repo / ".python-version").write_text("3.11\n", encoding="utf-8")
+    tools = repo / "test-bin"
+    tools.mkdir()
+    _executable(tools / "uv", """
+printf 'uv [%s] %s\\n' "$UV_PROJECT_ENVIRONMENT" "$*" >> calls
+mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"
+cat > "$UV_PROJECT_ENVIRONMENT/bin/python" <<'EOF'
+#!/bin/bash
+printf 'python [%s] %s\\n' "$0" "$*" >> calls
+printf '%s\\n' "$4" > .venv/.tennis-lab-profile
+EOF
+chmod +x "$UV_PROJECT_ENVIRONMENT/bin/python"
+""")
+    return repo
+
+
+def _bootstrap(repo: Path, *args: str, path: str | None = None) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    assert bash is not None
+    return subprocess.run([bash, ".spin/bootstrap.sh", *args], cwd=repo,
+                          env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(repo / "wrong-venv"),
+                               "PATH": path if path is not None else f"{repo / 'test-bin'}:{os.environ['PATH']}"},
+                          text=True, capture_output=True, check=False)
+
+
+@pytest.mark.parametrize(("profile", "groups"), [
+    ("dev-cpu", "--no-group gpu --group cpu"),
+    ("dev-gpu", "--no-group cpu --group gpu"),
+    ("scene", "--no-group cpu --group gpu"),
+])
+def test_bootstrap_syncs_once_then_uses_venv_and_saved_profile(
+    bootstrap_checkout: Path, profile: str, groups: str,
+) -> None:
+    repo = bootstrap_checkout
+    assert not (repo / ".venv").exists()
+    no_profile = _bootstrap(repo)
+    assert no_profile.returncode == 1 and "--profile" in no_profile.stderr
+    assert not (repo / "calls").exists()
+
+    for n, args in enumerate((("--profile", profile, "--no-hooks"), ("--no-hooks",)), start=1):
+        synced = _bootstrap(repo, *args)
+        assert synced.returncode == 0, synced.stderr
+        calls = (repo / "calls").read_text().splitlines()
+        assert len(calls) == 2 * n
+        assert calls[-2] == f"uv [{repo / '.venv'}] sync --locked --python 3.11 --no-default-groups --group dev {groups}"
+        assert calls[-1].startswith(f"python [{repo / '.venv/bin/python'}] -B -m src.utils.checkout_setup {profile} ")
+        assert calls[-1].endswith(" --no-hooks")
+    assert not (repo / "wrong-venv").exists()
+
+
+def test_bootstrap_missing_uv_explains_installation(bootstrap_checkout: Path) -> None:
+    result = _bootstrap(bootstrap_checkout, "--profile", "dev-cpu", path="/nonexistent")
+    assert result.returncode == 127
+    assert "uv not found" in result.stderr and "docs.astral.sh/uv/getting-started/installation/" in result.stderr
+    assert not (bootstrap_checkout / ".venv").exists()
+
+
+def test_bootstrap_refuses_shared_paths_before_syncing(bootstrap_checkout: Path, tmp_path: Path) -> None:
+    repo = bootstrap_checkout
+    roots = {name: tmp_path / f"shared-{name}" for name in (".venv", "ckpt", "data")}
+    for name, target in roots.items():
+        target.mkdir()
+        (target / "untouched").write_text("sentinel", encoding="utf-8")
+        (repo / name).symlink_to(target, target_is_directory=True)
+    result = _bootstrap(repo, "--profile", "scene")
+    assert result.returncode == 1 and "--allow-shared" in result.stderr
+    assert not (repo / "calls").exists()
+    for target in roots.values():
+        assert str(target) in result.stderr
+        assert [path.name for path in target.iterdir()] == ["untouched"]
+
+
+def test_doctor_checks_real_cli_profile_and_preserves_checkout(tmp_path: Path) -> None:
+    repo = tmp_path
+    (repo / ".spin").mkdir()
+    shutil.copyfile(REPO_ROOT / ".spin/cmds.py", repo / ".spin/cmds.py")
+    (repo / "pyproject.toml").write_text('[tool.spin.commands]\nChecks = [".spin/cmds.py:doctor"]\n')
+    (repo / "uv.lock").write_text("version = 1\n")
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    (repo / ".python-version").write_text(version)
+    (repo / ".venv/bin").mkdir(parents=True)
+    (repo / ".venv/pyvenv.cfg").write_text("include-system-site-packages = false\n")
+    marker = repo / ".venv/.tennis-lab-profile"
+    marker.write_text("dev-cpu\n")
+    python = repo / ".venv/bin/python"
+    python.symlink_to(Path(sys.executable).resolve())
+    tools = repo / "bin"
+    tools.mkdir()
+    for command in ("uv", "git", "nvidia-smi"):
+        _executable(tools / command, "touch unexpectedly-called-tool\nexit 89\n")
+    torch = repo / "torch.py"
+    torch.write_text("__version__ = '2.14.1+cpu'\nclass version:\n    cuda = None\n")
+    environment = {**os.environ, "PATH": f"{tools}:/usr/bin", "PYTHONHOME": "",
+                   "PYTHONPATH": os.pathsep.join((str(repo), str(REPO_ROOT), sysconfig.get_path("purelib")))}
+
+    def run_doctor(*args: str) -> subprocess.CompletedProcess[str]:
+        before = {p.relative_to(repo): (p.stat().st_mtime_ns, p.stat().st_size) for p in repo.rglob("*")}
+        result = subprocess.run([str(python), "-B", "-m", "spin", "doctor", *args], cwd=repo,
+                                env=environment, capture_output=True, check=False, text=True)
+        after = {p.relative_to(repo): (p.stat().st_mtime_ns, p.stat().st_size) for p in repo.rglob("*")}
+        assert after == before
+        return result
+
+    success = run_doctor()
+    assert success.returncode == 0, success.stdout + success.stderr
+    assert "Torch backend: dev-cpu: 2.14.1+cpu" in success.stdout
+    torch.write_text("__version__ = '2.14.1+cu130'\nclass version:\n    cuda = '13.0'\n")
+    mismatch = run_doctor("--profile", "dev-cpu")
+    assert mismatch.returncode == 1
+    assert "dev-cpu requires a different backend" in mismatch.stdout
+    marker.unlink()
+    unrecorded = run_doctor()
+    assert unrecorded.returncode == 1 and "no saved profile" in unrecorded.stdout
 
 
 def test_help_lists_project_workflows() -> None:

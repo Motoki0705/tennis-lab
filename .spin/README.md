@@ -1,103 +1,92 @@
 # Development CLI
 
-このディレクトリは、プロジェクト固有の開発コマンドを
-[Scientific Python `spin`](https://github.com/scientific-python/spin) で提供する。
-長い `ruff` / `mypy` / `pytest` コマンドをここへ集約し、
-ローカルと GitHub Actions が同じ入口を使うことを目的とする。
+The project uses [Scientific Python `spin`](https://github.com/scientific-python/spin) for development commands.
+Local development and GitHub Actions use the same entry points for Ruff, mypy and pytest.
 
-## セットアップ
+## Setup and diagnostics
 
 ```bash
-uv sync --locked
-uv run spin setup
-uv run spin
+bash .spin/bootstrap.sh --profile dev-cpu
+.venv/bin/python -m spin setup
+.venv/bin/python -B -m spin doctor
 ```
 
-2 回目以降は仮想環境を有効化して `spin ...` と直接実行してもよい。
-`spin setup` は lock 済み依存関係を同期し、pre-commit hook をインストールする。
+Follow the installation guide for prerequisites, the scene asset list and sample execution.
+[English](../docs/installation/README.md) · [日本語](../docs/installation/README.ja.md) · [简体中文](../docs/installation/README.zh-CN.md)
 
-synthetic scene pipeline を利用する場合は、NHT submodule の更新後または初回に
-次も実行する。
+`bootstrap.sh` works before Spin or `.venv` exists. Both setup commands require a profile on first use and save the
+verified selection in `.venv/.tennis-lab-profile`. Subsequent calls use that profile. To switch, specify `--profile`
+explicitly. The `scene` selection is saved after dependency checks and before the scene-specific steps, so you can
+rerun after resolving a setup failure. Use `.venv/bin/python -m spin …` after setup. An unqualified `uv run`
+can resynchronize a CPU environment with the default GPU groups.
 
-```bash
-spin setup-nht
-```
-
-このコマンドは親repositoryが固定した `third_party/nht` commitをcheckoutし、
-NHTとそのgsplat runtimeをtennis-labの`.venv`とは独立した`uv tool`環境へ
-editable installする。production SfMの任意retry backendも用意する場合は
-`spin setup-nht --with-sfm-learned`を使用する。`uv tool`のbin directoryが
-`PATH`にない場合は、コマンドが具体的な追加先を表示して失敗する。
-描画だけを行う環境では `spin setup-nht --render-only` を使う。同じ固定版の
-公開renderer・gsplat・tiny-cuda-nnを導入し、trainer環境の構築は行わない。
-`--with-sfm-learned`とは併用できない。
-gsplatは固定Torchを導入した後、そのtool環境内でbuild isolationを無効にして
-ビルドする。別のTorch ABIで作られた拡張をJITで補うことなく、ネイティブ拡張と
-shaderの両方をimportして検証する。
-
-## コマンド
-
-| コマンド | 用途 |
+| Option | Behavior |
 |---|---|
-| `spin doctor [--strict]` | Python、`.venv`、lockfile、主要 CLI、submodule を診断する。通常は任意機能の不足を警告し、`--strict` では警告も失敗にする |
-| `spin ops status\|install\|on\|off\|run\|logs [target]` | 運用unitを制御する。対象・導入・停止照合・接続エラーの契約は [ops_control README](../.agents/ops/ops_control/README.md) |
-| `spin setup-nht [--with-sfm-learned \| --render-only]` | NHT submoduleを固定commitへ更新し、公開CLIを独立した`uv tool`環境へインストールする。`--render-only`ではtrainerを構築しない |
-| `spin lint [--fix] [PATHS...]` | `src/`, `tests/`, `.spin/` を Ruff で検査する。`--changed --base <ref>` で差分だけを検査できる |
-| `spin typecheck [PATHS...]` | 既定では `origin/main` との差分だけを mypy で検査する。`--all` で全体を検査する |
-| `spin test [PYTEST_ARGS...]` | `local_data` / `cuda` marker を除外して pytest を実行する。`--all`, `--coverage`, `--serial` を利用できる |
-| `spin setup [--no-hooks]` | `uv sync --locked` と pre-commit hook の導入を行う |
-| `spin worktrees scan\|cleanup [--dry-run]` | 作成から336時間の登録worktree期限を確認・強制削除する。`spin ops` の `worktree-cleanup` で日次timerを制御する。[契約と状態](../.agents/ops/worktree_cleanup/README.md) |
+| `--profile dev-cpu` | Locked `dev` and `cpu` groups, with CPU PyTorch |
+| `--profile dev-gpu` | Locked `dev` and `gpu` groups, with CUDA PyTorch and a driver check |
+| `--profile scene` | GPU development environment, pinned DINO and dinov3 submodules, CUDA extensions, verified assets and sample preflight |
+| `--no-hooks` | Skip installing the pre-commit hook |
+| `--allow-shared` | Permit setup when `.venv`, `ckpt` or `data` is a symlink. Setup reports each resolved target before continuing |
+| `--assets-from DIR` | Scene only. Read user-acquired assets below `DIR`, using their paths relative to `ckpt/` |
+| `--cuda-home DIR`, `--cuda-arch ARCH` | Scene only. Select the CUDA toolkit and numeric architecture list, for example `8.6;12.0` |
 
-例:
+Setup logs are under `outputs/spin-setup/`. On failure, correct the indicated dependency, asset or toolchain and rerun.
+Scene setup keeps matching files and build outputs, and reports conflicting files so you can move them explicitly.
+A successful run creates `.spin/scene.env` for preflight and the pipeline in a new shell.
+
+`doctor` uses the saved profile unless you pass `--profile`. It detects when the installed Torch backend disagrees with
+the saved profile. Scene diagnostics check the pinned submodules, matching extension and preflight. Pass the same
+`--cuda-home` and `--cuda-arch` values to diagnose a scene installation that requires explicit selection. Use `-B`
+to suppress Python bytecode writes during the invocation. `--strict` treats optional-tool warnings as failures.
+
+For the synthetic scene pipeline, install NHT the first time and after its submodule changes.
 
 ```bash
-spin lint --changed
-spin lint --fix src/utils
-spin typecheck src/utils/geometry
-spin test tests/unit/utils -q
-spin test --all -m cuda
+.venv/bin/python -m spin setup-nht
 ```
 
-## CIの実行・拡張
+This checks out the pinned `third_party/nht` commit and installs NHT in editable mode with gsplat in a dedicated
+`uv tool` environment. Use `spin setup-nht --with-sfm-learned` to include the optional SfM retry backend.
+Use `spin setup-nht --render-only` for the renderer, gsplat and tiny-cuda-nn without the trainer. These two options
+are mutually exclusive. The command reports the directory to add to `PATH` if the `uv tool` executables cannot be found.
+It builds gsplat against the pinned Torch in that tool environment with build isolation disabled and verifies imports
+of the native extension and shaders.
 
-通常CIは [`ci.yml`](../.github/workflows/ci.yml) の単一jobで
-`spin lint` と `spin test` を順に実行する。`spin test` は既定で
-`local_data` / `cuda` marker を除外し、新しいテストもpytestの通常探索で検出する。
-長時間の統合テストはworkflowの `Test` stepにある `--ignore` で除外する。
-これらを手動で実行する場合は、`spin test --serial PATH` で対象ファイルを指定する。
+For operational units, use `spin ops install` and then `spin ops on <target>` with the units you want to enable.
 
-worker数・数値計算ライブラリのthread数・timeout・テスト除外パスはworkflowで管理する。
-テスト結果と失敗の詳細はActionsのstepログで確認する。
+## Commands
 
-通常CIはCPU版PyTorchを使用する。GPU版が既定の開発・学習環境と同じ`uv.lock`で
-管理し、排他的なdependency groupで選ぶ。CPU環境を再現する場合は次を使う。
+| Command | Purpose |
+|---|---|
+| `spin doctor [--profile PROFILE] [--strict]` | Diagnose the selected profile without synchronization or installation |
+| `spin ops status\|install\|on\|off\|run\|logs [target]` | Manage operational units. See [ops_control](../.agents/ops/ops_control/README.md) |
+| `spin setup-nht [--with-sfm-learned \| --render-only]` | Set up the pinned NHT submodule and its isolated `uv tool` environment |
+| `spin lint [--fix] [PATHS...]` | Run Ruff on `src/`, `tests/` and `.spin/`. Select changed files with `--changed --base <ref>` |
+| `spin typecheck [PATHS...]` | Run mypy on changes from `origin/main` by default. Use `--all` to check the entire project |
+| `spin test [PYTEST_ARGS...]` | Run pytest with `local_data`, `cuda` and `postgres` markers excluded. Options include `--all`, `--coverage` and `--serial` |
+| `spin setup [OPTIONS]` | Update the checkout using the same options and steps as `bootstrap.sh` |
+| `spin worktrees scan\|cleanup [--dry-run]` | Check or enforce the 336-hour limit for registered worktrees. See [worktree cleanup](../.agents/ops/worktree_cleanup/README.md) |
+
+```bash
+.venv/bin/python -m spin lint --changed
+.venv/bin/python -m spin lint --fix src/utils
+.venv/bin/python -m spin typecheck src/utils/geometry
+.venv/bin/python -m spin test tests/unit/utils -q
+.venv/bin/python -m spin test --all -m cuda
+```
+
+## CI
+
+The [CI workflow](../.github/workflows/ci.yml) installs CPU PyTorch from the same `uv.lock` as the GPU profiles.
+To reproduce the CI dependency groups directly, run the following command.
 
 ```bash
 uv sync --locked --no-group gpu --group cpu
 ```
 
-同期後、workflowの `Lint` / `Test` stepに記載したコマンドを実行する。
-CPU環境を同期した後に追加のgroup指定なしで`uv run`を使うと、既定のGPU環境へ
-同期し直される。そのためActionsでは同期後に`.venv/bin/python`を直接使用する。
-GPU環境へ戻す場合は`uv sync --locked`を実行する。
+The workflow and the [CI lane reference](../scripts/ci_metrics/README.md) define test selection, workers and timeouts.
+`spin typecheck` defaults to changed files while existing mypy errors are being addressed. If the base ref is missing,
+fetch it with `git fetch origin main` or select an existing ref with `--base <ref>`.
 
-`typecheck` が差分を既定とするのは、リポジトリ全体には段階的に解消中の
-既存 mypy error があるためである。対象 ref が存在しない場合は暗黙に別の ref へ
-切り替えず失敗するので、`git fetch origin main` または `--base <ref>` で明示する。
-
-## PyTorch の `.spin` から採用しなかったもの
-
-[PyTorch の `.spin/cmds.py`](https://github.com/pytorch/pytorch/blob/main/.spin/cmds.py)
-を参考にしたが、次はこのリポジトリでは提供しない。
-
-- `clean`: gitignore 対象に dataset、checkpoint、学習出力が含まれ、機械的な削除が危険。
-- regenerate 系: 現時点では type stub や CI template などの正規の生成フローがない。
-- docs build: 現時点では Sphinx 等の単一ビルド入口がない。
-- tennis-lab本体の独自 build/install: 本体のPython環境とeditable installは
-  `uv sync`を正規の入口とする。独立CLIであるNHTだけは`spin setup-nht`が所有する。
-
-新しい横断的な開発コマンドは `.spin/cmds.py` に追加する。学習や推論のように
-Hydra config が正規のインターフェースである処理は、各 task の `scripts/` と README
-に残し、ここで設定を二重管理しない。
-
-`git-sync` の定期更新・拒否理由・共通lockと状態の確認は [git-sync README](../.agents/ops/git_sync/README.md) を参照する。
+Keep shared development commands in `.spin/cmds.py`. Training and inference use their task-level Hydra entry points
+and READMEs. For the periodic checkout update, locks and status, see the [git-sync reference](../.agents/ops/git_sync/README.md).

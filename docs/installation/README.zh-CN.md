@@ -2,100 +2,78 @@
 
 [English](README.md) / [日本語](README.ja.md) / [简体中文](README.zh-CN.md)
 
-本流程根据 3–5 台固定摄像机拍摄的同步视频生成 SceneResult v2。
-本文是环境配置、资产存放和运行公开示例的权威指南。
-输入限制和存储格式见 [tennis_scene](../../src/tennis_scene/README.md)；
-使用条款和署名要求见 [LICENSES.zh-CN.md](../../LICENSES.zh-CN.md#code-license-scope)。
-请先按照各上游项目的条款获取所需资产，再运行以下命令。
+本指南涵盖开发环境，以及使用 3–5 台固定摄像机拍摄的同步视频的公开标准场景流程。
+输入限制和存储格式见 [tennis_scene](../../src/tennis_scene/README.md)，使用条款和署名见 [LICENSES.zh-CN.md](../../LICENSES.zh-CN.md#code-license-scope)。
 
 <a id="requirements"></a>
 
 ## 环境要求
 
-- Linux x86-64，或可使用 NVIDIA GPU 的 WSL2。Python 3.11 版本由 `.python-version` 固定，并通过 uv 同步。
+请在 Linux x86-64 或 WSL2 上准备 Git、Bash、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和标准 Linux 工具。Ubuntu 可安装 `git`、`coreutils` 和 `util-linux`。uv 使用 `.python-version` 中固定的 Python 版本。
+
+以下要求和实测值适用于 `scene`。`dev-gpu` 需要兼容的 NVIDIA 驱动，`dev-cpu` 只需要上述通用工具。
+
 - NVIDIA GPU。已验证的配置为 **RTX 5060 Ti / 16 GB 显存**。在独立克隆和新建虚拟环境中运行公开示例时，
   约每 5 秒通过 `nvidia-smi` 测量一次，记录到的**整卡显存使用量最高为 4,928 MiB**。
   该数值包括运行前其他进程已占用的 1,215 MiB；开始后约 22 秒内的使用量及采样间隔内的瞬时峰值未被测量。
   尚未验证显存更小的 GPU 所需的最低容量。验证使用现有的 WSL2 主机，其主机内存上限为 24 GB，内存峰值未测量。
   运行时请勿与其他任务共用 GPU。
-- **CUDA toolkit 13.x 的 `nvcc`** 和兼容的驱动程序。锁定的依赖为 `torch 2.14.1+cu130`。
-  已验证的配置使用 toolkit **13.0.88** 和驱动程序 **610.88**。CUDA 13.x 要求驱动程序至少为 580 系列；
+- 兼容的 NVIDIA 驱动程序及 **CUDA toolkit 13.x 的 `nvcc`**。历史示例运行使用
+  Torch **2.14.1+cu130**、toolkit **13.0.88** 和驱动程序 **610.88**。CUDA 13.x 要求驱动程序至少为 580 系列；
   CUDA 13.0 GA 要求 Linux 驱动程序为 580.65.06 或更高版本
   （[NVIDIA 对应版本的发行说明](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/index.html#cuda-driver)）。
   `nvidia-smi` 显示的“CUDA Version”不能证明 toolkit 已安装，还需检查 `nvcc --version`。
-  如果 torch 与 toolkit 的 CUDA 主版本不同，扩展构建会停止。使用 13.0 可与锁定的 cu130 构建版本保持一致。
-- Git、[uv](https://docs.astral.sh/uv/getting-started/installation/)、C++ 编译器、兼容 CUDA 的主机编译器、
-  `ffmpeg`（用于输出 MP4）和 Ninja。在 Ubuntu 上，请在操作系统中安装 `build-essential`、`ninja-build` 和 `ffmpeg`。
+  如果 torch 与 toolkit 的 CUDA 主版本不同，扩展构建会停止。请用 `spin doctor` 检查当前 Torch 的 CUDA 版本。
+- 场景配置需要兼容 CUDA 的主机 C++ 编译器、Ninja 和 ffmpeg。Ubuntu 可安装 `build-essential`、`ninja-build` 和 `ffmpeg`。
 - 工作目录占用了**约 20.87 GB（19.43 GiB）**磁盘空间，包含独立克隆、虚拟环境、隔离的 uv/HF 缓存、权重、
   示例、CUDA 构建文件、组件缓存、场景和完整时长的可视化视频（准备完成时约为 19.94 GB）。
   此数值不包含 CUDA toolkit、操作系统软件包和单独下载第三方资产的工作目录。
   所需空间会随缓存和运行次数变化，请为这些内容及额外输出预留空间。
   测量范围见[安装验证记录](../../knowledge/nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)。
 
-本文不涵盖在 CPU 上运行处理流程。资产检查、扩展导入及调用分派检查、可视化均在 CPU 上执行。
+资产检查、扩展导入和调用分派检查以及可视化均在 CPU 上执行。标准流程使用 NVIDIA GPU 运行。
 
 <a id="clone-and-sync"></a>
 
-## 克隆仓库并同步依赖
+## 克隆仓库并选择用途
 
 ```bash
 git clone https://github.com/Motoki0705/tennis-lab.git
 cd tennis-lab
-uv sync --locked
-git submodule update --init third_party/DINO third_party/dinov3
 ```
 
-`uv sync --locked` 会创建包含 dev 和 gpu 依赖组的新 `.venv`。
-标准流程不需要 `third_party/GVHMR` 和 `third_party/nht`。
-请使用当前检出版本的 gitlink 固定的子模块版本，不要添加 `--remote`。
-后续所有命令均从仓库根目录执行。
+在仓库根目录选择一种配置。`dev-cpu` 安装 CPU 版 PyTorch 和开发工具。`dev-gpu` 安装 CUDA 版 PyTorch 并检查驱动。`scene` 还会初始化固定版本的 DINO 和 dinov3 子模块、构建 CUDA 扩展、准备资产并运行预检。
+
+```bash
+bash .spin/bootstrap.sh --profile dev-cpu
+```
+
+```bash
+bash .spin/bootstrap.sh --profile dev-gpu
+```
+
+```bash
+bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt
+```
+
+配置 `scene` 时，按照[第三方资产获取步骤](#third-party-acquisition)，在传给 `--assets-from` 的目录中按相对于 `ckpt/` 的路径放置文件。[命令参考](../../.spin/README.md)介绍了更新、诊断、NHT 和运维单元。
+
+安装后请使用 `.venv/bin/python -m spin …`。未指定依赖组的 `uv run` 会同步默认 GPU 组，可能将 CPU 环境切回 GPU 版 PyTorch。
 
 <a id="dino-cuda-extension"></a>
 
 ## DINO CUDA 扩展
 
-请在 [NVIDIA 列表](https://developer.nvidia.com/cuda-gpus)中查看 GPU 的计算能力，
-并显式设置 `TORCH_CUDA_ARCH_LIST`。**下面的 12.0 仅为 RTX 5060 Ti 的示例**。
-使用其他 GPU 时，请替换为该 GPU 与 CUDA 13 均支持的值。
+场景配置使用 `nvidia-smi` 检查驱动，使用 `nvcc` 检查工具链，并显示选定的工具链和计算能力及其依据。当有多个候选工具链或 GPU 的计算能力不同时，请按需显式指定。`--cuda-home` 和 `--cuda-arch` 优先于 `CUDA_HOME` 和 `TORCH_CUDA_ARCH_LIST`。下例适用于 RTX 5060 Ti。可在 [NVIDIA 列表](https://developer.nvidia.com/cuda-gpus)中查询所用 GPU 的计算能力。
 
 ```bash
-export CUDA_HOME=/usr/local/cuda-13.0
-export TORCH_CUDA_ARCH_LIST=12.0
-export MAX_JOBS=2
-"$CUDA_HOME/bin/nvcc" --version
-nvidia-smi
-bash scripts/build_dino_extension.sh "$PWD" "$PWD/outputs/dino_extension"
-export PYTHONPATH="$PWD/outputs/dino_extension/lib"
-export TENNIS_LAB_DINO_EXTENSION="$PWD/outputs/dino_extension/lib/MultiScaleDeformableAttention.so"
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -c \
-  'from src.submodules.models import validate_dino_extension; print(validate_dino_extension())'
+bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt \
+  --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
 ```
 
-请根据环境调整 `CUDA_HOME`，例如设为 `/usr/local/cuda`。预检和处理流程都需要这两个变量，
-换用其他 shell 时也请设置。`TENNIS_LAB_DINO_EXTENSION` 指定所用 DINO 二进制文件的绝对路径，
-`PYTHONPATH` 指定共用 CUDA 扩展目录。未指定或已导入未经验证的 DINO 二进制文件时会明确报错。
-如果加载后所选文件发生变化，请启动新进程并重新验证。请从新的 Python 进程开始，让此加载器首先导入扩展；
-先前已导入并从模块注册表中移除的原生二进制文件无法检测。
+配置会调用 `scripts/build_dino_extension.sh` 并复用匹配且已验证的构建。构建输入变化时，结果写入 `outputs/dino_extension/` 下的新目录。验证会导入两个扩展，并使用 CPU 张量检查 DINO 的调用分派。
 
-脚本按照统一的路径约定生成 `TENNIS_LAB_DINO_OPS_BUILD_CONFIG`，并通过仓库根目录的 `setup.py`
-构建 DINO 和共用的 CUDA 扩展。输出写入 `outputs/dino_extension/{lib,temp,cache}` 和 `build.json`，
-不会修改子模块或共用虚拟环境中的源代码。输出目录已有 DINO 二进制文件时会停止，因此每次构建请使用新目录。
-兼容性修复仅应用于生成的 DINO 源代码。
-构建时设置 `CUDA_VISIBLE_DEVICES=''`，不使用 GPU。`validate_dino_extension()` 也仅使用 CPU 张量
-检查前向和反向运算的调用分派，不对 CUDA 内核进行数值验证。
-如果同步后 torch 版本发生变化，请在新的输出目录中重新构建，并显式使用其 `lib`。
-
-共用的 compressed time-local CUDA 扩展也会构建在 `outputs/dino_extension/lib` 的顶层。
-请确认其导入路径指向本次构建的输出：
-
-```bash
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -c \
-  'from src.utils.models.components.ops import require_compressed_time_local_cuda_extension; print(require_compressed_time_local_cuda_extension().__file__)'
-```
-
-从将共用二进制文件存放在 `lib/src/` 下的版本更新后，请在新的输出目录中构建，
-并将 `PYTHONPATH` 设为该目录下的 `lib`。
-此检查只导入扩展，不运行 CUDA 内核。
+在新的 shell 中先加载 `.spin/scene.env`，再运行预检或处理流程。该文件将 `PYTHONPATH` 设为扩展目录，并通过 `TENNIS_LAB_DINO_EXTENSION` 指定实际使用的 DINO 二进制文件。
 
 <a id="required-assets"></a>
 
@@ -133,14 +111,7 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python -c \
 
 ### 项目权重和公开示例
 
-请使用[权重下载 CLI](../../src/utils/README.md#published-detector-weights)和
-[示例下载 CLI](../../src/utils/README.md#published-multiview-sample)。
-下载工具会检查已有文件，不会覆盖内容不匹配的文件。
-
-```bash
-.venv/bin/python -m src.utils.model_weights --checkpoint-root "$PWD/ckpt"
-.venv/bin/python -m src.utils.sample_dataset --data-root "$PWD/data"
-```
+场景配置使用[公开权重下载 CLI](../../src/utils/README.md#published-detector-weights)和[公开示例下载 CLI](../../src/utils/README.md#published-multiview-sample)获取项目公开的资产。已存在的文件会就地校验。
 
 示例为 `Motoki098/tennis-lab-multiview-sample` 中的 `video_000/clip_000`：
 1920×1080、59.94006 fps、1,010 帧、3 台摄像机，其中 cam0 经过放大和加黑边处理。
@@ -157,7 +128,11 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python -c \
 | `data/samples/LICENSE` | [公开数据集](https://huggingface.co/datasets/Motoki098/tennis-lab-multiview-sample) / CC BY-NC-ND 4.0 |
 <!-- sample-assets:end -->
 
+<a id="third-party-acquisition"></a>
+
 ### 第三方权重和人体模型
+
+在执行使用 `.venv/bin/python` 的获取命令前，先通过开发配置或启动场景配置创建虚拟环境。场景配置根据目录清单校验第三方文件，并从传给 `--assets-from` 的目录复制。已置于 `ckpt/` 的文件也必须通过同一校验。
 
 - **DINO**：从[官方模型库](https://github.com/IDEA-Research/DINO/tree/d84a491d41898b3befd8294d1cf2614661fc0953#model-zoo)
   中 4-scale Swin-L 对应的 Drive 链接下载 `checkpoint0029_4scale_swin.pth`。不需要训练用的 Swin 初始权重。
@@ -257,57 +232,16 @@ PY
 
 ### 验证并放置已获取的 ViTPose-H 和 HMR2 文件
 
-无论使用已有本地副本、成功的 Drive 下载还是可选镜像，**所有来源**都必须执行此步骤。
-复制前按照代码中的固定大小和 SHA-256 验证两个文件，放置后再次验证，并拒绝覆盖已有的不同文件。
-HTML 错误页面、Git LFS 指针、未下载完整的文件或同名的其他 checkpoint 都必须验证失败。
-出现错误时，请明确修复文件获取过程后重试；不要修改固定值、转换文件或替换模型。
-请为暂存副本和最终放置的副本都预留磁盘空间。
-
-```bash
-CUDA_VISIBLE_DEVICES='' .venv/bin/python - <<'PY'
-import os
-import shutil
-from pathlib import Path
-from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
-from src.utils.checksum import dual_sha256
-
-assets = [asset for asset in INSTALLATION_ASSETS if asset.name in {"vitpose", "hmr2"}]
-source_root = Path(os.environ["GVHMR_WEIGHTS"])
-checkpoint_root = Path("ckpt").resolve()
-
-def verify(asset, path):
-    if asset.size_bytes is None or path.stat().st_size != asset.size_bytes:
-        raise SystemExit(f"Size mismatch: {path}")
-    if dual_sha256(path) != asset.sha256:
-        raise SystemExit(f"SHA-256 mismatch: {path}")
-    print(f"{asset.name}: ok ({path})")
-
-for asset in assets:
-    verify(asset, source_root / asset.filename)
-for asset in assets:
-    destination = (checkpoint_root / asset.filename).resolve()
-    if not destination.is_relative_to(checkpoint_root):
-        raise SystemExit(f"Path escapes checkpoint root: {destination}")
-    if not destination.exists():
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with (source_root / asset.filename).open("rb") as source, destination.open("xb") as target:
-            shutil.copyfileobj(source, target)
-    verify(asset, destination)
-PY
-```
-
-仅在两个放置后的文件均报告 `ok` 后，才继续执行[完整 preflight](#preflight)。它使用相同的固定值，
-还会检查其他资产和 DINO 扩展。仅验证这两个文件并不表示整个安装已通过检查。
-人体模型和 DINOv3 仍需通过上文的官方注册或申请渠道获取，不要从此镜像获取它们。
+按表中的相对路径将两个文件放入暂存目录，并把其余资产放在同一处或 `ckpt/`。使用该目录启动[场景配置](#clone-and-sync)。配置会校验大小和 SHA-256，并复用相同的现有文件。请确认[预检](#preflight)通过。
 
 <a id="preflight"></a>
 
 ## 运行前预检
 
 ```bash
-export PYTHONPATH="$PWD/outputs/dino_extension/lib"
-export TENNIS_LAB_DINO_EXTENSION="$PWD/outputs/dino_extension/lib/MultiScaleDeformableAttention.so"
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -m src.tennis_scene.scripts.preflight event_detection.method=rule
+source .spin/scene.env
+CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.preflight event_detection.method=rule \
+  hydra.run.dir=. hydra/job_logging=disabled hydra/hydra_logging=disabled
 ```
 
 预检必须返回 `status: ok` 和退出码 0。文件缺失、内容不匹配、读取失败和扩展不兼容等问题会**汇总在一起**
@@ -327,9 +261,8 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python -m src.tennis_scene.scripts.preflight e
 ## 运行示例
 
 ```bash
-PYTHONPATH="$PWD/outputs/dino_extension/lib" \
-  TENNIS_LAB_DINO_EXTENSION="$PWD/outputs/dino_extension/lib/MultiScaleDeformableAttention.so" \
-  OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+source .spin/scene.env
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
   .venv/bin/python -m src.tennis_scene.scripts.run_pipeline \
   output_directory=tennis_scene/generate/clean_install output_name=scene \
   cache.directory=tennis_scene/cache/clean_install event_detection.method=rule
@@ -341,7 +274,7 @@ PYTHONPATH="$PWD/outputs/dino_extension/lib" \
 这是公开示例中一个片段的参考值，不包含排队等待、进程启动、资产获取、构建和可视化时间。
 
 运行后会保存 `outputs/tennis_scene/generate/clean_install/scene.npz` 和 `scene.metadata.json`。
-请检查元数据中的 `scene_schema_version=3` 和 `status=ok`。
+使用规则方式运行时，请检查元数据中的 `scene_schema_version=3` 和 `status=ok`。
 还需通过标准读取器检查掩码、原因代码和坐标系。
 
 ```bash
@@ -349,7 +282,7 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python - <<'PY'
 from pathlib import Path
 from src.tennis_scene.archive import load_scene_result
 scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/scene.npz'))
-assert scene.metadata['scene_schema_version'] == 2 and scene.metadata['status'] == 'ok'
+assert scene.metadata['scene_schema_version'] == 3 and scene.metadata['status'] == 'ok'
 assert scene.num_frames == 1010
 print(scene.num_frames, scene.fps, scene.metadata['camera_ids'])
 PY
@@ -383,12 +316,7 @@ CUDA_VISIBLE_DEVICES='' MPLBACKEND=Agg .venv/bin/python -m src.tennis_scene.scri
 
 ## 复现全新安装
 
-[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) 会在独立克隆和虚拟环境中执行上述步骤，
-将每一步的耗时、日志、复制来源、校验结果和磁盘使用量记录到 `preparation.json`。
-对于用户通过注册、申请或 Drive 获取的第三方资产，**仅在此次本地验证中**，脚本会先从明确指定的检查点根目录
-校验并复制文件，再在复制后重新校验。项目权重和示例从 Hub 下载。
-脚本不会链接已有的虚拟环境、data 或 ckpt，也不会在未校验的情况下复制权重。
-自行安装时，请遵循上文的获取与验证步骤。
+[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) 在独立克隆、虚拟环境和缓存中运行同一个场景引导命令，并在 `preparation.json` 中记录步骤、日志、经校验的复制清单、预检结果和磁盘用量。
 
 ```bash
 python3 scripts/prepare_clean_install.py \
