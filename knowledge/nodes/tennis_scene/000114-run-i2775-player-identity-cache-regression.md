@@ -2,7 +2,7 @@
 id: run-i2775-player-identity-cache-regression
 type: run
 task: tennis_scene
-sequence: 113
+sequence: 114
 recorded_at: '2026-11-29'
 title: 選手ID連結の本番コアを明治4カメラ固定キャッシュで検証
 issue: 2775
@@ -23,7 +23,7 @@ metrics:
   match_default_test_fmr: 0.0
   match_default_dev_wrong_updates: 0
   match_default_test_wrong_updates: 0
-  match_default_all_69_aggregate_and_solver_cpu_ms: 50.950
+  match_default_all_69_aggregate_and_solver_cpu_ms: 45.308
   open_set_safe_dev_false_accepts: 0
   open_set_safe_dev_unregistered: 136
   open_set_safe_test_false_accepts: 0
@@ -38,9 +38,9 @@ artifacts:
   report: knowledge/runs/run-i2775-player-identity-cache-regression/README.md
   metrics: knowledge/runs/run-i2775-player-identity-cache-regression/metrics.json
 repro:
-  commit: 159433791626ce2c979b8775a3312d609391e854
+  commit: 417ebdf34467933aebb71dcdad8616b2495a7554
   branch: codex/parent-2775-issue-2775-primary
-  command: bash knowledge/runs/run-i2775-player-identity-cache-regression/repro.sh "$CACHE_DIR" outputs/i2775_round1_cache_final
+  command: bash knowledge/runs/run-i2775-player-identity-cache-regression/repro.sh "$CACHE_DIR" outputs/i2775_round1_cache_review
 parents:
 - run-i2746-cross-clip-player-id-ablation
 relations: []

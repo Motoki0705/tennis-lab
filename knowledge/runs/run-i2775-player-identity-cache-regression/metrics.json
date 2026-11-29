@@ -1,7 +1,7 @@
 {
   "aggregation_cpu_ms": {
-    "clip_reid_cached": 32.251,
-    "kpr_2d_prompted": 75.183
+    "clip_reid_cached": 30.142,
+    "kpr_2d_prompted": 66.33
   },
   "cache_sha256": {
     "clip_reid": "0714acb622a938c630595e0c98fbf2d93b413008605ff9805f2c745e42cfcd35",
@@ -9,7 +9,7 @@
   },
   "presets": {
     "match_default": {
-      "all_69_solver_cpu_ms": 18.699,
+      "all_69_solver_cpu_ms": 15.166,
       "dev": {
         "fmr": 0.0,
         "fn": 0,
@@ -17,7 +17,7 @@
         "gallery_updates": 28,
         "pair_f1": 1.0,
         "pure_nodes": 136,
-        "solver_cpu_ms": 14.099,
+        "solver_cpu_ms": 12.938,
         "tp": 2244,
         "wrong_updates": 0
       },
@@ -33,13 +33,13 @@
         "gallery_updates": 28,
         "pair_f1": 1.0,
         "pure_nodes": 135,
-        "solver_cpu_ms": 19.184,
+        "solver_cpu_ms": 14.558,
         "tp": 2211,
         "wrong_updates": 0
       }
     },
     "match_high_occlusion": {
-      "all_69_solver_cpu_ms": 80.818,
+      "all_69_solver_cpu_ms": 78.418,
       "dev": {
         "fmr": 0.0,
         "fn": 66,
@@ -47,7 +47,7 @@
         "gallery_updates": 0,
         "pair_f1": 0.985075,
         "pure_nodes": 136,
-        "solver_cpu_ms": 37.602,
+        "solver_cpu_ms": 36.762,
         "tp": 2178,
         "wrong_updates": 0
       },
@@ -63,23 +63,23 @@
         "gallery_updates": 0,
         "pair_f1": 0.969711,
         "pure_nodes": 135,
-        "solver_cpu_ms": 37.639,
+        "solver_cpu_ms": 30.539,
         "tp": 2081,
         "wrong_updates": 0
       }
     },
     "open_set_safe": {
-      "all_69_solver_cpu_ms": 13.807,
+      "all_69_solver_cpu_ms": 14.077,
       "dev": {
         "false_accepts": 0,
         "fmr": 0.0,
         "fn": 473,
         "fp": 0,
         "gallery_updates": 0,
-        "leave_one_out_cpu_ms": 23.773,
+        "leave_one_out_cpu_ms": 26.6,
         "pair_f1": 0.882192,
         "pure_nodes": 136,
-        "solver_cpu_ms": 5.778,
+        "solver_cpu_ms": 6.164,
         "tp": 1771,
         "unregistered": 136,
         "wrong_updates": 0
@@ -95,17 +95,17 @@
         "fn": 561,
         "fp": 0,
         "gallery_updates": 0,
-        "leave_one_out_cpu_ms": 21.789,
+        "leave_one_out_cpu_ms": 24.069,
         "pair_f1": 0.854701,
         "pure_nodes": 135,
-        "solver_cpu_ms": 6.772,
+        "solver_cpu_ms": 6.021,
         "tp": 1650,
         "unregistered": 135,
         "wrong_updates": 0
       }
     },
     "window_clustering_greedy": {
-      "all_69_solver_cpu_ms": 17.181,
+      "all_69_solver_cpu_ms": 16.387,
       "dev": {
         "fmr": 0.0,
         "fn": 285,
@@ -113,7 +113,7 @@
         "gallery_updates": 0,
         "pair_f1": 0.932191,
         "pure_nodes": 136,
-        "solver_cpu_ms": 9.505,
+        "solver_cpu_ms": 6.003,
         "tp": 1959,
         "wrong_updates": 0
       },
@@ -129,7 +129,7 @@
         "gallery_updates": 0,
         "pair_f1": 0.854701,
         "pure_nodes": 135,
-        "solver_cpu_ms": 9.573,
+        "solver_cpu_ms": 7.056,
         "tp": 1650,
         "wrong_updates": 0
       }
