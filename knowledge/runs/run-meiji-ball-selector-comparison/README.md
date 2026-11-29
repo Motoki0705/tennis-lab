@@ -133,6 +133,8 @@ G8は外部参照との20 px超の観測をCの1,110/10,543点から839/9,866点
 
 Ryzen 7 9700XのWSL2で実行し、local jobの経過時間はval探索974.26秒、固定test768.64秒。追加GPU時間は0秒。testの既存利用や外部参照の位置ずれ、印から座標を採るAI目視監査の性質は共通入力の記録に従う。clip bootstrapの範囲は同一収録の11clip。 [検出証拠・参照来歴](../run-i2741-meiji-ball-evidence/README.md)
 
+固定testでKを1から8に増やしたときの候補上限の差は、閾値前の約14ポイントから、全方式に共通のscore閾値0.5の適用後は0.19ポイントに縮み、候補再選択で回復できる余地はほぼ消えた。今後は今回の共通閾値での結果を基準に、検出器側の改善やscoreを考慮した候補比較を通じて、閾値の扱いを別実験で検討する。 [固定testの候補上限](tables/test-oracle.csv)
+
 ## 集計ファイル
 
 - 観測選択、平滑化前後、誤棄却・改悪、gross error、イベント窓。 [val 10 px](tables/val-2d.csv) · [test 10 px](tables/test-2d.csv) · [val 4・20 px](tables/val-2d-sensitivity.csv) · [test 4・20 px](tables/test-2d-sensitivity.csv)

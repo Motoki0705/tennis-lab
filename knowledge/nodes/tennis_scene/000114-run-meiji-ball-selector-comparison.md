@@ -72,6 +72,8 @@ tags:
 
 Meiji-4camの11 val・11 testに固定検出器と球に依存しない共通幾何を使い、raw、現行、WASB着想ゲート、tracklet DPを比較した。W/GのKペアはvalで共通設定を選び、方向転換を無効化したG8-contも含めて固定testを一括採点した。valで現行Cを維持する判定を固定testも支持した。外部参照でC→G8の10 px F1は−0.85ポイント（clip単位95%区間 −1.34〜−0.42）、LOCO failureは＋2.05（＋1.44〜＋2.88）。AI目視の同じ差はF1 ＋0.22、failure ＋1.81ポイントで、両区間が0を含んだ。 [7条件・感度・対比較](../../runs/run-meiji-ball-selector-comparison/README.md)
 
-閾値0.5を通過したtest候補では、K=1から8への候補上限の増分は0.19ポイント。方向転換の有無によるLOCO failure差は0.08ポイントで、少数の投影を救った。G8は20 px超の観測を減らした一方で、観測欠測と接触窓のLOCO failureを増やした。Cの平滑化はtestで988点を10 px未満に移し、156点を一致幅の外へ移した。 [採否とLOESSの内訳](../../runs/run-meiji-ball-selector-comparison/tables/test-cost-and-traces.json)
+固定testでKを1から8に増やしたときの候補上限の差は、閾値前の約14ポイントから、全方式に共通のscore閾値0.5の適用後は0.19ポイントに縮み、候補再選択で回復できる余地はほぼ消えた。今後は今回の共通閾値での結果を基準に、検出器側の改善やscoreを考慮した候補比較を通じて、閾値の扱いを別実験で検討する。 [固定testの候補上限](../../runs/run-meiji-ball-selector-comparison/tables/test-oracle.csv)
+
+方向転換の有無によるLOCO failure差は0.08ポイントで、少数の投影を救った。G8は20 px超の観測を減らした一方で、観測欠測と接触窓のLOCO failureを増やした。Cの平滑化はtestで988点を10 px未満に移し、156点を一致幅の外へ移した。 [採否とLOESSの内訳](../../runs/run-meiji-ball-selector-comparison/tables/test-cost-and-traces.json)
 
 Mは外部参照とheld-out投影が支持した低順位の候補45点に対し、固定のAI目視で低順位だけが一致した事例は0点だったため見送る。Ilinは両端を観測で挟んだ0.20秒以内の欠測に限って比較する根拠がある。Cが欠測とした短区間のうち、valのraw誤位置は外部参照で367点、事前固定のAI目視で5点確認した。Ilearnは独立なtrain参照の不足で保留。 [条件付き追加の根拠](../../runs/run-meiji-ball-selector-comparison/tables/val-conditional-additions.json)
