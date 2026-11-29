@@ -349,8 +349,9 @@ def run_cli(
     ``metrics_env`` variable that enables it and ``started``, its first
     statement's (CLOCK_MONOTONIC ns, thread CPU seconds). Only when that
     variable is set does this read a clock or record a lock; the module is
-    then imported once the guard holds the lock, and ``begin(started, marks)``
-    gets the end of each phase so far.
+    then imported once the guard holds the lock, ``begin(started, marks)``
+    gets the end of each phase so far, and the implementation is imported and
+    run through its ``run_on_own_stack``.
     """
     if len({metrics is None, metrics_env is None, started is None}) != 1:
         raise ValueError("run_cli takes metrics, metrics_env and started together")
@@ -369,7 +370,6 @@ def run_cli(
     )
     if command in finite_commands:
         require_checkout_job()
-    phase: Callable[[str], AbstractContextManager[None]] = _untimed
     if measured:
         assert metrics is not None
         guarded = time.monotonic_ns(), time.thread_time()
@@ -377,12 +377,31 @@ def run_cli(
         recorder.begin(
             started, (("entry_import", *entered), ("checkout_guard", *guarded))
         )
-        phase = recorder.phase
-    with phase("implementation_import"):
+        # The recorder's frames must not move CPython's frame-stack chunk
+        # boundaries under the command (see the recorder's run_on_own_stack).
+        raise SystemExit(
+            recorder.run_on_own_stack(
+                _load_and_run, module, recorder.phase, release_before_main
+            )
+        )
+    # Unmeasured commands run directly from this frame, with no extra frame.
+    with _untimed("implementation_import"):
         implementation = importlib.import_module(module)
     if release_before_main:
         _release_cli_lock()
     raise SystemExit(implementation.main())
+
+
+def _load_and_run(
+    module: str,
+    phase: Callable[[str], AbstractContextManager[None]],
+    release_before_main: bool,
+) -> Any:
+    with phase("implementation_import"):
+        implementation = importlib.import_module(module)
+    if release_before_main:
+        _release_cli_lock()
+    return implementation.main()
 
 
 def _process_command(root: Path, pid: int) -> tuple[str, list[str]]:

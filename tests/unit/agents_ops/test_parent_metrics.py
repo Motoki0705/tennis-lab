@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import importlib
 import json
+import resource
 import subprocess
 import sys
 import time
@@ -352,3 +353,45 @@ def test_section_overhead_is_small_against_a_registry_parse(
     # Generous bounds for loaded CI hosts; typical values are ~2 us and ~0.1 us.
     assert enabled < 50e-6
     assert disabled < 5e-6
+
+
+def _leaf(value: int) -> int:
+    return value
+
+
+# A leaf frame wider than one recursion step of _faults_at, so that some depth
+# always leaves less room than the leaf needs before a chunk boundary.
+_leaf.__code__ = _leaf.__code__.replace(co_stacksize=400)
+
+
+def _faults_at(depth: int, calls: int) -> int:
+    """This thread's minor faults while ``calls`` leaf calls run ``depth`` frames down."""
+    if depth:
+        return _faults_at(depth - 1, calls)
+    before = resource.getrusage(resource.RUSAGE_THREAD).ru_minflt
+    for value in range(calls):
+        _leaf(value)
+    return resource.getrusage(resource.RUSAGE_THREAD).ru_minflt - before
+
+
+def test_own_stack_keeps_a_loop_at_a_chunk_boundary_from_faulting(
+    metrics: Any,
+) -> None:
+    """CPython 3.11 maps a new 16 KiB frame chunk for each call across a boundary.
+
+    Without the own stack, some depth puts every leaf call in a fresh chunk
+    (at least one fault per call); above ``run_on_own_stack`` no depth does.
+    """
+    calls, depths = 100, range(300)
+    plain = max(_faults_at(depth, calls) for depth in depths)
+    own = metrics.run_on_own_stack(
+        lambda: max(_faults_at(depth, calls) for depth in depths)
+    )
+    assert plain >= calls
+    assert own < calls // 10
+
+
+def test_own_stack_passes_arguments_results_and_errors(metrics: Any) -> None:
+    assert metrics.run_on_own_stack(divmod, 7, 2) == (3, 1)
+    with pytest.raises(ZeroDivisionError):
+        metrics.run_on_own_stack(divmod, 1, 0)

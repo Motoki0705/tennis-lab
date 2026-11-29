@@ -54,6 +54,11 @@ import sys
 def main():
     checkout = sys.modules["lib.checkout_lock"]
     metrics = sys.modules.get("parent.metrics")
+    callers = set()
+    frame = sys._getframe()
+    while frame is not None:
+        callers.add(frame.f_code.co_name)
+        frame = frame.f_back
     print(json.dumps({
         "probe": sys.modules["sitecustomize"].__file__,
         "reads": sys.modules["sitecustomize"].reads(),
@@ -61,6 +66,7 @@ def main():
         "measuring": metrics is not None and metrics.enabled(),
         "lock_records": checkout._lock_records is not None,
         "import_timer": any(type(f).__name__ == "_ImportTimer" for f in sys.meta_path),
+        "own_stack": "run_on_own_stack" in callers,
     }), flush=True)
     return 0
 """
@@ -96,7 +102,8 @@ def test_parent_entry_reads_no_clock_and_records_no_lock_unless_metrics_are_on(
     assert report.pop("probe") == str(probe)
     ops_reads = {k: v for k, v in report.pop("reads").items() if k != "other"}
     if setting == "enabled":
-        # Positive control: the probe sees the guard's clocks and lock records.
+        # Positive control: the probe sees the guard's clocks and lock records,
+        # and the command runs on the recorder's own frame stack.
         assert ops_reads["parent/__main__.py"] == 2
         assert ops_reads["lib/checkout_lock.py"] >= 3
         assert ops_reads["parent/metrics.py"] >= 1
