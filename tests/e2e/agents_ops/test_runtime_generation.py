@@ -22,6 +22,7 @@ from tests.e2e.agents_ops.test_agent_runtime import Harness
 from tests.e2e.agents_ops.test_cleanup import Lab
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.native_registry import place_registry
 
 ROOT = Path(__file__).resolve().parents[3]
 TABLE = ".agents/ops/runtime/entries.json"
@@ -123,6 +124,7 @@ def archived(tmp_path_factory: pytest.TempPathFactory) -> Archive:
     root.mkdir(parents=True)
     with tarfile.open(fileobj=BytesIO(payload)) as tar:
         tar.extractall(root, filter="data")
+    place_registry(root)
     return Archive(root, sha)
 
 

@@ -1406,30 +1406,42 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
     with store.locked():
         store.migrate()
     monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
-    writer = importlib.import_module("lib.state_files").PreparedStateWrite
-    original = writer.publish
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    original = native.request
+    journal = registry.with_name("worktree-expiry-transaction.json")
 
     class Crash(BaseException):
         pass
 
-    def interrupt(prepared: Any) -> None:
-        if prepared.path == registry:
+    def interrupt(client: Any, op: str, **fields: Any) -> Any:
+        if client.path == registry and op == "publish":
+            staged = next(registry.parent.glob(f".{journal.name}.*.tmp"))
+            staged.replace(journal)
+            for change in json.loads(journal.read_text())["changes"]:
+                if change["path"] == registry.name:
+                    continue
+                path = registry.parent / change["path"]
+                pending = next(
+                    entry for entry in path.parent.glob(f".{path.name}.*.tmp")
+                    if json.loads(entry.read_text()) == change["after"]
+                )
+                pending.replace(path)
             raise Crash()
-        original(prepared)
+        return original(client, op, **fields)
 
     lab.now += LIFETIME
     with monkeypatch.context() as patch:
-        patch.setattr(writer, "publish", interrupt)
+        patch.setattr(native, "request", interrupt)
         with pytest.raises(Crash):
             lab.cleaner().run(cleanup=True)
     assert json.loads(registry.read_text())["parents"]["o/r#1"]["status"] == "active"
-    assert (registry.parent / "worktree-expiry-transaction.json").exists()
+    assert journal.exists()
     report = lab.run(cleanup=True)
     assert report["results"][0]["deleted"] is True
     assert (
         Store(registry.parent).read_data()["parents"]["o/r#1"]["status"] == "released"
     )
-    assert not (registry.parent / "worktree-expiry-transaction.json").exists()
+    assert not journal.exists()
 
 
 def test_runner_claimed_during_rename_is_stopped_using_original_contract(

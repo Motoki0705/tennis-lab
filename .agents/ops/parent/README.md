@@ -43,7 +43,7 @@ PYTHONPATH=.agents/ops .venv/bin/python -m parent evidence-close --apply
 ディレクトリのグループが本人だけの主グループであることを主・補助メンバーの照合で確認できた場合に許可する。
 `/tmp` のようなその他も書込み可能な上位ディレクトリは、sticky bit がある場合に許可し、次のパス要素の所有者を照合する。
 registry lock と読み書きは同じディレクトリに固定し、名前が別の実体を指したら処理を中止する。
-v2 の更新は索引と親レコードの新しい内容を先に準備する。置換に失敗した場合は、同じロックの内側で置換済みの親レコードを元に戻す。
+読み書き、再検証、v1/v2、移行の契約は [tl-registry](../native/tl-registry/README.md) にある。
 
 ## 計測（PARENT_METRICS_FILE）
 

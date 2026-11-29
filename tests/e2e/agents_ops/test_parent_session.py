@@ -20,6 +20,7 @@ import pytest
 
 from tests.support.agents_ops.directory_seed import DirectorySeed
 from tests.support.agents_ops.model_pins import REVIEW_FIXED_MODEL
+from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.worker_preflight import completed_implementation
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -912,7 +913,8 @@ def test_wait_supplement_watches_latest_exact_title_and_refreshes_labels(
     env = {"CLAUDE_CODE_SESSION_ID": ""}
     if final == "supplement:done":
         ops = p.repo / ".agents/ops"
-        shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__", "target"))
+        place_registry(p.repo)
         run_git(p.repo, "add", ".agents/ops")
         run_git(p.repo, "commit", "-m", "install native parent for supplement wait")
         env.update(PYTHONPATH=str(ops), PARENT_EXPECT_UNLOCKED_WATCH="1")

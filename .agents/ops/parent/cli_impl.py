@@ -18,7 +18,8 @@ from decision_logs.capture import CURRENT
 from lib.agent_settings import implementation_models
 from lib.agy_session import AGY_LAUNCH_ENV, CONVERSATION_ENV, AgyExcluded
 from lib.identity import session_identity
-from runtime.context import git_cwd, response as runtime_response
+from runtime.context import git_cwd
+from runtime.context import response as runtime_response
 from worker_logs.sources import read_original
 
 from . import metrics
@@ -505,7 +506,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 migration_store.migrate()
                 emit(
                     {
-                        "version": migration_store.data["version"],
+                        "version": migration_store.version,
                         "parents": len(migration_store.parents),
                     }
                 )
@@ -679,11 +680,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 code = 2 if value.get("error") or value.get("blocked") else 0
                 emit(value)
                 return code
-            owner = (
-                store.read_data()
-                .get("parents", {})
-                .get(f"{gh.repo.casefold()}#{parent}", {})
-            )
+            owner = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
             if owner.get("session") != identity and not args.dry_run:
                 raise ValueError("decision publication requires the assigned parent")
             value = Publisher(
@@ -715,11 +712,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from worker_logs.reconciliation import decision_resume_command
 
             if args.command == "retry-decision-capture":
-                row = (
-                    store.read_data()
-                    .get("parents", {})
-                    .get(f"{gh.repo.casefold()}#{parent}", {})
-                )
+                row = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
                 if row.get("session") != identity:
                     raise ValueError(
                         "decision capture recovery requires the assigned parent"
@@ -749,11 +742,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             "improvement-extract",
             "improvement-decide",
         }:
-            owner = (
-                store.read_data()
-                .get("parents", {})
-                .get(f"{gh.repo.casefold()}#{parent}", {})
-            )
+            owner = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
             capture_source = capture_source and (
                 owner.get("status") == "active" and owner.get("session") == identity
             )

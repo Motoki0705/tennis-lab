@@ -183,6 +183,8 @@ systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.
 
 ## 検証
 
+世代の親 registry コンポーネントの入出力と状態形式は [親 registry の契約](tl-registry/README.md) を参照。
+
 ```bash
 "$HOME/.cargo/bin/cargo" fmt --all --check
 "$HOME/.cargo/bin/cargo" clippy --workspace --all-targets --locked --offline -- -D warnings
@@ -191,3 +193,10 @@ systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.
 
 結合試験は一時 bare origin、候補 Python、独立した runtime home と実 Linux プロセスを使う。
 本番 unit・共通 venv・メイン checkout の状態から独立して実行できる。
+
+開発 worktree の Python 試験では、その worktree の root でバイナリを準備する。
+
+```bash
+"$HOME/.cargo/bin/cargo" build --manifest-path .agents/ops/native/Cargo.toml --target-dir .native/target --release --locked --offline -p tl-registry
+install -Dm 755 .native/target/release/tl-registry .native/bin/tl-registry
+```

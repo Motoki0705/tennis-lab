@@ -1,0 +1,259 @@
+"""Portable v1/v2 fixtures exercised through the parent registry adapter."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
+
+
+@pytest.fixture
+def state(monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.syspath_prepend(str(OPS))
+    return importlib.import_module("parent.state")
+
+
+def record(session: str) -> dict[str, Any]:
+    return {
+        "session": session,
+        "status": "active",
+        "generation": 1,
+        "tasks": {"4": {"payload": ["日本語", {"count": 1234567890123456789012345}]}},
+        "reviews": [{"request": {"schema_version": 1}}],
+    }
+
+
+def write(path: Path, payload: Any) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    )
+
+
+def split(path: Path, rows: dict[str, Any]) -> dict[str, Path]:
+    (path / "parents").mkdir()
+    owners = {}
+    files = {}
+    for name, row in rows.items():
+        owners[name] = {k: row[k] for k in ("session", "status", "generation")}
+        digest = hashlib.sha256(
+            json.dumps(name, ensure_ascii=False).encode()
+        ).hexdigest()
+        file = path / "parents" / f"{digest}.json"
+        write(file, row)
+        files[name] = file
+    write(path / "registry.json", {"version": 2, "parents": owners})
+    return files
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_saved_state_and_legacy_migration(
+    state: Any, tmp_path: Path, version: int
+) -> None:
+    rows = {"o/r#1": record("owner"), "o/r#2": record("peer")}
+    if version == 1:
+        write(tmp_path / "registry.json", {"version": 1, "parents": rows})
+    else:
+        split(tmp_path, rows)
+    with state.Store(tmp_path).locked() as store:
+        assert dict(store.parents) == rows
+        store.migrate()
+        store.parents["o/r#1"]["tasks"]["4"]["payload"].append("kept")
+        store.save()
+    backup = tmp_path / "registry-v1.backup.json"
+    if version == 1:
+        assert json.loads(backup.read_bytes()) == {"version": 1, "parents": rows}
+    else:
+        assert not backup.exists()
+    rows["o/r#1"]["tasks"]["4"]["payload"].append("kept")
+    assert state.Store(tmp_path).read_data() == {"version": 2, "parents": rows}
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        ("nested duplicate", "registry_json"),
+        ("invalid utf8", "registry_json"),
+        ("bad index", "registry_format"),
+        ("missing record", "registry_record_missing"),
+        ("different owner", "registry_mismatch"),
+        ("duplicate session", "registry_format"),
+        ("alias collision", "registry_format"),
+    ],
+)
+def test_rejects_invalid_state(
+    state: Any, tmp_path: Path, damage: str, reason: str
+) -> None:
+    rows = {"O/R#1": record("owner")}
+    if damage == "duplicate session":
+        rows["o/r#2"] = record("owner") | {"status": "handoff_pending"}
+    elif damage == "alias collision":
+        rows["o/r#1"] = record("another")
+    files = split(tmp_path, rows)
+    path = files["O/R#1"]
+    if damage == "nested duplicate":
+        path.write_text(path.read_text().replace('"count":', '"count": 1, "count":'))
+    elif damage == "invalid utf8":
+        path.write_bytes(b"\xff")
+    elif damage == "bad index":
+        write(tmp_path / "registry.json", {"version": True, "parents": {}})
+    elif damage == "missing record":
+        path.unlink()
+    elif damage == "different owner":
+        write(path, record("another"))
+    with (
+        pytest.raises(state.RegistryStateError) as failure,
+        state.Store(tmp_path).snapshot() as store,
+    ):
+        dict(store.parents)
+    assert failure.value.reason == reason
+
+
+def test_focused_observation_preserves_live_edit_on_identical_replace(
+    state: Any, tmp_path: Path
+) -> None:
+    path = split(tmp_path, {"O/R#1": record("owner")})["O/R#1"]
+    with state.Store(tmp_path).locked() as store:
+        store.focus("o/r#1")
+        row = store.parents["o/r#1"]
+        row["tasks"]["4"]["pending"] = True
+        with store.unlocked_read():
+            replacement = tmp_path / "new.json"
+            replacement.write_bytes(path.read_bytes())
+            replacement.replace(path)
+        assert store.parents["o/r#1"] is row
+        store.save()
+    with state.Store(tmp_path).snapshot() as store:
+        assert store.parents["o/r#1"]["tasks"]["4"]["pending"] is True
+
+
+def test_peer_cannot_claim_the_session_of_an_unsaved_parent(
+    state: Any, tmp_path: Path
+) -> None:
+    split(tmp_path, {"o/r#1": record("owner"), "o/r#2": record("peer")})
+    with state.Store(tmp_path).locked() as first:
+        first.focus("o/r#1")
+        first.parents["o/r#1"]["session"] = "same"
+        with (
+            pytest.raises(state.RegistryConflict, match="same session"),
+            first.unlocked_read(),
+            state.Store(tmp_path).locked() as second,
+        ):
+            second.parents["o/r#2"]["session"] = "same"
+            second.save()
+        with pytest.raises(state.RegistryConflict):
+            first.save()
+    with state.Store(tmp_path).snapshot() as store:
+        assert store.parents["o/r#1"]["session"] == "owner"
+        assert store.parents["o/r#2"]["session"] == "same"
+
+
+def test_index_and_target_lookup_do_not_parse_an_unrelated_record(
+    state: Any, tmp_path: Path
+) -> None:
+    files = split(tmp_path, {"o/r#1": record("owner"), "o/r#2": record("peer")})
+    files["o/r#2"].write_text('{"broken":')
+    store = state.Store(tmp_path)
+    with store.snapshot():
+        assert store.ownership_index()["o/r#2"]["session"] == "peer"
+        assert store.parents["o/r#1"] == record("owner")
+        with pytest.raises(state.RegistryStateError) as failure:
+            store.parents["o/r#2"]
+        assert failure.value.reason == "registry_json"
+
+
+def test_failed_migration_preserves_v1_and_its_backup(
+    state: Any, tmp_path: Path
+) -> None:
+    original = {"version": 1, "parents": {"o/r#1": record("owner")}}
+    index = tmp_path / "registry.json"
+    write(index, original)
+    before = index.read_bytes()
+    unsafe = tmp_path / "registry.json.tmp"
+    unsafe.symlink_to(index)
+    with (
+        pytest.raises(OSError, match="symlink"),
+        state.Store(tmp_path).locked() as store,
+    ):
+        store.migrate()
+    assert index.read_bytes() == before
+    assert json.loads((tmp_path / "registry-v1.backup.json").read_bytes()) == original
+    unsafe.unlink()
+    with state.Store(tmp_path).locked() as store:
+        store.migrate()
+        assert store.version == 2
+
+
+def test_shared_snapshot_keeps_original_record_after_peer_rename(
+    state: Any, tmp_path: Path
+) -> None:
+    split(tmp_path, {"o/r#1": record("before")})
+    with state.Store(tmp_path).consistent_snapshot() as snapshot:
+        with state.Store(tmp_path).locked() as writer:
+            writer.parents["o/r#1"]["session"] = "after"
+            writer.save()
+        assert snapshot.parents["o/r#1"]["session"] == "before"
+    assert state.Store(tmp_path).read_record("o/r#1") == record("after")
+
+
+def test_in_place_edit_with_restored_mtime_invalidates_observation(
+    state: Any, tmp_path: Path
+) -> None:
+    row = record("owner")
+    path = split(tmp_path, {"o/r#1": row})["o/r#1"]
+    original = path.stat()
+    with state.Store(tmp_path).locked() as store:
+        store.focus("o/r#1")
+        with (
+            pytest.raises(state.RegistryConflict, match="registry changed"),
+            store.unlocked_read(),
+        ):
+            text = path.read_text()
+            path.write_text(text.replace("日本語", "更新後"))
+            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+        updated = path.stat()
+        assert (original.st_ino, original.st_size, original.st_mtime_ns) == (
+            updated.st_ino,
+            updated.st_size,
+            updated.st_mtime_ns,
+        )
+        with pytest.raises(state.RegistryConflict):
+            store.save()
+
+
+def test_changed_peer_with_local_edits_cannot_be_adopted(
+    state: Any, tmp_path: Path
+) -> None:
+    split(tmp_path, {"o/r#1": record("owner"), "o/r#2": record("peer")})
+    with state.Store(tmp_path).locked() as first:
+        first.focus("o/r#1")
+        first.parents["o/r#2"]["local"] = 1
+        with (
+            pytest.raises(state.RegistryConflict, match="concurrent changes"),
+            first.unlocked_read(),
+            state.Store(tmp_path).locked() as second,
+        ):
+            second.parents["o/r#2"]["peer"] = 2
+            second.save()
+        with pytest.raises(state.RegistryConflict):
+            first.save()
+    assert state.Store(tmp_path).read_record("o/r#2") == record("peer") | {"peer": 2}
+
+
+def test_missing_native_binary_fails_explicitly(
+    state: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = importlib.import_module("runtime.context")
+    monkeypatch.setattr(runtime, "code_root", lambda: tmp_path / "empty-generation")
+    with pytest.raises(
+        runtime.RuntimeContextError, match="native_binary_unavailable"
+    ) as failure:
+        state.Store(tmp_path / "state").read_record("o/r#1")
+    assert failure.value.code == "native_binary_unavailable"
+    assert not (tmp_path / "state").exists()

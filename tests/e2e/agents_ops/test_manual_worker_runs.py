@@ -26,6 +26,7 @@ from tests.support.agents_ops.model_pins import (
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.worker_logs import LogEnv
 
 ENTRY = """
@@ -853,7 +854,8 @@ def test_runner_environment_refuses_before_reserving_or_capturing(
     before = task(p)
     tree = Path(before["worktree"])
     checkout_ops = tree / ".agents/ops"
-    shutil.copytree(OPS, checkout_ops, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(OPS, checkout_ops, ignore=shutil.ignore_patterns("__pycache__", "target"))
+    place_registry(tree)
     assert not (tree / ".venv").exists()
     required = tree / ".venv/bin/python"
     if missing == "late-python":
@@ -1538,7 +1540,8 @@ def test_from_commit_prepares_and_starts_separate_manual_workers(
     # The CLI loads storage config from its own runtime. Point a private copy
     # at the test mirror so the real checkout launcher can prepare the links.
     ops = p.repo / ".agents/ops"
-    shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__", "target"))
+    place_registry(p.repo)
     mount = p.root / "E"
     config = ops / "storage_tier/config.toml"
     config.write_text(

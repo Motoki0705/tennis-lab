@@ -377,8 +377,8 @@ def _contexts(
     with store.snapshot():
         owned = next(
             (
-                (key, row)
-                for key, row in store.parents.items()
+                (key, store.parents[key])
+                for key, row in store.ownership_index().items()
                 if row["session"] == identity and row["status"] == "active"
             ),
             None,

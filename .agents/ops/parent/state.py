@@ -1,12 +1,11 @@
-"""Machine-local ownership: one locked registry, atomic durable writes."""
+"""Machine-local ownership with the generation's native registry."""
 
 from __future__ import annotations
 
-import copy
 import fcntl
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, MutableMapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -16,64 +15,30 @@ from typing import Any, Literal, NoReturn, TextIO
 
 from lib.identity import session_identity as session_identity
 from lib.state_files import (
-    PreparedStateWrite,
     StateDirectory,
     atomic_state_writer,
     open_state_directory,
     open_state_lock,
-    prepare_state_write,
-    read_state_text,
 )
 
 from . import metrics
 from .execution import validate_authorization
-from .policy import digest, object_value
-
-
-class RegistryConflict(ValueError):
-    """An observation no longer authorizes writes in this transaction."""
-
-
-class RegistryStateError(ValueError):
-    """Persisted registry data failed to load or validate."""
-
-    def __init__(self, reason: str, path: Path, detail: str) -> None:
-        super().__init__(detail)
-        self.reason = reason
-        self.path = path
+from .policy import digest
+from .registry_native import (
+    NativeRegistry,
+)
+from .registry_native import (
+    RegistryConflict as RegistryConflict,
+)
+from .registry_native import (
+    RegistryStateError as RegistryStateError,
+)
 
 
 @dataclass
 class _RegistryFiles:
     root: StateDirectory
-    stack: ExitStack
-    index: Path
-    parents: StateDirectory | None = None
     lock: TextIO | None = None
-
-    def parent_directory(self, *, create: bool = False) -> StateDirectory:
-        if self.parents is None:
-            self.parents = self.stack.enter_context(
-                open_state_directory(
-                    self.root.path / "parents",
-                    target=self.index,
-                    anchor=self.root,
-                    create=create,
-                )
-            )
-        return self.parents
-
-    def verify(self) -> None:
-        self.root.verify(self.index)
-        if self.parents is not None:
-            self.parents.verify(self.index, anchor=self.root)
-
-    def directory_for(self, path: Path, *, create: bool = False) -> StateDirectory:
-        if path.parent.absolute() == self.root.path:
-            return self.root
-        if path.parent.absolute() != self.root.path / "parents":
-            raise ValueError("unexpected parent registry record path")
-        return self.parent_directory(create=create)
 
 
 def start_fresh_assignment(
@@ -116,9 +81,8 @@ def start_fresh_assignment(
 
 @dataclass(frozen=True)
 class Checkpoint:
-    version: int
     key: str | None
-    parents: dict[str, Any]
+    encoded: str
 
 
 def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -134,14 +98,127 @@ def state_directory() -> Path:
     return base / "tennis-lab-agents/parent-sessions"
 
 
+def _validate_evidence(row: dict[str, Any], path: Path) -> None:
+    try:
+        for task in row["tasks"].values():
+            if "authorization" in task:
+                validate_authorization(task["authorization"])
+        for review in row["reviews"]:
+            request = review["request"]
+            version = request.get("schema_version")
+            if type(version) is not int or version not in {1, 2, 3, 4}:
+                raise ValueError("unknown or malformed saved review request")
+            if version >= 2:
+                validate_authorization(request.get("authorization"))
+            if version >= 3:
+                from lib.review_settings import validate_selection
+
+                validate_selection(request.get("review_selection"))
+            if version == 4:
+                from lib.review_settings import run_id
+
+                run_id(request.get("review_run_id"))
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+    ) as exc:
+        raise RegistryStateError("registry_format", path, str(exc)) from exc
+
+
+class _Rows(MutableMapping[str, dict[str, Any]]):
+    """Load values on demand, retaining live Python references for callers."""
+
+    def __init__(self, native: NativeRegistry, metadata: dict[str, Any]) -> None:
+        self.native = native
+        self.metadata = metadata
+        self.local: dict[str, dict[str, Any] | None] = {}
+        self.projections: dict[str, dict[str, dict[str, Any]]] = {}
+
+    @property
+    def owners(self) -> dict[str, dict[str, Any]]:
+        owners: dict[str, dict[str, Any]] = self.metadata["owners"]
+        return owners
+
+    def __getitem__(self, key: str) -> dict[str, Any]:
+        if key not in self.local and key in self.owners:
+            row = self.native.request("get", key=key)
+            _validate_evidence(row, self.native.path)
+            self.local[key] = row
+        result = self.local.get(key)
+        if result is None:
+            raise KeyError(key)
+        return result
+
+    def __setitem__(self, key: str, row: dict[str, Any]) -> None:
+        self.local[key.casefold()] = row
+
+    def __delitem__(self, key: str) -> None:
+        if key not in self:
+            raise KeyError(key)
+        self.local[key] = None
+
+    def __contains__(self, key: object) -> bool:
+        if not isinstance(key, str):
+            return False
+        if key in self.local:
+            return self.local[key] is not None
+        return key in self.owners
+
+    def __iter__(self) -> Iterator[str]:
+        yield from (key for key in self.owners if key in self)
+        yield from (key for key in self.local if key not in self.owners and key in self)
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def local_owners(self) -> dict[str, dict[str, Any] | None]:
+        return {
+            key: None
+            if row is None
+            else {field: row[field] for field in ("session", "status", "generation")}
+            for key, row in self.local.items()
+        }
+
+    def refresh(self, focus: str | None) -> None:
+        changed = self.native.request("refresh", focus=focus)
+        if changed:
+            self.metadata = self.native.request(
+                "accept",
+                local={key: self.local[key] for key in changed if key in self.local},
+                owners=self.local_owners(),
+            )
+            for key in changed:
+                self.local.pop(key, None)
+                for projection in self.projections.values():
+                    projection.pop(key, None)
+
+    def project(
+        self, op: str, keys: Iterable[str]
+    ) -> Iterator[tuple[str, dict[str, Any]]]:
+        selected = list(keys)
+        cached = self.projections.setdefault(op, {})
+        missing = [
+            key for key in selected if key not in self.local and key not in cached
+        ]
+        if missing:
+            cached.update(self.native.request(op, keys=missing))
+        for key in selected:
+            yield key, self[key] if key in self.local else cached[key]
+
+
 class Store:
+    _expiry_journal = False
+
     def __init__(self, directory: Path) -> None:
         self.directory = directory
         self.path = directory / "registry.json"
-        self.data: dict[str, Any] = {}
+        self._rows: _Rows | None = None
         self._lock: TextIO | None = None
         self._focus: str | None = None
-        self._saved: dict[str, Any] = {}
         self._write_invalid = False
         self._suspended = False
         self._transaction_guard = RLock()
@@ -149,6 +226,49 @@ class Store:
             "parent registry files", default=None
         )
         self.transaction_epoch = 0
+
+    @property
+    def parents(self) -> _Rows:
+        if self._rows is None:
+            raise ValueError("parent records require an active registry view")
+        return self._rows
+
+    @property
+    def version(self) -> int:
+        return int(self.parents.metadata["version"])
+
+    def loaded_records(self) -> Iterator[tuple[str, dict[str, Any]]]:
+        return (
+            (key, row) for key, row in self.parents.local.items() if row is not None
+        )
+
+    def saved_record(self, key: str) -> dict[str, Any] | None:
+        result: dict[str, Any] | None = self.parents.native.request("get", key=key)
+        return result
+
+    def ownership_index(self) -> dict[str, dict[str, Any]]:
+        rows = self.parents
+        current = rows.owners.copy()
+        for key, owner in rows.local_owners().items():
+            if owner is None:
+                current.pop(key, None)
+            else:
+                current[key] = owner
+        return current
+
+    def worker_tasks(
+        self, keys: Iterable[str] | None = None
+    ) -> Iterator[tuple[str, dict[str, Any]]]:
+        rows = self.parents
+        return (
+            (key, row["tasks"])
+            for key, row in rows.project("worker_tasks", rows if keys is None else keys)
+        )
+
+    def review_refs(self, repo: str) -> Iterator[tuple[str, dict[str, Any]]]:
+        rows = self.parents
+        keys = (key for key in rows if key.rpartition("#")[0] == repo.casefold())
+        return rows.project("review_refs", keys)
 
     def _require_current(self) -> None:
         if self._write_invalid:
@@ -172,22 +292,28 @@ class Store:
         metrics.count("conflicts")
         raise RegistryConflict(message)
 
+    def _checkpoint_values(self, key: str | None) -> list[Any]:
+        return [
+            self.version,
+            dict(self.parents) if key is None else self.parents.get(key),
+        ]
+
     def checkpoint(self) -> Checkpoint:
         self.require_transaction()
-        with metrics.timed("registry.deepcopy"):
-            parents = copy.deepcopy(self.parents)
-        return Checkpoint(self.data["version"], self._focus, parents)
+        key = self._focus
+        return Checkpoint(
+            key, json.dumps(self._checkpoint_values(key), ensure_ascii=False)
+        )
 
     def revalidate(self, checkpoint: Checkpoint) -> None:
         self.require_transaction()
-        key = checkpoint.key
         with metrics.timed("registry.compare"):
-            changed = self.data["version"] != checkpoint.version or (
-                self.parents != checkpoint.parents
-                if key is None
-                else self.parents.get(key) != checkpoint.parents.get(key)
+            equal = self.parents.native.request(
+                "compare",
+                expected_json=checkpoint.encoded,
+                live=self._checkpoint_values(checkpoint.key),
             )
-        if changed:
+        if not equal:
             self.conflict(
                 "parent registry changed between transactions; retry the command"
             )
@@ -197,15 +323,14 @@ class Store:
 
     @contextmanager
     def _files(self, *, create: bool = False) -> Iterator[_RegistryFiles]:
-        files = self._bound_files.get()
-        if files is not None:
-            yield files
+        bound = self._bound_files.get()
+        if bound is not None:
+            yield bound
             return
-        with ExitStack() as stack:
-            root = stack.enter_context(
-                open_state_directory(self.directory, target=self.path, create=create)
-            )
-            files = _RegistryFiles(root, stack, self.path)
+        with open_state_directory(
+            self.directory, target=self.path, create=create
+        ) as root:
+            files = _RegistryFiles(root)
             token = self._bound_files.set(files)
             try:
                 yield files
@@ -213,7 +338,7 @@ class Store:
                 self._bound_files.reset(token)
 
     def _verify_files(self, files: _RegistryFiles) -> None:
-        files.verify()
+        files.root.verify(self.path)
         if files.lock is not None:
             files.root.verify_lock(self.directory / "registry.lock", files.lock)
 
@@ -228,7 +353,7 @@ class Store:
                 metrics.flock(
                     lock, mode, kind=name.partition("-")[0].removesuffix(".lock")
                 )
-                files.verify()
+                files.root.verify(self.path)
                 files.root.verify_lock(path, lock)
                 if name == "registry.lock":
                     files.lock = lock
@@ -248,11 +373,7 @@ class Store:
 
     @contextmanager
     def ownership(self) -> Iterator[None]:
-        """Fence owner changes and one board send, outside any transaction.
-
-        All worktrees use this one host-state lock. Ordinary registry updates
-        do not participate. Never wait for it while holding registry.lock.
-        """
+        """Fence owner changes and one board send, outside any transaction."""
         from lib.checkout_lock import registry_checkout_lock
 
         with registry_checkout_lock(), self._ownership():
@@ -260,9 +381,7 @@ class Store:
 
     @contextmanager
     def _ownership(self) -> Iterator[None]:
-        # A different thread may be using this Store. Wait for its live
-        # references first; only our own nested transaction is an inversion.
-        # Release the guard before waiting for the host-wide fence.
+        # Wait for another thread's live transaction before checking for nesting.
         with self._transaction_guard:
             if self._lock is not None:
                 raise ValueError(
@@ -271,154 +390,92 @@ class Store:
         with self._hold_lock("ownership.lock", fcntl.LOCK_EX):
             yield
 
-    def _validate_loaded(self) -> None:
-        try:
-            with metrics.timed("registry.validate"):
-                self._validate_rows()
-        except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
-            raise RegistryStateError("registry_format", self.path, str(exc)) from exc
-
-    def _validate_rows(self) -> None:
-        if (
-            set(self.data) != {"version", "parents"}
-            or type(self.data["version"]) is not int
-            or self.data["version"] not in {1, 2}
-        ):
-            raise ValueError("unknown or malformed parent-session state")
-        parents: dict[str, Any] = {}
-        for key, row in object_value(self.data["parents"]).items():
-            canonical = key.casefold()
-            if canonical in parents:
-                raise ValueError(
-                    f"registry contains a repository alias collision: {canonical}"
-                )
-            parents[canonical] = row
-            if (
-                not isinstance(row, dict)
-                or not {"session", "status", "generation", "tasks", "reviews"}
-                <= row.keys()
-                or row["status"]
-                not in {"active", "released", "ended", "handoff_pending"}
-            ):
-                raise ValueError(f"invalid parent-session record: {key}")
-            if (
-                not isinstance(row["session"], str)
-                or not row["session"]
-                or not isinstance(row["tasks"], dict)
-                or not isinstance(row["reviews"], list)
-                or type(row["generation"]) is not int
-                or row["generation"] < 1
-                or (
-                    "assignment_origin" in row
-                    and row["assignment_origin"]
-                    not in ("register", "handoff", "dispatcher")
-                )
-            ):
-                raise ValueError(f"invalid parent-session data types: {key}")
-            for task in row["tasks"].values():
-                object_value(task)
-                if "authorization" in task:
-                    validate_authorization(task["authorization"])
-            for review in row["reviews"]:
-                object_value(review)
-                request = object_value(review.get("request"))
-                version = request.get("schema_version")
-                if type(version) is not int or version not in {1, 2, 3, 4}:
-                    raise ValueError("unknown or malformed saved review request")
-                if version in {2, 3, 4}:
-                    validate_authorization(request.get("authorization"))
-                if version in {3, 4}:
-                    from lib.review_settings import validate_selection
-
-                    validate_selection(request.get("review_selection"))
-                if version == 4:
-                    from lib.review_settings import run_id
-
-                    run_id(request.get("review_run_id"))
-        owners = [
-            r["session"]
-            for r in parents.values()
-            if r["status"] in {"active", "handoff_pending"}
-        ]
-        if len(owners) != len(set(owners)):
-            raise ValueError(
-                "registry contains multiple active parents for one session"
+    def _open_rows(self, stack: ExitStack, *, writable: bool = False) -> _Rows:
+        with metrics.timed("registry.read"):
+            try:
+                files = stack.enter_context(self._files())
+            except FileNotFoundError:
+                if writable:
+                    raise
+                root_fd = lock_fd = None
+            else:
+                self._verify_files(files)
+                root_fd = files.root.fd
+                lock_fd = files.lock.fileno() if writable and files.lock else None
+            native = stack.enter_context(
+                NativeRegistry.open(self.path, root_fd, lock_fd)
             )
-        self.data["parents"] = parents
+            if writable and self._expiry_journal:
+                native.request("recover_expiry")
+            return _Rows(native, native.request("load"))
+
+    @contextmanager
+    def _using(self, rows: _Rows) -> Iterator[Store]:
+        previous, self._rows = self._rows, rows
+        try:
+            yield self
+        finally:
+            self._rows = previous
 
     @contextmanager
     def snapshot(self) -> Iterator[Store]:
-        """Read a validated ownership snapshot without creating locks or paths."""
-        self.data = self.read_data()
-        self._validate_loaded()
-        yield self
+        """Pin a read-only view without creating a lock or directory."""
+        with (
+            self._transaction_guard,
+            ExitStack() as stack,
+            self._using(self._open_rows(stack)),
+        ):
+            yield self
 
     @contextmanager
     def consistent_snapshot(self) -> Iterator[Store]:
-        """Read a validated snapshot that never interleaves with a peer save.
-
-        Every save holds registry.lock exclusively, and a v2 read spans the
-        ownership index and each parent record. A shared hold covers only that
-        read; callers run their GitHub I/O after it is released, so peers are
-        never blocked by remote latency. The snapshot is read-only: it opens no
-        transaction and cannot save.
-        """
+        """Pin the index and record inodes during a shared lock."""
         from lib.checkout_lock import registry_checkout_lock
 
-        with registry_checkout_lock():
-            with self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock:
+        with self._transaction_guard, ExitStack() as stack:
+            with (
+                registry_checkout_lock(),
+                self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock,
+            ):
                 try:
-                    data = self.read_data()
+                    rows = self._open_rows(stack)
                 finally:
                     metrics.flock(lock, fcntl.LOCK_UN)
-            self.data = data
-            self._validate_loaded()
-        yield self
+            with self._using(rows):
+                yield self
 
     @contextmanager
     def locked(self) -> Iterator[Store]:
         from lib.checkout_lock import registry_checkout_lock
 
-        # A Store owns live transaction objects. Threads sharing that instance
-        # must wait even while its flock is released for another process's I/O.
         with registry_checkout_lock(), self._transaction_guard:
             if self._lock is not None:
                 raise ValueError("registry transaction is already active")
-            with self._locked() as store:
-                yield store
-
-    @contextmanager
-    def _locked(self) -> Iterator[Store]:
-        with self._hold_lock("registry.lock", fcntl.LOCK_EX) as lock:
-            self.transaction_epoch += 1
-            self._write_invalid = False
-            self._suspended = False
-            # Keep the envelope readable by active older CLIs. Versioned evidence
-            # is additive inside tasks/reviews; never rewrite legacy evidence.
-            self._lock = lock
-            try:
-                self.data = self.read_data()
-                with metrics.timed("registry.deepcopy"):
-                    self._saved = copy.deepcopy(self.data)
-                self._validate_loaded()
-                yield self
-            finally:
-                self._lock = None
-                self._suspended = False
+            with (
+                self._hold_lock("registry.lock", fcntl.LOCK_EX) as lock,
+                ExitStack() as stack,
+            ):
+                self.transaction_epoch += 1
+                self._write_invalid = False
+                self._lock = lock
+                try:
+                    with self._using(self._open_rows(stack, writable=True)):
+                        yield self
+                finally:
+                    self._lock = None
+                    self._suspended = False
 
     @contextmanager
     def unlocked_read(self) -> Iterator[None]:
-        """Fetch remotely without blocking peers, then reject a changed registry.
-
-        Compare the durable bytes, not self.data: callers may have unsaved
-        changes or hold references into it. Never reload over those references
-        or merge stale reservations after another process has saved.
-        """
+        """Release registry.lock for GitHub and reconcile changed durable rows."""
         self.require_transaction()
         lock = self._lock
-        assert lock is not None
+        files = self._bound_files.get()
+        assert lock is not None and files is not None
+        rows = self.parents
         self._write_invalid = True
-        before = self.read_data()
+        self._verify_files(files)
+        rows.native.request("suspend")
         self._write_invalid = False
         metrics.flock(lock, fcntl.LOCK_UN)
         self._suspended = True
@@ -431,291 +488,68 @@ class Store:
         finally:
             metrics.flock(lock, fcntl.LOCK_EX)
             self._suspended = False
-            # A caller may catch the retrieval exception to record a failed
-            # launch. Never allow that stale in-memory transaction to save.
             self._write_invalid = True
             try:
-                after = self.read_data()
+                with metrics.timed("registry.compare"):
+                    self._verify_files(files)
+                    rows.refresh(self._focus)
+            except RegistryConflict as exc:
+                self.conflict(str(exc))
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 raise RegistryConflict(
                     "parent registry could not be revalidated"
                 ) from exc
-            with metrics.timed("registry.compare"):
-                changed = after != before
-            if changed:
-                key = self._focus
-                if (
-                    key is None
-                    or before.get("version") != after.get("version")
-                    or before["parents"].get(key) != after["parents"].get(key)
-                ):
-                    metrics.count("conflicts")
-                    raise RegistryConflict(
-                        "parent registry changed during GitHub retrieval; retry the command to fetch current state"
-                    )
-                # Preserve this parent's live objects, including unsaved changes.
-                # Merge only unrelated durable rows; never overwrite them later.
-                for peer in set(before["parents"]) | set(after["parents"]):
-                    if peer == key:
-                        continue
-                    with metrics.timed("registry.compare"):
-                        peer_changed = before["parents"].get(peer) != after[
-                            "parents"
-                        ].get(peer)
-                        stale = peer_changed and self.parents.get(peer) != before[
-                            "parents"
-                        ].get(peer)
-                    if peer_changed:
-                        if stale:
-                            raise RegistryConflict(
-                                "concurrent changes to a peer parent"
-                            )
-                        if peer in after["parents"]:
-                            with metrics.timed("registry.deepcopy"):
-                                self.parents[peer] = copy.deepcopy(
-                                    after["parents"][peer]
-                                )
-                                self._saved["parents"][peer] = copy.deepcopy(
-                                    after["parents"][peer]
-                                )
-                        else:
-                            self.parents.pop(peer, None)
-                            self._saved["parents"].pop(peer, None)
-                owners = [
-                    r["session"]
-                    for r in self.parents.values()
-                    if r["status"] in {"active", "handoff_pending"}
-                ]
-                if len(owners) != len(set(owners)):
-                    raise RegistryConflict("another parent claimed the same session")
             self._write_invalid = input_conflict
 
-    @property
-    def parents(self) -> dict[str, Any]:
-        return object_value(self.data["parents"])
-
     def registry_exists(self) -> bool:
-        try:
-            with self._files() as files:
-                self._verify_files(files)
-                os.stat(self.path.name, dir_fd=files.root.fd, follow_symlinks=False)
-        except FileNotFoundError:
-            return False
-        return True
+        if self._rows is not None:
+            return bool(self.parents.metadata["exists"])
+        with ExitStack() as stack:
+            return bool(self._open_rows(stack).metadata["exists"])
+
+    def read_record(self, key: str) -> dict[str, Any] | None:
+        """Read the named durable record without changing the active view."""
+        with ExitStack() as stack:
+            return self._open_rows(stack).get(key.casefold())
 
     def read_data(self) -> dict[str, Any]:
-        try:
-            with metrics.timed("registry.read"), self._files() as files:
-                self._verify_files(files)
-                return self._read_registry(files)
-        except FileNotFoundError:
-            return {"version": 1, "parents": {}}
-
-    @staticmethod
-    def _read_object(path: Path, directory: StateDirectory) -> dict[str, Any]:
-        try:
-            with metrics.timed("registry.read_text"):
-                text = read_state_text(path, directory=directory)
-            with metrics.timed("registry.parse"):
-                value = json.loads(text, object_pairs_hook=unique_object)
-        except (ValueError, RecursionError) as exc:
-            raise RegistryStateError("registry_json", path, str(exc)) from exc
-        if not isinstance(value, dict):
-            raise RegistryStateError(
-                "registry_format", path, "registry entry must be an object"
-            )
-        return value
-
-    def _read_registry(self, files: _RegistryFiles) -> dict[str, Any]:
-        data = self._read_object(self.path, files.root)
-        if (
-            set(data) != {"version", "parents"}
-            or type(data["version"]) is not int
-            or data["version"] not in {1, 2}
-            or not isinstance(data["parents"], dict)
-        ):
-            raise RegistryStateError(
-                "registry_format",
-                self.path,
-                "unknown or malformed parent-session state",
-            )
-        if data.get("version") != 2:
-            return data
-        parents = {}
-        for key, owner in data["parents"].items():
-            if (
-                not isinstance(owner, dict)
-                or set(owner) != {"session", "status", "generation"}
-                or not isinstance(owner["session"], str)
-                or not isinstance(owner["status"], str)
-                or type(owner["generation"]) is not int
-            ):
-                raise RegistryStateError(
-                    "registry_format", self.path, "invalid ownership index entry"
-                )
-            path = self.directory / "parents" / (digest(key) + ".json")
-            try:
-                row = self._read_object(path, files.parent_directory())
-            except FileNotFoundError as exc:
-                raise RegistryStateError(
-                    "registry_record_missing",
-                    path,
-                    "a parent record listed in the registry is missing",
-                ) from exc
-            if {
-                field: row.get(field) for field in ("session", "status", "generation")
-            } != owner:
-                raise RegistryStateError(
-                    "registry_mismatch",
-                    self.path,
-                    "parent ownership index disagrees with its record; restore the saved migration/transaction backup",
-                )
-            parents[key] = row
-        return {"version": 2, "parents": parents}
+        """Materialize all records for callers that scan the entire registry."""
+        with ExitStack() as stack:
+            rows = self._open_rows(stack)
+            return {"version": rows.metadata["version"], "parents": dict(rows)}
 
     def migrate(self) -> None:
-        """Explicit migration under the global lock; never discard old evidence."""
         self.require_transaction()
-        if self.data["version"] == 2:
-            return
-        backup = self.directory / "registry-v1.backup.json"
-        with self._files() as files:
-            self._verify_files(files)
-            try:
-                previous = read_state_text(backup, directory=files.root)
-            except FileNotFoundError:
-                self._write_json(backup, self.data, files.root)
-            else:
-                if json.loads(previous) != self.data:
-                    raise ValueError(
-                        "migration backup exists for different state; inspect before retry"
-                    )
-        self.data["version"] = 2
-        try:
-            self.save()
-        except (Exception, KeyboardInterrupt, SystemExit):
-            self.data["version"] = 1
-            raise
+        if self.version == 1:
+            # A failed evidence check must leave no migration backup or rows.
+            for _row in self.parents.values():
+                pass
+            self._save(migrate=True)
 
     def save(self) -> None:
+        self._save(migrate=False)
+
+    def _save(self, *, migrate: bool) -> None:
         self.require_transaction()
-        owners = [
-            row["session"]
-            for row in self.parents.values()
-            if row["status"] in {"active", "handoff_pending"}
-        ]
-        if len(owners) != len(set(owners)):
-            raise ValueError(
-                "registry contains multiple active parents for one session"
-            )
-        with metrics.timed("registry.save"), self._files() as files:
+        rows = self.parents
+        files = self._bound_files.get()
+        assert files is not None
+        self._write_invalid = True
+        with metrics.timed("registry.save"):
             self._verify_files(files)
-            if self.data["version"] == 1:
-                self._write_json(self.path, self.data, files.root)
-            else:
-                self._save_split(files)
-        with metrics.timed("registry.deepcopy"):
-            self._saved = copy.deepcopy(self.data)
-
-    def _save_split(self, files: _RegistryFiles) -> None:
-        index = {
-            "version": 2,
-            "parents": {
-                key: {
-                    field: row[field] for field in ("session", "status", "generation")
-                }
-                for key, row in self.parents.items()
-            },
-        }
-        previous_parents = (
-            self._saved["parents"] if self._saved.get("version") == 2 else {}
-        )
-        with metrics.timed("registry.compare"):
-            changed = [
-                (key, row)
-                for key, row in self.parents.items()
-                if previous_parents.get(key) != row
-            ]
-        try:
-            current_index = self._read_object(self.path, files.root)
-        except FileNotFoundError:
-            current_index = None
-
-        with ExitStack() as stack:
-            # Prepare the index first so unsafe entries and write failures are
-            # detected before any record is published.
-            pending_index = None
-            if current_index != index:
-                pending_index = stack.enter_context(
-                    prepare_state_write(
-                        self.path,
-                        lambda stream: self._dump_json(stream, index),
-                        directory=files.root,
-                    )
-                )
-            pending_rows: list[
-                tuple[PreparedStateWrite, PreparedStateWrite | None]
-            ] = []
-            if changed:
-                parent_dir = files.parent_directory(create=True)
-                for key, row in changed:
-                    path = self.directory / "parents" / (digest(key) + ".json")
-                    pending_rows.append(self._prepare_row(stack, path, row, parent_dir))
-
+            rows.native.request(
+                "prepare",
+                updates=rows.local,
+                migrate=migrate,
+                expiry=self._expiry_journal,
+            )
             self._verify_files(files)
-            published = []
-            try:
-                for update, backup in pending_rows:
-                    update.publish()
-                    published.append((update, backup))
-                if pending_index is not None:
-                    pending_index.publish()
-            except (Exception, KeyboardInterrupt, SystemExit):
-                try:
-                    for update, backup in reversed(published):
-                        update.restore(backup)
-                except OSError:
-                    self._write_invalid = True
-                    raise
-                raise
-
-    def _prepare_row(
-        self,
-        stack: ExitStack,
-        path: Path,
-        row: dict[str, Any],
-        directory: StateDirectory,
-    ) -> tuple[PreparedStateWrite, PreparedStateWrite | None]:
-        backup = None
-        try:
-            with metrics.timed("registry.save_backup_read"):
-                previous = read_state_text(path, directory=directory)
-        except FileNotFoundError:
-            pass
-        else:
-            backup = stack.enter_context(
-                prepare_state_write(
-                    path, lambda stream: stream.write(previous), directory=directory
-                )
-            )
-        pending = stack.enter_context(
-            prepare_state_write(
-                path, lambda stream: self._dump_json(stream, row), directory=directory
-            )
-        )
-        return pending, backup
-
-    @staticmethod
-    def _dump_json(stream: TextIO, value: Any) -> None:
-        with metrics.timed("state.serialize"):
-            json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
-            stream.write("\n")
+            rows.metadata = rows.native.request("publish")
+        self._write_invalid = False
 
     @staticmethod
     def write_json(path: Path, value: Any) -> None:
-        Store._write_json(path, value, None)
-
-    @staticmethod
-    def _write_json(path: Path, value: Any, directory: StateDirectory | None) -> None:
-        with atomic_state_writer(path, directory=directory) as stream:
-            Store._dump_json(stream, value)
+        """Write other ops artifacts that share the state file primitives."""
+        with atomic_state_writer(path) as stream, metrics.timed("state.serialize"):
+            json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")

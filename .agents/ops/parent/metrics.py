@@ -119,6 +119,7 @@ _PROGRAMS = frozenset(
         "systemctl",
         "systemd-run",
         "timeout",
+        "tl-registry",
         "tmux",
         "uv",
     }
@@ -682,6 +683,14 @@ def timed(name: str) -> _Section | _Disabled:
     if process is None or threading.get_ident() != process.thread:
         return _DISABLED
     return _Section(process, name)
+
+
+def observing() -> bool:
+    return _process is not None and threading.get_ident() == _process.thread
+
+
+def registry_file_read(path: Path, size: int, seconds: float) -> None:
+    _observe_read(path, size, seconds)
 
 
 @contextmanager

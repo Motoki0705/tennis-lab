@@ -209,10 +209,9 @@ def _begin(
             else "settings"
         )
     try:
-        data = store.read_data()
         from parent.worker_slots import record
 
-        row = data.get("parents", {}).get(f"{repo.casefold()}#{parent}", {})
+        row = store.read_record(f"{repo.casefold()}#{parent}") or {}
         child = getattr(args, "child", None)
         task = (
             record(row, child, getattr(args, "worker", None) or "primary")

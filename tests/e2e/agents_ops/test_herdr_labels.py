@@ -1112,7 +1112,7 @@ def test_parent_assignment_requires_summary_before_writes(
     assert response["parent_action_applied"] is True
     assert response["display_sync"]["status"] == "updated"
     with store.locked():
-        assert store.data["version"] == version
+        assert store.version == version
         assert store.parents["o/r#1"]["status"] == "active"
         assert store.parents["o/r#1"]["session"] == "claude:private-session-a-unique"
         assert store.parents["o/r#1"]["display_summary"] == "担当と表示の確認"

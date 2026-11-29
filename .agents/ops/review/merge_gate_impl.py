@@ -16,8 +16,6 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from runtime.context import git_cwd, ops_root
-
 from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
@@ -36,6 +34,7 @@ from parent.policy import closing_issues, dependencies, nonempty, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
 from parent.state import Store
+from runtime.context import git_cwd, ops_root
 
 
 class ControllerRunning(ValueError):
@@ -80,9 +79,7 @@ def registered(
     # Reusing the request cannot restart a paused controller. That always needs
     # merge-continue, even after the original process or WSL has disappeared.
     wanted = set(prs)
-    for key, owner in session.store.parents.items():
-        if key.rpartition("#")[0] != session.gh.repo.casefold():
-            continue
+    for key, owner in session.store.review_refs(session.gh.repo):
         requests = [
             (prior["request"], {p["number"] for p in prior["request"]["prs"]})
             for prior in owner.get("reviews", [])
@@ -504,7 +501,7 @@ def wait(path: Path, *, after: int = 0, timeout: float | None = None) -> dict[st
 
 
 def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
-    row = store.read_data().get("parents", {}).get(f"{repo.casefold()}#{parent}", {})
+    row = store.read_record(f"{repo.casefold()}#{parent}") or {}
     identifiers = [
         r["request"]["review_run_id"]
         for r in row.get("reviews", [])

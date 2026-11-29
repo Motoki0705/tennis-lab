@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from decision_logs.capture import CaptureInputError, runtime_environment
-from runtime.context import ChildCommand
 from dispatcher.runtime import Runtime, alive, process_identity
 from issues.improvement import human_state
+from runtime.context import ChildCommand
 
 from parent import worker_followup, worker_slots
 
@@ -314,7 +314,9 @@ def reconcile_stop(
             control.reconcile(stop=True, parent=target)
         except (ValueError, OSError):
             errors.append("managed runtime stop remains unconfirmed")
-        current_row = store.read_data()["parents"][target_key]
+        current_row = store.read_record(target_key)
+        if current_row is None:
+            raise ValueError("improvement parent disappeared during stop")
         complete = not children_pending(current_row) and all(
             job["phase"] == "ended" for job in current_row["dispatch"]["jobs"].values()
         )
@@ -331,7 +333,9 @@ def reconcile_stop(
                     # prevents a later spawn; replay checks runner cleanup.
                     complete = False
                     continue
-                current_row = store.read_data()["parents"][target_key]
+                current_row = store.read_record(target_key)
+                if current_row is None:
+                    raise ValueError("improvement parent disappeared during stop")
                 task = worker_slots.record(current_row, n, name)
                 if task.get("delegation_id") != delegation:
                     raise ValueError("manual delegation changed during stop")

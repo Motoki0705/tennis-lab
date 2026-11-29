@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import errno
 import importlib
 import json
-import os
 import re
 import shutil
 from pathlib import Path
@@ -106,20 +104,21 @@ def test_v2_index_failure_preserves_split_registry_for_retry(
     link = directory / "registry.json.tmp"
     target = parent_env.root / "private-target"
     target.write_text("preserve target")
-    replace = os.replace
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    request = native.request
 
-    def fail_index(src: str, dst: str, **kwargs: int) -> None:
-        if dst == "registry.json":
+    def fail_index(client: object, op: str, **fields: object) -> object:
+        if op == "publish":
             if fault == "interrupted":
                 raise KeyboardInterrupt
-            raise OSError(errno.EIO, "index replacement failed")
-        replace(src, dst, **kwargs)
+            next(directory.glob(".registry.json.*.tmp")).unlink()
+        return request(client, op, **fields)
 
     with monkeypatch.context() as patch:
         if fault == "symlink":
             link.symlink_to(target)
         else:
-            patch.setattr(os, "replace", fail_index)
+            patch.setattr(native, "request", fail_index)
         expected = KeyboardInterrupt if fault == "interrupted" else OSError
         with pytest.raises(expected), store.locked():
             store.parents["o/r#1"]["status"] = "released"
