@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Literal
+from typing import Literal, get_origin, get_type_hints
 
 import numpy as np
 import pytest
@@ -11,6 +11,7 @@ from scipy.optimize import least_squares
 from scipy.optimize._numdiff import approx_derivative
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     PlacementUnavailable,
@@ -24,6 +25,21 @@ from src.tennis_scene.motion_alignment.temporal_objective import (
     rotation_steps,
 )
 from src.tennis_scene.motion_alignment.temporal_solver import WindowObjective
+
+
+def test_placement_schema_matches_the_runtime_config_fields_and_types() -> None:
+    field_types = get_type_hints(TemporalPlacementConfig)
+    assert tuple(PLACEMENT_SCHEMA.fields) == tuple(field_types)
+    for name, field_type in field_types.items():
+        if get_origin(field_type) is Literal:
+            allowed_types: tuple[type, ...] = (str,)
+        elif field_type == float | None:
+            allowed_types = (float, int, type(None))
+        elif field_type is float:
+            allowed_types = (float, int)
+        else:
+            allowed_types = (int,)
+        assert PLACEMENT_SCHEMA.fields[name].expected_types == allowed_types
 
 
 def source_points(count: int) -> np.ndarray:

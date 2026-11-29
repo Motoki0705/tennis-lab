@@ -8,7 +8,7 @@ import pytest
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig
 
-from src.tennis_scene.configuration import parse_blender_export_config
+from src.tennis_scene.configuration.blender import parse_blender_export_config
 from src.utils.configuration import SemanticConfigurationError
 from src.utils.paths import PROJECT_ROOT
 

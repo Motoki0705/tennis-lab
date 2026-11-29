@@ -27,7 +27,9 @@ from src.tennis_scene.pipeline.components.ball.ball_points import BALL_POINTS_PO
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.observation_types import GroupedObservations

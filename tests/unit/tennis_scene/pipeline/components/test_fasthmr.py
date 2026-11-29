@@ -16,8 +16,8 @@ from src.submodules.models.fasthmr.inference import (
     camera_translation,
     fuse_flip_pose,
 )
-from src.tennis_scene.pipeline.body_types import BodyParameters
-from src.tennis_scene.pipeline.components.fasthmr import native_smpl_parameters
+from src.tennis_scene.pipeline.components.body.fasthmr import native_smpl_parameters
+from src.tennis_scene.pipeline.components.body.types import BodyParameters
 
 
 def test_native_smpl_adapter_preserves_camera_root_and_hand_joints() -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
+from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.imports import (
     BallAnnotationImporter,

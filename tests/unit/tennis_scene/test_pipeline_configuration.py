@@ -10,7 +10,7 @@ from hydra.errors import ConfigCompositionException
 from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError

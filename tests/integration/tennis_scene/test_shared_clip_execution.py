@@ -16,8 +16,10 @@ from src.tennis_scene.generate_dataset.manifest import register_exported_clip
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
     generate_pseudo_annotations,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionModule,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ComponentIO

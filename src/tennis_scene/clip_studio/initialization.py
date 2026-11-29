@@ -11,7 +11,7 @@ from src.tennis_scene.clip_studio.project import (
     ClipStudioProject,
     ClipStudioProjects,
 )
-from src.tennis_scene.configuration import ClipStudioRuntimeConfig
+from src.tennis_scene.configuration.clip_studio import ClipStudioRuntimeConfig
 from src.utils.video.metadata import CreationTimeError, read_creation_time
 
 LOGGER = logging.getLogger(__name__)

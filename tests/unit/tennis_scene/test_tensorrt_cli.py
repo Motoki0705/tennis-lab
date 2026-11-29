@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.scripts import tensorrt
 
 

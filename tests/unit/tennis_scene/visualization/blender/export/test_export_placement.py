@@ -23,15 +23,30 @@ from src.tennis_scene.motion_alignment.mesh_placement import (
     interpolate_rotations,
 )
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.body_types import (
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
+    BodySelection,
+    BodyViewSelectionOutput,
+)
+from src.tennis_scene.pipeline.components.body.gvhmr import (
+    GVHMRModule,
+    GVHMROutput,
+    RecoveredBody,
+    RecoveredBodySegment,
+)
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
+    HMR2BodyFeatures,
+    HMR2FeatureSegment,
+    HMR2FeaturesOutput,
+)
+from src.tennis_scene.pipeline.components.body.reconstruction import (
+    reconstruct_player_bodies,
+    trace_player_placement,
+)
+from src.tennis_scene.pipeline.components.body.types import (
     BodyGeometry,
     BodyParameters,
     BodyRecoveryRequest,
-)
-from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
-from src.tennis_scene.pipeline.components.body_view_selection import (
-    BodySelection,
-    BodyViewSelectionOutput,
 )
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
@@ -45,25 +60,14 @@ from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.components.gvhmr import (
-    GVHMRModule,
-    GVHMROutput,
-    RecoveredBody,
-    RecoveredBodySegment,
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
 )
-from src.tennis_scene.pipeline.components.hmr2_features import (
-    HMR2BodyFeatures,
-    HMR2FeatureSegment,
-    HMR2FeaturesOutput,
-)
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerSkeleton,
-    reconstruct_player_bodies,
-    trace_player_placement,
+    PlayerTriangulationOutput,
 )
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,

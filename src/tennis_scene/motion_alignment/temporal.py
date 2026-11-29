@@ -10,6 +10,11 @@ from typing import Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.motion_alignment.configuration import (
+    PLACEMENT_FLOAT_FIELDS,
+    PLACEMENT_INT_FIELDS,
+)
+
 from .temporal_objective import FloatArray, PlacementObjective
 from .temporal_solver import solve_placement
 
@@ -70,18 +75,7 @@ class TemporalPlacementConfig:
             raise ValueError(
                 "placement.orientation_mode=off requires orientation_weight=null"
             )
-        for name in (
-            "data_sigma_m",
-            "root_acceleration_sigma",
-            "yaw_acceleration_sigma",
-            "temporal_weight",
-            "min_scale",
-            "max_scale",
-            "max_reprojection_rms_px",
-            "reprojection_weight_sigma_px",
-            "window_seconds",
-            "orientation_weight",
-        ):
+        for name in PLACEMENT_FLOAT_FIELDS:
             value = getattr(self, name)
             if name == "orientation_weight" and value is None:
                 continue
@@ -92,7 +86,7 @@ class TemporalPlacementConfig:
                 or value <= 0
             ):
                 raise ValueError(f"placement.{name} must be finite and positive")
-        for name in ("min_joints", "min_scale_pairs", "max_nfev", "window_max_nfev"):
+        for name in PLACEMENT_INT_FIELDS:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"placement.{name} must be a positive integer")

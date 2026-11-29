@@ -38,7 +38,7 @@ from src.tasks.player_association.evaluation import (
     evaluate,
 )
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     register_exported_clip,
@@ -47,7 +47,7 @@ from src.tennis_scene.generate_dataset.pseudo_annotation import (
     ANNOTATION_RELATIVE_DIR,
     generate_pseudo_annotations,
 )
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.imports.ball_annotations import import_ball_annotations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
