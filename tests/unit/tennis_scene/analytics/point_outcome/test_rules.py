@@ -54,6 +54,7 @@ def predict(
     *,
     gap: slice | None = None,
     mode: InputMode = "oracle_v4",
+    dead_ball_ids: tuple[str, ...] = (),
 ) -> PointOutcome:
     return predict_point(
         track(knots, gap=gap),
@@ -61,6 +62,7 @@ def predict(
         mode=mode,
         profile=SOFT_TENNIS_STANDARD,
         match_format="doubles",
+        dead_ball_ids=dead_ball_ids,
     )
 
 
@@ -188,9 +190,16 @@ def test_net_contact_requires_support_from_own_side_bounce_in_auto() -> None:
     assert "e68" in decided.evidence_event_ids
 
 
-def test_first_fault_and_let_keep_separate_serve_numbers_across_dead_ball() -> None:
+@pytest.mark.parametrize(
+    ("excluded_reason", "dead_ball_ids"),
+    [("dead_ball", ()), ("V4 exclusion annotation", ("e34",))],
+    ids=["explicit-dead-ball", "source-outside-point"],
+)
+def test_first_fault_and_let_keep_separate_serve_numbers_across_dead_ball(
+    excluded_reason: str, dead_ball_ids: tuple[str, ...]
+) -> None:
     fault = event(30, "net", "net_fault")
-    dead = replace(event(34, "bounce"), in_point=False, excluded_reason="dead_ball")
+    dead = replace(event(34, "bounce"), in_point=False, excluded_reason=excluded_reason)
     second = event(47, "shot", "serve_overhead", 1)
     let = event(60, "net", "service_let")
     replay = event(81, "shot", "serve_underhand", 1)
@@ -204,7 +213,11 @@ def test_first_fault_and_let_keep_separate_serve_numbers_across_dead_ball() -> N
         81: (2.0, 10.0, 1.0),
         99: (0.0, 0.0, 0.5),
     }
-    result = predict([_SERVE, fault, dead, second, let, replay, end], knots)
+    result = predict(
+        [_SERVE, fault, dead, second, let, replay, end],
+        knots,
+        dead_ball_ids=dead_ball_ids,
+    )
     assert (result.terminal_cause, result.winner_side) == ("double_fault", -1)
     assert [
         (a.serve_number, a.replay_index, a.result, a.fault_cause)
@@ -219,7 +232,9 @@ def test_first_fault_and_let_keep_separate_serve_numbers_across_dead_ball() -> N
         == "first_fault_without_second_serve"
     )
     assert (
-        predict([_SERVE, fault, dead, second, let], knots).hold_reason
+        predict(
+            [_SERVE, fault, dead, second, let], knots, dead_ball_ids=dead_ball_ids
+        ).hold_reason
         == "service_let_without_replay"
     )
 

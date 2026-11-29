@@ -105,12 +105,21 @@ def infer_mode(
             "serve_lead_in_s": SERVE_LEAD_IN_S,
         }
         retries: frozenset[str] = frozenset()
+        dead_ball_ids: frozenset[str] = frozenset()
         if mode == "oracle_v4":
             events, coverage = oracle_events(clip), clip.coverage
+            dead_ball_ids = frozenset(
+                event.source_event_id
+                for event in clip.events
+                if not event.adopted_in_v4
+                and event.kind != "unknown"
+                and event.evidence["old_in_point"] is False
+            )
             provenance.update(
                 event_source="annotation",
                 event_component_sha256=clip.provenance["event_detection"]["sha256"],
                 contact_corroboration=auto_event_provenance(),
+                excluded_dead_ball_event_ids=sorted(dead_ball_ids),
             )
         elif mode == "auto_events":
             scene = evidence.hitter_scene()
@@ -136,6 +145,7 @@ def infer_mode(
             profile=profile,
             match_format=match_format,
             retry_candidates=retries,
+            dead_ball_ids=dead_ball_ids,
         )
         predictions[clip.clip_id] = Prediction(
             clip.clip_id,

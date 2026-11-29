@@ -232,6 +232,7 @@ def _serve_restart_problem(
     events: Sequence[GeometryEvent],
     outcome: GeometryEvent,
     restart: GeometryEvent,
+    dead_ball_ids: Collection[str],
 ) -> tuple[str, tuple[GeometryEvent, ...]] | None:
     if outcome.upper >= restart.lower:
         return "ambiguous_event_order", ()
@@ -248,7 +249,10 @@ def _serve_restart_problem(
             not in (outcome.source_event_id, restart.source_event_id)
             and (
                 event.kind == "unknown"
-                or event.excluded_reason not in (None, "dead_ball")
+                or (
+                    event.excluded_reason not in (None, "dead_ball")
+                    and event.source_event_id not in dead_ball_ids
+                )
                 or (event.in_point and not evidence.contact_is_supported(event))
             )
         ),
@@ -269,6 +273,7 @@ def predict_point(
     profile: CourtNetProfile,
     match_format: MatchFormat,
     retry_candidates: Collection[str] = (),
+    dead_ball_ids: Collection[str] = (),
 ) -> PointOutcome:
     evidence = FlightEvidence(
         trajectory, events, profile, corroborate=mode == "oracle_v4"
@@ -459,7 +464,7 @@ def predict_point(
                         reply,
                     )
                 problem = _serve_restart_problem(
-                    evidence, observed_events, outcome, reply
+                    evidence, observed_events, outcome, reply, dead_ball_ids
                 )
                 if problem is not None:
                     restart_reason, interruptions = problem
