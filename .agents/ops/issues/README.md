@@ -525,6 +525,7 @@ API上限なら `rate_limit` も返す。期限切れ・権限不足・空body�
 受信status別の `github_get_200` / `github_get_304`（他statusも同形式）、
 ETagなしの200件数 `github_get_without_etag` を追加する。
 既存GETの再試行と署名付きログのGETも実送信数に含む。本文・URL・認証情報は記録しない。
+endpoint別の内訳とrate limitの待ちは [親CLIの計測](../parent/README.md#計測parent_metrics_file) を参照する。
 親・dispatcher等の共有reader利用先にも同じGET契約が適用される。
 `parent.github.GitHub.rows()` の最大3回の取り直しはページ重複の整合対策であり、接続断の再試行とは別である。
 
