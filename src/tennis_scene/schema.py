@@ -43,6 +43,9 @@ class SceneResult:
     global_orient is a renderer compensation rotation; raw incam parameters live
     in the body stage artifact. All reconstruction validity is explicit.
 
+    V5 attaches video-scoped identity columns to the existing player rows.
+    Its ball-event format is identified independently by metadata.ball_events.
+
     ``player_position``, ``gvhmr_aligned_player_position`` and ``ball_3d`` are
     in court coordinates: XY is the court plane and +Z is up.
     ``smpl_vertices_local`` and SMPL pose parameters are stored in the

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from src.tennis_scene.player_identity_schema import (
     PlayerIdentityRow,
@@ -43,7 +43,7 @@ class PlayerIdentityLinksDocument(IdentityRegistryDocument):
     statuses: list[str]
     identity_registry_sha256: str
     base_manifest_sha256: str
-    annotation_sha256: str
+    annotation_sha256: NotRequired[str]
     links: list[VideoPlayerIdentityLink]
 
 
@@ -106,8 +106,9 @@ def load_player_identity_sidecars(
     links = _read_document(links_path, links_sha256, PLAYER_IDENTITY_LINKS_SCHEMA)
     validate_identity_registry_fields(links, location="player_identity_links")
     validate_identity_link_fields(links, location="player_identity_links")
-    for key in ("base_manifest_sha256", "annotation_sha256"):
-        validate_identity_digest(links.get(key), location=f"player_identity_links.{key}")
+    validate_identity_digest(links.get("base_manifest_sha256"), location="player_identity_links.base_manifest_sha256")
+    if links["source"] == "annotation" or "annotation_sha256" in links:
+        validate_identity_digest(links.get("annotation_sha256"), location="player_identity_links.annotation_sha256")
     if links.get("identity_registry_sha256") != registry_sha256 or any(
         links[key] != registry[key] for key in _REGISTRY_FIELDS
     ):

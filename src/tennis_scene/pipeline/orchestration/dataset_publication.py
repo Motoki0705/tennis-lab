@@ -44,6 +44,7 @@ from src.tennis_scene.pipeline.storage.scene_pointers import (
     require_stable_scene_pointers,
     stable_scene_pointers,
 )
+from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.schema import (
     SCENE_MASK_FIELDS,
     SCENE_REASON_FIELDS,
@@ -98,7 +99,8 @@ def scene_array_manifest(result: SceneResult) -> dict[str, dict[str, object]]:
         "player_track_ids": result.player_track_ids,
         "player_kp_3d": result.player_kp_3d,
     }
-    arrays.update({name: getattr(result, name) for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS)})
+    arrays.update({name: getattr(result, name)
+                   for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS, *PLAYER_IDENTITY_FIELDS)})
     return {
         name: {"shape": list(array.shape), "dtype": str(array.dtype)}
         for name, array in arrays.items()
@@ -130,7 +132,7 @@ def validate_dataset_result(result: SceneResult, record: DatasetClipRecord) -> N
         "human_kp_vis": (None, expected_n, expected_t, 17),
     }
     if result.schema_version < 2 or result.metadata.get("pipeline_contract") != DECLARED_PIPELINE_CONTRACT:
-        problems.append(f"only {DECLARED_PIPELINE_CONTRACT} scene v2, v3 and v4 results are published, got "
+        problems.append(f"only {DECLARED_PIPELINE_CONTRACT} scene v2 through v5 results are published, got "
                         f"schema v{result.schema_version} / {result.metadata.get('pipeline_contract')!r}")
     # A v2 scene always carries ball arrays; disabled features are all-invalid masks.
     required_shapes.update({"ball_uv": (expected_n, expected_t, 2), "ball_vis": (expected_n, expected_t), "ball_3d": (expected_t, 3)})
@@ -161,7 +163,8 @@ def validate_dataset_result(result: SceneResult, record: DatasetClipRecord) -> N
         )
 
 
-def _required_publication_components(inputs: DatasetClipInputs, identity: Mapping[str, object]) -> dict[str, Any]:
+def _required_publication_components(inputs: DatasetClipInputs, identity: Mapping[str, object],
+                                     *, index: dict[str, Any] | None = None) -> dict[str, Any]:
     # Custom SceneRunner identities retain their own declared output contract.
     if identity.get('schema') != 'declared_component_pipeline_v1':
         return {}
@@ -170,7 +173,7 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
     )
 
     root = annotation_root(inputs.clip_dir, identity)
-    document = json.loads((root / 'scene.json').read_text())
+    document = json.loads((root / 'scene.json').read_text()) if index is None else index
     reference = document['artifacts']['scene_assembly']
     recipe = _publication_recipe(identity)
     fasthmr_settings = None
@@ -179,7 +182,9 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
         if not isinstance(models, Mapping) or recipe not in models or not isinstance(overrides, Mapping):
             raise ValueError('FastHMR publication requires declared model settings')
         fasthmr_settings = overrides.get(recipe, {'recipe': recipe, 'models': models[recipe]})
-    required: dict[str, Any] = require_current_body_artifacts(root, reference, recipe=recipe, fasthmr_settings=fasthmr_settings)
+    required: dict[str, Any] = require_current_body_artifacts(
+        root, reference, recipe=recipe, fasthmr_settings=fasthmr_settings, index=document,
+    )
     required["scene_assembly"] = reference
     event_settings = identity.get(EVENT_DETECTION)
     if isinstance(event_settings, Mapping):
@@ -222,10 +227,11 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
     return required
 
 
-def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str, object]) -> dict[str, Any]:
+def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str, object],
+                               *, index: dict[str, Any] | None = None) -> dict[str, Any]:
     """Admit shared sides first, then verify the other required scene components."""
     if "video_court_side_digest" not in identity:
-        return _required_publication_components(inputs, identity)
+        return _required_publication_components(inputs, identity, index=index)
     from src.tennis_scene.pipeline.video_court_side.component import (
         SharedCourtSideModule,
     )
@@ -240,7 +246,7 @@ def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str,
     if expected["status"] == "failed":
         raise ReconstructionUnavailable(expected["reason"], f"{clip}: {expected.get('detail', expected['reason'])}", diagnostics=expected)
     root = annotation_root(inputs.clip_dir, identity)
-    index = json.loads((root / "scene.json").read_text())
+    index = json.loads((root / "scene.json").read_text()) if index is None else index
     videos = index["source"]["videos"]
     if index["source"]["clip_id"] != clip or {v["camera_id"]: v["sha256"] for v in videos} != inputs.media_sha256:
         raise ValueError(f"Published shared court side belongs to a different clip or media: {clip}")
@@ -256,8 +262,8 @@ def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str,
     evidence = expected.get("evidence", "ball")
     if evidence not in ("ball", "player"):
         raise ValueError(f"Invalid shared court side evidence for publication ({clip})")
-    PinnedSideInputs.from_store(root, evidence=evidence).verify_arrays()
-    return {**_required_publication_components(inputs, identity), "court_side": ref}
+    PinnedSideInputs.from_store(root, evidence=evidence, index=index).verify_arrays()
+    return {**_required_publication_components(inputs, identity, index=index), "court_side": ref}
 
 
 def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str, object]) -> Mapping[str, object]:
@@ -271,7 +277,18 @@ def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str,
     return identity
 
 
-def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mapping[str, object], *, overwrite: bool = False) -> Path | None:
+def has_linked_annotation(root: Path) -> bool:
+    """Check whether the current completion marker belongs to a linked video."""
+    with stable_scene_pointers(root):
+        try:
+            marker = json.loads((root / "annotation.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+    return "player_identity_links_sha256" in marker
+
+
+def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mapping[str, object], *,
+                         overwrite: bool = False, replace_linked_video: bool = False) -> Path | None:
     """Return a reusable marker, rejecting stale inputs/settings as before."""
     destination = annotation_root(inputs.clip_dir, publication_identity) / "annotation.json"
     with stable_scene_pointers(destination.parent):
@@ -285,10 +302,19 @@ def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mappin
             return None
         publication_identity = _clip_publication_identity(inputs, publication_identity)
         marker = json.loads(destination.read_text())
-        if (marker.get("publication_identity_sha256") != document_digest(publication_identity)
+        unlinking = "player_identity_linking" not in publication_identity and "player_identity_links_sha256" in marker
+        marker_digest = marker.get("publication_identity_sha256")
+        if unlinking:
+            if not replace_linked_video:
+                raise ValueError("Use run_video_batch for all video clips to replace a linked publication")
+            # Earlier auto_link markers had only the reconstruction identity.
+            marker_digest = marker.get("base_publication_identity_sha256", marker_digest)
+        if (marker_digest != document_digest(publication_identity)
                 or marker.get("clip_manifest_sha256") != inputs.manifest_sha256
                 or marker.get("media_sha256") != inputs.media_sha256):
             raise ValueError("Stale annotation inputs/model/settings; use overwrite=true")
+        if unlinking:
+            return None
         required = _required_scene_components(inputs, publication_identity)
         scene = load_scene_result(annotation_scene_path(destination.parent, marker, required_components=required))
         validate_dataset_result(scene, inputs.record)
@@ -298,39 +324,60 @@ def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mappin
     return destination
 
 
+def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,
+                        publication_identity: Mapping[str, object], expected_scene: Path | None = None,
+                        index: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Validate an export snapshot and prepare its marker under the clip-store lock."""
+    from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
+
+    destination = annotation_root(inputs.clip_dir, publication_identity)
+    publication_identity = _clip_publication_identity(inputs, publication_identity)
+    validate_dataset_result(result, inputs.record)
+    inputs.snapshot.assert_unchanged()
+    required = _required_scene_components(inputs, publication_identity, index=index)
+    scene_path = (
+        indexed_scene_path(destination / "scene.json", required_components=required)
+        if index is None else resolve_indexed_scene(index, destination.resolve(), required_components=required)
+    )
+    if expected_scene is not None and scene_path != expected_scene.resolve():
+        raise ValueError("Cannot publish a superseded scene export")
+    validate_scene_export(result, scene_path)
+    config_bytes = pipeline_config_yaml.encode("utf-8")
+    config_path = destination / "configs" / f"{hashlib.sha256(config_bytes).hexdigest()}.yaml"
+    if not config_path.exists():
+        config_path.parent.mkdir(exist_ok=True)
+        temporary = config_path.with_suffix(".yaml.tmp")
+        temporary.write_bytes(config_bytes)
+        temporary.replace(config_path)
+    elif config_path.read_bytes() != config_bytes:
+        raise ValueError(f"Content-addressed pipeline config was modified: {config_path}")
+    marker = {
+        "version": ANNOTATION_SCHEMA_VERSION, "clip_id": inputs.record.clip_id, "generator": "src.tennis_scene",
+        "generated_at": utc_now_iso(), "scene_result": str(scene_path.relative_to(destination.resolve())),
+        "scene_index": "scene.json", "pipeline_config": str(config_path.relative_to(destination)),
+        "clip_manifest_sha256": inputs.manifest_sha256, "arrays": scene_array_manifest(result),
+        "scene_schema_version": result.schema_version, "result_status": result.metadata["status"],
+        "validity_statistics": result.metadata["validity_statistics"],
+        "publication_identity_sha256": document_digest(publication_identity),
+        "media_sha256": dict(inputs.media_sha256),
+    }
+    if "player_identity_linking" in publication_identity:
+        marker["base_publication_identity_sha256"] = document_digest(
+            {key: value for key, value in publication_identity.items() if key != "player_identity_linking"}
+        )
+    return marker
+
+
 def publish_annotation(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,
                        publication_identity: Mapping[str, object], expected_scene: Path | None = None) -> Path:
     """Validate a complete clip and atomically publish its dataset marker."""
     destination = annotation_root(inputs.clip_dir, publication_identity)
     with span("publication"), clip_store_lock(destination):
         require_stable_scene_pointers(destination)
-        publication_identity = _clip_publication_identity(inputs, publication_identity)
-        validate_dataset_result(result, inputs.record)
-        inputs.snapshot.assert_unchanged()
-        required = _required_scene_components(inputs, publication_identity)
-        scene_path = indexed_scene_path(destination / "scene.json", required_components=required)
-        if expected_scene is not None and scene_path != expected_scene.resolve():
-            raise ValueError("Cannot publish a superseded scene export")
-        validate_scene_export(result, scene_path)
-        config_bytes = pipeline_config_yaml.encode("utf-8")
-        config_path = destination / "configs" / f"{hashlib.sha256(config_bytes).hexdigest()}.yaml"
-        if not config_path.exists():
-            config_path.parent.mkdir(exist_ok=True)
-            temporary = config_path.with_suffix(".yaml.tmp")
-            temporary.write_bytes(config_bytes)
-            temporary.replace(config_path)
-        elif config_path.read_bytes() != config_bytes:
-            raise ValueError(f"Content-addressed pipeline config was modified: {config_path}")
-        annotation = {
-            "version": ANNOTATION_SCHEMA_VERSION, "clip_id": inputs.record.clip_id, "generator": "src.tennis_scene",
-            "generated_at": utc_now_iso(), "scene_result": str(scene_path.relative_to(destination)),
-            "scene_index": "scene.json", "pipeline_config": str(config_path.relative_to(destination)),
-            "clip_manifest_sha256": inputs.manifest_sha256, "arrays": scene_array_manifest(result),
-            "scene_schema_version": result.schema_version, "result_status": result.metadata["status"],
-            "validity_statistics": result.metadata["validity_statistics"],
-            "publication_identity_sha256": document_digest(publication_identity),
-            "media_sha256": dict(inputs.media_sha256),
-        }
+        annotation = annotation_document(
+            inputs, result, pipeline_config_yaml=pipeline_config_yaml,
+            publication_identity=publication_identity, expected_scene=expected_scene,
+        )
         inputs.snapshot.assert_unchanged()
         marker = destination / "annotation.json"
         save_json_atomic(annotation, marker)

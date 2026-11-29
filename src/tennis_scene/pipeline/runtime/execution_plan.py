@@ -20,6 +20,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
 )
 from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.inference_recording import measured
 from src.utils.io import json_value
 
@@ -77,6 +78,21 @@ class ComponentNode:
         if callable(validator):
             validator(descriptor, self.settings)
 
+    def required_artifact(self, store: ClipStore, reference: ArtifactRef | None, *,
+                          dependencies: Mapping[str, ArtifactRef] | None = None) -> tuple[ArtifactRef, dict[str, Any]]:
+        if self.require_component is not None:
+            self.require_component()
+        if reference is None:
+            raise FileNotFoundError(f"Required component artifact missing: {self.name}")
+        descriptor = store.descriptor(reference)
+        if (reference.schema, reference.version) != (self.io.output_schema, self.io.version) or descriptor["node"] != self.name:
+            raise ValueError(f"Loaded component contract mismatch: {self.name}")
+        if dependencies is not None and descriptor["dependencies"] != json_value(dependencies):
+            raise ValueError(f"Loaded artifact dependencies changed: {self.name}")
+        self.validate_import_identity(descriptor["identity"], descriptor["provenance"])
+        self.validate_artifact(descriptor)
+        return reference, descriptor
+
 
 @dataclass(frozen=True)
 class ClipExecution:
@@ -88,6 +104,14 @@ class ClipExecution:
     overwrite: bool = False
     targets: Sequence[str] | None = None
     scene_node: str | None = None
+
+    def preflight_load_artifacts(self) -> None:
+        """Read load-only outputs before executing any model in this batch."""
+        active = self.store.references()
+        for node in self.nodes:
+            if node.source == "load":
+                reference, _ = node.required_artifact(self.store, active.get(node.name))
+                node.validate_output(self.store.load(reference, ArtifactCodec(node.io.output_type)))
 
 
 @dataclass(frozen=True)
@@ -280,17 +304,7 @@ class ExecutionPlan:
         cache_hit = reference is not None and not clip.overwrite and reference.execution_key == document_digest(identity)
         action: Literal["execute", "load", "cached"] = "cached" if cache_hit else "execute"
         if node.source == "load" or (cache_hit and (node.component_origin_only or node.require_component is not None)):
-            if node.require_component is not None:
-                node.require_component()
-            if reference is None:
-                raise FileNotFoundError(f"Required component artifact missing: {key[1]}")
-            descriptor = clip.store.descriptor(reference)
-            if (reference.schema, reference.version) != (node.io.output_schema, node.io.version) or descriptor["node"] != key[1]:
-                raise ValueError(f"Loaded component contract mismatch: {key[1]}")
-            if descriptor["dependencies"] != json_value(dependencies):
-                raise ValueError(f"Loaded artifact dependencies changed: {key[1]}")
-            node.validate_import_identity(descriptor["identity"], descriptor["provenance"])
-            node.validate_artifact(descriptor)
+            reference, descriptor = node.required_artifact(clip.store, reference, dependencies=dependencies)
             if descriptor["provenance"].get("origin") == "component" and (
                     reference.execution_key != document_digest(identity) or descriptor["identity"] != identity):
                 raise ValueError(f"Loaded component identity changed: {key[1]}")

@@ -342,6 +342,22 @@ court_side:
 player_association:
   players_per_side: 1  # 1 = singles, 2 = doubles
   reuse_clip_embeddings: false  # evaluate saved detection embeddings as a separate condition
+player_identity_linking:
+  enabled: false
+  preset: match_default
+  appearance:
+    encoder: null
+  matching:
+    regime: null
+    margin_mode: null
+  gallery:
+    update_mode: null
+    init_mode: null
+    clip_id: null
+    external_registry: null
+    external_registry_sha256: null
+  solver:
+    scope_mode: null
 player_reconstruction:
   enabled: true
   reprojection_px: 40.0

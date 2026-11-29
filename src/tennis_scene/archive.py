@@ -117,7 +117,7 @@ def save_scene_result(result: SceneResult, path: str | Path) -> None:
 
 
 def load_scene_result(path: str | Path) -> SceneResult:
-    """Load a scene archive, rejecting archives without object metadata."""
+    """Load a scene and validate its stored event and identity columns."""
     archive_path = Path(path)
     if archive_path.is_dir() or archive_path.name == "scene.json":
         from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
