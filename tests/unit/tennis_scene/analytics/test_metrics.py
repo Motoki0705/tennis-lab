@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.metrics import (
     counted_terminal_cause,
     unique_point_bins,
 )
+from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 
 EXPECTED_IDS = {
     "point.played_count",
@@ -54,25 +55,34 @@ EXPECTED_IDS = {
 
 def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() -> None:
     assert set(METRIC_DEFINITIONS) == EXPECTED_IDS
+    assert set(CONFIRMATION_POLICIES) == EXPECTED_IDS
+    for policy in CONFIRMATION_POLICIES.values():
+        assert policy.population and policy.independent
+        assert policy.independent.keys().isdisjoint(policy.outcome_dependent)
+        assert all((*policy.independent.values(), *policy.outcome_dependent.values()))
     definitions = json.loads(
         json.dumps(
             [definition.to_record() for definition in METRIC_DEFINITIONS.values()]
         )
     )
+    revised = {
+        "serve.first_in_rate": "3",
+        "serve.first_point_win_rate": "3",
+        "serve.second_point_win_rate": "3",
+        "point.terminal_cause_count": "3",
+        "conditional.point_win_rate": "2",
+        "conditional.shot_error_rate": "3",
+        "conditional.landing_out_rate": "3",
+        "conditional.landing_point_win_rate": "3",
+        "shot.terminal_error_rate": "2",
+        "return.in_play_rate": "2",
+        "serve.ace_rate": "2",
+        "serve.double_fault_rate": "2",
+    }
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]
-        revised = {
-            "serve.first_in_rate",
-            "serve.first_point_win_rate",
-            "serve.second_point_win_rate",
-            "point.terminal_cause_count",
-            "conditional.point_win_rate",
-            "conditional.shot_error_rate",
-            "conditional.landing_out_rate",
-            "conditional.landing_point_win_rate",
-        }
-        assert definition["definition_version"] == (
-            "2" if definition["metric_id"] in revised else "1"
+        assert definition["definition_version"] == revised.get(
+            definition["metric_id"], "1"
         )
         assert definition["unit"] in {"point", "game", "serve_attempt", "shot_attempt"}
         assert definition["subject_types"]
@@ -181,7 +191,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
             replace(
                 record,
                 metric_id=metric_id,
-                definition_version="2",
+                definition_version="3",
                 filters=filters,
                 bin_version="bins-v1",
                 source_ids=source_ids,
@@ -192,7 +202,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.shot_error_rate",
-            definition_version="2",
+            definition_version="3",
             filters={"shot_role": "rally", **filters},
             bin_version="bins-v1",
         )
@@ -200,7 +210,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.landing_out_rate",
-            definition_version="2",
+            definition_version="3",
             filters=filters,
         )
 
@@ -353,13 +363,13 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
             "definition version.*Regenerate",
         ),
         (
-            {"metric_id": "point.terminal_cause_count", "definition_version": "2"},
+            {"metric_id": "point.terminal_cause_count", "definition_version": "3"},
             "Missing required metric filter",
         ),
         (
             {
                 "metric_id": "point.terminal_cause_count",
-                "definition_version": "2",
+                "definition_version": "3",
                 "filters": {"terminal_cause": "unknown"},
             },
             "requires a known terminal cause",

@@ -24,6 +24,7 @@ from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
     StatisticsInput,
@@ -32,7 +33,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v3"
+STATISTICS_VERSION = "analytics_statistics.v4"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -269,6 +270,7 @@ def _point_result(point: PointFacts) -> Row:
         "winner_team": point.winner,
         "terminal_cause": point.cause,
         "terminal_cause_source": point.cause_source,
+        "terminal_cause_confirmation": point.cause_route,
         "error_assessment": point.assessment,
         "error_assessment_source": point.row["error_assessment_source"]
         if point.assessment
@@ -283,8 +285,11 @@ def _point_result(point: PointFacts) -> Row:
         else None,
         "terminal_binding_reason": point.terminal_reason,
         "double_fault": point.double_fault,
+        "double_fault_confirmation": point.double_fault_route,
         "ace": point.ace,
+        "ace_confirmation": point.ace_route,
         "return_in_play": point.return_in_play,
+        "return_confirmation": point.return_route,
         "rally_contact_ids": point.rally_contact_ids,
         "rally_completed_ids": point.rally_completed_ids,
         "serve_attempt_ids": [attempt["id"] for attempt in point.attempts],
@@ -305,6 +310,7 @@ def _contact_result(contact: Contact) -> Row:
         if contact.role is None and contact.exclusion is None
         else None,
         "immediate_result": contact.immediate,
+        "immediate_confirmation_routes": contact.immediate_routes,
         "excluded_reason": contact.exclusion,
         "unknown_reason": contact.eligibility_reason
         if contact.exclusion is None
@@ -313,6 +319,7 @@ def _contact_result(contact: Contact) -> Row:
         "bins": contact.bins,
         "bin_withheld_reasons": contact.bin_reasons,
         "landing_call": contact.landing_call,
+        "landing_confirmation": contact.landing_route,
         "landing_missing_reason": (
             contact.geometry["landing_missing_reason"]
             if contact.geometry
@@ -324,6 +331,7 @@ def _contact_result(contact: Contact) -> Row:
                 "point_id": view.event["point_id"],
                 "role": view.role,
                 "immediate_result": view.immediate,
+                "immediate_confirmation": view.immediate_route,
                 "evidence_ball_event_ids": view.evidence_event_ids,
                 "serve_attempt_id": view.attempt["id"] if view.attempt else None,
                 "serve_context_hold": view.context_hold,
@@ -411,6 +419,21 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
     columns["shots.confirmed_landing_call"] = (
         [
             (view.event["clip_id"], contact.landing_call)
+            for contact in data.contacts
+            for view in contact.views
+            if by_shot.get(view.id, {}).get("landing_source_kind") == "observed"
+        ],
+        "adopted_in_point_shots_with_observed_landing",
+    )
+    line_policy = CONFIRMATION_POLICIES["conditional.landing_out_rate"]
+    columns["shots.independently_confirmed_landing_call"] = (
+        [
+            (
+                view.event["clip_id"],
+                contact.landing_call
+                if contact.landing_route in line_policy.independent
+                else None,
+            )
             for contact in data.contacts
             for view in contact.views
             if by_shot.get(view.id, {}).get("landing_source_kind") == "observed"
@@ -812,11 +835,15 @@ def statistics_evidence(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."
         )
     evidence = _Evidence(tables)
+    excluded_units = (
+        snapshot["filters"].get("confirmation_evidence", {}).get("excluded_units", {})
+    )
     items = []
     for group, ids in sorted(snapshot["source_ids"].items()):
         unit = (
             group.removeprefix("numerator_")
             .removeprefix("denominator_")
+            .removeprefix("excluded_")
             .removeprefix("support_")
         )
         if unit not in _SOURCE_TABLES:
@@ -827,12 +854,20 @@ def statistics_evidence(
                 raise ValueError(
                     f"Invalid {group} reference {row_id!r} for snapshot {snapshot_id}"
                 )
+            record = evidence.item(table, row_id)
+            if group == f"excluded_{unit}":
+                details = excluded_units.get(str(row_id))
+                if details is None:
+                    raise ValueError(
+                        f"Missing confirmation evidence for excluded unit {row_id}"
+                    )
+                record = {**record, "confirmation": details}
             items.append(
                 {
                     "group": group,
                     "table": table,
                     "id": row_id,
-                    "record": evidence.item(table, row_id),
+                    "record": record,
                 }
             )
     ingest = tables["ingest_runs"][0]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -17,6 +17,12 @@ from src.tennis_scene.analytics.metrics import (
     metric_status,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.statistics_confirmation import (
+    CONFIRMATION_POLICIES,
+    OUTCOME_DEPENDENT_CONFIRMATION,
+    ConfirmationPolicy,
+    ConfirmationRoute,
+)
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
@@ -32,6 +38,7 @@ from src.tennis_scene.analytics.statistics_scoring import (
 from src.tennis_scene.analytics.statistics_serves import (
     NUMBER_DEPENDS_ON_RESULT,
     serve_number_evidence,
+    serve_outcome_route,
 )
 from src.tennis_scene.ball_event_labels import (
     EVENT_SUBTYPES_BY_KIND_V4,
@@ -62,6 +69,7 @@ class Sample:
     attempts: tuple[int, ...] = ()
     pairs: tuple[int, ...] = ()
     number_basis: str | None = None
+    route: ConfirmationRoute | None = None
 
 
 def _result(event_id: int, value: bool, **evidence: Any) -> Sample:
@@ -83,40 +91,57 @@ def _number_basis(bases: Iterable[str]) -> str:
     return next(iter(values)) if len(values) == 1 else "multiple_numbering_bases"
 
 
-def _numbering_population(population: tuple[Sample, ...], unit: str) -> dict[str, Any]:
-    by_basis: dict[str, list[Sample]] = defaultdict(list)
+def _population_counts(
+    population: tuple[Sample, ...], basis: Callable[[Sample], str | None]
+) -> dict[str, Any]:
+    groups: dict[str, list[Sample]] = defaultdict(list)
     for sample in population:
-        if sample.number_basis is not None:
-            by_basis[sample.number_basis].append(sample)
+        if (key := basis(sample)) is not None:
+            groups[key].append(sample)
     return {
-        "population": (
-            "subject_points_with_relevant_serve_context"
-            if unit == "point"
-            else "subject_serve_contacts_in_selected_bin"
-        ),
-        "unit": unit,
-        "by_basis": {
-            basis: {
-                "candidates": len(samples),
-                "adopted": sum(sample.numerator_ids is not None for sample in samples),
-                "excluded_by_reason": dict(
-                    Counter(
-                        sample.reason
-                        for sample in samples
-                        if sample.excluded and sample.reason
-                    )
-                ),
-                "unknown_by_reason": dict(
-                    Counter(
-                        sample.reason
-                        for sample in samples
-                        if not sample.excluded and sample.reason
-                    )
-                ),
-            }
-            for basis, samples in sorted(by_basis.items())
-        },
+        key: {
+            "candidates": len(samples),
+            "adopted": sum(sample.numerator_ids is not None for sample in samples),
+            "excluded_by_reason": dict(
+                Counter(
+                    sample.reason
+                    for sample in samples
+                    if sample.excluded and sample.reason
+                )
+            ),
+            "unknown_by_reason": dict(
+                Counter(
+                    sample.reason
+                    for sample in samples
+                    if not sample.excluded and sample.reason
+                )
+            ),
+        }
+        for key, samples in sorted(groups.items())
     }
+
+
+def _apply_confirmation(sample: Sample, policy: ConfirmationPolicy) -> Sample:
+    if sample.numerator_ids is None:
+        return sample
+    route = sample.route or policy.fixed_route
+    if route in policy.independent:
+        return replace(sample, route=route)
+    if route in policy.outcome_dependent:
+        return replace(
+            sample,
+            route=route,
+            numerator_ids=None,
+            excluded=True,
+            reason=OUTCOME_DEPENDENT_CONFIRMATION,
+        )
+    raise ValueError(f"Missing confirmation route in {policy.population}: {route}")
+
+
+def _sample_route(sample: Sample) -> str:
+    if sample.route is not None:
+        return sample.route.value
+    return "outside_population" if sample.excluded else "unconfirmed"
 
 
 @dataclass(frozen=True)
@@ -137,7 +162,8 @@ def _cell(
     samples: Iterable[Sample],
     filters: dict[str, Any],
 ) -> Cell:
-    population = tuple(samples)
+    policy = CONFIRMATION_POLICIES[definition.metric_id]
+    population = tuple(_apply_confirmation(sample, policy) for sample in samples)
     resolved = [sample for sample in population if sample.numerator_ids is not None]
     numerator = sorted(
         {item for sample in resolved for item in sample.numerator_ids or ()}
@@ -154,9 +180,16 @@ def _cell(
         keys["numerator"]: list(numerator),
         keys["denominator"]: list(denominator),
     }
+    dependent = [
+        sample
+        for sample in population
+        if sample.excluded
+        and sample.reason in (OUTCOME_DEPENDENT_CONFIRMATION, NUMBER_DEPENDS_ON_RESULT)
+    ]
     for purpose, rows in (
         ("numerator", [sample for sample in resolved if sample.numerator_ids]),
         ("denominator", resolved),
+        ("excluded", dependent),
     ):
         for suffix, ids in (
             ("ball_event_ids", {item for sample in rows for item in sample.shots}),
@@ -173,14 +206,44 @@ def _cell(
             if ids:
                 source_ids[f"{purpose}_support_{suffix}"] = sorted(ids)
 
+    routes = _population_counts(population, _sample_route)
+    confirmation: dict[str, Any] = {
+        "population": policy.population,
+        "unit": definition.unit,
+        "by_route": routes,
+    }
+    for route in (*policy.independent, *policy.outcome_dependent):
+        if route.value in routes:
+            routes[route.value]["outcome_dependent"] = route in policy.outcome_dependent
+    if dependent:
+        excluded_units = {
+            sample.id: {
+                "route": _sample_route(sample),
+                "reason": sample.reason,
+                **(
+                    {"numbering_basis": sample.number_basis}
+                    if sample.number_basis
+                    else {}
+                ),
+            }
+            for sample in dependent
+            if sample.id is not None
+        }
+        confirmation["excluded_units"] = {
+            str(key): excluded_units[key] for key in sorted(excluded_units)
+        }
+        source_ids[f"excluded_{keys['denominator'].removeprefix('denominator_')}"] = (
+            sorted(excluded_units)
+        )
+        if not resolved:
+            confirmation["availability_reason"] = OUTCOME_DEPENDENT_CONFIRMATION
     if definition.metric_id in _NUMBERED_POINT_METRICS or (
         definition.metric_id == "conditional.shot_error_rate"
         and filters.get("shot_role") == "serve"
     ):
-        filters = {
-            **filters,
-            "serve_number_evidence": _numbering_population(population, definition.unit),
-        }
+        confirmation["by_numbering_basis"] = _population_counts(
+            population, lambda sample: sample.number_basis
+        )
         numbered_attempts = {
             key
             for sample in population
@@ -201,7 +264,7 @@ def _cell(
             definition.definition_version,
             subject.kind,
             subject.id,
-            filters,
+            {**filters, "confirmation_evidence": confirmation},
             BIN_VERSION if definition.bin_axes else None,
             n,
             d,
@@ -279,6 +342,7 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
     event_id = point.id
     assert event_id is not None
     second = metric_id == "serve.second_point_win_rate"
+    route = None
     attempts = point.attempts
     evidence: list[tuple[Row, str, str | None, bool | None]] = []
     for attempt in attempts:
@@ -309,6 +373,14 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
         basis = _number_basis(basis for _, basis, _ in accepted)
         support = tuple(attempt["id"] for attempt, _, _ in accepted)
         value = only_known(value for _, _, value in accepted)
+        route = (
+            ConfirmationRoute.SECOND_OPPORTUNITY
+            if second
+            and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted)
+            else CONFIRMATION_POLICIES[metric_id].choose(
+                serve_outcome_route(attempt) for attempt, _, _ in accepted
+            )
+        )
         if value is None:
             sample = _unknown(event_id, "conflicting_numbered_serve_evidence")
         elif metric_id == "serve.first_in_rate":
@@ -325,6 +397,7 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
         holds = {hold or "serve_result_unknown" for _, _, hold, _ in evidence}
         if holds == {NUMBER_DEPENDS_ON_RESULT}:
             sample = _excluded(event_id, NUMBER_DEPENDS_ON_RESULT)
+            route = ConfirmationRoute.OWN_FAULT_NUMBERING
         else:
             sample = _unknown(
                 event_id, only_known(holds) or "serve_number_or_result_unknown"
@@ -338,7 +411,7 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
             if not second
             else "serve_number_or_result_unknown",
         )
-    return replace(sample, number_basis=basis, attempts=support)
+    return replace(sample, number_basis=basis, attempts=support, route=route)
 
 
 def _point_result(
@@ -407,12 +480,17 @@ def _point_result(
                 event_id,
                 "double_fault_status_unknown" if double_fault else "ace_status_unknown",
             )
+        route = CONFIRMATION_POLICIES[metric_id].choose(
+            view.double_fault_route if double_fault else view.ace_route
+            for view in point.local
+        )
         return _result(
             event_id,
             result,
             attempts=attempts,
             shots=point.return_evidence_ids,
             pairs=pairs,
+            route=route,
         )
     if point.winner is None:
         return _unknown(event_id, "winner_unknown")
@@ -434,6 +512,9 @@ def _point_result(
                 event_id,
                 cause == filters["terminal_cause"],
                 pairs=pairs,
+                route=CONFIRMATION_POLICIES[metric_id].choose(
+                    view.cause_route for view in point.local if view.cause == cause
+                ),
                 shots=tuple(
                     sorted(
                         {
@@ -499,6 +580,9 @@ def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
         shots=point.return_evidence_ids,
         attempts=point.serve_attempt_ids,
         pairs=point.pair_evidence(subject.id) if subject.kind == "pair" else (),
+        route=CONFIRMATION_POLICIES["return.in_play_rate"].choose(
+            view.return_route for view in point.local
+        ),
     )
 
 
@@ -601,17 +685,29 @@ def _shot_population(
         return _excluded(shot.id, "serve_attempt")
     if required_role in SHOT_ROLES and role is not None and role != required_role:
         return _excluded(shot.id, "other_shot_role")
+    actor, _ = _shot_owner(shot, subject)
     if metric_id.startswith("conditional.landing_") and shot.geometry is not None:
         source = shot.geometry["landing_source_kind"]
         if source is None:
-            return _excluded(shot.id, shot.geometry["landing_missing_reason"])
+            reason = shot.geometry["landing_missing_reason"]
+            if reason in (
+                "net_stopped",
+                "intercepted_before_bounce",
+                "self_court_bounce",
+                "bounce_outside_point",
+                "let_after_bounce",
+                "service_let",
+            ):
+                return _excluded(shot.id, reason)
+            if actor is not None and actor != subject.id:
+                return _excluded(shot.id, "other_shot_subject")
+            return _unknown(shot.id, reason or "landing_missing")
         if source != "observed":
             return _excluded(shot.id, "estimated_landing")
     actual = _shot_bins(shot)
     bins = filters.get("bins", {})
     if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
         return _excluded(shot.id, "other_bin")
-    actor, _ = _shot_owner(shot, subject)
     if actor is not None and actor != subject.id:
         return _excluded(shot.id, "other_shot_subject")
     if (reason := shot.eligibility_reason) is not None:
@@ -647,19 +743,26 @@ def _shot_sample(
         if shot.subtype is None:
             return _unknown(shot.id, "shot_subtype_unknown")
         return _result(shot.id, shot.subtype == filters["shot_subtype"])
+    attempts = tuple(row["id"] for row in shot.attempts)
+    policy = CONFIRMATION_POLICIES[metric_id]
     if metric_id == "conditional.landing_out_rate":
         line = shot.landing_call
         if line not in ("in", *OUT_CAUSES):
             return _unknown(shot.id, "landing_line_call_unknown")
         requested = filters.get("landing_result")
         return _result(
-            shot.id, line in OUT_CAUSES if requested is None else line == requested
+            shot.id,
+            line in OUT_CAUSES if requested is None else line == requested,
+            route=shot.landing_route,
+            shots=shot.evidence_ids,
+            attempts=attempts,
         )
     immediate = shot.immediate
     if shot.role == "serve":
         decisions = [serve_number_evidence(attempt) for attempt in shot.attempts]
         basis = _number_basis(basis for basis, _ in decisions)
         holds = {hold for _, hold in decisions if hold is not None}
+        route = None
         if not decisions:
             sample = _unknown(shot.id, "serve_number_unknown")
         elif all(hold is not None for _, hold in decisions):
@@ -669,18 +772,32 @@ def _shot_sample(
                 if hold_reason == NUMBER_DEPENDS_ON_RESULT
                 else _unknown(shot.id, hold_reason)
             )
+            if hold_reason == NUMBER_DEPENDS_ON_RESULT:
+                route = ConfirmationRoute.OWN_FAULT_NUMBERING
         elif immediate not in ("in", "fault"):
             sample = _unknown(shot.id, "serve_result_unknown")
         else:
             sample = _result(shot.id, immediate == "fault")
+            route = policy.choose(
+                serve_outcome_route(attempt)
+                for attempt, (_, hold) in zip(shot.attempts, decisions, strict=True)
+                if hold is None
+            )
         return replace(
             sample,
             number_basis=basis,
-            attempts=tuple(row["id"] for row in shot.attempts),
+            attempts=attempts,
+            shots=shot.evidence_ids,
+            route=route,
         )
     if immediate not in ("legal", *SHOT_ERRORS):
         return _unknown(shot.id, "immediate_result_unknown")
-    return _result(shot.id, immediate in SHOT_ERRORS)
+    return _result(
+        shot.id,
+        immediate in SHOT_ERRORS,
+        route=policy.choose(shot.immediate_routes),
+        shots=shot.evidence_ids,
+    )
 
 
 def _shot_point_sample(

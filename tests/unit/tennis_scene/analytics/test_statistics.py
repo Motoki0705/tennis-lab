@@ -260,7 +260,9 @@ def _metric(
         if (cell.record.metric_id, cell.record.subject_type, cell.record.subject_id)
         == (metric_id, kind, subject_id)
         and {
-            k: v for k, v in cell.record.filters.items() if k != "serve_number_evidence"
+            k: v
+            for k, v in cell.record.filters.items()
+            if k not in ("serve_number_evidence", "confirmation_evidence")
         }
         == {"generation": "fixture", **filters}
     )
@@ -433,10 +435,14 @@ def test_manual_boundary_outcomes(
         1,
     )
     receiver = _metric(cells, "return.in_play_rate", "B2", kind="player")
-    assert (receiver.numerator, receiver.denominator) == (
-        int(return_result is True),
-        int(return_result is not None),
-    )
+    if name == "net_in_and_volley":
+        assert receiver.value is None
+        assert receiver.excluded_by_reason["outcome_dependent_confirmation"] == 1
+    else:
+        assert (receiver.numerator, receiver.denominator) == (
+            0,
+            int(return_result is not None),
+        )
     assert _metric(cells, "return.in_play_rate", "B1", kind="player").denominator == 0
     shots = {shot.id: shot.immediate for shot in facts.shots}
     errors = [shot_id for shot_id, result in shots.items() if result == cause]
@@ -646,10 +652,11 @@ def test_contact_conditions_and_score_deduplicate_at_different_units() -> None:
     errors = _metric(
         cells, "conditional.shot_error_rate", "A", bins=bins, shot_role="non_serve"
     )
-    assert (errors.numerator, errors.denominator, errors.unknown_count) == (1, 3, 3)
+    assert (errors.numerator, errors.denominator, errors.unknown_count) == (1, 1, 3)
+    assert errors.excluded_by_reason["outcome_dependent_confirmation"] == 2
     assert errors.source_ids["numerator_ball_event_ids"] == [7]
     player = _metric(cells, "shot.terminal_error_rate", "A1", kind="player")
-    assert (player.numerator, player.denominator) == (2, 6)
+    assert (player.numerator, player.denominator) == (2, 2)
     coverage = _metric(
         cells, "conditional.landing_out_rate", "A", bins={"landing_lane": "left"}
     )
@@ -709,6 +716,166 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     assert _metric(cells, "point.unforced_error_count", "B").value == 0
 
 
+def _return_contact(
+    fixture: MatchFixture, point: Row, *, serve_team: Side = "B"
+) -> tuple[Row, Row]:
+    side = 1 if serve_team == "B" else -1
+    serve = fixture.event(point, 8, "serve_overhead", side)
+    fixture.attribute_to(serve, serve_team)
+    attempt = fixture.attempt(point, serve, 1, "in")
+    returned = fixture.event(point, 25, "groundstroke_forehand", -side)
+    fixture.attribute_to(returned, "A" if serve_team == "B" else "B")
+    return returned, attempt
+
+
+def test_landing_rate_requires_adjudication_independent_of_receiver_contact() -> None:
+    fixture = MatchFixture()
+    continued_ids = []
+    for _ in range(2):
+        point = fixture.point(fixture.clip(), server="B", winner="B")
+        returned, _ = _return_contact(fixture, point)
+        next_shot = fixture.event(point, 65, "volley_forehand", 1)
+        fixture.attribute_to(next_shot, "B")
+        fixture.geometry(
+            returned,
+            bins_json={"landing_lane": "left"},
+            landing_source_kind="observed",
+            landing_result="in",
+            landing_missing_reason=None,
+        )
+        continued_ids.append(returned["id"])
+    point = fixture.point(fixture.clip(), server="B", winner="B")
+    unreviewed, _ = _return_contact(fixture, point)
+    fixture.geometry(
+        unreviewed,
+        bins_json={"landing_lane": "left"},
+        landing_source_kind="observed",
+        landing_result="in",
+        landing_missing_reason=None,
+    )
+
+    metric = "conditional.landing_out_rate"
+    bins = {"landing_lane": "left"}
+    _, cells = fixture.aggregate()
+    rate = _metric(cells, metric, "A", bins=bins)
+    assert (rate.value, rate.denominator, rate.unknown_count, rate.status) == (
+        None,
+        0,
+        1,
+        "unavailable",
+    )
+    assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
+    assert rate.source_ids["excluded_ball_event_ids"] == continued_ids
+    coverage = rate.filters["confirmation_evidence"]
+    assert coverage["by_route"]["continued_play"]["excluded_by_reason"] == {
+        "outcome_dependent_confirmation": 2
+    }
+
+    point.update(terminal_cause="out_long", terminal_cause_source="manual_confirmed")
+    _, cells = fixture.aggregate()
+    rate = _metric(cells, metric, "A", bins=bins)
+    assert (rate.numerator, rate.denominator, rate.value) == (1, 1, 1.0)
+    assert rate.source_ids["denominator_ball_event_ids"] == [unreviewed["id"]]
+
+
+def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> None:
+    fixture = MatchFixture()
+    continued = fixture.point(fixture.clip(), server="B", winner="B")
+    legal, _ = _return_contact(fixture, continued)
+    following = fixture.event(continued, 65, "volley_forehand", 1)
+    fixture.attribute_to(following, "B")
+    point = fixture.point(
+        fixture.clip(),
+        server="B",
+        winner="B",
+        cause="net_error",
+        cause_source="derived_v4_score",
+    )
+    net, _ = _return_contact(fixture, point)
+    stop = fixture.event(point, 45, "net_fault", kind="net")
+    for event in (legal, net):
+        fixture.geometry(event)
+    _, cells = fixture.aggregate()
+    cases: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("shot.terminal_error_rate", {}),
+        (
+            "conditional.shot_error_rate",
+            {"bins": {"contact_height": "1.0-1.5m"}, "shot_role": "return"},
+        ),
+    )
+    for metric, filters in cases:
+        rate = _metric(cells, metric, "A", **filters)
+        assert (rate.value, rate.denominator, rate.unknown_count) == (None, 0, 0)
+        assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
+        assert rate.source_ids["excluded_ball_event_ids"] == [legal["id"], net["id"]]
+        assert stop["id"] in rate.source_ids["excluded_support_ball_event_ids"]
+
+
+def test_terminal_cause_counts_exclude_annotation_only_net() -> None:
+    fixture = MatchFixture()
+    net = fixture.point(
+        fixture.clip(), winner="B", cause="net_error", cause_source="derived_v4_score"
+    )
+    out = fixture.point(fixture.clip(), winner="B")
+    for point in (net, out):
+        shot = fixture.event(point, 37, "groundstroke_forehand", -1)
+        fixture.attribute_to(shot, "A")
+    fixture.event(net, 47, "net_fault", kind="net")
+    fixture.event(out, 51, "bounce", kind="bounce")
+    metric = "point.terminal_cause_count"
+    _, cells = fixture.aggregate()
+    rate = _metric(cells, metric, "A", terminal_cause="net_error")
+    assert (rate.value, rate.denominator, rate.unknown_count) == (None, 0, 1)
+    assert rate.source_ids["excluded_point_ids"] == [net["id"]]
+    assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 1
+    df = _metric(cells, "serve.double_fault_rate", "A")
+    assert df.value is None
+    assert (
+        df.filters["confirmation_evidence"]["excluded_units"][str(net["id"])]["route"]
+        == "annotated_net_stop"
+    )
+
+    out.update(terminal_cause="out_long", terminal_cause_source="manual_confirmed")
+    _, cells = fixture.aggregate()
+    rate = _metric(cells, metric, "A", terminal_cause="net_error")
+    assert (rate.numerator, rate.denominator, rate.value) == (0, 1, 0.0)
+    assert rate.source_ids["denominator_point_ids"] == [out["id"]]
+    df = _metric(cells, "serve.double_fault_rate", "A")
+    assert (df.numerator, df.denominator) == (0, 1)
+
+
+def test_service_rates_distinguish_return_established_serve_from_reviewed_result() -> (
+    None
+):
+    fixture = MatchFixture()
+    for source in ("derived_v4_score", "manual_confirmed"):
+        point = fixture.point(
+            fixture.clip(),
+            cause="out_long",
+            winner="A",
+        )
+        _, attempt = _return_contact(fixture, point, serve_team="A")
+        attempt["source_kind"] = source
+        if source == "derived_v4_score":
+            attempt["evidence_json"].update(
+                number_reason="confirmed_start_and_transitions",
+                result_reason="certain_in_point_return",
+            )
+    point = fixture.point(fixture.clip(), cause="unreturned")
+    ace = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attribute_to(ace, "A")
+    fixture.attempt(point, ace, 1, "in")
+    _, cells = fixture.aggregate()
+    for metric, actor, expected in (
+        ("serve.first_in_rate", "A", (2, 2)),
+        ("serve.ace_rate", "A", (1, 2)),
+        ("return.in_play_rate", "B", (0, 2)),
+    ):
+        record = _metric(cells, metric, actor)
+        assert (record.numerator, record.denominator) == expected
+        assert record.excluded_by_reason["outcome_dependent_confirmation"] == 1
+
+
 def test_first_serve_denominator_requires_numbering_independent_of_its_result() -> None:
     fixture = MatchFixture()
     for winner in ("A", "B"):
@@ -733,7 +900,7 @@ def test_first_serve_denominator_requires_numbering_independent_of_its_result() 
     first = _metric(cells, "serve.first_in_rate", "A")
     assert (first.value, first.denominator, first.unknown_count) == (None, 0, 2)
     assert first.excluded_by_reason == {"serve_number_depends_on_own_result": 1}
-    assert first.filters["serve_number_evidence"]["by_basis"][
+    assert first.filters["confirmation_evidence"]["by_numbering_basis"][
         "observed_fault_transition"
     ] == {
         "candidates": 1,
@@ -750,23 +917,18 @@ def test_first_serve_denominator_requires_numbering_independent_of_its_result() 
         shot_role="serve",
         bins={"contact_height": "1.0-1.5m"},
     )
-    assert (shot_rate.numerator, shot_rate.denominator) == (0, 1)
+    assert (shot_rate.value, shot_rate.denominator) == (None, 0)
+    assert shot_rate.excluded_by_reason["outcome_dependent_confirmation"] == 1
 
     point = fixture.point(fixture.clip())
     serve = fixture.event(point, 8, "serve_overhead", -1)
-    fixture.attempt(point, serve, 1, "in").update(
-        source_kind="derived_v4_score",
-        evidence_json={
-            "number_reason": "confirmed_start_and_transitions",
-            "start_frame_confirmed": 0,
-        },
-    )
+    fixture.attempt(point, serve, 1, "in")
     _, cells = fixture.aggregate()
     first = _metric(cells, "serve.first_in_rate", "A")
     assert (first.numerator, first.denominator, first.status) == (1, 1, "partial")
     assert (
-        first.filters["serve_number_evidence"]["by_basis"][
-            "confirmed_start_and_transitions"
+        first.filters["confirmation_evidence"]["by_numbering_basis"][
+            "manual_confirmed"
         ]["adopted"]
         == 1
     )
@@ -845,10 +1007,19 @@ def test_reviewed_double_fault_supplies_one_terminal_cause(manual_cause: str) ->
     )
     double_fault = _metric(cells, "serve.double_fault_count", "A")
     if manual_cause == "unknown":
-        assert (cause.numerator, cause.denominator) == (1, 1)
+        assert data.points[0].local[0].cause == "double_fault"
+        assert (cause.value, cause.denominator) == (None, 0)
         assert (double_fault.numerator, double_fault.denominator) == (1, 1)
-        assert cause.source_ids["numerator_support_serve_attempt_ids"] == [1, 2]
-        assert cause.source_ids["numerator_point_ids"] == [point["id"]]
+        df_rate = _metric(cells, "serve.double_fault_rate", "A")
+        assert (df_rate.numerator, df_rate.denominator) == (1, 1)
+        assert cause.source_ids["excluded_support_serve_attempt_ids"] == [1, 2]
+        assert cause.source_ids["excluded_point_ids"] == [point["id"]]
+        assert (
+            cause.filters["confirmation_evidence"]["excluded_units"][str(point["id"])][
+                "route"
+            ]
+            == "reviewed_double_fault_from_attempts"
+        )
     else:
         assert (cause.numerator, cause.denominator) == (0, 1)
         assert data.points[0].local[0].cause == "other"
@@ -882,6 +1053,13 @@ def test_conditional_points_keep_unobservable_points(
         bins_json={"contact_height": "0.5-1.0m", "landing_lane": "left"},
         landing_source_kind="observed",
     )
+    landing = metric_id == "conditional.landing_point_win_rate"
+    if landing:
+        for reason in ("net_stopped", "tracking_gap"):
+            point = fixture.point(fixture.clip(), winner="B")
+            attempt = fixture.event(point, 18, "volley_forehand", -1)
+            fixture.attribute_to(attempt, "A")
+            fixture.geometry(attempt, bins_json={}, landing_missing_reason=reason)
     _, cells = fixture.aggregate()
     cell = next(
         cell
@@ -894,9 +1072,15 @@ def test_conditional_points_keep_unobservable_points(
         record.denominator,
         record.unknown_count,
         record.status,
-    ) == (1, 1, 1, "partial")
-    assert record.excluded_by_reason == {"other_bin": 1}
-    assert cell.unknown_by_reason == {"point_contact_coverage_gap": 1}
+    ) == (1, 1, 2 if landing else 1, "partial")
+    assert record.excluded_by_reason == (
+        {"other_bin": 1, "net_stopped": 1} if landing else {"other_bin": 1}
+    )
+    assert cell.unknown_by_reason == (
+        {"point_contact_coverage_gap": 1, "tracking_gap": 1}
+        if landing
+        else {"point_contact_coverage_gap": 1}
+    )
 
 
 def test_coverage_gap_truncation_and_unconfirmed_scores_hold_only_affected_populations() -> (

@@ -15,6 +15,10 @@ from src.tennis_scene.analytics.statistics_attribution import (
     group_rows,
     only_known,
 )
+from src.tennis_scene.analytics.statistics_confirmation import (
+    CONFIRMATION_POLICIES,
+    ConfirmationRoute,
+)
 from src.tennis_scene.analytics.statistics_outcomes import (
     OUT_CAUSES,
     PointFacts,
@@ -39,6 +43,7 @@ class Contact:
     bins: dict[str, str] = field(default_factory=dict)
     bin_reasons: dict[str, str] = field(default_factory=dict)
     landing_call: str | None = None
+    landing_route: ConfirmationRoute | None = None
 
     @property
     def id(self) -> int:
@@ -46,11 +51,27 @@ class Contact:
 
     @property
     def role(self) -> str | None:
-        return only_known(view.role for view in self.views)
+        role: str | None = only_known(view.role for view in self.views)
+        return role
 
     @property
     def immediate(self) -> str | None:
-        return only_known(view.immediate for view in self.views)
+        result: str | None = only_known(view.immediate for view in self.views)
+        return result
+
+    @property
+    def immediate_routes(self) -> tuple[ConfirmationRoute, ...]:
+        return tuple(
+            sorted(
+                {
+                    view.immediate_route
+                    for view in self.views
+                    if view.immediate_route is not None
+                    and view.excluded is None
+                    and view.context_hold is None
+                }
+            )
+        )
 
     @property
     def exclusion(self) -> str | None:
@@ -62,7 +83,8 @@ class Contact:
 
     @property
     def subtype(self) -> str | None:
-        return only_known(view.event["subtype"] for view in self.views)
+        subtype: str | None = only_known(view.event["subtype"] for view in self.views)
+        return subtype
 
     @property
     def evidence_ids(self) -> tuple[int, ...]:
@@ -292,23 +314,35 @@ def _contact(
         len({shot.event["clip_id"] for shot in group}) != len(group)
         or len({shot.event["subtype"] for shot in group if shot.event["subtype"]}) > 1
     )
-    calls = []
-    confirmed = []
+    calls: list[tuple[str, ConfirmationRoute]] = []
     for shot in group:
         if shot.excluded is not None or shot.context_hold is not None:
             continue
         if shot.immediate in OUT_CAUSES:
-            confirmed.append(shot.immediate)
+            assert shot.immediate is not None
+            calls.append((shot.immediate, ConfirmationRoute.REVIEWED_LINE))
         elif shot.immediate == "fault" and shot.attempt is not None:
             if shot.attempt["fault_cause"] in OUT_CAUSES:
-                confirmed.append(shot.attempt["fault_cause"])
+                assert shot.immediate_route is not None
+                route: ConfirmationRoute = (
+                    ConfirmationRoute.REVIEWED_LINE
+                    if shot.immediate_route == ConfirmationRoute.REVIEWED_SERVE
+                    else shot.immediate_route
+                )
+                calls.append((shot.attempt["fault_cause"], route))
         elif shot.immediate in ("in", "legal"):
-            calls.append("in")
-            if (
-                shot.attempt is not None
-                and shot.attempt["source_kind"] == "manual_confirmed"
-            ):
-                confirmed.append("in")
+            assert shot.immediate_route is not None
+            route = {
+                ConfirmationRoute.REVIEWED_SERVE: ConfirmationRoute.REVIEWED_LINE,
+                ConfirmationRoute.REVIEWED_TERMINAL: ConfirmationRoute.TERMINAL_WIN_IMPLIES_IN,
+            }.get(shot.immediate_route, shot.immediate_route)
+            calls.append(("in", route))
+    policy = CONFIRMATION_POLICIES["conditional.landing_out_rate"]
+    confirmed = [call for call, route in calls if route in policy.independent]
+    landing_call = only_known(confirmed or [call for call, _ in calls])
+    landing_route = policy.choose(
+        route for call, route in calls if call == landing_call
+    )
     return Contact(
         tuple(group),
         point_id,
@@ -318,7 +352,8 @@ def _contact(
         identity_conflict,
         bins,
         reasons,
-        only_known(confirmed or calls),
+        landing_call,
+        landing_route,
     )
 
 
@@ -338,11 +373,12 @@ def _agreed_ids(
     sequences: Iterable[tuple[int, ...] | None],
     aliases: dict[int, int],
 ) -> tuple[int, ...] | None:
-    return only_known(
+    agreed: tuple[int, ...] | None = only_known(
         tuple(sorted({aliases[shot_id] for shot_id in sequence}))
         for sequence in sequences
         if sequence is not None
     )
+    return agreed
 
 
 def _canonical(

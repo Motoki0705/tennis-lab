@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 
 NUMBER_DEPENDS_ON_RESULT = "serve_number_depends_on_own_result"
 _CONTEXT_HOLDS = {
@@ -26,6 +27,20 @@ def serve_context_hold(attempt: Row) -> str | None:
         if reason in _CONTEXT_HOLDS:
             return str(reason)
     return None
+
+
+def serve_outcome_route(attempt: Row) -> ConfirmationRoute:
+    if attempt["source_kind"] == "manual_confirmed":
+        return ConfirmationRoute.REVIEWED_SERVE
+    if attempt["evidence_json"].get("result_reason") == "certain_in_point_return":
+        return ConfirmationRoute.SERVE_BY_RETURN
+    if attempt["result"] == "fault" and attempt["fault_cause"] in (
+        "net",
+        "net_error",
+        "net_fault",
+    ):
+        return ConfirmationRoute.NET_SERVE_FAULT
+    return ConfirmationRoute.OTHER_DERIVED_SERVE
 
 
 def serve_views(

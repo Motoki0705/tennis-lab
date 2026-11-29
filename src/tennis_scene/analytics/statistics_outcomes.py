@@ -19,7 +19,11 @@ from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     only_known,
 )
-from src.tennis_scene.analytics.statistics_serves import serve_context_hold
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_serves import (
+    serve_context_hold,
+    serve_outcome_route,
+)
 from src.utils.tennis_scoring import Side, other_side
 
 OUT_CAUSES = ("out_long", "out_wide", "out_both")
@@ -36,6 +40,7 @@ class ShotFacts:
     evidence_event_ids: tuple[int, ...] = ()
     attempt: Row | None = None
     context_hold: str | None = None
+    immediate_route: ConfirmationRoute | None = None
 
     @property
     def id(self) -> int:
@@ -55,6 +60,7 @@ class PointFacts:
     server: Side | None = None
     cause: TerminalCause | None = None
     cause_source: str | None = None
+    cause_route: ConfirmationRoute | None = None
     assessment: ErrorAssessment | None = None
     terminal_shot_id: int | None = None
     terminal_serve_attempt_id: int | None = None
@@ -64,8 +70,11 @@ class PointFacts:
     server_player: str | None = None
     receiver_player: str | None = None
     double_fault: bool | None = None
+    double_fault_route: ConfirmationRoute | None = None
     ace: bool | None = None
+    ace_route: ConfirmationRoute | None = None
     return_in_play: bool | None = None
+    return_route: ConfirmationRoute | None = None
     return_evidence_ids: tuple[int, ...] = ()
     unreturned: bool | None = None
     unreturned_shot_id: int | None = None
@@ -169,14 +178,16 @@ def _initial_shot(
             return ShotFacts(
                 event, attribution, role, "let", "service_let", attempt=attempt
             )
+    result = attempt["result"] if attempt and attempt["result"] != "unknown" else None
     return ShotFacts(
         event,
         attribution,
         role,
-        immediate=attempt["result"]
-        if attempt and attempt["result"] != "unknown"
-        else None,
+        immediate=result,
         attempt=attempt,
+        immediate_route=serve_outcome_route(attempt)
+        if attempt and result in ("in", "fault")
+        else None,
     )
 
 
@@ -233,6 +244,7 @@ def _sequence_shots(
                     shots[-1] = replace(
                         previous,
                         immediate="legal",
+                        immediate_route=ConfirmationRoute.CONTINUED_PLAY,
                         evidence_event_ids=tuple(event["id"] for event in path[1:]),
                     )
                     links.append((previous.id, shot.id))
@@ -396,6 +408,83 @@ def _rally(
     return ids, None
 
 
+def _cause_route(
+    cause: TerminalCause | None, source: str | None
+) -> ConfirmationRoute | None:
+    if cause is None:
+        return None
+    if source == "manual_confirmed":
+        return ConfirmationRoute.REVIEWED_TERMINAL
+    if source == "manual_serve_attempts_and_score":
+        return ConfirmationRoute.REVIEWED_DF
+    if source == "derived_v4_score":
+        return (
+            ConfirmationRoute.NET_DOUBLE_FAULT
+            if cause == "double_fault"
+            else ConfirmationRoute.NET_STOP
+        )
+    raise ValueError(f"Unknown confirmed terminal source {source!r}")
+
+
+def _covered_service_point(
+    point: Row, clip: Row, events: Sequence[Row], serve: ShotFacts
+) -> bool:
+    end = point["end_frame"]
+    if end is None or point["completeness"] in ("truncated_end", "truncated_both"):
+        return False
+    tail = [event for event in events if serve.event["frame"] <= event["frame"] <= end]
+    return _certain_sequence(clip, tail, end_frame=end)
+
+
+def _service_routes(
+    point: Row,
+    clip: Row,
+    events: Sequence[Row],
+    shots: Sequence[ShotFacts],
+    legal_shot: ShotFacts | None,
+    cause_route: ConfirmationRoute | None,
+    df: bool | None,
+    ace: bool | None,
+    return_result: bool | None,
+    return_evidence: tuple[int, ...],
+) -> tuple[ConfirmationRoute | None, ConfirmationRoute | None]:
+    if df is True:
+        return ConfirmationRoute.DF_RULES_OUT_ACE, None
+    if legal_shot is None or (ace is None and return_result is None):
+        return None, None
+    if legal_shot.immediate_route != ConfirmationRoute.REVIEWED_SERVE:
+        route = legal_shot.immediate_route
+        return (
+            route if ace is not None else None,
+            route if return_result is not None else None,
+        )
+    returned = next(
+        (
+            shot
+            for shot in shots
+            if len(return_evidence) > 1 and shot.id == return_evidence[1]
+        ),
+        None,
+    )
+    return_route = (
+        (returned.immediate_route if returned is not None else cause_route)
+        if return_result is not None
+        else None
+    )
+    if ace is None:
+        return None, return_route
+    if (ace or returned is not None) and _covered_service_point(
+        point, clip, events, legal_shot
+    ):
+        return ConfirmationRoute.COVERED_SERVICE_POINT, return_route
+    return (
+        ConfirmationRoute.RETURN_SEEN
+        if returned is not None
+        else ConfirmationRoute.RECEIVER_WON,
+        return_route,
+    )
+
+
 def bind_point(
     point: Row,
     clip: Row,
@@ -476,6 +565,7 @@ def bind_point(
             )
         if cause_source != "manual_confirmed":
             cause, cause_source = "double_fault", "manual_serve_attempts_and_score"
+    cause_route = _cause_route(cause, cause_source)
     df: bool | None = None
     if (
         cause == "double_fault"
@@ -487,6 +577,14 @@ def bind_point(
         df = True
     elif cause not in (None, "double_fault") or (legal is not None and cause is None):
         df = False
+    double_fault_route = None
+    if df is not None:
+        if cause_route == ConfirmationRoute.REVIEWED_DF:
+            double_fault_route = ConfirmationRoute.REVIEWED_SERVE
+        elif cause_route is not None:
+            double_fault_route = cause_route
+        elif legal is not None:
+            double_fault_route = serve_outcome_route(legal)
 
     terminal_id, end, terminal_reason = _terminal_contact(
         point, clip, shots, events, cause, server, winner, legal_shot
@@ -501,6 +599,7 @@ def bind_point(
             shots[index] = replace(
                 shot,
                 immediate="legal" if cause == "unreturned" else cause,
+                immediate_route=cause_route,
                 evidence_event_ids=tuple(
                     event["id"]
                     for event in events
@@ -522,6 +621,18 @@ def bind_point(
         )
     ace, return_result, return_evidence = _return_result(
         shots, links, legal_shot, terminal_id, cause, df, server, winner
+    )
+    ace_route, return_route = _service_routes(
+        point,
+        clip,
+        events,
+        shots,
+        legal_shot,
+        cause_route,
+        df,
+        ace,
+        return_result,
+        return_evidence,
     )
     unreturned, unreturned_id = _unreturned(shots, links, terminal_id, cause, df)
     contacts, completed = _rally(
@@ -577,6 +688,7 @@ def bind_point(
         server=server,
         cause=cause,
         cause_source=cause_source,
+        cause_route=cause_route,
         assessment=assessment,
         terminal_shot_id=terminal_id,
         terminal_serve_attempt_id=terminal_attempt["id"] if terminal_attempt else None,
@@ -586,8 +698,11 @@ def bind_point(
         server_player=only_known(serving_players),
         receiver_player=designated,
         double_fault=df,
+        double_fault_route=double_fault_route,
         ace=ace,
+        ace_route=ace_route,
         return_in_play=return_result,
+        return_route=return_route,
         return_evidence_ids=return_evidence,
         unreturned=unreturned,
         unreturned_shot_id=unreturned_id,

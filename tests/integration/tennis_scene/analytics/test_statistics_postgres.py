@@ -348,7 +348,7 @@ def _find(
         for row in report["metric_snapshots"]
         if row["metric_id"] == metric_id
         and (row["subject_type"], row["subject_id"]) == subject
-        and {k: v for k, v in row["filters"].items() if k != "serve_number_evidence"}
+        and {k: v for k, v in row["filters"].items() if k != "confirmation_evidence"}
         == {"generation": report["generation"], **filters}
     )
 
@@ -438,17 +438,18 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         _cli(capsys, "query", "metric_snapshots", "--id", str(pair["id"]))
     )[0]
     assert (
-        persisted["filters"]["serve_number_evidence"]
-        == pair["filters"]["serve_number_evidence"]
+        persisted["filters"]["confirmation_evidence"]
+        == pair["filters"]["confirmation_evidence"]
     )
     assert (
-        persisted["filters"]["serve_number_evidence"]["by_basis"]["manual_confirmed"][
-            "adopted"
-        ]
+        persisted["filters"]["confirmation_evidence"]["by_numbering_basis"][
+            "manual_confirmed"
+        ]["adopted"]
         == 1
     )
     receiver = _find(data, "return.in_play_rate", ("player", "B2"))
-    assert (receiver["numerator"], receiver["denominator"]) == (0, 1)
+    assert receiver["value"] is None
+    assert receiver["excluded_by_reason"]["outcome_dependent_confirmation"] == 1
     rate = _find(
         data,
         "conditional.shot_error_rate",
@@ -456,16 +457,25 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         bins={"contact_height": "1.0-1.5m"},
         shot_role="return",
     )
-    assert rate["source_ids"]["numerator_ball_event_ids"] == [returned]
-    assert rate["source_ids"]["denominator_ball_event_ids"] == [returned]
+    assert rate["source_ids"]["excluded_ball_event_ids"] == [returned]
+    assert rate["source_ids"]["numerator_ball_event_ids"] == []
+    assert rate["source_ids"]["denominator_ball_event_ids"] == []
+    assert (
+        rate["filters"]["confirmation_evidence"]["availability_reason"]
+        == "outcome_dependent_confirmation"
+    )
     evidence = ["metrics", "evidence", "--id", str(rate["id"])]
     output = json.loads(_cli(capsys, *evidence, "--owner-team", str(owner)))
     entry = next(
         row["record"]
         for row in output["evidence"]
-        if row["group"] == "numerator_ball_event_ids"
+        if row["group"] == "excluded_ball_event_ids"
     )
     assert entry["event"]["source_event_id"] == "e006"
+    assert entry["confirmation"] == {
+        "reason": "outcome_dependent_confirmation",
+        "route": "annotated_net_stop",
+    }
     assert entry["source"]["clip_frame"] == 21 and entry["source"][
         "global_time_s"
     ] == pytest.approx(10.7)
@@ -493,11 +503,17 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
             )
         )
     )
-    assert [(row["group"], int(row["id"])) for row in rows] == [
-        ("snapshot", rate["id"]),
-        ("denominator_ball_event_ids", returned),
-        ("numerator_ball_event_ids", returned),
+    assert [(row["group"], int(row["id"])) for row in rows[1:]] == [
+        (row["group"], row["id"]) for row in output["evidence"]
     ]
+    assert (
+        next(
+            json.loads(row["record"])
+            for row in rows
+            if row["group"] == "excluded_ball_event_ids"
+        )["confirmation"]
+        == entry["confirmation"]
+    )
     cause = _find(
         data, "point.terminal_cause_count", ("team", "B"), terminal_cause="net_error"
     )
@@ -505,7 +521,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     for cell, group, field, key, frames in (
         (
             cause,
-            "numerator_support_ball_event_ids",
+            "excluded_support_ball_event_ids",
             "event",
             "source_event_id",
             {"e006": 358, "e007": 364},
@@ -607,7 +623,7 @@ def test_legacy_terminal_cause_snapshot_is_rejected_and_can_be_regenerated(
         ("team", "B"),
         terminal_cause="net_error",
     )
-    assert current["definition_version"] == "2" and current["id"] != cause["id"]
+    assert current["definition_version"] == "3" and current["id"] != cause["id"]
     _cli(
         capsys,
         "metrics",
