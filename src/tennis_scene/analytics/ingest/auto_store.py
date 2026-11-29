@@ -8,6 +8,11 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, RowMapping, insert, select
 
+from src.tennis_scene.analytics.db.auto_points import (
+    assign_rule_teams,
+    store_rule_attempts,
+    store_rule_points,
+)
 from src.tennis_scene.analytics.db.events import insert_stream
 from src.tennis_scene.analytics.db.geometry import (
     persist_observed_geometry,
@@ -16,19 +21,60 @@ from src.tennis_scene.analytics.db.geometry import (
 from src.tennis_scene.analytics.db.identity import store_auto_linked_clips
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
 from src.tennis_scene.analytics.events import stream_coverage
-from src.tennis_scene.analytics.hitter import estimate_hitter
+from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.analytics.ingest.auto import (
     AutoClip,
     AutoRelease,
     AutoSettings,
 )
 from src.tennis_scene.analytics.ingest.store import _insert, ensure_ingest_run
+from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE
+from src.tennis_scene.analytics.point_outcome.auto_point import (
+    AutoPointInference,
+    BoundaryKind,
+    infer_points,
+    point_inference_settings,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 
 _TABLES = Base.metadata.tables
-_AUTO_INGEST_VERSION = "analytics.auto_ingest.v1"
+_AUTO_INGEST_VERSION = "analytics.auto_ingest.v2"
+
+
+def _infer_clip_points(
+    clip: AutoClip,
+    scene: HitterScene,
+    profile: CourtNetProfile,
+    settings: AutoSettings,
+    boundaries: BoundaryKind,
+) -> tuple[tuple[AutoPointInference, ...], dict[str, Any]]:
+    record: dict[str, Any] = {
+        "source": POINT_RULE_SOURCE,
+        "boundaries": boundaries,
+        "settings": point_inference_settings(boundaries),
+    }
+    if clip.stream.source_kind != "rule":
+        # The state machine reads the V3 detector evidence kept in rule streams.
+        return (), {
+            **record,
+            "points": 0,
+            "missing_reason": "point_inference_requires_rule_stream",
+        }
+    inferences = infer_points(
+        scene,
+        clip.observed.trajectory(stream_coverage(clip.stream)),
+        clip.stream,
+        profile=profile,
+        match_format=settings.match_format,
+        boundaries=boundaries,
+    )
+    return inferences, {
+        **record,
+        "points": len(inferences),
+        "missing_reason": None if inferences else "no_point_segment_detected",
+    }
 
 
 def _store_auto_clip(
@@ -41,8 +87,14 @@ def _store_auto_clip(
     settings: AutoSettings,
     profile: CourtNetProfile,
     profile_id: int,
+    boundaries: BoundaryKind,
+    unique_source_time: bool,
 ) -> RowMapping:
     clip_table = _TABLES["clips"]
+    scene = clip.observed.hitter_scene()
+    inferences, point_record = _infer_clip_points(
+        clip, scene, profile, settings, boundaries
+    )
     row = (
         connection.execute(
             insert(clip_table)
@@ -57,7 +109,7 @@ def _store_auto_clip(
                 fps=clip.observed.fps,
                 num_frames=clip.observed.frames,
                 scene_schema_version=release.scene_version,
-                metadata_json=clip.provenance,
+                metadata_json={**clip.provenance, "point_inference": point_record},
             )
             .returning(clip_table)
         )
@@ -67,8 +119,19 @@ def _store_auto_clip(
     stream_id = insert_stream(
         connection, owner_team_id=owner, clip_id=row["id"], stream=clip.stream
     )
+    points = store_rule_points(
+        connection,
+        row,
+        stream_id,
+        inferences,
+        [
+            f"auto:{clip.clip.clip_id}:{inference.point_key}"
+            if unique_source_time
+            else None
+            for inference in inferences
+        ],
+    )
     event_table = _TABLES["ball_events"]
-    scene = clip.observed.hitter_scene()
     lineage = {
         "scene_assembly_sha256": clip.observed.assembly_sha256,
         "manifest_sha256": release.manifest_sha256,
@@ -89,6 +152,7 @@ def _store_auto_clip(
             )
             if estimate.resolution_status == "resolved" and not player_side:
                 player_side = int(estimate.evidence_json["best_contact"]["player_side"])
+        point = next((item for item in points if item.contains(event.frame)), None)
         event_id = _insert(
             connection,
             event_table,
@@ -107,7 +171,8 @@ def _store_auto_clip(
                 "event_source": clip.stream.source_kind,
                 "statistical_eligible": record.statistical_eligible,
                 "confidence": record.confidence,
-                "in_point": False,
+                "point_id": point.id if point is not None else None,
+                "in_point": point is not None and record.statistical_eligible,
                 "excluded_reason": None
                 if record.statistical_eligible
                 else "event_not_statistically_eligible",
@@ -130,10 +195,11 @@ def _store_auto_clip(
                 event,
                 court_side=player_side,
                 # S4 uses this flag to keep the selected contacts in flight arcs.
-                # The point linkage of the stored event stays unknown.
+                # Arcs do not cite the inferred point rows.
                 in_point=record.statistical_eligible,
             )
         )
+    store_rule_attempts(connection, row, points, event_ids)
     persist_observed_geometry(
         connection,
         clip=row,
@@ -159,6 +225,16 @@ def persist_auto_ingest(
 ) -> dict[str, Any]:
     raw_match = settings.match.to_dict()
     sport = raw_match["rules"]["type"]
+    boundaries: BoundaryKind = "oracle_clip" if oracle_clip_boundaries else "observed"
+    rule_streams = all(clip.stream.source_kind == "rule" for clip in release.clips)
+    spans = [(clip.start, clip.end) for clip in release.clips]
+    unique_source_time = [
+        not any(
+            index != other and start < other_end and other_start < end
+            for other, (other_start, other_end) in enumerate(spans)
+        )
+        for index, (start, end) in enumerate(spans)
+    ]
     summary = {
         "input_mode": "auto",
         "oracle_clip_boundaries": oracle_clip_boundaries,
@@ -168,8 +244,23 @@ def persist_auto_ingest(
         "match_format": settings.match_format,
         "initial_score": settings.initial_score,
         "team_a_court_side": settings.team_a_court_side,
-        "point_missing_reason": "point_inference_unavailable",
-        "serve_attempt_missing_reason": "point_and_serve_inference_unavailable",
+        "point_inference": {
+            "source": POINT_RULE_SOURCE,
+            "boundaries": boundaries,
+            "settings": point_inference_settings(boundaries) if rule_streams else None,
+            "missing_reason": None
+            if rule_streams
+            else "point_inference_requires_rule_stream",
+        },
+        # Point inference reads only the format and the A-side anchor. Score
+        # reconstruction will use the rules, initial score and first server.
+        "match_settings_use": {
+            "match_format": "point_state_machine_geometry",
+            "team_a_court_side": "pair_team_anchor",
+            "rules": "match_context_only",
+            "initial_score": "unused_without_score_reconstruction",
+            "first_server": "match_context_only",
+        },
         "streams": [
             {
                 "clip_id": clip.clip.clip_id,
@@ -227,10 +318,12 @@ def persist_auto_ingest(
                         settings=settings,
                         profile=profile,
                         profile_id=profile_id,
+                        boundaries=boundaries,
+                        unique_source_time=unique,
                     ),
                     clip.scene,
                 )
-                for clip in release.clips
+                for clip, unique in zip(release.clips, unique_source_time, strict=True)
             ]
             store_auto_linked_clips(
                 connection,
@@ -239,6 +332,7 @@ def persist_auto_ingest(
                 manifest_sha256=release.manifest_sha256,
                 team_a_court_side=settings.team_a_court_side,
             )
+            assign_rule_teams(connection, [row["id"] for row, _ in loaded])
         else:
             match_id = connection.execute(
                 select(matches.c.id).filter_by(
@@ -250,5 +344,5 @@ def persist_auto_ingest(
         "match_context_id": match_id,
         "event_source": summary["event_source"],
         "identity_links_sha256": sidecars.links_sha256,
-        "serve_attempt_missing_reason": summary["serve_attempt_missing_reason"],
+        "point_inference": summary["point_inference"],
     }

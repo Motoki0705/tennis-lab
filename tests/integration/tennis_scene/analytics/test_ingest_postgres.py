@@ -72,10 +72,14 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
     clips = {clip.v4.clip_id: clip for clip in video.clips}
     clip_id = next(iter(clips))
     point_table = Base.metadata.tables["points"]
+    # 0005 adds the rule-point columns. Compare the columns that 0002 keeps.
+    ledger = [
+        column
+        for column in point_table.c
+        if column.name not in ("outcome_prediction_id", "evidence_json")
+    ]
     with postgres_db.connect() as connection:
-        before = connection.execute(
-            select(point_table).order_by(point_table.c.id)
-        ).all()
+        before = connection.execute(select(*ledger).order_by(point_table.c.id)).all()
 
     assert main(["db", "upgrade"]) == 0
     assert main(["db", "check"]) == 0
@@ -140,7 +144,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
     assert main(["db", "downgrade", "0002"]) == 0
     with postgres_db.connect() as connection:
         assert (
-            connection.execute(select(point_table).order_by(point_table.c.id)).all()
+            connection.execute(select(*ledger).order_by(point_table.c.id)).all()
             == before
         )
 

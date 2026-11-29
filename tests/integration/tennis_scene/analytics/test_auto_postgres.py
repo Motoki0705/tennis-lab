@@ -11,7 +11,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-from numpy.typing import NDArray
 from sqlalchemy import Engine, insert, select, update
 
 from src.tennis_scene.analytics.__main__ import main
@@ -31,6 +30,14 @@ from tests.support.tennis_scene.analytics_ingest import (
     digest,
     write_json,
     write_sums,
+)
+from tests.support.tennis_scene.auto_scene import (
+    FPS,
+    FRAMES,
+    LANDING,
+    SECOND_BOUNCE,
+    SERVE,
+    ace_arrays,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
@@ -60,7 +67,7 @@ def _owner(engine: Engine) -> str:
 
 def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
     root = tmp_path / "release"
-    frames = 45
+    frames = FRAMES
     row = _create_clip(root, "clip_000", 10.0, [], [], [], num_frames=frames)
     clip_id = row["clip_id"]
     index = root / row["scene"]["path"]
@@ -69,17 +76,12 @@ def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
     component = index.parent / "components/scene_assembly/one/scene_assembly.json"
     component.parent.mkdir(parents=True)
 
-    # At frame 12 the ball reverses beside track 12, then crosses Y=0 in flight.
-    t: NDArray[np.float32] = np.arange(frames, dtype=np.float32)
-    ball = np.column_stack((0 * t, -6.0 + 0.35 * np.abs(t - 12), 0.9 + 0 * t))
-    roots = np.broadcast_to(
-        np.array([[0.0, -6.0, 0.9], [1.0, 6.0, 0.9]], np.float32)[:, None],
-        (2, frames, 3),
-    ).copy()
-    ids = np.array([12, 19], dtype=np.int32)
+    # Track 12 serves an ace from +Y. Track 19 waits on the far half.
+    arrays = ace_arrays()
+    roots, ids = arrays["player_position"], arrays["player_track_ids"]
     scene = SceneResult(
         num_frames=frames,
-        fps=30.0,
+        fps=FPS,
         width=30,
         height=20,
         court_kp=np.zeros((1, frames, 1, 2), np.float32),
@@ -88,10 +90,10 @@ def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
         player_yaw=np.zeros((2, frames), np.float32),
         player_valid=np.ones((2, frames), bool),
         player_track_ids=ids,
-        player_kp_3d=np.broadcast_to(roots[:, :, None], (2, frames, 17, 3)).copy(),
-        player_kp_3d_vis=np.ones((2, frames, 17), bool),
-        ball_3d=ball,
-        ball_3d_valid=np.ones(frames, bool),
+        player_kp_3d=arrays["player_kp_3d"],
+        player_kp_3d_vis=arrays["player_kp_3d_vis"],
+        ball_3d=arrays["ball_3d"],
+        ball_3d_valid=arrays["ball_3d_valid"],
         metadata={"dataset_clip_id": clip_id},
     )
     payload, arrays = ArtifactCodec(SceneResult).dump(scene, component.parent)
@@ -145,7 +147,7 @@ def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
         {
             "rules": {"type": "soft_tennis", "match_games": 9},
             "match_format": "singles",
-            "team_a_court_side": -1,
+            "team_a_court_side": 1,
             "first_server": "A",
             "initial_score": {"games": [0, 0], "points": [0, 0]},
         },
@@ -214,12 +216,10 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
 
     run = _call(capsys, *ingest)
     assert _call(capsys, *ingest) == run
+    assert run["point_inference"]["boundaries"] == "oracle_clip"
+    assert run["point_inference"]["missing_reason"] is None
     where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
     saved = _call(capsys, "export", *where)
-    assert not saved["points"] and not saved["serve_attempts"]
-    assert (
-        run["serve_attempt_missing_reason"] == "point_and_serve_inference_unavailable"
-    )
     assert len(saved["event_streams"]) == 1
     stream = saved["event_streams"][0]
     assert (stream["source_kind"], stream["input_sha256"], stream["status"]) == (
@@ -227,18 +227,56 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
         assembly,
         "partial",
     )
+    assert sorted((event["kind"], event["frame"]) for event in saved["ball_events"]) == [
+        ("bounce", LANDING),
+        ("bounce", SECOND_BOUNCE),
+        ("shot", SERVE),
+    ]
     shot = next(event for event in saved["ball_events"] if event["kind"] == "shot")
-    assert shot["frame"] == 12 and shot["event_stream_id"] == stream["id"]
+    assert shot["event_stream_id"] == stream["id"]
     assert shot["adopted_in_v4"] is None and shot["statistical_eligible"]
-    assert 0 < shot["confidence"] < 1 and not shot["in_point"]
+    assert 0 < shot["confidence"] < 1
     assert any(row["status"] == "crossed" for row in saved["net_plane_crossings"])
-    assert not any(event["kind"] == "net" for event in saved["ball_events"])
     attributed = next(
         row for row in saved["shot_attributions"] if row["ball_event_id"] == shot["id"]
     )
     assert (attributed["local_player_id"], attributed["scoring_team"]) == (12, "A")
     assert attributed["global_player_id"] == attributed["pair_key"]
     assert attributed["player_identity_map_id"] is not None
+
+    # The state machine reads only this stream and the trajectory, and decides
+    # an ace by the +Y server. Team A holds +Y in the match settings.
+    [prediction] = saved["point_outcome_predictions"]
+    [point] = saved["points"]
+    [attempt] = saved["serve_attempts"]
+    assert (prediction["event_stream_id"], prediction["input_mode"]) == (
+        stream["id"],
+        "auto_events",
+    )
+    assert (prediction["terminal_cause"], prediction["winner_side"]) == ("unreturned", 1)
+    assert prediction["terminal_frame"] == SECOND_BOUNCE
+    assert prediction["provenance_json"]["boundaries"] == "oracle_clip"
+    assert point["outcome_prediction_id"] == prediction["id"]
+    assert point["match_point_key"] == "auto:video_000/clip_000:point"
+    assert (point["start_frame"], point["end_frame"]) == (0, SECOND_BOUNCE)
+    assert (point["score_status"], point["score_source"]) == ("unknown", None)
+    assert (point["terminal_cause"], point["terminal_cause_source"]) == (
+        "unreturned",
+        "point_rule",
+    )
+    assert (point["server_team"], point["winner_team"]) == ("A", "A")
+    assert point["evidence_json"]["cause_detail"] == "serve_ace"
+    assert point["evidence_json"]["deciding_contact_ball_event_id"] == shot["id"]
+    assert point["evidence_json"]["winner_pair_assignment_id"] is not None
+    assert (attempt["ball_event_id"], attempt["point_id"]) == (shot["id"], point["id"])
+    assert (attempt["serve_number"], attempt["result"], attempt["source_kind"]) == (
+        1,
+        "in",
+        "point_rule",
+    )
+    assert attempt["evidence_json"]["number_reason"] == "rule_first_serve_after_oracle_clip"
+    assert all(event["point_id"] == point["id"] for event in saved["ball_events"])
+    assert shot["in_point"]
 
     generate = [
         "metrics",
@@ -252,16 +290,49 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
     assert "rejects events source 'rule'" in _call(capsys, *generate, expected=1)
     report = _call(capsys, *generate, "--mode", "auto")
     assert report["input_policy"]["oracle_clip_boundaries"] is True
-    assert report["input_policy"]["sources"]["score"] == []
-    assert report["input_policy"]["sources"]["events"] == ["rule"]
-    count = next(
-        row
+    sources = report["input_policy"]["sources"]
+    assert sources["score"] == []
+    assert sources["events"] == ["rule"]
+    assert sources["point_winner"] == sources["terminal_cause"] == ["point_rule"]
+    assert sources["serve_attempt"] == ["point_rule"]
+    cells = {
+        (row["metric_id"], row["subject_id"], row["filters"].get("terminal_cause")): row
         for row in report["metric_snapshots"]
-        if row["metric_id"] == "shot.count" and row["subject_id"] == "A"
-    )
+        if row["subject_type"] == "team" and not row["filters"].get("bins")
+    }
+    count = cells["shot.count", "A", None]
     assert (count["estimate_kind"], count["value"]) == ("reference", 1.0)
     assert count["filters"]["input_policy"] == report["input_policy"]
-    assert report["coverage"][0]["unknown_reason"] == "point_inference_unavailable"
+    assert report["coverage"][0]["unknown_reason"] is None
+
+    def route(cell: dict[str, Any]) -> set[str]:
+        return set(cell["filters"]["confirmation_evidence"]["by_route"])
+
+    for metric, subject, cause, value, used in (
+        ("point.played_count", "A", None, 1.0, "point_rule_segment"),
+        ("point.win_rate", "A", None, 1.0, "point_rule_winner"),
+        ("point.win_rate", "B", None, 0.0, "point_rule_winner"),
+        ("serve.point_win_rate", "A", None, 1.0, "point_rule_winner"),
+        ("return.point_win_rate", "B", None, 0.0, "point_rule_winner"),
+        ("serve.first_in_rate", "A", None, 1.0, "point_rule_serve_outcome"),
+        ("serve.double_fault_rate", "A", None, 0.0, "point_rule_terminal_cause"),
+        ("serve.ace_rate", "A", None, 1.0, "point_rule_terminal_cause"),
+        ("point.terminal_cause_count", "B", "unreturned", 1.0, "point_rule_terminal_cause"),
+    ):
+        cell = cells[metric, subject, cause]
+        assert (cell["estimate_kind"], cell["value"]) == ("reference", value), metric
+        assert route(cell) == {used}, metric
+    # Score, error assessment and contact-level results remain unavailable.
+    for metric, subject, reason in (
+        ("score.break_point_conversion_rate", "B", "score_reconstruction_unavailable"),
+        ("game.service_win_rate", "A", "score_reconstruction_unavailable"),
+        ("point.forced_error_count", "B", "error_assessment_undetermined"),
+        ("shot.terminal_error_rate", "A", None),
+    ):
+        cell = cells[metric, subject, None]
+        assert cell["estimate_kind"] == "unavailable", metric
+        if reason is not None:
+            assert reason in cell["unknown_by_reason"], metric
     evidence = _call(
         capsys, "metrics", "evidence", "--owner-team", owner, "--id", str(count["id"])
     )
@@ -280,6 +351,31 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
             json.loads(json.dumps(result))
             for result in pool.map(lambda _: replay(), range(2))
         ] == [report, report]
+
+    # Without oracle boundaries, the serve after the clip start opens the segment.
+    observed = [*ingest[:-1], "observed"]
+    segmented = _call(capsys, *observed)
+    assert segmented["ingest_run_id"] != run["ingest_run_id"]
+    assert segmented["point_inference"]["boundaries"] == "observed"
+    found = _call(
+        capsys,
+        "export",
+        "--owner-team",
+        owner,
+        "--match-context",
+        str(segmented["match_context_id"]),
+    )
+    [point] = found["points"]
+    assert point["match_point_key"] == "auto:video_000/clip_000:segment:0"
+    assert point["evidence_json"]["segment"] == {
+        "start": 0,
+        "end": 120,
+        "opening": "clip_start",
+        "opening_frame": SERVE,
+        "opening_side": 1,
+        "merged_segments": 1,
+    }
+    assert (point["terminal_cause"], point["winner_team"]) == ("unreturned", "A")
 
     # Even a row inserted directly in the correct scope must carry permitted provenance.
     with postgres_db.begin() as conn:
@@ -315,11 +411,11 @@ def test_model_stream_is_registered_in_its_own_input_scope(
             "clips": {
                 "video_000/clip_000": {
                     "input_sha256": assembly,
-                    "coverage": [[0, 45]],
+                    "coverage": [[0, 120]],
                     "events": [
                         {
                             "source_event_id": "hit",
-                            "frame": 12,
+                            "frame": SERVE,
                             "kind": "shot",
                             "subtype": "volley_backhand",
                             "status": "probable",
@@ -328,7 +424,7 @@ def test_model_stream_is_registered_in_its_own_input_scope(
                         },
                         {
                             "source_event_id": "touch",
-                            "frame": 32,
+                            "frame": 70,
                             "kind": "net",
                             "status": "uncertain",
                             "confidence": 0.2,
@@ -375,6 +471,11 @@ def test_model_stream_is_registered_in_its_own_input_scope(
         (row["kind"], row["statistical_eligible"]) for row in saved["ball_events"]
     ) == [("net", False), ("shot", True)]
     assert any(row["status"] == "crossed" for row in saved["net_plane_crossings"])
+    # The state machine reads V3 detector evidence that a model stream lacks.
+    missing = "point_inference_requires_rule_stream"
+    assert run["point_inference"]["missing_reason"] == missing
+    assert not saved["points"] and not saved["point_outcome_predictions"]
+    assert saved["clips"][0]["metadata_json"]["point_inference"]["missing_reason"] == missing
     report = _call(
         capsys,
         "metrics",
@@ -389,6 +490,7 @@ def test_model_stream_is_registered_in_its_own_input_scope(
     )
     assert report["input_policy"]["sources"]["events"] == ["model"]
     assert report["input_policy"]["oracle_clip_boundaries"] is False
+    assert report["coverage"][0]["unknown_reason"] == missing
     with postgres_db.connect() as conn:
         assert set(
             conn.scalars(select(_TABLES["metric_snapshots"].c.estimate_kind))

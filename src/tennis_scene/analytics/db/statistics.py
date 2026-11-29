@@ -37,12 +37,13 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v5"
+STATISTICS_VERSION = "analytics_statistics.v6"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
     "clips",
     "points",
+    "point_outcome_predictions",
     "event_streams",
     "ball_events",
     "shot_hitter_estimates",

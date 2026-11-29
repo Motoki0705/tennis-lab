@@ -24,18 +24,22 @@ _GT = {
     "hitter": ("rule",),
     "player_id": ("annotation",),
     "score": ("projects_json",),
+    "point_winner": ("projects_json",),
     "terminal_cause": _GT_TERMINAL,
     "line_call": ("geometry", *_GT_TERMINAL),
     "serve_attempt": ("manual_confirmed", "derived_v4_score"),
 }
+# The point state machine decides the winner, terminal cause and serve
+# attempts. Score reconstruction is a separate estimator.
 _AUTO: dict[str, tuple[str, ...]] = {
     "events": ("rule", "model"),
     "hitter": ("rule", "model"),
     "player_id": ("auto_link",),
     "score": (),
-    "terminal_cause": (),
+    "point_winner": (POINT_RULE_SOURCE,),
+    "terminal_cause": (POINT_RULE_SOURCE,),
     "line_call": ("geometry",),
-    "serve_attempt": (),
+    "serve_attempt": (POINT_RULE_SOURCE,),
 }
 
 
@@ -161,12 +165,29 @@ def validate_inputs(
                 raise ValueError("Event provenance disagrees with its stream")
         elif source != "annotation":
             raise ValueError("Predicted event has no versioned stream provenance")
-    if policy.mode == "auto" and tables["points"]:
-        raise ValueError(
-            "Auto point ledger inputs require the state-machine integration"
-        )
+    predictions = {row["id"]: row for row in tables["point_outcome_predictions"]}
     for point in tables["points"]:
-        policy.require("score", point["score_source"])
+        if point["outcome_prediction_id"] is None:
+            policy.require("score", point["score_source"])
+            if point["winner_team"] is not None:
+                policy.require("point_winner", point["score_source"])
+        else:
+            prediction = predictions.get(point["outcome_prediction_id"])
+            cited = (
+                streams.get(prediction["event_stream_id"])
+                if prediction is not None
+                else None
+            )
+            if (
+                prediction is None
+                or cited is None
+                or point["clip_id"] != prediction["clip_id"]
+                or cited["clip_id"] != point["clip_id"]
+            ):
+                raise ValueError(
+                    "A state-machine point must cite its prediction and the clip's event stream"
+                )
+            policy.require("point_winner", POINT_RULE_SOURCE)
         if point["terminal_cause_source"] != _UNKNOWN_SOURCE:
             policy.require("terminal_cause", point["terminal_cause_source"])
         if point["error_assessment_source"] is not None:

@@ -150,6 +150,13 @@ class CanonicalPoint:
         return self.local[0].id if self.local else None
 
     @property
+    def inferred(self) -> bool:
+        """Whether the point state machine, not a score ledger, produced it."""
+        return any(
+            point.row["outcome_prediction_id"] is not None for point in self.local
+        )
+
+    @property
     def winner(self) -> Side | None:
         return only_known(point.winner for point in self.local)
 
@@ -327,8 +334,15 @@ def _contact(
         ):
             continue
         if shot.immediate in OUT_CAUSES:
-            assert shot.immediate is not None
-            calls.append((shot.immediate, ConfirmationRoute.REVIEWED_LINE))
+            assert shot.immediate is not None and shot.immediate_route is not None
+            calls.append(
+                (
+                    shot.immediate,
+                    ConfirmationRoute.REVIEWED_LINE
+                    if shot.immediate_route == ConfirmationRoute.REVIEWED_TERMINAL
+                    else shot.immediate_route,
+                )
+            )
         elif shot.immediate == "fault" and shot.attempt is not None:
             if shot.attempt["fault_cause"] in OUT_CAUSES:
                 assert shot.immediate_route is not None
@@ -366,15 +380,30 @@ def _contact(
 
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
-    if not any(point.row["score_status"] == "confirmed" for point in local):
+    inferred = all(point.row["outcome_prediction_id"] is not None for point in local)
+    if not inferred and not any(
+        point.row["score_status"] == "confirmed" for point in local
+    ):
         return "score_not_confirmed"
     if key is None:
         return "point_identity_unknown"
     for name in ("winner", "server"):
         values = {getattr(point, name) for point in local} - {None}
         if len(values) > 1:
-            return "conflicting_confirmed_scores"
+            return (
+                "conflicting_inferred_outcomes"
+                if inferred
+                else "conflicting_confirmed_scores"
+            )
     return None
+
+
+def _inference_reason(clip: Row) -> str:
+    """Explain why an automatic contact belongs to no inferred point."""
+    inference = clip["metadata_json"].get("point_inference")
+    if inference is None:
+        return "point_inference_unavailable"
+    return str(inference["missing_reason"] or "outside_inferred_points")
 
 
 def _agreed_ids(
@@ -525,7 +554,7 @@ def statistics_input(
                 "status"
             )
             reason = (
-                "point_inference_unavailable"
+                _inference_reason(clip)
                 if "scene_assembly" in clip["metadata_json"]
                 else f"score_{status}" if status else "score_missing"
             )
@@ -556,7 +585,7 @@ def statistics_input(
                 clips,
                 geometry,
                 None,
-                "point_inference_unavailable"
+                _inference_reason(clips[event["clip_id"]])
                 if event.get("event_source", "annotation") != "annotation"
                 else "point_assignment_unknown",
                 line_sources,

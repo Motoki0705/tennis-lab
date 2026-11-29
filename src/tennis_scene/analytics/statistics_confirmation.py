@@ -36,6 +36,10 @@ class ConfirmationRoute(StrEnum):
     RECEIVER_WON = "receiver_win_rules_out_ace"
     DF_RULES_OUT_ACE = "double_fault_rules_out_ace"
     OWN_FAULT_NUMBERING = "first_serve_number_established_by_its_fault"
+    RULE_SEGMENT = "point_rule_segment"
+    RULE_WINNER = "point_rule_winner"
+    RULE_TERMINAL = "point_rule_terminal_cause"
+    RULE_SERVE = "point_rule_serve_outcome"
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,26 @@ def _fixed(
 
 
 _SCORE_WIN = "The confirmed score ledger records wins and losses under the same rule."
+# Automatic point state machine routes. A decided point names either side as
+# winner from the same terminal evidence, and an undecided point stays unknown.
+_RULE_WIN = "The point state machine can decide either side's win from the same terminal evidence."
+_RULE_TERMINATION = {
+    R.RULE_TERMINAL: "The point state machine classifies every terminal category, including double faults and unreturned serves.",
+}
+_RULE_TERMINAL_SHOT = {
+    R.RULE_TERMINAL: "The point state machine adjudicates only the point's ending contact, not earlier contacts that stayed in play.",
+}
+
+
+def _scored(population: str, rationale: str) -> ConfirmationPolicy:
+    """Accept the confirmed ledger and the point state machine's winner."""
+    return ConfirmationPolicy(
+        population,
+        {R.SCORE: rationale, R.RULE_WINNER: _RULE_WIN},
+        fixed_route=R.SCORE,
+    )
+
+
 _GAME = _fixed(
     "completed_regular_games_in_the_subject_role",
     R.GAME_LEDGER,
@@ -87,6 +111,7 @@ _RALLY = _fixed(
 )
 _SERVE_RESULT = {
     R.REVIEWED_SERVE: "The same attempt review can call either in or fault.",
+    R.RULE_SERVE: "The point state machine calls in, fault or let from the same serve flight evidence.",
 }
 _ONE_SIDED_SERVES = {
     R.SERVE_BY_RETURN: "A receiver contact can establish in only and selects against no-contact serves.",
@@ -105,15 +130,17 @@ _ONE_SIDED_SHOTS = {
 # Each metric's population, available routes and symmetry judgment are defined here.
 CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
     {
-        "point.played_count": _fixed(
-            "score_confirmed_points",
-            R.SCORE,
-            "This counts valid scored points for either winner.",
+        "point.played_count": ConfirmationPolicy(
+            "score_confirmed_or_rule_segmented_points",
+            {
+                R.SCORE: "This counts valid scored points for either winner.",
+                R.RULE_SEGMENT: "A point segment counts whether or not the state machine decides its winner.",
+            },
+            fixed_route=R.SCORE,
         ),
-        "point.win_rate": _fixed("subject_points", R.SCORE, _SCORE_WIN),
-        "serve.point_win_rate": _fixed(
+        "point.win_rate": _scored("subject_points", _SCORE_WIN),
+        "serve.point_win_rate": _scored(
             "subject_service_points",
-            R.SCORE,
             "Service role is established before the point and the ledger records either winner.",
         ),
         "serve.first_in_rate": ConfirmationPolicy(
@@ -141,7 +168,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         ),
         "serve.double_fault_rate": ConfirmationPolicy(
             "subject_service_points_with_adjudicated_double_fault_status",
-            {**_REVIEWED_TERMINATION, **_SERVE_RESULT},
+            {**_REVIEWED_TERMINATION, **_RULE_TERMINATION, **_SERVE_RESULT},
             {
                 **_ONE_SIDED_SERVES,
                 R.NET_STOP: "The separately detected non-serve net stop establishes only no double fault.",
@@ -157,23 +184,29 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             "subject_service_points_with_adjudicated_ace_status",
             {
                 R.COVERED_SERVICE_POINT: "A reviewed legal serve and covered point end establish receiver contact or its absence using one window.",
+                R.RULE_TERMINAL: "A decided point's terminal classification establishes an ace or its absence.",
             },
             {
                 **_ONE_SIDED_SERVES,
+                R.RULE_SERVE: "A serve call with an undecided ending can only rule out an ace through the receiver's win.",
                 R.RETURN_SEEN: "Observed contact alone can only rule out an ace.",
                 R.RECEIVER_WON: "Receiver victory alone can only rule out an ace.",
                 R.DF_RULES_OUT_ACE: "Confirmation restricted to double faults only establishes non-aces.",
             },
         ),
-        "return.point_win_rate": _fixed(
+        "return.point_win_rate": _scored(
             "subject_receive_points",
-            R.SCORE,
             "The pre-point receiving role is independent of which side the ledger records as winner.",
         ),
         "return.in_play_rate": ConfirmationPolicy(
             "independently_adjudicated_legal_serve_opportunities",
             _REVIEWED_TERMINATION,
-            {**_ONE_SIDED_SHOTS, **_ONE_SIDED_SERVES},
+            {
+                **_ONE_SIDED_SHOTS,
+                **_ONE_SIDED_SERVES,
+                R.RULE_TERMINAL: "The point state machine records an unreturned serve but not a return that stayed in play.",
+                R.RULE_SERVE: "A serve call alone does not adjudicate the return.",
+            },
         ),
         "shot.count": _fixed(
             "eligible_attributed_contacts",
@@ -188,7 +221,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "shot.terminal_error_rate": ConfirmationPolicy(
             "subject_nonserve_contacts_with_adjudicated_outcomes",
             _REVIEWED_TERMINATION,
-            _ONE_SIDED_SHOTS,
+            {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT},
         ),
         "shot.unreturned_point_count": _fixed(
             "points_with_confirmed_unreturned_shot_evidence",
@@ -209,8 +242,8 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "score.game_point_conversion_rate": _OPPORTUNITY,
         "score.match_point_conversion_rate": _OPPORTUNITY,
         "point.terminal_cause_count": ConfirmationPolicy(
-            "subject_losses_with_a_reviewed_termination_classification",
-            _REVIEWED_TERMINATION,
+            "subject_losses_with_a_reviewed_or_rule_termination_classification",
+            {**_REVIEWED_TERMINATION, **_RULE_TERMINATION},
             {
                 R.NET_STOP: "The V4-only net route cannot classify other terminal causes.",
                 R.NET_DOUBLE_FAULT: "The V4-only fault sequence cannot classify other terminal causes.",
@@ -222,7 +255,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "conditional.shot_error_rate": ConfirmationPolicy(
             "subject_contacts_in_the_selected_role_and_bin_with_adjudicated_outcomes",
             {**_REVIEWED_TERMINATION, **_SERVE_RESULT},
-            {**_ONE_SIDED_SHOTS, **_ONE_SIDED_SERVES},
+            {**_ONE_SIDED_SHOTS, **_ONE_SIDED_SERVES, **_RULE_TERMINAL_SHOT},
         ),
         "conditional.landing_out_rate": ConfirmationPolicy(
             "subject_observed_landings_in_the_selected_bin_with_adjudicated_line_calls",
@@ -233,6 +266,8 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
                 R.CONTINUED_PLAY: "The next contact can confirm in only.",
                 R.TERMINAL_WIN_IMPLIES_IN: "A reviewed unreturned result can imply in but supplies no line decision for out contacts.",
                 **_ONE_SIDED_SERVES,
+                R.RULE_SERVE: "Rule serve faults carry no line subtype, so this route supplies in only.",
+                **_RULE_TERMINAL_SHOT,
             },
         ),
         "conditional.landing_point_win_rate": _fixed(
