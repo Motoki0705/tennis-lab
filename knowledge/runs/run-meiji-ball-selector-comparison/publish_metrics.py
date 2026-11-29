@@ -40,10 +40,12 @@ def flat(prefix: str, row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def readout_rows(doc: Mapping[str, Any]) -> Iterable[dict[str, Any]]:
+def readout_rows(
+    doc: Mapping[str, Any], widths: tuple[int, ...]
+) -> Iterable[dict[str, Any]]:
     for method in CONDITIONS:
         for source, thresholds in doc["methods"][method]["metrics"].items():
-            for width in WIDTHS:
+            for width in widths:
                 strata = thresholds[str(width)]
                 source_width = next(
                     iter(strata["source_threshold_px_by_size"].values())
@@ -264,7 +266,8 @@ def publish(output: Path, destination: Path) -> None:
             if doc["methods"][method]["config"] != selected["conditions"][method]:
                 raise ValueError(f"Method config changed: {split}/{method}")
         for name, rows in (
-            ("2d", readout_rows(doc)),
+            ("2d", readout_rows(doc, (10,))),
+            ("2d-sensitivity", readout_rows(doc, (4, 20))),
             ("loco", geometry_rows(doc)),
             ("oracle", oracle_rows(doc)),
             ("rule-events", event_rows(doc)),
