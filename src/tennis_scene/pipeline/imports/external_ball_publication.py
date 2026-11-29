@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
+from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     DatasetClipInputs,
     InputSnapshot,

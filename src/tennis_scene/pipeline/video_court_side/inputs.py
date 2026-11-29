@@ -22,7 +22,9 @@ from src.tennis_scene.pipeline.components.court.court_side import (
     PlayerBoxObservations,
     PlayerCourtSideInput,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource
 from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     CourtSideInputAssembler,

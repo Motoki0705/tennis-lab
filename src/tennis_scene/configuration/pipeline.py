@@ -70,7 +70,7 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
     CourtKPPostprocessConfig,
 )
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
 )

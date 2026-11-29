@@ -12,18 +12,18 @@ import pytest
 import torch
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.body_types import BodyRecoveryRequest
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.hmr2_features import (
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
     HMR2BodyFeatures,
     HMR2FeatureSegment,
     HMR2FeaturesInput,
     HMR2FeaturesModule,
     HMR2FeaturesOutput,
 )
+from src.tennis_scene.pipeline.components.body.types import BodyRecoveryRequest
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from tests.unit.tennis_scene.pipeline.config_factories import (
     make_people_config,
@@ -61,7 +61,7 @@ class FakeFeatures:
 
 
 def test_features_preserve_asymmetric_people_segments_source_frames_and_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
     inputs = asymmetric_selection(tmp_path)
     result = materialize_model_weights(HMR2FeaturesModule(make_people_config(tmp_path))).process(inputs)
     assert result.clip_id == 'clip-a'
