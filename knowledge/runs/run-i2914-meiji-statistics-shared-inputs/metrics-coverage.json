@@ -1,0 +1,2385 @@
+{
+  "conditional.landing_out_rate": {
+    "pair": {
+      "candidate_count": 30312,
+      "cells_by_status": {
+        "partial": 72
+      },
+      "denominator": 1888,
+      "excluded_by_reason": {
+        "ambiguous_event_order": 288,
+        "bounce_outside_point": 72,
+        "excluded_in_v4": 6552,
+        "intercepted_before_bounce": 3888,
+        "let_after_bounce": 72,
+        "net_stopped": 1800,
+        "other_bin": 9136,
+        "other_shot_subject": 3284,
+        "point_truncated": 72,
+        "self_court_bounce": 504,
+        "service_let": 216,
+        "tracking_gap": 576
+      },
+      "numerator": 104,
+      "resolved_count": 1888,
+      "unknown_by_reason": {
+        "boundary_spanned": 1088,
+        "contact_not_certain": 184,
+        "court_roster_incomplete": 224,
+        "global_identity_unresolved": 104,
+        "landing_course_unassigned": 112,
+        "landing_line_call_unknown": 224,
+        "opponent_half_ambiguous": 28
+      },
+      "unknown_count": 1964
+    },
+    "player": {
+      "candidate_count": 60624,
+      "cells_by_status": {
+        "partial": 140,
+        "unavailable": 4
+      },
+      "denominator": 1980,
+      "excluded_by_reason": {
+        "ambiguous_event_order": 576,
+        "bounce_outside_point": 144,
+        "excluded_in_v4": 13104,
+        "intercepted_before_bounce": 7776,
+        "let_after_bounce": 144,
+        "net_stopped": 3600,
+        "other_bin": 18272,
+        "other_shot_subject": 10416,
+        "point_truncated": 144,
+        "self_court_bounce": 1008,
+        "service_let": 432,
+        "tracking_gap": 1152
+      },
+      "numerator": 110,
+      "resolved_count": 1980,
+      "unknown_by_reason": {
+        "boundary_spanned": 1076,
+        "contact_not_certain": 208,
+        "hitter_unresolved": 208,
+        "landing_course_unassigned": 112,
+        "landing_line_call_unknown": 244,
+        "opponent_half_ambiguous": 28
+      },
+      "unknown_count": 1876
+    },
+    "team": {
+      "candidate_count": 30312,
+      "cells_by_status": {
+        "partial": 72
+      },
+      "denominator": 1888,
+      "excluded_by_reason": {
+        "ambiguous_event_order": 288,
+        "bounce_outside_point": 72,
+        "excluded_in_v4": 6552,
+        "intercepted_before_bounce": 3888,
+        "let_after_bounce": 72,
+        "net_stopped": 1800,
+        "other_bin": 9136,
+        "other_shot_subject": 3284,
+        "point_truncated": 72,
+        "self_court_bounce": 504,
+        "service_let": 216,
+        "tracking_gap": 576
+      },
+      "numerator": 104,
+      "resolved_count": 1888,
+      "unknown_by_reason": {
+        "boundary_spanned": 1088,
+        "contact_not_certain": 184,
+        "court_pair_unresolved": 328,
+        "landing_course_unassigned": 112,
+        "landing_line_call_unknown": 224,
+        "opponent_half_ambiguous": 28
+      },
+      "unknown_count": 1964
+    }
+  },
+  "conditional.landing_point_win_rate": {
+    "pair": {
+      "candidate_count": 1242,
+      "cells_by_status": {
+        "partial": 18
+      },
+      "denominator": 431,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 497,
+        "other_bin": 74,
+        "other_shot_subject": 3
+      },
+      "numerator": 202,
+      "resolved_count": 431,
+      "unknown_by_reason": {
+        "boundary_spanned": 156,
+        "contact_not_certain": 14,
+        "court_roster_incomplete": 21,
+        "global_identity_unresolved": 8,
+        "landing_course_unassigned": 12,
+        "multiple_unresolved_shots": 21,
+        "opponent_half_ambiguous": 5
+      },
+      "unknown_count": 237
+    },
+    "player": {
+      "candidate_count": 2484,
+      "cells_by_status": {
+        "partial": 35,
+        "unavailable": 1
+      },
+      "denominator": 466,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 1527,
+        "other_bin": 148,
+        "other_shot_subject": 29
+      },
+      "numerator": 218,
+      "resolved_count": 466,
+      "unknown_by_reason": {
+        "boundary_spanned": 195,
+        "contact_not_certain": 34,
+        "hitter_unresolved": 34,
+        "landing_course_unassigned": 18,
+        "multiple_unresolved_shots": 6,
+        "opponent_half_ambiguous": 7,
+        "shot_scoring_team_unknown": 20
+      },
+      "unknown_count": 314
+    },
+    "team": {
+      "candidate_count": 1242,
+      "cells_by_status": {
+        "partial": 18
+      },
+      "denominator": 431,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 497,
+        "other_bin": 74,
+        "other_shot_subject": 3
+      },
+      "numerator": 202,
+      "resolved_count": 431,
+      "unknown_by_reason": {
+        "boundary_spanned": 156,
+        "contact_not_certain": 14,
+        "court_pair_unresolved": 31,
+        "landing_course_unassigned": 12,
+        "multiple_unresolved_shots": 19,
+        "opponent_half_ambiguous": 5
+      },
+      "unknown_count": 237
+    }
+  },
+  "conditional.point_win_rate": {
+    "pair": {
+      "candidate_count": 2484,
+      "cells_by_status": {
+        "complete": 2,
+        "partial": 30,
+        "unavailable": 4
+      },
+      "denominator": 543,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 632,
+        "other_bin": 596,
+        "other_shot_subject": 9
+      },
+      "numerator": 248,
+      "resolved_count": 543,
+      "unknown_by_reason": {
+        "contact_height_boundary_spanned": 480,
+        "contact_not_certain": 25,
+        "court_roster_incomplete": 43,
+        "court_roster_not_stable": 2,
+        "global_identity_unresolved": 22,
+        "multiple_unresolved_shots": 98,
+        "shot_role_unknown": 34
+      },
+      "unknown_count": 704
+    },
+    "player": {
+      "candidate_count": 4968,
+      "cells_by_status": {
+        "complete": 7,
+        "partial": 50,
+        "unavailable": 15
+      },
+      "denominator": 584,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 2174,
+        "other_bin": 1192,
+        "other_shot_subject": 51
+      },
+      "numerator": 264,
+      "resolved_count": 584,
+      "unknown_by_reason": {
+        "contact_height_boundary_spanned": 700,
+        "contact_not_certain": 76,
+        "hitter_unresolved": 64,
+        "multiple_unresolved_shots": 51,
+        "shot_role_unknown": 44,
+        "shot_scoring_team_unknown": 32
+      },
+      "unknown_count": 967
+    },
+    "team": {
+      "candidate_count": 2484,
+      "cells_by_status": {
+        "complete": 2,
+        "partial": 30,
+        "unavailable": 4
+      },
+      "denominator": 543,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 632,
+        "other_bin": 596,
+        "other_shot_subject": 9
+      },
+      "numerator": 248,
+      "resolved_count": 543,
+      "unknown_by_reason": {
+        "contact_height_boundary_spanned": 480,
+        "contact_not_certain": 25,
+        "court_pair_unresolved": 70,
+        "multiple_unresolved_shots": 95,
+        "shot_role_unknown": 34
+      },
+      "unknown_count": 704
+    }
+  },
+  "conditional.shot_error_rate": {
+    "pair": {
+      "candidate_count": 50520,
+      "cells_by_status": {
+        "complete": 2,
+        "partial": 43,
+        "unavailable": 75
+      },
+      "denominator": 368,
+      "excluded_by_reason": {
+        "excluded_in_v4": 10920,
+        "other_bin": 12950,
+        "other_shot_role": 17220,
+        "other_shot_subject": 2928,
+        "serve_attempt": 2730,
+        "service_let": 360
+      },
+      "numerator": 48,
+      "resolved_count": 368,
+      "unknown_by_reason": {
+        "contact_height_bin_unassigned": 42,
+        "contact_height_boundary_spanned": 1743,
+        "contact_not_certain": 296,
+        "court_roster_incomplete": 86,
+        "court_roster_not_stable": 8,
+        "global_identity_unresolved": 42,
+        "immediate_result_unknown": 182,
+        "serve_number_unknown": 109,
+        "shot_role_unknown": 536
+      },
+      "unknown_count": 3044
+    },
+    "player": {
+      "candidate_count": 101040,
+      "cells_by_status": {
+        "complete": 5,
+        "partial": 67,
+        "unavailable": 168
+      },
+      "denominator": 396,
+      "excluded_by_reason": {
+        "excluded_in_v4": 21840,
+        "other_bin": 25900,
+        "other_shot_role": 34440,
+        "other_shot_subject": 9318,
+        "serve_attempt": 5460,
+        "service_let": 720
+      },
+      "numerator": 54,
+      "resolved_count": 396,
+      "unknown_by_reason": {
+        "contact_height_bin_unassigned": 42,
+        "contact_height_boundary_spanned": 1722,
+        "contact_not_certain": 280,
+        "hitter_unresolved": 84,
+        "immediate_result_unknown": 194,
+        "serve_number_unknown": 116,
+        "shot_role_unknown": 528
+      },
+      "unknown_count": 2966
+    },
+    "team": {
+      "candidate_count": 50520,
+      "cells_by_status": {
+        "complete": 2,
+        "partial": 43,
+        "unavailable": 75
+      },
+      "denominator": 368,
+      "excluded_by_reason": {
+        "excluded_in_v4": 10920,
+        "other_bin": 12950,
+        "other_shot_role": 17220,
+        "other_shot_subject": 2928,
+        "serve_attempt": 2730,
+        "service_let": 360
+      },
+      "numerator": 48,
+      "resolved_count": 368,
+      "unknown_by_reason": {
+        "contact_height_bin_unassigned": 42,
+        "contact_height_boundary_spanned": 1743,
+        "contact_not_certain": 296,
+        "court_pair_unresolved": 136,
+        "immediate_result_unknown": 182,
+        "serve_number_unknown": 109,
+        "shot_role_unknown": 536
+      },
+      "unknown_count": 3044
+    }
+  },
+  "game.return_win_rate": {
+    "pair": {
+      "candidate_count": 18,
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 1,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 2,
+        "other_game_role": 1
+      },
+      "numerator": 0,
+      "resolved_count": 1,
+      "unknown_by_reason": {
+        "game_subject_unknown": 14
+      },
+      "unknown_count": 14
+    },
+    "team": {
+      "candidate_count": 18,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 8,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 2,
+        "other_game_role": 8
+      },
+      "numerator": 6,
+      "resolved_count": 8,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "game.service_win_rate": {
+    "pair": {
+      "candidate_count": 18,
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 1,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 2,
+        "other_game_role": 1
+      },
+      "numerator": 1,
+      "resolved_count": 1,
+      "unknown_by_reason": {
+        "game_subject_unknown": 14
+      },
+      "unknown_count": 14
+    },
+    "team": {
+      "candidate_count": 18,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 8,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 2,
+        "other_game_role": 8
+      },
+      "numerator": 2,
+      "resolved_count": 8,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "point.forced_error_count": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "unavailable": 2
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "point_won": 42
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "error_assessment_undetermined": 42,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 96
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "unavailable": 2
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "point_won": 69
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "error_assessment_undetermined": 69
+      },
+      "unknown_count": 69
+    }
+  },
+  "point.played_count": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 84,
+      "excluded_by_reason": {},
+      "numerator": 84,
+      "resolved_count": 84,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 138,
+      "excluded_by_reason": {},
+      "numerator": 138,
+      "resolved_count": 138,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "point.terminal_cause_count": {
+    "pair": {
+      "candidate_count": 966,
+      "cells_by_status": {
+        "partial": 14
+      },
+      "denominator": 63,
+      "excluded_by_reason": {
+        "point_won": 294
+      },
+      "numerator": 9,
+      "resolved_count": 63,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 378,
+        "terminal_cause_unknown": 231
+      },
+      "unknown_count": 609
+    },
+    "team": {
+      "candidate_count": 966,
+      "cells_by_status": {
+        "partial": 14
+      },
+      "denominator": 119,
+      "excluded_by_reason": {
+        "point_won": 483
+      },
+      "numerator": 17,
+      "resolved_count": 119,
+      "unknown_by_reason": {
+        "terminal_cause_unknown": 364
+      },
+      "unknown_count": 364
+    }
+  },
+  "point.unforced_error_count": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "unavailable": 2
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "point_won": 42
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "error_assessment_undetermined": 42,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 96
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "unavailable": 2
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "point_won": 69
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "error_assessment_undetermined": 69
+      },
+      "unknown_count": 69
+    }
+  },
+  "point.win_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 84,
+      "excluded_by_reason": {},
+      "numerator": 42,
+      "resolved_count": 84,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 138,
+      "excluded_by_reason": {},
+      "numerator": 69,
+      "resolved_count": 138,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "rally.completed_shot_count": {
+    "point": {
+      "candidate_count": 69,
+      "cells_by_status": {
+        "complete": 13,
+        "unavailable": 56
+      },
+      "denominator": 13,
+      "excluded_by_reason": {},
+      "numerator": 34,
+      "resolved_count": 13,
+      "unknown_by_reason": {
+        "rally_boundaries_or_contacts_unknown": 56
+      },
+      "unknown_count": 56
+    }
+  },
+  "rally.contact_count": {
+    "point": {
+      "candidate_count": 69,
+      "cells_by_status": {
+        "complete": 13,
+        "unavailable": 56
+      },
+      "denominator": 13,
+      "excluded_by_reason": {},
+      "numerator": 47,
+      "resolved_count": 13,
+      "unknown_by_reason": {
+        "rally_boundaries_or_contacts_unknown": 56
+      },
+      "unknown_count": 56
+    }
+  },
+  "return.in_play_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 11,
+          "id": 83,
+          "numerator": 10,
+          "resolved_count": 11,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 32
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 18,
+          "id": 84,
+          "numerator": 17,
+          "resolved_count": 18,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 35
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 29,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 27,
+      "resolved_count": 29,
+      "unknown_by_reason": {
+        "legal_serve_unknown": 12,
+        "return_result_unknown": 9,
+        "scoring_team_unknown": 46
+      },
+      "unknown_count": 67
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 85,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_01",
+          "unknown_count": 69
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 86,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_02",
+          "unknown_count": 69
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 87,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_03",
+          "unknown_count": 69
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 88,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_04",
+          "unknown_count": 69
+        }
+      ],
+      "cells_by_status": {
+        "unavailable": 4
+      },
+      "denominator": 0,
+      "excluded_by_reason": {},
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "designated_receiver_unknown": 244,
+        "legal_serve_unknown": 32
+      },
+      "unknown_count": 276
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 29,
+          "id": 81,
+          "numerator": 27,
+          "resolved_count": 29,
+          "status": "partial",
+          "subject_id": "A",
+          "unknown_count": 13
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 17,
+          "id": 82,
+          "numerator": 16,
+          "resolved_count": 17,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 10
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 46,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 43,
+      "resolved_count": 46,
+      "unknown_by_reason": {
+        "legal_serve_unknown": 8,
+        "return_result_unknown": 15
+      },
+      "unknown_count": 23
+    }
+  },
+  "return.point_win_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 16,
+          "id": 75,
+          "numerator": 8,
+          "resolved_count": 16,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 27
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 26,
+          "id": 76,
+          "numerator": 13,
+          "resolved_count": 26,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 27
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 42,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 21,
+      "resolved_count": 42,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 77,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_01",
+          "unknown_count": 69
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 78,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_02",
+          "unknown_count": 69
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 79,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_03",
+          "unknown_count": 69
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 80,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_04",
+          "unknown_count": 69
+        }
+      ],
+      "cells_by_status": {
+        "unavailable": 4
+      },
+      "denominator": 0,
+      "excluded_by_reason": {},
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "designated_receiver_unknown": 276
+      },
+      "unknown_count": 276
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 42,
+          "id": 73,
+          "numerator": 21,
+          "resolved_count": 42,
+          "status": "complete",
+          "subject_id": "A",
+          "unknown_count": 0
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 27,
+          "id": 74,
+          "numerator": 16,
+          "resolved_count": 27,
+          "status": "complete",
+          "subject_id": "B",
+          "unknown_count": 0
+        }
+      ],
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 69,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 37,
+      "resolved_count": 69,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "score.break_point_conversion_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 9,
+        "not_a_played_opportunity": 30,
+        "other_point_role": 42
+      },
+      "numerator": 2,
+      "resolved_count": 3,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 7,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 12,
+        "not_a_played_opportunity": 50,
+        "other_point_role": 69
+      },
+      "numerator": 6,
+      "resolved_count": 7,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "score.break_point_saved_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 9,
+        "not_a_played_opportunity": 30,
+        "other_point_role": 42
+      },
+      "numerator": 1,
+      "resolved_count": 3,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 7,
+      "excluded_by_reason": {
+        "final_game_or_tiebreak": 12,
+        "not_a_played_opportunity": 50,
+        "other_point_role": 69
+      },
+      "numerator": 1,
+      "resolved_count": 7,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "score.game_point_conversion_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 12,
+      "excluded_by_reason": {
+        "not_a_played_opportunity": 72
+      },
+      "numerator": 5,
+      "resolved_count": 12,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 19,
+      "excluded_by_reason": {
+        "not_a_played_opportunity": 119
+      },
+      "numerator": 9,
+      "resolved_count": 19,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "score.match_point_conversion_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 2,
+      "excluded_by_reason": {
+        "not_a_played_opportunity": 82
+      },
+      "numerator": 1,
+      "resolved_count": 2,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "complete": 1,
+        "unavailable": 1
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "not_a_played_opportunity": 135
+      },
+      "numerator": 1,
+      "resolved_count": 3,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "serve.ace_count": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 23,
+          "id": 59,
+          "numerator": 0,
+          "resolved_count": 23,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 30
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 15,
+          "id": 60,
+          "numerator": 0,
+          "resolved_count": 15,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 28
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 38,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 0,
+      "resolved_count": 38,
+      "unknown_by_reason": {
+        "ace_status_unknown": 4,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 58
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 15,
+          "id": 61,
+          "numerator": 0,
+          "resolved_count": 15,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 5
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 8,
+          "id": 62,
+          "numerator": 0,
+          "resolved_count": 8,
+          "status": "partial",
+          "subject_id": "player_02",
+          "unknown_count": 3
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 22,
+          "id": 63,
+          "numerator": 0,
+          "resolved_count": 22,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 13,
+          "id": 64,
+          "numerator": 0,
+          "resolved_count": 13,
+          "status": "partial",
+          "subject_id": "player_04",
+          "unknown_count": 5
+        }
+      ],
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 58,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 0,
+      "resolved_count": 58,
+      "unknown_by_reason": {
+        "ace_status_unknown": 9,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 17
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 23,
+          "id": 57,
+          "numerator": 0,
+          "resolved_count": 23,
+          "status": "partial",
+          "subject_id": "A",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 37,
+          "id": 58,
+          "numerator": 0,
+          "resolved_count": 37,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 5
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 60,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 0,
+      "resolved_count": 60,
+      "unknown_by_reason": {
+        "ace_status_unknown": 9
+      },
+      "unknown_count": 9
+    }
+  },
+  "serve.ace_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 23,
+          "id": 67,
+          "numerator": 0,
+          "resolved_count": 23,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 30
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 15,
+          "id": 68,
+          "numerator": 0,
+          "resolved_count": 15,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 28
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 38,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 0,
+      "resolved_count": 38,
+      "unknown_by_reason": {
+        "ace_status_unknown": 4,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 58
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 15,
+          "id": 69,
+          "numerator": 0,
+          "resolved_count": 15,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 5
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 8,
+          "id": 70,
+          "numerator": 0,
+          "resolved_count": 8,
+          "status": "partial",
+          "subject_id": "player_02",
+          "unknown_count": 3
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 22,
+          "id": 71,
+          "numerator": 0,
+          "resolved_count": 22,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 13,
+          "id": 72,
+          "numerator": 0,
+          "resolved_count": 13,
+          "status": "partial",
+          "subject_id": "player_04",
+          "unknown_count": 5
+        }
+      ],
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 58,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 0,
+      "resolved_count": 58,
+      "unknown_by_reason": {
+        "ace_status_unknown": 9,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 17
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 23,
+          "id": 65,
+          "numerator": 0,
+          "resolved_count": 23,
+          "status": "partial",
+          "subject_id": "A",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 37,
+          "id": 66,
+          "numerator": 0,
+          "resolved_count": 37,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 5
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 60,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 0,
+      "resolved_count": 60,
+      "unknown_by_reason": {
+        "ace_status_unknown": 9
+      },
+      "unknown_count": 9
+    }
+  },
+  "serve.double_fault_count": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 23,
+          "id": 43,
+          "numerator": 0,
+          "resolved_count": 23,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 30
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 15,
+          "id": 44,
+          "numerator": 0,
+          "resolved_count": 15,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 28
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 38,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 0,
+      "resolved_count": 38,
+      "unknown_by_reason": {
+        "double_fault_status_unknown": 4,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 58
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 16,
+          "id": 45,
+          "numerator": 0,
+          "resolved_count": 16,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 8,
+          "id": 46,
+          "numerator": 0,
+          "resolved_count": 8,
+          "status": "partial",
+          "subject_id": "player_02",
+          "unknown_count": 3
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 22,
+          "id": 47,
+          "numerator": 0,
+          "resolved_count": 22,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 14,
+          "id": 48,
+          "numerator": 0,
+          "resolved_count": 14,
+          "status": "partial",
+          "subject_id": "player_04",
+          "unknown_count": 4
+        }
+      ],
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 60,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 0,
+      "resolved_count": 60,
+      "unknown_by_reason": {
+        "double_fault_status_unknown": 7,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 15
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 24,
+          "id": 41,
+          "numerator": 0,
+          "resolved_count": 24,
+          "status": "partial",
+          "subject_id": "A",
+          "unknown_count": 3
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 38,
+          "id": 42,
+          "numerator": 0,
+          "resolved_count": 38,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 4
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 62,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 0,
+      "resolved_count": 62,
+      "unknown_by_reason": {
+        "double_fault_status_unknown": 7
+      },
+      "unknown_count": 7
+    }
+  },
+  "serve.double_fault_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 23,
+          "id": 51,
+          "numerator": 0,
+          "resolved_count": 23,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 30
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 15,
+          "id": 52,
+          "numerator": 0,
+          "resolved_count": 15,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 28
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 38,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 0,
+      "resolved_count": 38,
+      "unknown_by_reason": {
+        "double_fault_status_unknown": 4,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 58
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 16,
+          "id": 53,
+          "numerator": 0,
+          "resolved_count": 16,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 8,
+          "id": 54,
+          "numerator": 0,
+          "resolved_count": 8,
+          "status": "partial",
+          "subject_id": "player_02",
+          "unknown_count": 3
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 22,
+          "id": 55,
+          "numerator": 0,
+          "resolved_count": 22,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 4
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 14,
+          "id": 56,
+          "numerator": 0,
+          "resolved_count": 14,
+          "status": "partial",
+          "subject_id": "player_04",
+          "unknown_count": 4
+        }
+      ],
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 60,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 0,
+      "resolved_count": 60,
+      "unknown_by_reason": {
+        "double_fault_status_unknown": 7,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 15
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 24,
+          "id": 49,
+          "numerator": 0,
+          "resolved_count": 24,
+          "status": "partial",
+          "subject_id": "A",
+          "unknown_count": 3
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 38,
+          "id": 50,
+          "numerator": 0,
+          "resolved_count": 38,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 4
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 62,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 0,
+      "resolved_count": 62,
+      "unknown_by_reason": {
+        "double_fault_status_unknown": 7
+      },
+      "unknown_count": 7
+    }
+  },
+  "serve.first_in_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 2,
+          "id": 19,
+          "numerator": 0,
+          "resolved_count": 2,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 51
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 20,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 43
+        }
+      ],
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 2,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 0,
+      "resolved_count": 2,
+      "unknown_by_reason": {
+        "first_serve_result_unknown": 40,
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 94
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 1,
+          "id": 21,
+          "numerator": 0,
+          "resolved_count": 1,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 19
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 22,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_02",
+          "unknown_count": 11
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 2,
+          "id": 23,
+          "numerator": 0,
+          "resolved_count": 2,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 24
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 24,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_04",
+          "unknown_count": 18
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2,
+        "unavailable": 2
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 0,
+      "resolved_count": 3,
+      "unknown_by_reason": {
+        "first_serve_result_unknown": 64,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 72
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 17,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "A",
+          "unknown_count": 27
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 3,
+          "id": 18,
+          "numerator": 0,
+          "resolved_count": 3,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 39
+        }
+      ],
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 0,
+      "resolved_count": 3,
+      "unknown_by_reason": {
+        "first_serve_result_unknown": 66
+      },
+      "unknown_count": 66
+    }
+  },
+  "serve.first_point_win_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 27,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 51
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 28,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 43
+        }
+      ],
+      "cells_by_status": {
+        "unavailable": 2
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "other_point_role": 42,
+        "other_serve_number": 2
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54,
+        "serve_number_or_result_unknown": 40
+      },
+      "unknown_count": 94
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 29,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_01",
+          "unknown_count": 19
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 30,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_02",
+          "unknown_count": 11
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 31,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_03",
+          "unknown_count": 24
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 32,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_04",
+          "unknown_count": 18
+        }
+      ],
+      "cells_by_status": {
+        "unavailable": 4
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "other_player": 201,
+        "other_serve_number": 3
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "serve_number_or_result_unknown": 64,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 72
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 25,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "A",
+          "unknown_count": 27
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 26,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "B",
+          "unknown_count": 39
+        }
+      ],
+      "cells_by_status": {
+        "unavailable": 2
+      },
+      "denominator": 0,
+      "excluded_by_reason": {
+        "other_point_role": 69,
+        "other_serve_number": 3
+      },
+      "numerator": 0,
+      "resolved_count": 0,
+      "unknown_by_reason": {
+        "serve_number_or_result_unknown": 66
+      },
+      "unknown_count": 66
+    }
+  },
+  "serve.point_win_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 26,
+          "id": 11,
+          "numerator": 13,
+          "resolved_count": 26,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 27
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 16,
+          "id": 12,
+          "numerator": 8,
+          "resolved_count": 16,
+          "status": "partial",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 27
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 42,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 21,
+      "resolved_count": 42,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54
+      },
+      "unknown_count": 54
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 18,
+          "id": 13,
+          "numerator": 8,
+          "resolved_count": 18,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 2
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 9,
+          "id": 14,
+          "numerator": 3,
+          "resolved_count": 9,
+          "status": "partial",
+          "subject_id": "player_02",
+          "unknown_count": 2
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 24,
+          "id": 15,
+          "numerator": 13,
+          "resolved_count": 24,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 2
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 16,
+          "id": 16,
+          "numerator": 7,
+          "resolved_count": 16,
+          "status": "partial",
+          "subject_id": "player_04",
+          "unknown_count": 2
+        }
+      ],
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 67,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 31,
+      "resolved_count": 67,
+      "unknown_by_reason": {
+        "server_player_unknown": 8
+      },
+      "unknown_count": 8
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 27,
+          "id": 9,
+          "numerator": 11,
+          "resolved_count": 27,
+          "status": "complete",
+          "subject_id": "A",
+          "unknown_count": 0
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 42,
+          "id": 10,
+          "numerator": 21,
+          "resolved_count": 42,
+          "status": "complete",
+          "subject_id": "B",
+          "unknown_count": 0
+        }
+      ],
+      "cells_by_status": {
+        "complete": 2
+      },
+      "denominator": 69,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 32,
+      "resolved_count": 69,
+      "unknown_by_reason": {},
+      "unknown_count": 0
+    }
+  },
+  "serve.second_point_win_rate": {
+    "pair": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 2,
+          "id": 35,
+          "numerator": 1,
+          "resolved_count": 2,
+          "status": "partial",
+          "subject_id": "[\"player_01\",\"player_03\"]",
+          "unknown_count": 51
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 36,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "[\"player_02\",\"player_04\"]",
+          "unknown_count": 43
+        }
+      ],
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 2,
+      "excluded_by_reason": {
+        "other_point_role": 42
+      },
+      "numerator": 1,
+      "resolved_count": 2,
+      "unknown_by_reason": {
+        "pair_participation_unknown": 54,
+        "serve_number_or_result_unknown": 40
+      },
+      "unknown_count": 94
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 1,
+          "id": 37,
+          "numerator": 1,
+          "resolved_count": 1,
+          "status": "partial",
+          "subject_id": "player_01",
+          "unknown_count": 19
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 38,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_02",
+          "unknown_count": 11
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 2,
+          "id": 39,
+          "numerator": 1,
+          "resolved_count": 2,
+          "status": "partial",
+          "subject_id": "player_03",
+          "unknown_count": 24
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 40,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "player_04",
+          "unknown_count": 18
+        }
+      ],
+      "cells_by_status": {
+        "partial": 2,
+        "unavailable": 2
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "other_player": 201
+      },
+      "numerator": 2,
+      "resolved_count": 3,
+      "unknown_by_reason": {
+        "serve_number_or_result_unknown": 64,
+        "server_player_unknown": 8
+      },
+      "unknown_count": 72
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells": [
+        {
+          "candidate_count": 69,
+          "denominator": 0,
+          "id": 33,
+          "numerator": 0,
+          "resolved_count": 0,
+          "status": "unavailable",
+          "subject_id": "A",
+          "unknown_count": 27
+        },
+        {
+          "candidate_count": 69,
+          "denominator": 3,
+          "id": 34,
+          "numerator": 2,
+          "resolved_count": 3,
+          "status": "partial",
+          "subject_id": "B",
+          "unknown_count": 39
+        }
+      ],
+      "cells_by_status": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "denominator": 3,
+      "excluded_by_reason": {
+        "other_point_role": 69
+      },
+      "numerator": 2,
+      "resolved_count": 3,
+      "unknown_by_reason": {
+        "serve_number_or_result_unknown": 66
+      },
+      "unknown_count": 66
+    }
+  },
+  "shot.count": {
+    "pair": {
+      "candidate_count": 842,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 261,
+      "excluded_by_reason": {
+        "excluded_in_v4": 182,
+        "other_shot_subject": 299,
+        "service_let": 6
+      },
+      "numerator": 261,
+      "resolved_count": 261,
+      "unknown_by_reason": {
+        "contact_not_certain": 16,
+        "court_roster_incomplete": 32,
+        "court_roster_not_stable": 2,
+        "global_identity_unresolved": 16,
+        "shot_role_unknown": 28
+      },
+      "unknown_count": 94
+    },
+    "player": {
+      "candidate_count": 1684,
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 278,
+      "excluded_by_reason": {
+        "excluded_in_v4": 364,
+        "other_shot_subject": 954,
+        "service_let": 12
+      },
+      "numerator": 278,
+      "resolved_count": 278,
+      "unknown_by_reason": {
+        "contact_not_certain": 17,
+        "hitter_unresolved": 32,
+        "shot_role_unknown": 27
+      },
+      "unknown_count": 76
+    },
+    "team": {
+      "candidate_count": 842,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 261,
+      "excluded_by_reason": {
+        "excluded_in_v4": 182,
+        "other_shot_subject": 299,
+        "service_let": 6
+      },
+      "numerator": 261,
+      "resolved_count": 261,
+      "unknown_by_reason": {
+        "contact_not_certain": 16,
+        "court_pair_unresolved": 50,
+        "shot_role_unknown": 28
+      },
+      "unknown_count": 94
+    }
+  },
+  "shot.terminal_error_rate": {
+    "pair": {
+      "candidate_count": 842,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 120,
+      "excluded_by_reason": {
+        "excluded_in_v4": 182,
+        "other_shot_subject": 215,
+        "serve_attempt": 182,
+        "service_let": 6
+      },
+      "numerator": 13,
+      "resolved_count": 120,
+      "unknown_by_reason": {
+        "contact_not_certain": 15,
+        "court_roster_incomplete": 24,
+        "court_roster_not_stable": 2,
+        "global_identity_unresolved": 10,
+        "immediate_result_unknown": 58,
+        "shot_role_unknown": 28
+      },
+      "unknown_count": 137
+    },
+    "player": {
+      "candidate_count": 1684,
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 129,
+      "excluded_by_reason": {
+        "excluded_in_v4": 364,
+        "other_shot_subject": 690,
+        "serve_attempt": 364,
+        "service_let": 12
+      },
+      "numerator": 15,
+      "resolved_count": 129,
+      "unknown_by_reason": {
+        "contact_not_certain": 16,
+        "hitter_unresolved": 20,
+        "immediate_result_unknown": 62,
+        "shot_role_unknown": 27
+      },
+      "unknown_count": 125
+    },
+    "team": {
+      "candidate_count": 842,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 120,
+      "excluded_by_reason": {
+        "excluded_in_v4": 182,
+        "other_shot_subject": 215,
+        "serve_attempt": 182,
+        "service_let": 6
+      },
+      "numerator": 13,
+      "resolved_count": 120,
+      "unknown_by_reason": {
+        "contact_not_certain": 15,
+        "court_pair_unresolved": 36,
+        "immediate_result_unknown": 58,
+        "shot_role_unknown": 28
+      },
+      "unknown_count": 137
+    }
+  },
+  "shot.type_share": {
+    "pair": {
+      "candidate_count": 6736,
+      "cells_by_status": {
+        "partial": 16
+      },
+      "denominator": 2088,
+      "excluded_by_reason": {
+        "excluded_in_v4": 1456,
+        "other_shot_subject": 2392,
+        "service_let": 48
+      },
+      "numerator": 261,
+      "resolved_count": 2088,
+      "unknown_by_reason": {
+        "contact_not_certain": 128,
+        "court_roster_incomplete": 256,
+        "court_roster_not_stable": 16,
+        "global_identity_unresolved": 128,
+        "shot_role_unknown": 224
+      },
+      "unknown_count": 752
+    },
+    "player": {
+      "candidate_count": 13472,
+      "cells_by_status": {
+        "partial": 32
+      },
+      "denominator": 2224,
+      "excluded_by_reason": {
+        "excluded_in_v4": 2912,
+        "other_shot_subject": 7632,
+        "service_let": 96
+      },
+      "numerator": 278,
+      "resolved_count": 2224,
+      "unknown_by_reason": {
+        "contact_not_certain": 136,
+        "hitter_unresolved": 256,
+        "shot_role_unknown": 216
+      },
+      "unknown_count": 608
+    },
+    "team": {
+      "candidate_count": 6736,
+      "cells_by_status": {
+        "partial": 16
+      },
+      "denominator": 2088,
+      "excluded_by_reason": {
+        "excluded_in_v4": 1456,
+        "other_shot_subject": 2392,
+        "service_let": 48
+      },
+      "numerator": 261,
+      "resolved_count": 2088,
+      "unknown_by_reason": {
+        "contact_not_certain": 128,
+        "court_pair_unresolved": 400,
+        "shot_role_unknown": 224
+      },
+      "unknown_count": 752
+    }
+  },
+  "shot.unreturned_point_count": {
+    "pair": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 27,
+      "excluded_by_reason": {
+        "other_shot_subject": 1
+      },
+      "numerator": 13,
+      "resolved_count": 27,
+      "unknown_by_reason": {
+        "multiple_unresolved_shots": 4,
+        "shot_role_unknown": 1,
+        "unreturned_attribution_unknown": 2,
+        "unreturned_shot_unknown": 103
+      },
+      "unknown_count": 110
+    },
+    "player": {
+      "candidate_count": 276,
+      "cells_by_status": {
+        "partial": 4
+      },
+      "denominator": 39,
+      "excluded_by_reason": {
+        "no_qualifying_shot": 22,
+        "other_shot_subject": 49
+      },
+      "numerator": 14,
+      "resolved_count": 39,
+      "unknown_by_reason": {
+        "contact_not_certain": 8,
+        "hitter_unresolved": 13,
+        "shot_role_unknown": 5,
+        "unreturned_shot_unknown": 140
+      },
+      "unknown_count": 166
+    },
+    "team": {
+      "candidate_count": 138,
+      "cells_by_status": {
+        "partial": 2
+      },
+      "denominator": 27,
+      "excluded_by_reason": {
+        "other_shot_subject": 1
+      },
+      "numerator": 13,
+      "resolved_count": 27,
+      "unknown_by_reason": {
+        "court_pair_unresolved": 2,
+        "multiple_unresolved_shots": 2,
+        "shot_role_unknown": 1,
+        "unreturned_attribution_unknown": 2,
+        "unreturned_shot_unknown": 103
+      },
+      "unknown_count": 110
+    }
+  }
+}
