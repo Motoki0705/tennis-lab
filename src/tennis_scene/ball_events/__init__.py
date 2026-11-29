@@ -7,29 +7,23 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.ball_events.rules import (
-    DEFAULT_THRESHOLDS,
-    BallEvent,
-    PlayerEvidence,
-    RuleThresholds,
-    analyze_ball_events,
-    detect_ball_events,
-)
+from src.tennis_scene.ball_events import rules
+from src.tennis_scene.ball_events.observations import PlayerEvidence
 
 if TYPE_CHECKING:
     from src.tennis_scene.schema import SceneResult
 
 
 def detect_scene_events(
-    scene: SceneResult, *, thresholds: RuleThresholds = DEFAULT_THRESHOLDS
-) -> list[BallEvent]:
+    scene: SceneResult, *, thresholds: rules.RuleThresholds = rules.DEFAULT_THRESHOLDS
+) -> list[rules.BallEvent]:
     """Apply the court-space rules to ball, root and wrist observations."""
     return analyze_scene_events(scene, thresholds=thresholds)[0]
 
 
 def analyze_scene_events(
-    scene: SceneResult, *, thresholds: RuleThresholds = DEFAULT_THRESHOLDS
-) -> tuple[list[BallEvent], NDArray[np.bool_]]:
+    scene: SceneResult, *, thresholds: rules.RuleThresholds = rules.DEFAULT_THRESHOLDS
+) -> tuple[list[rules.BallEvent], NDArray[np.bool_]]:
     """Return rule predictions with coverage on the original timeline."""
     if (
         scene.schema_version < 2
@@ -40,7 +34,7 @@ def analyze_scene_events(
         or scene.player_kp_3d_vis is None
     ):
         raise ValueError(
-            "Event detection requires SceneResult v2, v3 or v4 ball, player and validity arrays"
+            "Event detection requires SceneResult v2 or later with ball, player and validity arrays"
         )
     if scene.ball_3d.shape != (scene.num_frames, 3):
         raise ValueError("Ball positions disagree with the SceneResult frame count")
@@ -51,7 +45,7 @@ def analyze_scene_events(
         scene.player_kp_3d_vis,
         scene.player_track_ids,
     )
-    events, coverage = analyze_ball_events(
+    events, coverage = rules.analyze_ball_events(
         scene.ball_3d,
         scene.ball_3d_valid,
         scene.fps,
@@ -62,9 +56,6 @@ def analyze_scene_events(
 
 
 __all__ = [
-    "BallEvent",
-    "RuleThresholds",
     "analyze_scene_events",
-    "detect_ball_events",
     "detect_scene_events",
 ]

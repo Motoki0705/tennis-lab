@@ -16,6 +16,7 @@ import pytest
 
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
@@ -24,7 +25,6 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     ModelSpec,
 )
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
-from src.tennis_scene.pipeline.video_court import VideoCourtConfig
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
 from src.utils.inference_recording import model_event, span
@@ -138,7 +138,7 @@ def shared_batch_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.parametrize("action", ["build", "load"])
 def test_shared_court_is_acquired_once_before_the_plan_and_matches_single_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
-    import src.tennis_scene.pipeline.video_court as court_api
+    from src.tennis_scene.pipeline.video_court import prepare as court_api
     from src.utils.checksum import dual_sha256
 
     pipeline, dataset, clips, artifact = shared_batch_fixture(tmp_path, monkeypatch)
@@ -147,7 +147,7 @@ def test_shared_court_is_acquired_once_before_the_plan_and_matches_single_entry(
     request = tmp_path / "build-request.json"
     request.write_text('{"fixture": "frozen build boundary"}')
     if action == "build":
-        pipeline.config = replace(pipeline.config, video_court=VideoCourtConfig(
+        pipeline.config = replace(pipeline.config, video_court=VideoArtifactConfig(
             "build", artifact.root, "fixture", "video_000", request, dual_sha256(request), None, False))
     pipeline.video_court, pipeline._video_court_key = None, None
     prepare = court_api.prepare_video_court
@@ -180,7 +180,7 @@ def test_shared_court_is_acquired_once_before_the_plan_and_matches_single_entry(
 
 @pytest.mark.parametrize("scope", [{"dataset_id": "foreign"}, {"video_id": "video_001"}])
 def test_shared_court_scope_is_rejected_before_acquisition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scope: dict) -> None:
-    import src.tennis_scene.pipeline.video_court as court_api
+    from src.tennis_scene.pipeline.video_court import prepare as court_api
 
     pipeline, dataset, clips, _ = shared_batch_fixture(tmp_path, monkeypatch)
     pipeline.config = replace(pipeline.config, video_court=replace(pipeline.config.video_court, **scope))
@@ -464,12 +464,15 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
 
 def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="player", *, drift=False):
-    import src.tennis_scene.pipeline.video_court_side as side_api
     from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_clip_source
     from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
     from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+    from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
+    from src.tennis_scene.pipeline.video_court_side.prepare import (
+        build_video_court_side,
+    )
     from src.utils.checksum import dual_sha256
     from src.utils.io import json_value
     pipeline, dataset, clips, court = shared_batch_fixture(tmp_path, monkeypatch)
@@ -502,8 +505,8 @@ def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="pl
                                     overrides=pipeline.components, video_court=court)
         observation = "player_selection" if evidence == "player" else "ball_points"
         ComponentRunner(nodes, store).run(["court_calibration", *(f"{observation}/cam{c}" for c in range(3))])
-        pins[source.clip_id] = side_api.PinnedSideInputs.from_store(store.root, evidence=evidence)
-    artifact = side_api.build_video_court_side(pins, court=court, directory=tmp_path / "side",
+        pins[source.clip_id] = PinnedSideInputs.from_store(store.root, evidence=evidence)
+    artifact = build_video_court_side(pins, court=court, directory=tmp_path / "side",
         thresholds=pipeline.config.court_side, max_frames=pipeline.config.sampling_max_frames,
         code_identity=pipeline.code_identity)
     request = tmp_path / "side-inputs.json"
@@ -520,7 +523,7 @@ def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="pl
 
 @pytest.mark.parametrize("action,evidence", [("build", "ball"), ("load", "ball"), ("build", "player"), ("load", "player")])
 def test_shared_side_is_acquired_once_before_plan_and_publishes_each_clip(tmp_path, monkeypatch, action, evidence):
-    import src.tennis_scene.pipeline.video_court_side as side_api
+    from src.tennis_scene.pipeline.video_court_side import prepare as side_api
     pipeline, dataset, clips, court, artifact = shared_side_batch_fixture(tmp_path, monkeypatch, action, evidence)
     expected = pipeline.run(tuple(clips[0] / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
         camera_ids=("cam0", "cam1", "cam2"), store_root=tmp_path / "single-side", clip_id=SHARED_CLIPS[0])

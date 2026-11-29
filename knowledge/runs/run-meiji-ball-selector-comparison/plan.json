@@ -1,0 +1,37 @@
+{
+  "schema": "meiji4_ball_selector_plan.v1",
+  "issue": 2833,
+  "geometry_sha256": "e5ec4dde763a5668a850102188f318290dff36152716a9dd2fd74c3454b3cd7f",
+  "benchmark_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "evidence_sha256": "3e52a9d059ff633dc1db49b96e5a5f58494b7618f83d9e51eb15fac916c9b25d",
+  "input_manifest_sha256": "fcbe86a3718b3622b5d25d44837f5ec0f470b2509f4e414ea28223cd90fd95c8",
+  "audit_manifest_sha256": "f5b09fd18637d36271af4724737faffbe7affae998556e2da2702a0e652955f8",
+  "checkpoint_sha256": "37f4c59aead00062829280ad591b3874886978891104a290f704a2c33c3c1b36",
+  "pipeline_sha256": "71104ec7410ac04cbce5757c2e4b9aa75b277c9bbce8c198d731a95c068addfe",
+  "score_threshold": 0.5,
+  "subpixel_refine": true,
+  "fhd_match_px": [10, 4, 20],
+  "bootstrap_resamples": 2000,
+  "bootstrap_seed": 42,
+  "family_variants": {
+    "W": [
+      {"id": "default", "overrides": {}},
+      {"id": "narrow", "overrides": {"radius_diagonal": 0.018}},
+      {"id": "wide", "overrides": {"radius_diagonal": 0.036}}
+    ],
+    "G": [
+      {"id": "default", "overrides": {}},
+      {"id": "tight", "overrides": {"fit_tolerance_diagonal": 0.003, "link_tolerance_diagonal": 0.009}},
+      {"id": "loose", "overrides": {"fit_tolerance_diagonal": 0.006, "link_tolerance_diagonal": 0.018}}
+    ]
+  },
+  "selection": {
+    "reference": "external observed",
+    "event_tolerance_absolute": 0.01,
+    "minimum_useful_gain_absolute": 0.01,
+    "family_ranking": "Minimize the greatest event harm beyond tolerance over K=1 and K=8, then maximize the mean of the two global quality values. Break ties in listed order.",
+    "global_quality": "Arithmetic mean of pooled 10px F1, LOCO coverage, and one minus LOCO failure.",
+    "event_harm": "Worst candidate-minus-C degradation over annotated shot, bounce and net windows for F1, missing rate, LOCO coverage and failure. Ignore only empty reference denominators.",
+    "recommendation": "Require event harm within tolerance, no decline in any global quality term, and an absolute gain of at least minimum_useful_gain_absolute in one term. Among passing methods choose highest global quality, then fixed order W1/W8/G1/G8/G8-cont. Otherwise retain C. R is diagnostic."
+  }
+}

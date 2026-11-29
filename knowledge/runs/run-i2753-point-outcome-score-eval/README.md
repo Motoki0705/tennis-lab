@@ -60,3 +60,62 @@ split別・全体、低確信除外、原因別F1と欠測数、時刻と採点�
 ## この評価の範囲
 
 ベースラインの実測は1試合。モデル・VLM・音声・OCRの比較と補助付きの(C)は未実施。手動記録は読み取り、評価をDBに書き込むフラグは使わなかった。予測と手動台帳の保存・再実行は実装PRのPostgreSQL結合テストで検証した。 [実装PR #2827](https://github.com/Motoki0705/tennis-lab/pull/2827)
+
+## 正式レビュー後の規則v3
+
+v2はtrain/valで規則を固定してから、初見のtestを含む69点を一度評価した記録。v3はそのtest結果がすでに判明している時点で、正式レビューの合成例とtrain/valから誤確定の3経路を修正した版。v3固定後にtrain/valを比較し、その後に両モードの69点を一度評価した。v3のtestは修正後の再評価として扱う。
+
+判定版は `point-outcome-v3/s4_geometry.v2`、固定・実行HEADは `01adc6b235d74eda47f7242a6bd5d948dcd75fb3`。前の試行から再開までの連続性、先行終端と後続打球の矛盾、サービスのネット接触を扱った。train/valではV4の `old_in_point=false` を事実として持つ除外イベントをデッドボール扱いできることを確認した。数値閾値はv2と同じ。固定split、V4 manifest、手動スコア、確定GTのSHA-256と全クリップの3D・イベント・カバレッジ入力ハッシュが一致した。oracle_v4の出典には判定に用いた区間外イベントIDを追記した。 [レビュー指摘](https://github.com/Motoki0705/tennis-lab/pull/2827#issuecomment-7254461818) · [v3の入力ハッシュ](v3/input-hashes.csv)
+
+### train/valの差
+
+勝者を判定した点はoracle_v4が39/58→34/58、auto_eventsが32/58→30/58。判定した勝者は両版で全件一致。v3で判定から保留になったのは7行で、残り5行は保留理由・根拠・サーブ試行だけの変更だった。候補の予備確認にはtrain/valだけを用い、区間外フラグを使う最終コミットでtrain/valを再確認した。
+
+| 入力 | 判定から保留になったクリップ | v3の理由 |
+|---|---|---|
+| oracle_v4 | train 016・049・055、val 023・029 | `serve_restart_tracking_gap` |
+| auto_events | train 044 | `terminal_landing_followed_by_contact` |
+| auto_events | train 049 | `serve_restart_tracking_gap` |
+
+残り5行はoracle_v4の011・046・067と、auto_eventsの012・059。原因・勝者側・終端時刻・保留・サーブ試行の比較を12行すべて収録した。 [train/valの点別差](v3/train-val-delta.csv)
+
+### 実行と集計
+
+同じ固定HEADのCPU環境で実行した。開発評価は `--scope development`・両モードでGTを渡さず7.941秒。全69点の実行はその後の以下の1回で、終了値0・6.870秒だった。
+
+```bash
+set -euC
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate \
+  --benchmark data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4 \
+  --projects data/tennis_multiview/processed/meiji_4cam/projects.json \
+  --scope full --mode both \
+  --terminal-gt data/tennis_multiview/processed/meiji_4cam/point_outcome_gt/terminal_cause_gt.v1.json \
+  --rows-csv outputs/point-outcome/review-v3/full.csv \
+  > outputs/point-outcome/review-v3/full.json
+```
+
+| ローカル出力（`outputs/point-outcome/review-v3/`） | SHA-256 |
+|---|---|
+| `development.json` | `b55aea0db25ffa65cde7d9f3603548fe363982078002aff14e2983a66f94cdcd` |
+| `development.csv` | `ce5f3c03c16c3a1efe7001d558216ebb659e79c0418a8d0e10a475af6a446450` |
+| `full.json` | `777473777d8419503ad6602196efa4c325bce277b72ad84cdcc60d0d92b1b1db` |
+| `full.csv` | `5c6530e1f73201276c5eac5f5cffb7c2bb5b3589970aa57c79a41dab36b6b19e` |
+
+JSONとCSVの69行は一致した。固定HEADでの開発評価と全体評価にはtrain/valの同じ116予測が含まれる。GTがunknownの7点を原因の分母から、GT時刻が欠測の13点を時刻の分母から除いた。low除外の58点では原因の除外0点、時刻の欠測6点。採点は全69点を連続した1試合として処理した。 [v3の全指標](v3/metrics.md)
+
+| 対象 | GT | 入力 | 勝者coverage v2→v3 | 原因macro F1 v2→v3 | 原因誤確定/判定 v2→v3 |
+|---|---|---|---|---|---|
+| test | 全点 | oracle_v4 | 10/11→6/11 | .833→.542 | 1/9→0/5 |
+| test | 全点 | auto_events | 2/11→2/11 | .125→.125 | 0/1→0/1 |
+| test | low除外 | oracle_v4 | 10/10→6/10 | .833→.542 | 1/9→0/5 |
+| test | low除外 | auto_events | 2/10→2/10 | .125→.125 | 0/1→0/1 |
+| 全体 | 全点 | oracle_v4 | 49/69→40/69 | .832→.770 | 1/47→0/39 |
+| 全体 | 全点 | auto_events | 34/69→32/69 | .591→.589 | 2/32→1/30 |
+| 全体 | low除外 | oracle_v4 | 46/58→37/58 | .836→.768 | 1/44→0/36 |
+| 全体 | low除外 | auto_events | 31/58→29/58 | .584→.582 | 2/30→1/28 |
+
+判定した勝者側の誤確定は両版で0。oracle_v4のtestでは028・048・056・064が新たに保留になった。028はサーブ再開前の欠測で停止したため、v2の原因誤確定（映像はワイド、3Dではロング）の出力を取り消した。着地方向の判定規則は同じ。auto_eventsでは044の第2バウンドと後続打球が矛盾し、v2の誤確定が保留に移った。046の自動ボレー欠落と終端の49フレーム差は残る。auto_eventsの全体時刻誤差（30組）は中央値・p90・最大が1 / 2.10 / 49フレーム（0.017 / 0.035 / 0.817秒）、low除外は1 / 2.30 / 49フレーム（0.017 / 0.038 / 0.817秒）。testの対応はoracle_v4が6組、auto_eventsが2組で、いずれも時刻差0。 [v3の誤確定・保留と根拠](v3/errors.md)
+
+得点後の完全一致は(A) P0/P1/P2で69/69。 (B) のP0/P1は両モードとも1/69・7/69で、P2はoracle_v4が49→40、auto_eventsが34→32。P2の再アンカー回復は19/20→21/29、18/34→18/36。出力した得点後の誤りは両版で0件。保留を含む非一致の最長は、oracle_v4のP2で2→3点、auto_eventsのP2で6点だった。手動勝者を入力した(A)は全指標および全点状態が一致し、停止0件。
+
+v3の誤確定・保留は43クリップ69行。主な障害はoracle_v4 / auto_events順に、自動イベントの欠落・誤り0/28、着地・ライン4/1、規則・採点境界6/4、終端・3D観測不足17/2、GTの不確かさ3/4。誤確定を抑えた結果、保留も増えた。同じ1試合の再評価で、例えば新しい映像データでのcoverageは未測定。音声・OCRを使った(C)や学習モデル・VLMの比較は今回実施していない。

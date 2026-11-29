@@ -43,7 +43,7 @@ from src.tennis_scene.evaluation.ball3d.loco_scoring import (
     summarize_cohort,
 )
 from src.tennis_scene.evaluation.ball3d.storage import save_typed
-from src.tennis_scene.ground_truth import ReferenceIdentity
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.geometry.triangulation import PinholeCamera
 from tests.support.ball3d_evaluation import make_inputs
