@@ -69,7 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     geometry = commands.add_parser(
-        "geometry", help="extract and audit Meiji V4 geometry"
+        "geometry", help="extract and audit pinned shot geometry"
     )
     add_geometry_arguments(geometry, _positive_int)
 

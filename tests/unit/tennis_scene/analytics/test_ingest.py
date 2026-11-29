@@ -64,7 +64,8 @@ def test_v4_preserves_original_event_ids_adoption_and_split(
         ("video_000/clip_030", "test"),
     ]
     assert release.verified_files == 37
-    assert release.listed_files == 40
+    # The fixture lists six geometry arrays that the ingest does not read.
+    assert release.listed_files == 46
     early = release.clips[0]
     first = early.events[0]
     assert (first.source_event_id, first.frame, first.subtype, first.court_side) == (

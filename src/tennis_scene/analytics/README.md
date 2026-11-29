@@ -101,7 +101,7 @@ A scoped export reads a single database snapshot. It includes the selected run o
 
 [Point outcomes and score reconstruction](point_outcome/README.md) runs the oracle and automatic event baselines and can export versioned predictions beside the ingested point ledger.
 
-## Attribute V4 shots to local players
+## Attribute annotated shots to local players
 
 After ingest, run the hitter rule for the selected team and run.
 
@@ -118,20 +118,26 @@ The rule scores each player's root and COCO17 wrists over the uncertainty window
 
 The [rule version and thresholds](hitter.py) are tied to the [V4 visual audit and evaluation](../../../knowledge/runs/run-i2759-v4-hitter-rule-eval/README.md). Update the rule revision when changing the scoring or decision logic.
 
-For a rebuilt SceneResult v5 release, set `identity_manifest_sha256` to its expected manifest hash. Create an ingest run with the same release pin used by S2 and S3. Each stage uses a common annotation timeline and the scene and event component verified at ingest. After ingest, set `ingest_run_id` to the returned run ID.
+For a SceneResult v5 release, set `identity_manifest_sha256` to its expected manifest hash. Each stage uses the annotation timeline, scene and event component verified at ingest. Set `ingest_run_id` and `match_context_id` from the ingest response.
 
 ```bash
-identity_benchmark="$meiji/benchmarks/multiview-v6"
+identity_benchmark="$meiji/benchmarks/multiview-v5"
 .venv/bin/python -m src.tennis_scene.analytics ingest \
   --release-root "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
   --data-root "$data_root" --projects "$meiji/projects.json" --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics hitter \
   --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
   --ingest-run "$ingest_run_id" --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics geometry \
+  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
+  --ingest-run "$ingest_run_id" --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics identity \
   --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
   --ingest-run "$ingest_run_id" --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run "$ingest_run_id" --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics metrics generate \
+  --manifest-sha256 "$identity_manifest_sha256" --identity-manifest-sha256 "$identity_manifest_sha256" \
+  --match-context "$match_context_id" --owner-team 1
 ```
 
 ## Resolve identities, pairs and serve attempts
@@ -161,7 +167,7 @@ Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve
 
 The join uses S2's local player index and track ID at the nominal V4 event frame. It recovers that frame's `player_frame_global_id_index` through the verified identity interval. The result carries the event, source time, hitter estimate, identity map and pair assignment IDs with independent missing reasons for individual, pair and scoring team. Identity map evidence leads back to the exact sidecar row and interval. An identity-only promotion can reuse S2 from the shared V4 event component. A release with rebuilt player inputs requires S2 evidence from the corresponding scene and component. An incompatible estimate receives `hitter_scene_lineage_mismatch`.
 
-## Extract and audit V4 shot geometry
+## Extract and audit shot geometry
 
 ```bash
 benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
@@ -172,7 +178,9 @@ benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
 
 The first command audits all 69 clips without a database. It checks the pinned manifest and scene indexes, the adopted event components, and the checksums of the arrays used by S4. The report gives per-clip and per-split field availability, missing reasons, crossing statuses, landing sources and train/val bin counts. The ball observations are reconstructed clip measurements. The ballistic unit test supplies independent numerical truth.
 
-With both database flags, geometry joins an existing V4 ingest run by clip and original event ID and uses its point eligibility. The DB selects an explicit CLI profile or override first, then the registered match profile, then the sport default. The selected profile must match the stored sport. All four geometry tables can be read by `query` and included in a scoped JSON or CSV export. Matching writes retain the same row IDs. Re-extracting with a new profile replaces that clip's shot geometry and crossing rows atomically. The pinned inputs, match registration, and earlier profile records remain available. The report names the selected profile per clip.
+With both database flags, geometry joins the ingest run by clip and original event ID and uses its point eligibility. For a SceneResult v5 run, supply the same explicit manifest pin used at ingest. Geometry reads the released ball trajectory and observation mask from that scene archive, verifies the event component, and records those SHA-256 values with the release pin in each flight arc and shot feature. Statistics validate those references before using the shot features.
+
+The DB selects an explicit CLI profile or override first, then the registered match profile, then the sport default. The selected profile must match the stored sport. All four geometry tables can be read by `query` and included in a scoped JSON or CSV export. Matching writes retain the same row IDs. Re-extracting with a new profile replaces that clip's shot geometry and crossing rows atomically. The pinned inputs, match registration, and earlier profile records remain available. The report names the selected profile per clip.
 
 Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m ball radius. Use `--profile tennis_itf_standard` for a 0.914 m center, a 1.07 m endpoint, and a 0.0335 m radius. Its linear net height and effective span use the existing court geometry over the doubles width. `--profile-overrides FILE` applies JSON parameters to the selected standard or the sport default. Assign a distinct `profile_key` and a `source_kind` of `measured` or `custom`. An optional `source_reference` records the venue evidence. A `measured_curve` uses `net_samples_x_height_m` as ordered `[x, height]` pairs including both posts and the center.
 
@@ -203,7 +211,7 @@ Results use confirmed point scores and the terminal provenance recorded by inges
 
 Conditional cells use the stored `s4_bins.v2` bins. The report includes one-dimensional bins for available shot conditions, and separate landing out and point win populations for observed landings. Coverage includes unassigned bins and reasons for absent landings. The same canonical point may support several bins, and a bin counts it once even if several shots contribute. Shot cells count each distinct physical attempt. Cross-clip copies of a contact use source time within the combined sampling tolerance, scoped to the same `MatchPointId`. Conflicting attribution, timing or bins leave the affected inputs unresolved.
 
-Cell evidence contains the numerator and denominator source rows plus supporting rows such as the contacts that qualified a point for a bin. It includes the clip and V4 asset references, original source frames using the camera offsets and original frame rates, and the available annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
+Cell evidence contains the numerator and denominator source rows plus supporting rows such as the contacts that qualified a point for a bin. It includes the clip and pinned scene assets, original source frames using the camera offsets and original frame rates, and the available annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
 
 ## Tests
 

@@ -18,6 +18,8 @@ from src.tennis_scene.analytics.export import (
     query_records,
     write_json,
 )
+from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry_v4 import native_geometry_provenance
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
@@ -53,6 +55,41 @@ _SOURCE_TABLES = {
     "point_ids": "points",
     _GAME_IDS: "points",
 }
+
+
+def _validate_geometry_lineage(tables: Tables) -> None:
+    pin = tables["ingest_runs"][0]["v4_manifest_sha256"]
+    native = {
+        clip["id"]: native_geometry_provenance(clip, pin)
+        for clip in tables["clips"]
+        if clip["scene_schema_version"] == 5
+    }
+    if not native:
+        return
+    arcs = {row["id"]: row for row in tables["flight_arcs"]}
+    for row in tables["shot_geometry_features"]:
+        clip_id = row["clip_id"]
+        if (
+            clip_id not in native
+            or row["definition_version"] != DEFINITION_VERSION
+            or row["bin_version"] != BIN_VERSION
+        ):
+            continue
+        arc = arcs.get(row["flight_arc_id"])
+        if (
+            arc is None
+            or arc["clip_id"] != clip_id
+            or any(
+                not isinstance(quality, dict)
+                or any(
+                    quality.get(key) != value for key, value in native[clip_id].items()
+                )
+                for quality in (row["quality_json"], arc["quality_json"])
+            )
+        ):
+            raise ValueError(
+                f"S4 geometry source evidence differs from ingest for clip {clip_id}"
+            )
 
 
 def _fingerprint(tables: Tables) -> str:
@@ -418,6 +455,7 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
+    _validate_geometry_lineage(tables)
     generation = _fingerprint(tables)
     data, cells = aggregate_statistics(tables, generation=generation)
     snapshots = _store_cells(engine, tables, generation, cells)
@@ -682,6 +720,7 @@ def statistics_evidence(
         match_context_id=snapshot["match_context_id"],
         owner_team_id=owner_team_id,
     )
+    _validate_geometry_lineage(tables)
     if snapshot["filters"].get("generation") != _fingerprint(tables):
         raise ValueError(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."
