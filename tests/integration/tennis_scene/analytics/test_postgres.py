@@ -331,12 +331,47 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
             },
         ),
     )
+    outcome = _insert(
+        connection,
+        "point_outcome_predictions",
+        owner_team_id=team,
+        clip_id=clip,
+        point_key="clip-point-1",
+        match_point_key="match-point-11",
+        estimator_version="outcome-v1",
+        input_mode="oracle_v4",
+        input_sha256="a" * 64,
+        provenance_json={"source": "fixture"},
+        terminal_cause="net_error",
+        winner_side=-1,
+        terminal_frame=15,
+        terminal_time_s=0.5,
+        evidence_json={},
+    )
+    score = _insert(
+        connection,
+        "point_score_predictions",
+        owner_team_id=team,
+        clip_id=clip,
+        prediction_id=outcome,
+        anchor_policy="P0",
+        estimator_version="score-v1",
+        input_sha256="b" * 64,
+        provenance_json={"source": "fixture"},
+        server_team="A",
+        winner_team="B",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+        score_after_json={"games": [0, 0], "points": [0, 1]},
+        evidence_json={},
+    )
     return {
         "court_net_profiles": profile,
         "ingest_runs": run,
         "match_contexts": match,
         "clips": clip,
         "points": point,
+        "point_outcome_predictions": outcome,
+        "point_score_predictions": score,
         "ball_events": shot,
         "shot_hitter_estimates": hitter,
         "flight_arcs": arc,
@@ -481,6 +516,13 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
             _rejected(connection, name, graph[name], "23514", visibility="shared")
             _rejected(connection, name, graph[name], "23502", owner_team_id=None)
             _rejected(connection, name, graph[name], "23503", owner_team_id=999999)
+        _rejected(
+            connection,
+            "point_score_predictions",
+            graph["point_score_predictions"],
+            "23503",
+            clip_id=other_clip,
+        )
         _rejected(
             connection,
             "match_contexts",

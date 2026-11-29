@@ -12,6 +12,8 @@ REFERENCES = {
     "match_contexts": {"ingest_runs", "court_net_profiles"},
     "clips": {"match_contexts"},
     "points": {"clips"},
+    "point_outcome_predictions": {"clips"},
+    "point_score_predictions": {"point_outcome_predictions"},
     "ball_events": {"clips", "points"},
     "shot_hitter_estimates": {"ball_events"},
     "flight_arcs": {"clips", "points", "ball_events"},

@@ -349,6 +349,79 @@ class Point(_OwnedRecord, Base):
     note: Mapped[str | None] = mapped_column(Text)
 
 
+class PointOutcomePrediction(_OwnedRecord, Base):
+    __tablename__ = "point_outcome_predictions"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips"),
+        UniqueConstraint("owner_team_id", "clip_id", "id"),
+        UniqueConstraint(
+            "owner_team_id",
+            "clip_id",
+            "point_key",
+            "estimator_version",
+            "input_mode",
+            "input_sha256",
+            name="uq_point_outcome_predictions_inputs",
+        ),
+        _owned_index("match_point_key"),
+        _choices("input_mode", ("oracle_v4", "auto_events")),
+        _choices("terminal_cause", get_args(TerminalCause)),
+        _choices("winner_side", (-1, 1)),
+        _sha256("input_sha256"),
+        CheckConstraint(
+            "terminal_frame >= 0 AND terminal_time_s >= 0", name="terminal_time"
+        ),
+    )
+
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    point_key: Mapped[str] = mapped_column(Text)
+    match_point_key: Mapped[str | None] = mapped_column(Text)
+    estimator_version: Mapped[str] = mapped_column(Text)
+    input_mode: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    terminal_cause: Mapped[TerminalCause] = mapped_column(Text)
+    winner_side: Mapped[int | None]
+    terminal_frame: Mapped[int | None]
+    terminal_time_s: Mapped[float | None] = mapped_column(Double)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class PointScorePrediction(_OwnedRecord, Base):
+    __tablename__ = "point_score_predictions"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("prediction_id", "point_outcome_predictions", "clip_id"),
+        UniqueConstraint(
+            "owner_team_id",
+            "clip_id",
+            "prediction_id",
+            "anchor_policy",
+            "estimator_version",
+            "input_sha256",
+            name="uq_point_score_predictions_inputs",
+        ),
+        _owned_index("clip_id"),
+        _choices("anchor_policy", ("P0", "P1", "P2")),
+        _choices("server_team", ("A", "B")),
+        _choices("winner_team", ("A", "B")),
+        _sha256("input_sha256"),
+    )
+
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    prediction_id: Mapped[int] = mapped_column(BigInteger)
+    anchor_policy: Mapped[str] = mapped_column(Text)
+    estimator_version: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    server_team: Mapped[str | None] = mapped_column(Text)
+    winner_team: Mapped[str | None] = mapped_column(Text)
+    score_before_json: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
+    score_after_json: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 _V4_KIND_SUBTYPE_PAIRS = ", ".join(
     f"({kind!r}, {EVENT_SUBTYPES_V4[subtype]!r})"
     for kind, subtypes in zip(EVENT_CLASSES_V4, EVENT_SUBTYPES_BY_KIND_V4, strict=True)

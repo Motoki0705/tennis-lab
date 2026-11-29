@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from threading import Barrier
 from typing import Any
@@ -17,6 +18,10 @@ from src.tennis_scene.analytics.ingest.audit import prepare_ingest
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.store import persist_ingest
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.point_outcome.evaluation import Prediction, score_chains
+from src.tennis_scene.analytics.point_outcome.rules import InputMode, PointOutcome
+from src.tennis_scene.analytics.point_outcome.scoring import AnchorPolicy, ScoreChain
+from src.tennis_scene.analytics.point_outcome.store import persist_predictions
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
     make_ingest_fixture,
@@ -50,6 +55,94 @@ def _cli(capsys: pytest.CaptureFixture[str], argv: list[str]) -> str:
     assert status == 0, captured.err
     output: str = captured.out
     return output
+
+
+def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["db", "upgrade", "0002"]) == 0
+    owner = _create_owner(postgres_db)
+    fixture = make_ingest_fixture(tmp_path)
+    release = read_v4(fixture.root, manifest_sha256=fixture.manifest_sha256)
+    video = read_scores(release, fixture.projects, fixture.resolver())
+    ingest = persist_ingest(postgres_db, owner, prepare_ingest(video, None, {}))
+    run_id = ingest["ingest_run_id"]
+    clips = {clip.v4.clip_id: clip for clip in video.clips}
+    clip_id = next(iter(clips))
+    point_table = Base.metadata.tables["points"]
+    with postgres_db.connect() as connection:
+        before = connection.execute(
+            select(point_table).order_by(point_table.c.id)
+        ).all()
+
+    assert main(["db", "upgrade"]) == 0
+    assert main(["db", "check"]) == 0
+    by_clip = {
+        clip_id: Prediction(
+            clip_id,
+            "point",
+            clips[clip_id].match_point_key,
+            "fixture-v1",
+            "oracle_v4",
+            "1" * 64,
+            {"source": "fixture"},
+            PointOutcome(
+                "net_error",
+                server_side=-1,
+                winner_side=-1,
+                terminal_frame=26,
+                terminal_time_s=26 / 30,
+                evidence_event_ids=("e006", "e007"),
+                confidence="high",
+            ),
+        )
+    }
+    predictions: dict[InputMode, dict[str, Prediction]] = {"oracle_v4": by_clip}
+    scores: dict[InputMode, dict[AnchorPolicy, ScoreChain]] = {
+        "oracle_v4": score_chains(video, {clip_id}, by_clip)
+    }
+    args = (postgres_db, owner, run_id, video, predictions, scores)
+    assert persist_predictions(*args, splits=("train",)) == {
+        "point_outcome_predictions": 1,
+        "point_score_predictions": 3,
+    }
+    export = ["export", "--ingest-run", str(run_id), "--owner-team", str(owner)]
+    snapshot = _cli(capsys, export)
+    persist_predictions(*args, splits=("train",))
+    assert _cli(capsys, export) == snapshot
+    data = json.loads(snapshot)
+    prediction = data["point_outcome_predictions"][0]
+    assert prediction["clip_id"] == data["points"][0]["clip_id"]
+    assert (prediction["point_key"], prediction["match_point_key"]) == (
+        data["points"][0]["point_key"],
+        data["points"][0]["match_point_key"],
+    )
+    assert {
+        (score["prediction_id"], score["winner_team"])
+        for score in data["point_score_predictions"]
+    } == {(prediction["id"], "A")}
+    by_clip[clip_id] = replace(by_clip[clip_id], provenance={"source": "conflict"})
+    with pytest.raises(ValueError, match="different evidence"):
+        persist_predictions(*args, splits=("train",))
+    assert _cli(capsys, export) == snapshot
+    with pytest.raises(ValueError, match="Ingest scope"):
+        persist_predictions(
+            postgres_db,
+            owner + 1,
+            run_id,
+            video,
+            predictions,
+            scores,
+            splits=("train",),
+        )
+    assert main(["db", "downgrade", "0002"]) == 0
+    with postgres_db.connect() as connection:
+        assert (
+            connection.execute(select(point_table).order_by(point_table.c.id)).all()
+            == before
+        )
 
 
 def test_cli_ingest_query_export_and_replay_in_postgres(
@@ -190,7 +283,8 @@ def test_concurrent_identical_ingests_share_one_graph(
 
     def write() -> dict[str, Any]:
         start.wait()
-        return persist_ingest(postgres_db, owner, batch)
+        result: dict[str, Any] = persist_ingest(postgres_db, owner, batch)
+        return result
 
     with ThreadPoolExecutor(max_workers=2) as workers:
         first, second = [workers.submit(write) for _ in range(2)]
