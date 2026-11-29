@@ -117,9 +117,19 @@ def _snapshot(
 
 def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))["cases"][case]
+    # Ball points v5 updates the assembler, default current settings and connected ports.
+    expected_nodes: list[str] = []
+    for node in expected["nodes"]:
+        if node.startswith("ball_points/"):
+            node = node.replace("BallPointsInputAssembler@3", "BallPointsInputAssembler@4")
+            node = node.replace(
+                "settings:9746094f41980f26640dead6146b9852f494dd68d12d10cfb82f54f809716a25",
+                "settings:1f0b17af7003f0186781820922a182f136d57277781422491d34e3a408d354ad",
+            )
+        expected_nodes.append(node.replace("ball_points@4", "ball_points@5"))
     assert actual["scene_node"] == expected["scene_node"]
     assert actual["publication_models"] == expected["publication_models"]
-    assert actual["nodes"] == expected["nodes"]
+    assert actual["nodes"] == expected_nodes
 
 
 @pytest.mark.parametrize(
