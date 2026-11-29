@@ -23,11 +23,7 @@ from src.tennis_scene.pipeline.components.court_side import (
     CourtSideInput,
     PlayerCourtSideInput,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import (
     VideoArtifactConfig,
     publish_document,
@@ -36,6 +32,7 @@ from src.tennis_scene.pipeline.provenance.video_artifact import (
 from src.tennis_scene.pipeline.video_court.diagnostics import drift_identity
 from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
 from src.utils.configuration import PathResolver
+from src.utils.io import json_value, write_json_atomic
 
 from .artifact import (
     DIAGNOSTICS_SCHEMA,

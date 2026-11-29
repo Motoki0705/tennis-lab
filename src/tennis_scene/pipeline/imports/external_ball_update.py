@@ -53,7 +53,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     DECLARED_PIPELINE_CONTRACT,
     validate_dataset_result,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.clip_store import (
     ArtifactRef,
     ClipStore,
@@ -68,7 +68,7 @@ from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.keypoints import normalize_keypoints
 from src.utils.geometry.triangulation import PointRejection
-from src.utils.io import load_json
+from src.utils.io import json_value, load_json
 from src.utils.video import VideoInfo
 
 Value = TypeVar("Value")

@@ -13,9 +13,9 @@ from src.tasks.ball_detection.evaluation.holdout_inference import FramePredictio
 from src.tasks.ball_detection.evaluation.holdout_metrics import clip_references
 from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.utils.io import write_json_atomic
 from tests.benchmarks.ball_detection.detection_holdout import (
     pose_reference,
     sha256,

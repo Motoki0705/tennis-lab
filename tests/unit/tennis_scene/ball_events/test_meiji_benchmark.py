@@ -22,13 +22,13 @@ from src.tennis_scene.pipeline.imports.scene_events import (
     replay_scene_events,
     verify_replayed_scene,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts import build_meiji_event_benchmark
 from src.utils.configuration import PathContractError
+from src.utils.io import json_value
 
 
 @pytest.mark.parametrize(

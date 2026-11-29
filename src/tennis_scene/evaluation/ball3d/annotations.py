@@ -15,7 +15,7 @@ from src.tennis_scene.ground_truth import (
     UserReference,
     load_user_reference,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
+from src.utils.io import json_value
 
 from .bundle import FixedInputBundle
 from .contracts import MethodInput

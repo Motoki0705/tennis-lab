@@ -38,7 +38,7 @@ from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
     HMR2FeaturesInputAssembler,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -52,6 +52,7 @@ from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.schema import SceneResult
+from src.utils.io import json_value
 
 
 class FrozenInput:

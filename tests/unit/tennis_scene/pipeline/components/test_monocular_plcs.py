@@ -925,9 +925,9 @@ class TestMonocularPLCSPipelineComponent:
             enabled_model_assets,
             standard_definition,
         )
-        from src.tennis_scene.pipeline.provenance.artifacts import json_value
         from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
         from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+        from src.utils.io import json_value
         from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
             FixedStage,
             runtime,

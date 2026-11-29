@@ -19,11 +19,7 @@ from typing import Any, Protocol, TypeVar, cast
 import numpy as np
 import torch
 
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, verified_array_path
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
@@ -34,6 +30,7 @@ from src.tennis_scene.pipeline.storage.scene_pointers import (
 )
 from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.inference_recording import measured, span, temporary_directory
+from src.utils.io import json_value, write_json_atomic
 
 OutputT = TypeVar("OutputT")
 OutputCo = TypeVar("OutputCo", covariant=True)

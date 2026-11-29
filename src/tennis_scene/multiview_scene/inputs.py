@@ -37,11 +37,12 @@ from src.tennis_scene.pipeline.observation_types import (
     ObjectObservations,
     group_observations,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PointRejection
+from src.utils.io import json_value
 
 if TYPE_CHECKING:
     from pathlib import Path

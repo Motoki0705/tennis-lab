@@ -18,13 +18,15 @@ from src.tennis_scene.pipeline.contracts import (
     InputPort,
     SourceVideo,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.tennis_scene.pipeline.runtime.batching import BatchMemoryLimit, WorkingMemory
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore, ClipStoreCache
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
+from src.tennis_scene.schema import SceneResult
+from src.utils.io import write_json_atomic
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,19 @@ def context(tmp_path: Path) -> AssemblyContext:
 
 def node(name: str, model: Model, ctx: AssemblyContext, dependency: str | None = None) -> ComponentNode:
     return ComponentNode(name, model, model.io, Assembler(), {} if dependency is None else {"previous": dependency}, ctx, {}, "implementation1")
+
+
+def test_export_scene_rejects_a_reference_with_another_schema(tmp_path: Path, v2_scene: SceneResult) -> None:
+    store = ClipStore(tmp_path / "store", {"clip": "clip"})
+    candidate = store.publish("candidate", v2_scene, ArtifactCodec(SceneResult), schema="other_schema", version=2,
+                              identity={"fixture": "candidate"}, dependencies={}, provenance={})
+    index_before = store.index_path.read_bytes()
+
+    with pytest.raises(ValueError, match="SceneResult v2 requires a scene_result v2 artifact"):
+        export_scene(store, v2_scene, candidate, node="candidate")
+
+    assert store.index_path.read_bytes() == index_before
+    assert not (store.root / "exports").exists()
 
 
 def test_restart_and_memory_have_identical_typed_inputs_and_skip_models(tmp_path: Path) -> None:

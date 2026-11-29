@@ -34,12 +34,10 @@ from src.tasks.ball_detection.evaluation.holdout_metrics import (
 from src.tasks.ball_detection.inference.predictor import BallDetectionPredictor
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.utils.io import write_json_atomic
 
 
 def sha256(path: Path) -> str:

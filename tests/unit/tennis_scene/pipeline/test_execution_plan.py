@@ -20,7 +20,6 @@ from src.tennis_scene.pipeline.contracts import (
     InputPort,
     SourceVideo,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -33,8 +32,11 @@ from src.tennis_scene.pipeline.storage.clip_store import (
     ArtifactRef,
     ClipStore,
 )
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult
+from src.utils.io import json_value
 from tests.support.tennis_scene.annotations import with_fixture_ball_events
 
 OutputT = TypeVar("OutputT")
@@ -171,6 +173,42 @@ def test_finalize_clip_rejects_an_invalid_declaration(
     with pytest.raises(error_type, match=message):
         executor.finalize_clip(entry.clip_id)
     assert json.loads(entry.store.index_path.read_text())["exports"] == {}
+
+
+@pytest.mark.parametrize(("declared_version", "artifact_version", "scene_version", "message"), [
+    pytest.param(2, 2, 3, "SceneResult v3 requires a scene_result v3 artifact", id="v2-artifact-v3-scene"),
+    pytest.param(3, 3, 2, "SceneResult v2 requires a scene_result v2 artifact", id="v3-artifact-v2-scene"),
+    pytest.param(3, 2, 2, "disagrees with the declared output", id="artifact-disagrees-with-declaration"),
+])
+def test_finalize_clip_preserves_existing_export_on_scene_contract_mismatch(
+    tmp_path: Path, v2_scene: SceneResult, declared_version: int, artifact_version: int, scene_version: int, message: str,
+) -> None:
+    entry = clip(tmp_path)
+    store = entry.store
+    scene = with_fixture_ball_events(v2_scene) if scene_version == 3 else v2_scene
+    candidate = ComponentNode(
+        "candidate_scene", SceneOutput(scene),
+        ComponentIO("candidate_scene", Request, SceneResult, {}, "scene_result", declared_version),
+        Assembler(), {}, entry.nodes[0].context, {}, "test",
+    )
+    plan = ExecutionPlan([replace(entry, nodes=(candidate,), scene_node=candidate.name)])
+    codec = ArtifactCodec(SceneResult)
+    reference = store.publish(candidate.name, scene, codec, schema="scene_result", version=artifact_version,
+                              identity={"fixture": "candidate"}, dependencies={}, provenance={})
+    plan.references[(entry.clip_id, candidate.name)] = reference
+    previous = store.publish("previous_scene", v2_scene, codec, schema="scene_result", version=2,
+                             identity={"fixture": "previous"}, dependencies={}, provenance={})
+    archive = export_scene(store, v2_scene, previous, node="previous_scene")
+    index_before = store.index_path.read_bytes()
+    exports_before = {path: path.read_bytes() for path in (store.root / "exports").rglob("*") if path.is_file()}
+
+    with pytest.raises(ValueError, match=message):
+        PlanExecutor(plan).finalize_clip(entry.clip_id)
+
+    assert not plan.exports
+    assert store.index_path.read_bytes() == index_before
+    assert indexed_scene_path(store.index_path) == archive
+    assert {path: path.read_bytes() for path in (store.root / "exports").rglob("*") if path.is_file()} == exports_before
 
 
 def test_scheduling_barriers_span_clips_without_changing_inputs_targets_or_cache(tmp_path: Path) -> None:

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
 import numpy as np
 import pytest
@@ -24,20 +24,23 @@ from src.tennis_scene.pipeline.definition import (
 from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     CourtDetectionInputAssembler,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
-from src.tennis_scene.pipeline.runtime.model_resources import model_identities
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceRuntime,
+    model_identities,
+)
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import (
     ArtifactReader,
     ArtifactRef,
     ClipStore,
 )
+from src.utils.io import json_value
 from tests.unit.tennis_scene.pipeline.components.test_court_resources import (
     external_court_pair,
 )
@@ -59,9 +62,11 @@ class CachedCourtStore(ClipStore):
         return self.refs.get(node)
     def load(self, reference: ArtifactRef, codec: ArtifactReader[OutputT], *,
              reserve: Callable[[int], None] | None = None) -> OutputT:
-        assert codec.output_type is CourtKPResult
-        result = CourtKPResult(np.zeros((1, 1, 14, 2), np.float32), np.zeros((1, 1, 14), np.float32), np.array([0], np.int32))
-        return cast(OutputT, result)
+        result: object = CourtKPResult(
+            np.zeros((1, 1, 14, 2), np.float32), np.zeros((1, 1, 14), np.float32), np.array([0], np.int32),
+        )
+        assert isinstance(result, codec.output_type)
+        return result
 
 
 def source(root: Path, clip: str, cameras: int) -> ClipSource:

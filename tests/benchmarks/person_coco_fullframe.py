@@ -15,8 +15,8 @@ from player_detection_far_diagnosis import (  # type: ignore[import-not-found]  
 )
 
 from src.submodules.models import DinoPersonDetector
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 
 def plan_run(repo: Path, comparison: Path, report: Path) -> dict[str, Any]:

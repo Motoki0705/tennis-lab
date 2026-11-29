@@ -71,6 +71,7 @@ cache/load判定は依存artifactが確定してから1回だけ行い、完了�
 
 シーンを公開するrecipeは、`ClipExecution.scene_node`に終端ノードを指定する。
 `finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点で、指定ノードの`SceneResult`をexportする。
+終端ノードの宣言と成果物参照が同じ`scene_result`の版を示し、`SceneResult.schema_version`も一致する場合に公開する。
 `run(on_clip_complete=callback)`はclipが完成した直後に1回通知するため、
 callbackから最終化とdataset公開を呼び、後続clipの処理を待たずに公開できる。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を

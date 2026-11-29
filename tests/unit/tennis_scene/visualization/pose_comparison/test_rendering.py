@@ -19,7 +19,6 @@ from src.tennis_scene.multiview_tracking.schema import (
     TrackEnd,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.visualization.pose_comparison.inputs import (
@@ -49,6 +48,7 @@ from src.tennis_scene.visualization.pose_comparison.report import (
 )
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.geometry.triangulation import PinholeCamera, PointRejection
+from src.utils.io import json_value
 
 
 def test_unassigned_boxes_record_reason_codes_and_no_assigned_outline(

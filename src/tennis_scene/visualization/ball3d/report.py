@@ -24,7 +24,7 @@ from src.tennis_scene.evaluation.ball3d.scoring import (
     motion_samples,
     project_result,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
+from src.utils.io import write_json_atomic
 from src.utils.video.reader import RandomAccessVideoReader
 
 from .rendering import method_colors

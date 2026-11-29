@@ -136,8 +136,8 @@ def test_separate_passes_publish_reload_and_cache_without_model_overlap(tmp_path
         ComponentNode,
         ExecutionPlan,
     )
+    from src.tennis_scene.pipeline.runtime.inference_runtime import model_identities
     from src.tennis_scene.pipeline.runtime.model_assets import file_identity
-    from src.tennis_scene.pipeline.runtime.model_resources import model_identities
     from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     original = inputs(tmp_path)

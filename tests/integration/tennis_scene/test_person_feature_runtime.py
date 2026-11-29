@@ -29,7 +29,7 @@ from src.tennis_scene.pipeline.definition import (
     standard_model_components,
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -38,6 +38,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceCompone
 from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.utils.io import json_value
 from tests.unit.tennis_scene.pipeline.components.test_person_features import reader
 from tests.unit.tennis_scene.pipeline.components.test_player_selection import _input
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (

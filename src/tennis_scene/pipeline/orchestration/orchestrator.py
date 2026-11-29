@@ -33,11 +33,7 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     InputSnapshot,
     prepare_clip_source,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import (
     compatible_source_digests,
     source_digests,
@@ -60,6 +56,7 @@ from src.tennis_scene.pipeline.video_court.diagnostics import (
 from src.tennis_scene.pipeline.video_court.policy import apply_drift_policy
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 if TYPE_CHECKING:

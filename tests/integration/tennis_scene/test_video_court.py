@@ -30,7 +30,6 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
     publish_annotation,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -43,6 +42,7 @@ from src.tennis_scene.pipeline.video_court.estimator import PROFILE
 from src.tennis_scene.pipeline.video_court.store import VideoCourtStore
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     inputs,
     materialize_assets,

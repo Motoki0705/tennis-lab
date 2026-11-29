@@ -48,7 +48,6 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
     publish_annotation,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.storage import scene_pointers
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -62,7 +61,7 @@ from src.tennis_scene.pipeline.storage.scene_pointers import ScenePointerUpdateE
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts.import_external_ball import main
 from src.utils.configuration import PathContractError
-from src.utils.io import load_json
+from src.utils.io import json_value, load_json, write_json_atomic
 from src.utils.video import VideoInfo
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
 from tests.support.tennis_scene.annotations import with_fixture_ball_events

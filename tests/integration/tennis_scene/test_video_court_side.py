@@ -14,7 +14,6 @@ from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
@@ -27,6 +26,7 @@ from src.tennis_scene.pipeline.video_court_side import (
 )
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 from tests.integration.tennis_scene.test_video_court import (
     CAMERAS,
     CLIPS,

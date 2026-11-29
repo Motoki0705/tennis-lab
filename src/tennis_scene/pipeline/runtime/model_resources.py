@@ -23,9 +23,6 @@ from src.tasks.player_association.appearance.encoders import (
     ClipReIDEncoder,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
-from src.tennis_scene.pipeline.runtime.inference_runtime import (
-    model_identities as model_identities,
-)
 from src.tennis_scene.pipeline.runtime.model_assets import (
     BodyModelConfig,
     PeopleModelConfig,

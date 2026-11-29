@@ -55,11 +55,11 @@ from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.components.triangulation import BallTriangulationOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.geometry.triangulation import PinholeCamera, TriangulatedPoints
+from src.utils.io import json_value
 
 
 def make_scoring_bundle(inputs, digest="x"):

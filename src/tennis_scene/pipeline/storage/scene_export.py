@@ -13,11 +13,21 @@ from pathlib import Path
 import numpy as np
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import measured, temporary_directory
+from src.utils.io import json_value
+
+
+def validate_scene_reference(scene: SceneResult, reference: ArtifactRef) -> None:
+    """Require the scene payload to match its published artifact contract."""
+    version = scene.schema_version
+    if reference.schema != "scene_result" or type(reference.version) is not int or reference.version != version:
+        raise ValueError(
+            f"SceneResult v{version} requires a scene_result v{version} artifact, "
+            f"got {reference.schema} version {reference.version!r}"
+        )
 
 
 def validate_scene_export(scene: SceneResult, path: Path) -> None:
@@ -69,6 +79,7 @@ def export_scene(
     An existing export directory for the same artifact is immutable
     and validated before adoption. Creation and adoption share the clip lock.
     """
+    validate_scene_reference(scene, reference)
     destination = store.root / "exports" / reference.artifact_id
     scene_path: Path = destination / "scene.npz"
     inputs = {node: reference}

@@ -19,8 +19,8 @@ from person_selection_failure_video import text_at  # type: ignore[import-not-fo
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.evaluation.fullframe_sources import SOURCES
 from src.tasks.player_detection.evaluation.person_sources import DEV_CLIPS
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 
 def windows(comparison: dict[str, Any], source: str) -> list[dict[str, Any]]:

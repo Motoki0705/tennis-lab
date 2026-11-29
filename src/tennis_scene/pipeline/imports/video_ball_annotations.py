@@ -31,10 +31,10 @@ from src.tennis_scene.pipeline.input_assembly.ball_annotations import (
     BallAnnotationPointsInputAssembler,
     BallAnnotationTriangulationInputAssembler,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value
 
 
 @dataclass(frozen=True)

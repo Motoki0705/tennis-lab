@@ -197,7 +197,7 @@ def test_body_target_does_not_run_unselected_clips(tmp_path: Path, monkeypatch: 
 
 def test_current_gvhmr_output_can_be_opened_by_pose_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.submodules.visualization.review.store import PoseReviewStore
-    from src.tennis_scene.pipeline.provenance.artifacts import json_value
+    from src.utils.io import json_value
 
     monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
     monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)

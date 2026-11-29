@@ -23,10 +23,7 @@ from src.tennis_scene.pipeline.components.person_detection import PersonDetectio
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
 from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionOutput
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
@@ -34,6 +31,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
     read_component_descriptor,
 )
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 from src.utils.training_queue import expired_completion
 
 OUTPUT_TYPES: dict[str, type[Any]] = {

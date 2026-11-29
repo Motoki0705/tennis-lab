@@ -18,15 +18,12 @@ from src.tennis_scene.pipeline.imports import (
 from src.tennis_scene.pipeline.orchestration.body_artifacts import (
     require_current_body_artifacts,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 if TYPE_CHECKING:
     from src.submodules.configuration import InferencePrecision, SubmoduleRuntimeConfig

@@ -38,12 +38,13 @@ from src.tennis_scene.pipeline.orchestration.ecpose_artifacts import (
     require_current_ecpose_artifacts,
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value
 from src.utils.video.types import FramePacket
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (

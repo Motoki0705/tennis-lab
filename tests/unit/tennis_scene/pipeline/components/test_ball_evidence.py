@@ -14,12 +14,12 @@ from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, Sou
 from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     BallDetectionInputAssembler,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import model_identities
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
-from src.tennis_scene.pipeline.runtime.model_resources import model_identities
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.utils.io import json_value
 from tests.unit.tennis_scene.pipeline.components.test_ball_detection import (
     _process,
     _TypedBallPredictor,

@@ -21,11 +21,12 @@ from src.tennis_scene.multiview_tracking.selection import (
 )
 from src.tennis_scene.multiview_tracking.tracking import track_with_diagnostics
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.utils.io import json_value
 
 _Output = TypeVar("_Output", frame_schema.FramePoseCandidates, PoseTracks)
 

@@ -80,10 +80,8 @@ class FixedStage:
         self.calls += 1
         return self.result
     def cache_identity(self) -> dict[str, Any]:
-        from src.tennis_scene.pipeline.provenance.artifacts import (
-            document_digest,
-            json_value,
-        )
+        from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+        from src.utils.io import json_value
         return {'result': document_digest(json_value(self.result))}
     def unload(self) -> None:
         pass

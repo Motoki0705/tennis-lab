@@ -35,9 +35,9 @@ from src.tennis_scene.pipeline.components.person_detection import (
     PersonDetectionModule,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from src.utils.video import OpenCVVideoFrameReader
 
 CODE = Path(__file__).resolve().parents[2]

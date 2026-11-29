@@ -13,7 +13,7 @@ from src.tennis_scene.pipeline.contracts import (
     ComponentIO,
     InputAssembler,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     model_identities,
@@ -21,6 +21,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
 from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.inference_recording import measured
+from src.utils.io import json_value
 
 NodeKey = tuple[str, str]
 

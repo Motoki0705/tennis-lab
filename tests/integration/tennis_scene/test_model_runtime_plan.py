@@ -30,9 +30,9 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
+    model_identities,
 )
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
-from src.tennis_scene.pipeline.runtime.model_resources import model_identities
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner, PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 

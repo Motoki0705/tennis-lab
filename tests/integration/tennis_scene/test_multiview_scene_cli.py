@@ -27,7 +27,6 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
     scene_array_manifest,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage import scene_pointers
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -38,6 +37,7 @@ from src.tennis_scene.visualization.pose_comparison import __main__ as compare_c
 from src.tennis_scene.visualization.pose_comparison.inputs import ClipPlan, _read_scene
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
 

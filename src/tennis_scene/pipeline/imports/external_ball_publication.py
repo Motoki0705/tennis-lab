@@ -21,11 +21,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
     scene_array_manifest,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import validate_digest
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, clip_store_lock
 from src.tennis_scene.pipeline.storage.scene_export import write_scene_export
@@ -39,7 +35,7 @@ from src.tennis_scene.pipeline.storage.scene_pointers import (
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
-from src.utils.io import utc_now_iso
+from src.utils.io import json_value, utc_now_iso, write_json_atomic
 
 PUBLICATION = "external_ball_publication"
 SCHEMA = "external_ball_publication_v1"

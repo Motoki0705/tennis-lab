@@ -35,10 +35,7 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_RELATIVE_DIR,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
 from src.tennis_scene.pipeline.runtime.execution_plan import (
@@ -59,6 +56,7 @@ from src.utils.configuration import (
     RuntimePathRoots,
 )
 from src.utils.inference_recording import InferenceRecorder
+from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 PATH_BOUNDARY = NonHydraPathBoundary(

@@ -39,7 +39,10 @@ from src.tennis_scene.pipeline.storage.clip_store import (
     artifact_memory_bytes,
 )
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.pipeline.storage.scene_export import export_scene
+from src.tennis_scene.pipeline.storage.scene_export import (
+    export_scene,
+    validate_scene_reference,
+)
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import measured, recording_context, span
 
@@ -349,9 +352,15 @@ class PlanExecutor:
             raise ValueError(f"Cannot finalize an incomplete clip: {clip_id}")
         store = plan.clips[clip_id].store
         reference = plan.references[key]
-        scene = self._read_artifact(store, reference, plan.nodes[key].io.output_type, memory)
+        io = plan.nodes[key].io
+        declared = (io.output_schema, io.version)
+        stored = (reference.schema, reference.version)
+        if type(io.version) is not int or stored != declared:
+            raise ValueError(f"Scene artifact contract disagrees with the declared output for {key}: {stored!r} != {declared!r}")
+        scene = self._read_artifact(store, reference, io.output_type, memory)
         if not isinstance(scene, SceneResult):
             raise TypeError(f"{key[1]} must produce a SceneResult")
+        validate_scene_reference(scene, reference)
         if memory is not None:
             memory.reserve(artifact_memory_bytes(scene))
         if clip_id not in plan.exports:

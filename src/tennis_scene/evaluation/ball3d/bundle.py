@@ -28,10 +28,7 @@ from src.tennis_scene.pipeline.components.court_calibration import (
 from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.components.triangulation import BallTriangulationOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
@@ -39,6 +36,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 )
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
+from src.utils.io import write_json_atomic
 from src.utils.video.reader import probe_video_info
 
 from .contracts import Ball3DResult, DetectorReplayConfig, MethodInput, ViewInput

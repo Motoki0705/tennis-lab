@@ -43,12 +43,12 @@ from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.people_artifacts import (
     require_current_people_artifacts,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.provenance.video_artifact import publish_document
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
 from src.utils.configuration import PathContractError
+from src.utils.io import json_value
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
 from tests.unit.tennis_scene.multiview_pose.test_reconstruct import (
     cameras,

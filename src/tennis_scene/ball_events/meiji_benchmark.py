@@ -40,15 +40,13 @@ from src.tennis_scene.pipeline.imports.scene_events import (
     replay_scene_events,
     verify_replayed_scene,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import (
     source_commit,
     source_digests,
 )
 from src.tennis_scene.schema import SceneResult
+from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 BASE_SUMS_SHA256 = "cbdb16b047a18747cda008a285c773cd7c3aa894fbed469b79122576daf4d295"

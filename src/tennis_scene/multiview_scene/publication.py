@@ -16,10 +16,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_RELATIVE_DIR,
     scene_array_manifest,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import (
-    document_digest,
-    write_json_atomic,
-)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import validate_digest
 from src.tennis_scene.pipeline.storage.clip_store import clip_store_lock
 from src.tennis_scene.pipeline.storage.scene_index import (
@@ -33,7 +30,7 @@ from src.tennis_scene.pipeline.storage.scene_pointers import (
 )
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
-from src.utils.io import utc_now_iso
+from src.utils.io import utc_now_iso, write_json_atomic
 
 if TYPE_CHECKING:
     from src.tennis_scene.generate_dataset.manifest import DatasetClipRecord

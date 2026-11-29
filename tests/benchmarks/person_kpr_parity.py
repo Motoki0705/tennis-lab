@@ -28,8 +28,8 @@ from src.tasks.player_association.appearance.kpr import (
     prompt_heatmaps,
 )
 from src.tasks.player_association.appearance.sampling import crop
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 
 def namespace(value: Any) -> Any:

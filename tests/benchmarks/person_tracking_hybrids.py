@@ -52,8 +52,8 @@ from src.tasks.person_tracking.strongsort_offline import AFLink, gaussian_interp
 from src.tasks.player_association.association.associate import CameraTracks
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_association.evaluation.metrics import CameraPrediction, evaluate
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 OLD = (*VARIANTS, LAB, STRONG, NATIVE)
 STRONG_POSE = f'strongsort_pp_pose__{CLIP}'

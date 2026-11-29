@@ -36,7 +36,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -48,7 +48,7 @@ from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
 from src.utils.inference_recording import InferenceRecorder
-from src.utils.io import save_json_atomic
+from src.utils.io import json_value, save_json_atomic
 from src.utils.video.reader import OpenCVVideoFrameReader, probe_video_decoder
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,

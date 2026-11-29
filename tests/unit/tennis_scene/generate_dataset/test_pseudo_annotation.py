@@ -39,11 +39,11 @@ def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
         HMR2FeaturesOutput,
     )
     from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-    from src.tennis_scene.pipeline.provenance.artifacts import json_value
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.pipeline.storage.scene_export import export_scene
     from src.utils.checksum import dual_sha256
+    from src.utils.io import json_value
 
     video = clip / 'media/cam0.mp4'
     source = ClipSource(CLIP_ID, (SourceVideo('cam0', video, dual_sha256(video), scene.num_frames, scene.fps, scene.width, scene.height),))

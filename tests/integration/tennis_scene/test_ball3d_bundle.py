@@ -6,8 +6,8 @@ import pytest
 from src.tennis_scene.evaluation.ball3d.baseline import baseline_from_bundle
 from src.tennis_scene.evaluation.ball3d.bundle import create_bundle, load_bundle
 from src.tennis_scene.evaluation.ball3d.runner import load_run, run_method, save_run
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 from tests.support.ball3d_evaluation import court_diagnostics, make_inputs, make_store
 
 

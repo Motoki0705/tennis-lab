@@ -48,7 +48,7 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     require_appearance_media,
     require_current_appearance_crop,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchAddress,
@@ -60,16 +60,17 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
+    model_identities,
 )
 from src.tennis_scene.pipeline.runtime.model_assets import (
     PeopleModelConfig,
     file_identity,
 )
 from src.tennis_scene.pipeline.runtime.model_resources import (
-    model_identities,
     rtmpose_model,
     vitpose_model,
 )
+from src.utils.io import json_value
 from src.utils.video import OpenCVVideoFrameReader
 from src.utils.video.reader import OpenCVDecodeIdentity
 

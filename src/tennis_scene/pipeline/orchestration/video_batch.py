@@ -26,7 +26,6 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     record_annotation_failure,
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.recipes import recipe_directory
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig, SourceMemory
 from src.tennis_scene.pipeline.runtime.errors import (
@@ -48,7 +47,7 @@ from src.utils.inference_recording import (
     recording_context,
     span,
 )
-from src.utils.io import utc_now_iso
+from src.utils.io import json_value, utc_now_iso, write_json_atomic
 
 _MODEL_ALIASES = {
     "DINO": "dino", "ViTPose": "vitpose", "HMR2": "hmr2", "CLIP-ReID": "clip",

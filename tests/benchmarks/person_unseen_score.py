@@ -26,8 +26,8 @@ from src.tasks.player_association.association.associate import CameraTracks
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_association.evaluation.metrics import CameraPrediction, evaluate
 from src.tasks.player_detection.evaluation.person_sources import write_csv
-from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.utils.io import write_json_atomic
 
 
 def score(report: Path, labels_manifest: Path) -> None:

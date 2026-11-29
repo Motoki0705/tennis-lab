@@ -21,7 +21,6 @@ from src.tennis_scene.pipeline.components.event_detection import (
     EventDetectionResult,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_export import (
@@ -30,6 +29,7 @@ from src.tennis_scene.pipeline.storage.scene_export import (
 )
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
+from src.utils.io import json_value
 
 
 def _save_extension(scene: SceneResult, path: Path, *, base: Path) -> None:

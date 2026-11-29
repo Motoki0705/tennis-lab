@@ -41,11 +41,11 @@ from src.tasks.player_association.calibration.validation import calibrate
 from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 
 def require_complete(plan: dict[str, Any], features: dict[str, Any]) -> None:

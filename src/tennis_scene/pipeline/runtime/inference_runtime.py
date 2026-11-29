@@ -12,10 +12,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
 from src.utils.checksum import dual_sha256
 from src.utils.inference_recording import model_event
+from src.utils.io import json_value
 
 if TYPE_CHECKING:
     from src.tennis_scene.pipeline.runtime.batching import BatchAdapter

@@ -44,11 +44,11 @@ from src.tennis_scene.pipeline.imports import (
     BallAnnotationImporter,
     FixedGeometryImporter,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from tests.support.ball3d_evaluation import make_inputs, make_store
 
 

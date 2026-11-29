@@ -19,11 +19,11 @@ from src.tennis_scene.pipeline.definition import (
     standard_definition,
 )
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
-from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 CODE = Path(__file__).resolve().parents[2]
 

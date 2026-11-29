@@ -41,7 +41,6 @@ from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     CourtDetectionInputAssembler,
     PersonDetectionInputAssembler,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchConfig,
@@ -66,6 +65,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.inference_recording import InferenceRecorder
+from src.utils.io import json_value
 from src.utils.video import FramePacket, VideoReadError
 from src.utils.video.reader import OpenCVDecodeIdentity
 from src.utils.video.transforms import BgrToRgbUint8Transform

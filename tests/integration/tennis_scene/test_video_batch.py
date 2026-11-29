@@ -467,11 +467,11 @@ def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="pl
     import src.tennis_scene.pipeline.video_court_side as side_api
     from src.tennis_scene.pipeline.definition import standard_definition
     from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_clip_source
-    from src.tennis_scene.pipeline.provenance.artifacts import json_value
     from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
     from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.utils.checksum import dual_sha256
+    from src.utils.io import json_value
     pipeline, dataset, clips, court = shared_batch_fixture(tmp_path, monkeypatch)
     if evidence == "player":
         cfg = runtime(tmp_path, overrides=("court_side.evidence=player", "ball_detection.enabled=false", "ball_reconstruction.enabled=false"))

@@ -117,7 +117,6 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     APPEARANCE_MEDIA,
     appearance_media_identity,
 )
-from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.recipes import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
@@ -125,11 +124,11 @@ from src.tennis_scene.pipeline.recipes import (
     RecipeName,
 )
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
-from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceComponent
-from src.tennis_scene.pipeline.runtime.model_resources import (
-    appearance_model,
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
     model_identities,
 )
+from src.tennis_scene.pipeline.runtime.model_resources import appearance_model
 from src.tennis_scene.pipeline.video_court.component import (
     SharedCourtAssembler,
     SharedCourtModule,
@@ -141,6 +140,7 @@ from src.tennis_scene.pipeline.video_court_side.component import SharedCourtSide
 from src.tennis_scene.pipeline.video_court_side.prepare import (
     verify_prepared_court_side,
 )
+from src.utils.io import json_value
 
 if TYPE_CHECKING:
     from pathlib import Path
