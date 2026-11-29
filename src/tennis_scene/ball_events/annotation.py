@@ -14,13 +14,13 @@ import numpy as np
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
-from src.tennis_scene.ball_event_schema import (
-    EVENT_CLASSES,
+from src.tasks.ball_refiner_3d.events import EVENT_CLASSES
+from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_STATUS,
-    EVENT_SUBTYPES,
     EVENT_SUBTYPES_V4,
 )
+from src.tennis_scene.ball_event_schema import EVENT_SUBTYPES
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.schema import SceneResult
 from src.utils.geometry.triangulation import PinholeCamera

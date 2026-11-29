@@ -16,7 +16,7 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     select_dataset_clips,
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import (
-    VideoArtifactConfig as VideoCourtConfig,
+    VideoArtifactConfig,
 )
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, PathRole
@@ -32,7 +32,7 @@ def _selection(value: Any, available: tuple[str, ...], name: str) -> tuple[str, 
     return tuple(sorted(selected))
 
 
-def prepare_video_court(config: VideoCourtConfig, resolver: PathResolver, *, code_identity: str) -> VideoCourtArtifact:
+def prepare_video_court(config: VideoArtifactConfig, resolver: PathResolver, *, code_identity: str) -> VideoCourtArtifact:
     """Load never builds. Build uses frozen model candidates plus actual RGB.
 
     Locks and identity checks cover publication; a camera with no solution is

@@ -360,8 +360,13 @@ def test_public_knowledge_merge_and_acceptance(
         final_base,
         pr["head"]["sha"],
     ]
-    assert target["main_ci"]["status"] == "success"
-    assert target["main_ci"]["head"] == target["merge_commit"]
+    # Completion does not wait for the merge commit's main CI.
+    assert "main_ci" not in target
+    assert not any(
+        f"commits/{target['merge_commit']}/check-runs" in arg
+        for call in p.calls()
+        for arg in call
+    )
     assert target["issue_states"]["10"] == {
         "state": "open" if companion else "closed",
         "state_reason": None if companion else "completed",
@@ -387,13 +392,16 @@ def test_public_knowledge_merge_and_acceptance(
     ("phase", "path"),
     [
         ("observe", "src/tennis_scene/configs/dataset.yaml"),
+        ("observe", "knowledge/summary.md"),
         ("before_submit", "knowledge/reports/parallel.md"),
         ("during_submit", "knowledge/reports/parallel.md"),
     ],
 )
-def test_knowledge_main_changes_pause_the_merge(
+def test_knowledge_main_changes_merge_without_refreshing_ci(
     parent_env: ParentEnv, phase: str, path: str
 ) -> None:
+    # Without a conflict, main advancing after the Knowledge library run does
+    # not require merging main into the PR or refreshing its evidence.
     p = parent_env
     prepared(p)
     state = p.state()
@@ -401,8 +409,9 @@ def test_knowledge_main_changes_pause_the_merge(
     state["prs"] = [pr]
     execution_evidence(pr)
     successful_run(p, state, pr)
+    checked_base = pr["base"]["sha"]
     if phase == "observe":
-        commit_base_change(p.repo, path)
+        tip = commit_base_change(p.repo, path)
     else:
         tip = commit_base_change(p.worktree("base-update"), path)
         if phase == "before_submit":
@@ -417,28 +426,15 @@ def test_knowledge_main_changes_pause_the_merge(
 
     result = merge_request(p, pr)
 
-    assert result["status"] == "parent_wait", result
+    assert result["status"] == "completed", result
     target = result["prs"][0]
-    calls = p.calls()
-    submitted = [call for call in calls if "repos/o/r/pulls/101/merge" in call]
-    if phase == "during_submit":
-        assert len(submitted) == 1
-        assert target["resume_stage"] == "merge_pending"
-        assert (
-            target["error"]
-            == "knowledge merge parents differ from the verified comparison"
-        )
-        assert "main_ci" not in target
-    else:
-        assert not submitted
-        assert "merge_head" not in target
-        assert target["resume_stage"] == "ci_wait"
-        assert "main changed knowledge paths since verified CI" in target["reason"]
-        assert path in target["reason"]
-        assert "Merge main into the PR branch and refresh evidence" in target["reason"]
-        assert target["ci"]["status"] == (
-            "failure" if phase == "observe" else "success"
-        )
+    submitted = [call for call in p.calls() if "repos/o/r/pulls/101/merge" in call]
+    assert len(submitted) == 1
+    assert target["ci"]["verified_base_sha"] == checked_base
+    assert run_git(
+        p.repo, "show", "-s", "--format=%P", target["merge_commit"]
+    ).split() == [tip, pr["head"]["sha"]]
+    assert "main_ci" not in target
 
 
 @pytest.mark.parametrize(

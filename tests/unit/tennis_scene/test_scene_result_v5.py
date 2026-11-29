@@ -13,11 +13,13 @@ import pytest
 
 from src.tasks.ball_refiner_3d.post_training.labels import Annotations
 from src.tennis_scene.archive import load_scene_result, save_scene_result
+from src.tennis_scene.ball_event_labels import EventSource
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_FIELDS,
     validate_scene_player_identities,
 )
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
+from tests.unit.tennis_scene.test_archive import _v3
 
 
 @pytest.fixture
@@ -94,6 +96,67 @@ def test_v5_round_trip_resolves_by_frame_and_keeps_detailed_events(
     assert [e.subtype for e in annotations.events] == ["serve_overhead", "bounce", "service_let"]
     assert annotations.unknown_frames == (2,)
     np.testing.assert_array_equal(annotations.coverage, [True, True, False])
+
+
+def _v5_with_prediction(scene: SceneResult, source: EventSource) -> SceneResult:
+    prediction: SceneResult = _v3(scene, source)
+    return replace(
+        prediction, metadata={**prediction.metadata, "scene_schema_version": 5},
+        ball_event_status=None, ball_event_frame_uncertainty=None, ball_event_in_point=None,
+        ball_event_subtype=None, ball_event_side=None,
+    )
+
+
+@pytest.mark.parametrize("source", ["rule", "refiner"])
+def test_v5_roundtrip_prediction_keeps_identity_annotation_independent(
+    tmp_path: Path, v5_scene: SceneResult, source: EventSource,
+) -> None:
+    expected = _v5_with_prediction(v5_scene, source)
+    path = tmp_path / "v5.npz"
+    save_scene_result(expected, path)
+    result = load_scene_result(path)
+    assert result.metadata == expected.metadata
+    assert result.metadata["ball_events"]["version"] == 1
+    assert result.metadata["player_identities"]["source"] == "annotation"
+    np.testing.assert_array_equal(result.ball_event_kind, np.array([0, 2], np.uint8), strict=True)
+    np.testing.assert_array_equal(result.ball_event_score, np.array([.7, .2], np.float32), strict=True)
+    np.testing.assert_array_equal(result.player_track_ids, [21, 7, 15, 43])
+    with pytest.raises(ValueError, match="requires v3, v4 or v5 human event annotations"):
+        Annotations.from_scene(result)
+
+
+@pytest.mark.parametrize(("source", "changes"), [
+    ("annotation", {"version": 1}),
+    ("rule", {"version": 2}),
+    ("refiner", {"version": 2}),
+    ("rule", {"version": True}),
+    ("rule", {"classes": ["bounce", "shot", "net"]}),
+    ("refiner", {"subtypes": [None, "other", "net_fault", "let_cord", "smash", "volley", "groundstroke", "serve"]}),
+])
+def test_v5_load_rejects_inconsistent_event_format_metadata(
+    tmp_path: Path, v5_scene: SceneResult, source: EventSource, changes: dict[str, Any],
+) -> None:
+    scene = v5_scene if source == "annotation" else _v5_with_prediction(v5_scene, source)
+    path = tmp_path / "v5.npz"
+    save_scene_result(scene, path)
+    scene.metadata["ball_events"].update(changes)
+    path.with_suffix(".metadata.json").write_text(json.dumps(scene.metadata), encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid ball-event version, provenance or enum order"):
+        load_scene_result(path)
+
+
+@pytest.mark.parametrize(("column", "value", "message"), [
+    ("ball_event_score", None, "missing=.*ball_event_score"),
+    ("ball_event_score", np.array([0.7, 0.2], np.float64), "ball_event_score .* float32"),
+    ("ball_event_status", np.array([0, 1], np.uint8), "extra=.*ball_event_status"),
+    ("ball_event_kind", np.array([0, 3], np.uint8), "Unknown ball-event kind"),
+])
+def test_v5_prediction_rejects_wrong_columns_without_converting_them(
+    v5_scene: SceneResult, column: str, value: Any, message: str,
+) -> None:
+    scene = _v5_with_prediction(v5_scene, "rule")
+    with pytest.raises(ValueError, match=message):
+        validate_scene_result_arrays(replace(scene, **{column: value}))
 
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4])

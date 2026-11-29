@@ -700,6 +700,29 @@ def test_workflow_cli_never_recreates_registry_with_dispatcher_history(
     assert not (d.h.root / "runtime-calls.jsonl").exists()
 
 
+def test_oversized_worker_instruction_is_refused_before_its_turn_is_saved(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex rejects input over its limit only after the runner started (#2875).
+    mod, session, env = workflow(d, monkeypatch)
+    limit = importlib.import_module("parent.worker_instruction").CODEX_INPUT_LIMIT
+    with pytest.raises(ValueError, match=f"Codex accepts at most {limit}"):
+        mod.start_worker(
+            session,
+            d.schedule.directory,
+            env,
+            child=1,
+            prompt="x" * limit,
+            model=None,
+            branch="codex/parser",
+            worktree=child_tree(d),
+        )
+    assert d.row()["tasks"]["1"]["preflight"]["turns"] == []
+    jobs = d.row()["dispatch"]["jobs"].values()
+    assert not [job for job in jobs if job.get("child") == 1]
+    assert not (d.h.root / "runtime-calls.jsonl").exists()
+
+
 def test_active_parent_judges_changed_prose_but_runtime_identity_is_required(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

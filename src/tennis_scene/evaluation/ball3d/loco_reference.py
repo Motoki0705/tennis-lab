@@ -16,7 +16,7 @@ from src.tennis_scene.ball_event_schema import (
     validate_ball_event_columns,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.ground_truth import ReferenceIdentity
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
 from src.tennis_scene.pipeline.imports.external_ball_positions import (
     REPORTED_VISIBILITY,
     STATUSES,
@@ -302,7 +302,7 @@ class MeijiBenchmark:
         )
         frames, kinds = columns["ball_event_frame"], columns["ball_event_kind"]
         coverage = columns["ball_event_coverage"].copy()
-        classes = event_classes_for_version(self.scene_version)
+        classes = event_classes_for_version(self.scene_version, source="annotation")
         coverage[frames[kinds == classes.index("unknown")]] = False
         return EventReference(
             identity,

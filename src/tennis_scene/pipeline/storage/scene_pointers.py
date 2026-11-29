@@ -104,6 +104,34 @@ def _replace_text(path: Path, content: str | None) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _check_receipt(root: Path, receipt: Path, recovery: str) -> PendingSceneUpdate | None:
+    pending = read_pending_scene_update(root)
+    if pending is not None and pending.receipt != receipt:
+        raise pending.error()
+    if not receipt.is_relative_to(root) or not receipt.is_file() or not recovery.strip():
+        raise ValueError("Scene pointer update requires a saved receipt and recovery instructions")
+    return pending
+
+
+def begin_scene_pointer_update(root: Path, *, receipt: Path, recovery: str) -> None:
+    """Guard readers before switching any pointer owned by this receipt."""
+    root, receipt = root.resolve(), receipt.resolve()
+    pending = _check_receipt(root, receipt, recovery)
+    if pending is None:
+        write_json_atomic(root / _PENDING_FILE, {
+            "schema": _SCHEMA, "receipt": str(receipt.relative_to(root)), "recovery": recovery,
+        })
+
+
+def finish_scene_pointer_update(root: Path, *, receipt: Path) -> None:
+    """Release a guard once the owning publication has verified all its pointers."""
+    pending = read_pending_scene_update(root)
+    if pending is not None:
+        if pending.receipt != receipt.resolve():
+            raise pending.error()
+        (root / _PENDING_FILE).unlink()
+
+
 def replace_scene_pointers(
     root: Path,
     *,
@@ -111,6 +139,7 @@ def replace_scene_pointers(
     annotation: str | None,
     receipt: Path,
     recovery: str,
+    keep_pending: bool = False,
 ) -> None:
     """Switch to a validated snapshot under the caller's exclusive clip-store lock.
 
@@ -119,33 +148,14 @@ def replace_scene_pointers(
     neither pointer changed. Only the owner can finish or restore that update.
     """
     root, receipt = root.resolve(), receipt.resolve()
-    pending = read_pending_scene_update(root)
-    if pending is not None and pending.receipt != receipt:
-        raise pending.error()
-    if (
-        not receipt.is_relative_to(root)
-        or not receipt.is_file()
-        or not recovery.strip()
-    ):
-        raise ValueError(
-            "Scene pointer update requires a saved receipt and recovery instructions"
-        )
-
+    pending = _check_receipt(root, receipt, recovery)
     pointers = root / "scene.json", root / "annotation.json"
     current = tuple(_read_text(path) for path in pointers)
     expected = scene, annotation
-    if current == expected and pending is None:
+    if current == expected and pending is None and not keep_pending:
         return
-    guard = root / _PENDING_FILE
     if pending is None:
-        write_json_atomic(
-            guard,
-            {
-                "schema": _SCHEMA,
-                "receipt": str(receipt.relative_to(root)),
-                "recovery": recovery,
-            },
-        )
+        begin_scene_pointer_update(root, receipt=receipt, recovery=recovery)
     for path, old, new in zip(pointers, current, expected, strict=True):
         if old != new:
             _replace_text(path, new)
@@ -153,4 +163,5 @@ def replace_scene_pointers(
         raise ScenePointerUpdateError(
             f"Scene pointer readback differs from {receipt}. {recovery}"
         )
-    guard.unlink()
+    if not keep_pending:
+        finish_scene_pointer_update(root, receipt=receipt)

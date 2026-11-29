@@ -13,7 +13,7 @@ from src.tennis_scene.evaluation.ball3d.loco_reference import (
     load_external_reference,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.ground_truth import ReferenceIdentity
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 

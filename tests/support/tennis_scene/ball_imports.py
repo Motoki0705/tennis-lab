@@ -47,9 +47,9 @@ from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideOutput,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, ComponentIO
-from src.tennis_scene.pipeline.imports import (
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import (
     BallAnnotationImporter,
-    FixedGeometryImporter,
 )
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
