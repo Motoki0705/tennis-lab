@@ -21,16 +21,16 @@ metrics:
   held_frames: 3888
   correct_pair_side_intervals: 238
   wrong_pair_side_intervals: 0
-  matching_scoring_anchors: 86
+  matching_scoring_anchors: 79
   independent_visual_serve_agreements: 34
   correct_side_changes: 7
   attempts: 94
-  attempts_with_unknown_number: 81
+  attempts_with_unknown_number: 87
   attempts_with_unknown_result: 24
   shots_with_individual: 321
   shots_with_scoring_team: 302
 repro:
-  commit: 0b30024dbc0af292e70eb897ccf2dd757a899988
+  commit: b24db5a2e607f8d23c6d45210a89beb91851c472
   command: >-
     .venv/bin/python knowledge/runs/run-meiji-v5-identity-attribution-audit/audit.py
     --v5-root data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5
@@ -47,6 +47,6 @@ papers: []
 tags: [meiji_4cam, multiview_v5, analytics]
 ---
 
-連続0.25秒以上かつネット面から0.35 m以上の有効rootを使うペア判定を、固定train/valでの比較から選んだ。全69クリップでペア確定区間があり、コート側を含む独立4視点GTと238区間すべてで一致した。3,888フレームは人数または安定時間の不足で保留した。アンカー86件が確認済みスコアと独立ペア側に一致し、コートチェンジ7か所でペアキーと得点チームを維持した。
+連続0.25秒以上かつネット面から0.35 m以上の有効rootを使うペア判定を、固定train/valでの比較から選んだ。全69クリップでペア確定区間があり、コート側を含む独立4視点GTと238区間すべてで一致した。3,888フレームは人数または安定時間の不足で保留した。アンカー79件が確認済みスコアと独立ペア側に一致し、コートチェンジ7か所でペアキーと得点チームを維持した。
 
-サーブ試行94件のうち番号保留81件、結果保留24件。高い保留率が分母へ与える影響を、明示された試行と分けて扱う。明治4カメラのV5統計に最初のペア幾何・帰属基準が得られた。 [閾値比較・根拠・再現手順](../../runs/run-meiji-v5-identity-attribution-audit/README.md)
+サーブ試行94件のうち番号保留87件、結果保留24件。高い保留率が分母へ与える影響を、明示された試行と分けて扱う。明治4カメラのV5統計に最初のペア幾何・帰属基準が得られた。 [閾値比較・根拠・再現手順](../../runs/run-meiji-v5-identity-attribution-audit/README.md)
