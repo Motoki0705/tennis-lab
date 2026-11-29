@@ -4,14 +4,14 @@ summary: 親たちへの一斉指示は、応答した親から進め、人間�
 applies_to: all
 source: '#1366の掲示板導入時の名前取得の一斉指示（2026-10-23）、#1433'
 created: 2026-10-23
-last_verified: 2026-11-20
-evidence: 2026-10-23の#1366で記録された待機ループと、board README・parent-board skillの現在の稼働確認と名前同期を照合する。
+last_verified: 2026-11-30
+evidence: 2026-10-23の#1366で記録された待機ループと、board READMEの現在の稼働確認と担当操作での名前同期を照合する。
 citations:
 - path: .agents/ops/board/README.md
   symbol: '#識別と稼働状態'
   note: 現在の全員宛ての対象
-- path: .agents/skills/parent-board/SKILL.md
-  symbol: '#名前と宛先を確かめる'
+- path: .agents/ops/board/README.md
+  symbol: '#読み取りcli'
   note: 担当操作での名前同期
 ---
 
