@@ -8,7 +8,19 @@
 
 初回GPU job `0-8204076044662224748_2026-11-29T03-45-55-337775251Z_2160341_i2741-meiji4-ball-evidence.job` は commit `016bb6e140531ef6a2c0e116b50445a74d5caee9` で全69クリップを実行した。キューの再現情報採取は13:05:25 JST、最終クリップの完了は14:03:29.059、jobの終端は14:03:51.967だった。node経過時間の合計は `ball_detection` 2,754.48秒、`ball_points` 544.39秒だった。
 
-最後の計測JSON保存で設定内の `MappingProxyType` の直列化に失敗し、jobは終了値1だった。`progress.json` に552 nodeの実行済み参照が残った。計測用設定をJSON値に変換し、実入力preflightで固定済み設定と同一であることを確認した。ピークRSS・VRAMを得るため、同じ入力・設定のGPU再計測を別storeに登録した。再計測jobは `0-8204071119700321657_2026-11-29T05-08-00-299678342Z_3203458_i2832-meiji4-ball-resources.job`。候補診断とsubsetは初回storeを参照する。
+最後の計測JSON保存で設定内の `MappingProxyType` の直列化に失敗し、jobは終了値1だった。`progress.json` に552 nodeの実行済み参照が残った。計測用設定をJSON値に変換し、実入力preflightで固定済み設定と同一であることを確認した。
+
+再計測job `0-8204071119700321657_2026-11-29T05-08-00-299678342Z_3203458_i2832-meiji4-ball-resources.job` はcommit `eacae821aa1e6c0ea85b1ea2884fb7cf46d88e6e` で別のstoreに全69クリップを出力した。計測JSONと発行記録は `complete`、`replay-inputs.json` と552件のartifact参照は初回と同一だった。候補診断とsubsetは検証済みの初回storeを参照する。
+
+| GPU再計測 | 実測 |
+| --- | ---: |
+| 全工程の計測区間 | 2,840.66秒 |
+| inferenceに配分されたホスト経過時間 | 220.23秒 |
+| プロセスの最大RSS | 3.079 GiB |
+| CUDA allocatorの最大allocated / reserved | 1.367 / 1.982 GiB |
+| NVMLのdevice全体の最大使用量（0.5秒間隔） | 2.401 GiB |
+
+inference区間は追加CUDA同期なしのホスト時間で計測した。生の計測JSONは再計測storeの `attempts/<job-id>/recording.json` に保持し、SHA-256とバイト単位の実測、stage別時間を保存した。 [GPU再計測の要約](gpu-resource-summary.json)
 
 [完全性検査](diagnose_evidence.py) は69クリップ、4視点、184,912 camera-frame（train 118,412、val 36,380、test 30,120）を確認した。初回の発行記録とactive pointerを結び付け、552 descriptorと7,176配列のSHA-256、各cameraの全フレーム軸、checkpointと設定、`ball_points` の同一視点検出への依存を照合した。検査は121.84秒で終了値0、ピークRSS 1,113,232 KiBだった。
 
@@ -59,6 +71,7 @@ valとtestを独立に処理し、1件を `(clip_id, camera, 0始まりの元fra
 | --- | --- |
 | `private-key.json` | `67392f831a4d960527b8f68b6f1e9b8d677f534851e1e6c13370af3a6de4963c` |
 | `render-input.json` | `c5c950d69ea85e292df3fcd7722e9388a829dd34e8c4c018804c319c776f976e` |
+| `sheets/sheets.json` | `b06d06c27fe0d4db880c07d41ab63e3b5549f74ab3c2339160c492475cef0bf9` |
 
 ## 目視シートの仕様
 
@@ -66,6 +79,8 @@ valとtestを独立に処理し、1件を `(clip_id, camera, 0始まりの元fra
 - 画像内の外部2D参照と、閾値前raw argmax＋最大7個のnative局所peakを同じ見た目の輪郭と文字で表示する。同じnative cellのpeakは重ねず、同一座標の印は共有する。文字順はケースごとにseed 42のハッシュで混ぜる。 `render-input.json` には映像位置と匿名の印だけを含める。
 - t=0の全体縮小画像に拡大範囲を示す。印の和集合に48元画素の余白を加えて画像内で切り出す。最大320×240元画素の範囲に収まる印は同じタイルにまとめ、離れた印は追加タイルで覆う。2倍の最近傍拡大で中心の細部を示し、同じ切り出しの無印t=0も添える。−2、−1、+1、+2 frameは同じ範囲と全体縮小を無印で添える。clip端で取得できない文脈は欠けたframeとして明示する。
 - 回答はケースごとに「球の印（文字）」「別の位置（元画像の x, y）」「見えない」「画面外」「判断不能」のいずれかを記録する。拡大画像の原点・倍率を残し、別座標を元画像へ戻せるようにする。見えない・画面外・判断不能を個別に保持し、元動画に基づく根拠を短く添える。回答を固定した後に印のprivate keyと照合する。
+
+生成は790.33秒、ピークRSS 189,216 KiB、終了値0。600件の全体シートと各3〜8枚の拡大タイルについて、ファイルSHA-256、原点と倍率、取得できなかった時間オフセットを `sheets/sheets.json` に記録した。
 
 ## 実装時の検証
 
