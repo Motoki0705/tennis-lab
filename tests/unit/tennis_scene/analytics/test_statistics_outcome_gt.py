@@ -421,16 +421,32 @@ def test_gt_terminal_event_window_bounds_the_rally_like_the_derived_path(
     net = fixture.event(owner, 50, "net_fault", kind="net", frame_uncertainty=2)
     label = fixture.gt_label(point, "net_error", volley, terminal_event=net)
     fixture.gt_attempt(label, serve, 1, "in")
-    facts = fixture.aggregate()[0].local_points[point["id"]]
+    data, cells = fixture.aggregate()
+    facts = data.local_points[point["id"]]
+    rally_cell = next(
+        cell
+        for cell in cells
+        if (cell.record.metric_id, cell.record.subject_id)
+        == ("rally.contact_count", str(point["id"]))
+    )
+    rally = rally_cell.record
     if outside:
         assert facts.terminal_reason == "terminal_gt_event_outside_point"
         assert (facts.terminal_shot_id, facts.rally_contact_ids) == (None, None)
+        assert rally_cell.unknown_by_reason == {
+            "rally_boundaries_or_contacts_unknown": 1
+        }
         return
     assert (facts.terminal_reason, facts.terminal_shot_id) == (None, volley["id"])
     assert facts.rally_contact_ids == (serve["id"], returned["id"], volley["id"])
     assert facts.rally_completed_ids == (serve["id"], returned["id"])
     terminal = next(shot for shot in facts.shots if shot.id == volley["id"])
     assert terminal.evidence_event_ids == (net["id"],)
+    # The rally ends where the GT says, so its fixed route names the AI draft.
+    assert (rally.numerator, rally.denominator) == (3, 1)
+    route = _routes(rally)["resolved_contact_sequence"]
+    assert route["outcome_gt_sources"] == {"ai_draft": {"candidates": 1, "adopted": 1}}
+    assert route["draft_unit_ids"] == [point["id"]]
 
 
 @pytest.mark.parametrize(
