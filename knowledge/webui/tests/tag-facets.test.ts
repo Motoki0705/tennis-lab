@@ -1,0 +1,407 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  activeFilterKeys,
+  EMPTY_FILTERS,
+  facetCounts,
+  filterNodes,
+  relaxedCounts,
+  type Filters,
+} from "../src/lib/explorer";
+import {
+  compareIssueNumbers,
+  orderStatuses,
+  statusLabel,
+} from "../src/lib/filter-labels";
+import {
+  groupTagCandidates,
+  linkedCondition,
+  selectedTagState,
+  tagCandidates,
+  tagMatches,
+  visibleTagCandidates,
+  type TagCandidate,
+} from "../src/lib/tag-facets";
+import {
+  buildTagGroupIndex,
+  classifyTag,
+  TAG_GROUPS,
+} from "../src/lib/tag-groups";
+import { getGraph } from "../src/lib/nodes";
+import type { KnowledgeNode } from "../src/lib/types";
+
+// Isolated fixture: counts below are derived from these nodes only.
+let sequence = 0;
+function node(
+  fields: Partial<KnowledgeNode> & { task: string },
+): KnowledgeNode {
+  sequence += 1;
+  return {
+    id: `run-fixture-${sequence}`,
+    type: "run",
+    title: `fixture ${sequence}`,
+    sequence,
+    recordedAt: "2026-01-01",
+    papers: [],
+    searchText: "",
+    file: `nodes/${fields.task}/${sequence}.md`,
+    parents: [],
+    members: [],
+    relations: [],
+    tags: [],
+    bodyHtml: "",
+    ...fields,
+  };
+}
+const NODES = [
+  node({
+    task: "alpha",
+    tags: ["x", "y"],
+    status: "done",
+    provider: "codex",
+    issue: 1,
+    papers: ["p1"],
+    title: "gvhmr one",
+  }),
+  node({
+    task: "alpha",
+    tags: ["x"],
+    status: "failed",
+    provider: "claude",
+    issue: [1, 2],
+  }),
+  node({
+    task: "beta",
+    tags: ["x", "z"],
+    status: "done",
+    provider: "codex",
+    issue: 2,
+    papers: ["p1"],
+    title: "gvhmr two",
+  }),
+  node({
+    task: "beta",
+    tags: ["y", "dino"],
+    status: "done",
+    provider: "codex",
+  }),
+  node({ task: "alpha", tags: ["no-dino"], status: "done" }),
+  node({ task: "alpha", tags: [] }),
+];
+const TASKS = new Set(["alpha", "beta"]);
+const filtersWith = (fields: Partial<Filters>): Filters => ({
+  ...EMPTY_FILTERS,
+  ...fields,
+});
+const counts = (filters: Filters) =>
+  Object.fromEntries(
+    tagCandidates(NODES, filters, TASKS).map((c) => [c.tag, c.count]),
+  );
+
+test("tag candidates drop only the tag selection and apply every other condition", () => {
+  // The selected tag does not narrow its own candidates.
+  assert.deepEqual(counts(filtersWith({ tag: "z" })), counts(EMPTY_FILTERS));
+  assert.deepEqual(counts(EMPTY_FILTERS), {
+    x: 3,
+    y: 2,
+    z: 1,
+    dino: 1,
+    "no-dino": 1,
+  });
+  // Each remaining condition narrows the population.
+  assert.deepEqual(counts(filtersWith({ task: "alpha", tag: "z" })), {
+    x: 2,
+    y: 1,
+    "no-dino": 1,
+  });
+  assert.deepEqual(counts(filtersWith({ query: "GVHMR" })), {
+    x: 2,
+    y: 1,
+    z: 1,
+  });
+  assert.deepEqual(counts(filtersWith({ status: "failed" })), { x: 1 });
+  assert.deepEqual(counts(filtersWith({ provider: "codex" })), {
+    x: 2,
+    y: 2,
+    z: 1,
+    dino: 1,
+  });
+  assert.deepEqual(counts(filtersWith({ issue: "2" })), { x: 2, z: 1 });
+  assert.deepEqual(counts(filtersWith({ paper: "p1" })), { x: 2, y: 1, z: 1 });
+});
+
+test("each candidate count is the result size of selecting that tag", () => {
+  const cases: Partial<Filters>[] = [
+    {},
+    { task: "alpha" },
+    { task: "beta", tag: "x" },
+    { status: "done", paper: "p1" },
+    { query: "gvhmr", issue: "1" },
+  ];
+  for (const fields of cases) {
+    const filters = filtersWith(fields);
+    for (const c of tagCandidates(NODES, filters, TASKS))
+      assert.equal(
+        c.count,
+        filterNodes(NODES, { ...filters, tag: c.tag }).length,
+        `${JSON.stringify(fields)} / ${c.tag}`,
+      );
+  }
+});
+
+test("counts are nodes carrying a value, not occurrences", () => {
+  const repeated = [node({ task: "alpha", tags: ["x", "x"], issue: [3, 3] })];
+  assert.deepEqual(facetCounts(repeated, EMPTY_FILTERS, "tag"), [
+    { value: "x", count: 1 },
+  ]);
+  assert.deepEqual(facetCounts(repeated, EMPTY_FILTERS, "issue"), [
+    { value: "3", count: 1 },
+  ]);
+});
+
+test("candidates sort by count, then by tag name in code-unit order", () => {
+  const nodes = [
+    node({ task: "alpha", tags: ["d", "b", "a", "C"] }),
+    node({ task: "alpha", tags: ["d", "b", "a", "C"] }),
+    node({ task: "alpha", tags: ["d", "e"] }),
+  ];
+  assert.deepEqual(
+    tagCandidates(nodes, EMPTY_FILTERS, TASKS).map((c) => c.tag),
+    ["d", "C", "a", "b", "e"],
+  );
+});
+
+test("issue and other facets ignore nodes without the field", () => {
+  assert.equal(
+    filterNodes(NODES, filtersWith({ issue: "undefined" })).length,
+    0,
+  );
+  assert.deepEqual(facetCounts(NODES, EMPTY_FILTERS, "provider"), [
+    { value: "codex", count: 3 },
+    { value: "claude", count: 1 },
+  ]);
+});
+
+test("the group table keeps dino and no-dino as different tags in different groups", () => {
+  assert.deepEqual(classifyTag("dino", TASKS), {
+    kind: "group",
+    group: "model",
+  });
+  assert.deepEqual(classifyTag("no-dino", TASKS), { kind: "other" });
+  const candidates = tagCandidates(NODES, EMPTY_FILTERS, TASKS);
+  const dino = candidates.find((c) => c.tag === "dino")!;
+  const noDino = candidates.find((c) => c.tag === "no-dino")!;
+  assert.equal(dino.count, 1);
+  assert.equal(noDino.count, 1);
+  const sections = groupTagCandidates(candidates);
+  const sectionOf = (tag: string) =>
+    sections.find((s) => s.items.some((c) => c.tag === tag))?.id;
+  assert.equal(sectionOf("dino"), "model");
+  assert.equal(sectionOf("no-dino"), "other");
+  // Separator variants are listed individually; the table never aliases them.
+  assert.deepEqual(classifyTag("meiji_4cam", TASKS), {
+    kind: "group",
+    group: "data",
+  });
+  assert.deepEqual(classifyTag("meiji-4cam", TASKS), {
+    kind: "group",
+    group: "data",
+  });
+});
+
+test("task names and Issue references are linked tags; the table cannot be ambiguous", () => {
+  assert.deepEqual(classifyTag("alpha", TASKS), {
+    kind: "task",
+    task: "alpha",
+  });
+  // Task names take precedence over the table.
+  assert.deepEqual(classifyTag("dino", new Set(["dino"])), {
+    kind: "task",
+    task: "dino",
+  });
+  assert.deepEqual(classifyTag("issue1044", TASKS), {
+    kind: "issue",
+    issue: "1044",
+  });
+  assert.deepEqual(classifyTag("issue-0983", TASKS), {
+    kind: "issue",
+    issue: "983",
+  });
+  assert.deepEqual(classifyTag("i2520", TASKS), {
+    kind: "issue",
+    issue: "2520",
+  });
+  assert.deepEqual(classifyTag("pr-1041", TASKS), { kind: "other" });
+  assert.deepEqual(classifyTag("issue", TASKS), { kind: "other" });
+  assert.throws(
+    () =>
+      buildTagGroupIndex([
+        { id: "model", label: "", description: "", tags: ["a"] },
+        { id: "data", label: "", description: "", tags: ["a"] },
+      ]),
+    /both model and data/,
+  );
+  assert.throws(
+    () =>
+      buildTagGroupIndex([
+        { id: "model", label: "", description: "", tags: ["i12"] },
+      ]),
+    /Issue reference/,
+  );
+  // The shipped table indexes without error and lists each tag once.
+  const index = buildTagGroupIndex(TAG_GROUPS);
+  assert.equal(index.size, TAG_GROUPS.flatMap((g) => g.tags).length);
+});
+
+test("grouped view follows table order, puts other last and leaves linked tags out", () => {
+  const candidates = tagCandidates(
+    [
+      node({
+        task: "alpha",
+        tags: ["alpha", "issue7", "cpu", "seed42", "dino", "zzz"],
+      }),
+      node({ task: "alpha", tags: ["cpu", "zzz"] }),
+    ],
+    EMPTY_FILTERS,
+    TASKS,
+  );
+  const sections = groupTagCandidates(candidates);
+  assert.deepEqual(
+    sections.map((s) => s.id),
+    ["model", "training", "runtime", "other"],
+  );
+  assert.ok(sections.every((s) => s.items.length > 0));
+  const shown = sections.flatMap((s) => s.items.map((c) => c.tag));
+  assert.ok(!shown.includes("alpha") && !shown.includes("issue7"));
+});
+
+test("initial slices keep the top candidates and the selected tag reachable", () => {
+  const items: TagCandidate[] = Array.from({ length: 15 }, (_, i) => ({
+    tag: `t${String(i).padStart(2, "0")}`,
+    count: 15 - i,
+    kind: { kind: "other" },
+  }));
+  const top = visibleTagCandidates(items, {
+    limit: 10,
+    expanded: false,
+    selected: "",
+  });
+  assert.deepEqual(
+    top.shown.map((c) => c.tag),
+    items.slice(0, 10).map((c) => c.tag),
+  );
+  assert.equal(top.hidden, 5);
+  const pinned = visibleTagCandidates(items, {
+    limit: 10,
+    expanded: false,
+    selected: "t12",
+  });
+  assert.equal(pinned.shown.length, 11);
+  assert.equal(pinned.shown.at(-1)!.tag, "t12");
+  assert.equal(pinned.hidden, 4);
+  const all = visibleTagCandidates(items, {
+    limit: 10,
+    expanded: true,
+    selected: "",
+  });
+  assert.equal(all.shown.length, 15);
+  assert.equal(all.hidden, 0);
+});
+
+test("name search ignores case and treats -, _ and spaces alike without merging tags", () => {
+  assert.ok(tagMatches("meiji_4cam", "Meiji 4CAM"));
+  assert.ok(tagMatches("meiji-4cam", "meiji_4"));
+  assert.ok(tagMatches("no-dino", "dino"));
+  assert.ok(!tagMatches("dino", "dinov"));
+  assert.ok(tagMatches("anything", "  "));
+});
+
+test("linked tags route to the task or Issue condition", () => {
+  const [task, issue, unknownIssue] = tagCandidates(
+    [node({ task: "alpha", tags: ["alpha", "issue2", "issue99"] })],
+    EMPTY_FILTERS,
+    TASKS,
+  ).sort((a, b) => a.tag.localeCompare(b.tag));
+  const known = new Set(["1", "2"]);
+  assert.deepEqual(
+    linkedCondition(filtersWith({ tag: "alpha" }), task, known),
+    filtersWith({ task: "alpha" }),
+  );
+  assert.deepEqual(
+    linkedCondition(filtersWith({ tag: "x" }), issue, known),
+    filtersWith({ tag: "x", issue: "2" }),
+  );
+  assert.equal(linkedCondition(EMPTY_FILTERS, unknownIssue, known), null);
+  assert.equal(
+    linkedCondition(
+      EMPTY_FILTERS,
+      { tag: "x", count: 1, kind: { kind: "other" } },
+      known,
+    ),
+    null,
+  );
+});
+
+test("a selected tag reports whether it is unknown or empty under the other conditions", () => {
+  assert.equal(selectedTagState(NODES, "", 0), "none");
+  assert.equal(selectedTagState(NODES, "missing", 0), "unknown");
+  const filters = filtersWith({ task: "alpha", tag: "z" });
+  assert.equal(
+    selectedTagState(NODES, "z", filterNodes(NODES, filters).length),
+    "empty",
+  );
+  assert.equal(
+    selectedTagState(
+      NODES,
+      "z",
+      filterNodes(NODES, filtersWith({ tag: "z" })).length,
+    ),
+    "ok",
+  );
+});
+
+test("relaxed counts show the result of dropping each active condition alone", () => {
+  const filters = filtersWith({ task: "alpha", tag: "z", order: "oldest" });
+  assert.deepEqual(activeFilterKeys(filters), ["task", "tag"]);
+  assert.deepEqual(relaxedCounts(NODES, filters), [
+    { key: "task", count: 1 },
+    { key: "tag", count: 4 },
+  ]);
+});
+
+test("labels keep raw values reachable and order statuses and Issues predictably", () => {
+  assert.equal(statusLabel("done"), "完了");
+  assert.equal(statusLabel("unexpected"), "unexpected");
+  assert.deepEqual(
+    orderStatuses(["zzz", "planned", "done", "failed", "done"]),
+    ["done", "failed", "planned", "zzz"],
+  );
+  assert.deepEqual(["9", "1044", "983"].sort(compareIssueNumbers), [
+    "1044",
+    "983",
+    "9",
+  ]);
+});
+
+test("real library: every candidate count equals the result of selecting it", async () => {
+  // Property check on live data; no library size or tag count is fixed here.
+  const graph = await getGraph();
+  const tasks = new Set(graph.nodes.map((n) => n.task));
+  const byTask = new Map<string, number>();
+  for (const n of graph.nodes)
+    byTask.set(n.task, (byTask.get(n.task) ?? 0) + 1);
+  const largest = [...byTask].sort((a, b) => b[1] - a[1])[0][0];
+  for (const filters of [EMPTY_FILTERS, filtersWith({ task: largest })]) {
+    const candidates = tagCandidates(graph.nodes, filters, tasks);
+    assert.ok(candidates.length > 0);
+    for (const c of candidates.slice(0, 40))
+      assert.equal(
+        c.count,
+        filterNodes(graph.nodes, { ...filters, tag: c.tag }).length,
+      );
+    const base = filterNodes(graph.nodes, filters);
+    assert.ok(
+      candidates.every((c) => base.some((n) => n.tags.includes(c.tag))),
+    );
+  }
+});
