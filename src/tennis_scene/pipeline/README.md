@@ -736,6 +736,26 @@ datasetの完成marker（`annotation.json`）は[`orchestration/dataset_publicat
 `body_parameters` v2、`hmr2_features` v1、共通の`body_view_selection`までたどり、
 採用参照・checksumとclip/人物/segment/frameの対応を検証する。旧身体成果物は明示的に拒否する。
 
+### 動画の選手 ID 連結の公開と復旧
+
+同じ動画・recipe・人物モデルの `run_video_batch` は公開ロックで直列化する。
+連結を有効にするときと、公開済みの連結を解除するときは、全クリップで同じ切替を行う。
+既存の component store を使い、計画中の採用参照はメモリ上の index に置く。
+`load` 指定の成果物は全クリップで記述子と配列の読み込み契約を検証してから計画を実行する。
+どれかのクリップで失敗した場合、既存の `scene.json` と `annotation.json` から旧版を読み続けられる。
+完成 marker は再構成の識別に加え、連結を有効にしたときの解決済み設定・KPR checkpoint 等の
+資産内容を識別する。連結設定を変えても、再構成の component の実行キーは共有する。
+
+全 export とサイドカーを検証してから、公開クリップのロック内で切替前後の参照を保存する。
+公開中の index が計画開始後に変わった場合は切替を止める。
+動画の `player_identity/.video-scene-update.json` を `prepared` で記録し、変更対象に
+`.scene-pointer-update.json` をそろえてから参照を書く。
+全クリップの参照を読み戻した後に動画の記録を `committed` にし、各保留を解除する。
+保留中の参照は標準の読み込み API が拒否する。
+中断後は全クリップを指定して同じ動画を再実行すると、保留の所有者と保存した参照を照合し、
+`prepared` なら全クリップを旧版に戻し、`committed` なら新版の採用を完了する。
+他の書き手の参照や壊れた復旧記録を検出した場合はエラーを返す。
+
 モデル/設定/上流artifact/入力組立の変更は再計算を必要とする。実行キーの実装識別と公開識別の
 `code_sha256` は、`src` 全体のPythonソースのSHA-256を [`provenance/source_identity.py`](provenance/source_identity.py) の互換表で
 正規化して求める。互換表は対象ファイルの全ハッシュが一致する変更だけを基準版へ対応づける。

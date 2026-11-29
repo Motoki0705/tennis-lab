@@ -302,7 +302,7 @@ class MeijiBenchmark:
         )
         frames, kinds = columns["ball_event_frame"], columns["ball_event_kind"]
         coverage = columns["ball_event_coverage"].copy()
-        classes = event_classes_for_version(self.scene_version)
+        classes = event_classes_for_version(self.scene_version, source="annotation")
         coverage[frames[kinds == classes.index("unknown")]] = False
         return EventReference(
             identity,
