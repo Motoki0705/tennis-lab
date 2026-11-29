@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from issues.cli import GitHubHTTPError
+from issues.polling import JobLog
 from lib import knowledge_ci
 from lib.ci_log import MIN_EXCERPT_CHARS, failure_excerpt
 from lib.d_capacity import CapacityError
@@ -349,30 +350,53 @@ class LiveBackend:
     def run_directory(self, state: dict[str, Any]) -> Path:
         return self.store.directory / "progressions" / state["id"]
 
+    def failed_job_logs(
+        self, ci: dict[str, Any]
+    ) -> list[tuple[dict[str, Any], dict[str, Any], JobLog]]:
+        """``(run, job, log)`` for each failed job of the observed CI.
+
+        Records-only CI names its workflow run; otherwise the runs are those
+        of the HEAD's ``Python`` check suites.
+        """
+        if ci.get("run"):
+            runs = [ci["run"]]
+        else:
+            suites = {
+                c["check_suite"]["id"]
+                for c in ci["checks"]
+                if c.get("name") == REQUIRED_CHECK
+            }
+            runs = [
+                r for r in self.runs(ci["head"]) if r.get("check_suite_id") in suites
+            ]
+        found = []
+        for run in runs:
+            for job in self.jobs(run):
+                if job.get("conclusion") in UNFAILED_CONCLUSIONS:
+                    continue
+                log = self.gh.job_log(job["id"], clock=self.clock)
+                if log.rate_limit:
+                    raise RateWait(log.rate_limit.resume_at, log.rate_limit.reason)
+                found.append((run, job, log))
+        return found
+
+    @staticmethod
+    def missing_failure_details(ci: dict[str, Any], jobs: list[Any]) -> str | None:
+        if jobs:
+            return None
+        workflow = ci.get("workflow", REQUIRED_CHECK)
+        return f"No failed jobs found for the observed {workflow} CI"
+
     def failure(self, target: dict[str, Any], ci: dict[str, Any]) -> dict[str, Any]:
         """Bounded failure evidence for the repair prompt; full logs stay in files."""
-        suites = {
-            c["check_suite"]["id"]
-            for c in ci["checks"]
-            if c.get("name") == REQUIRED_CHECK
-        }
-        failing = [
-            (run, job)
-            for run in self.runs(ci["head"])
-            if run.get("check_suite_id") in suites
-            for job in self.jobs(run)
-            if job.get("conclusion") not in UNFAILED_CONCLUSIONS
-        ]
+        failing = self.failed_job_logs(ci)
         limit = max(
             MIN_EXCERPT_CHARS,
             min(JOB_EXCERPT_CHARS, REPAIR_EXCERPT_CHARS // max(1, len(failing))),
         )
         logs = self.run_directory(self.state) / "ci-logs"
         jobs = []
-        for run, job in failing:
-            log = self.gh.job_log(job["id"], clock=self.clock)
-            if log.rate_limit:
-                raise RateWait(log.rate_limit.resume_at, log.rate_limit.reason)
+        for run, job, log in failing:
             entry: dict[str, Any] = {
                 "id": job["id"],
                 "name": job["name"],
@@ -412,9 +436,7 @@ class LiveBackend:
                 ],
             },
             "failed_jobs": jobs,
-            "missing_details": None
-            if jobs
-            else f"No failed jobs found for the observed {REQUIRED_CHECK} CI",
+            "missing_details": self.missing_failure_details(ci, jobs),
         }
 
     def dispatcher(self) -> Any:

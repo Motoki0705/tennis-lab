@@ -226,7 +226,11 @@ def failure_backend(tmp_path: Path, logs: dict[int, str | None]) -> tuple[Any, A
     backend = LiveBackend(state, Store(tmp_path))
 
     class Fake:
+        def __init__(self) -> None:
+            self.endpoints: list[str] = []
+
         def get(self, endpoint: str) -> dict:
+            self.endpoints.append(endpoint)
             if "/actions/runs?" in endpoint:
                 return {
                     "total_count": 1,
@@ -349,6 +353,31 @@ def test_repair_failure_details_share_one_excerpt_budget(tmp_path: Path) -> None
     assert all(job["excerpt_truncated"] for job in details["failed_jobs"])
     assert max(map(len, excerpts)) == budget.REPAIR_EXCERPT_CHARS // 20
     assert sum(map(len, excerpts)) <= budget.REPAIR_EXCERPT_CHARS
+
+
+def test_failed_jobs_of_records_only_ci_come_from_its_named_run(
+    tmp_path: Path,
+) -> None:
+    # Records-only CI names its workflow run; the worker follow-up reports it.
+    backend, _ = failure_backend(tmp_path, {60: "E   assert 1 == 2\n", 61: None})
+    ci = {
+        "status": "failure",
+        "head": "a" * 40,
+        "reasons": ["knowledge_ci_failure"],
+        "checks": [],
+        "workflow": "Knowledge library",
+        "run": {"id": 50, "run_attempt": 3},
+    }
+    found = backend.failed_job_logs(ci)
+    assert [(run["id"], job["id"], log.body) for run, job, log in found] == [
+        (50, 60, "E   assert 1 == 2\n"),
+        (50, 61, None),
+    ]
+    assert backend.missing_failure_details(ci, found) is None
+    assert not any("/actions/runs?" in e for e in backend.gh.endpoints)
+    assert backend.missing_failure_details(ci, []) == (
+        "No failed jobs found for the observed Knowledge library CI"
+    )
 
 
 def test_repair_failure_details_include_attempt_and_unavailable_log_reason(
