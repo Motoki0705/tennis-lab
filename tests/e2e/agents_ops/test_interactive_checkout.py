@@ -45,20 +45,13 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
         source = source.with_name("agent_runtime.py")
     tree = ast.parse(source.read_text())
     allowed_imports = {"sys", "pathlib", "lib.checkout_lock"}
-    allowed_calls = {"sys.path.insert"}
-    # Parent entries start the metrics timeline first, then load only the
-    # stdlib-only metrics module after the bootstrap and before the guard.
+    # Parent entries read the clocks first; run_cli imports parent.metrics only
+    # after its guard holds the checkout lock.
     timed = entry.source.startswith("parent/")
     if timed:
         start = "_STARTED = (time.monotonic_ns(), time.thread_time())"
         assert [ast.unparse(node) for node in tree.body[1:3]] == ["import time", start]
-        allowed_imports |= {"time", "parent"}
-        allowed_calls.add("metrics.begin")
-        statements = [ast.unparse(node) for node in tree.body]
-        assert statements.index("from parent import metrics") > statements.index(
-            "from lib.checkout_lock import run_cli"
-        )
-        assert "metrics.begin(*_STARTED)" in statements
+        allowed_imports.add("time")
     for node in tree.body:
         assert isinstance(node, (ast.Expr, ast.Import, ast.ImportFrom, ast.If)) or (
             timed and ast.unparse(node) == start
@@ -69,11 +62,9 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
             assert node.module in allowed_imports
             if node.module == "lib.checkout_lock":
                 assert [alias.name for alias in node.names] == ["run_cli"]
-            if node.module == "parent":
-                assert [alias.name for alias in node.names] == ["metrics"]
         if isinstance(node, ast.Expr) and not isinstance(node.value, ast.Constant):
             assert isinstance(node.value, ast.Call)
-            assert ast.unparse(node.value.func) in allowed_calls
+            assert ast.unparse(node.value.func) == "sys.path.insert"
         if isinstance(node, ast.If):
             assert ast.unparse(node.test) == "__name__ == '__main__'"
             assert not node.orelse and len(node.body) == 1
@@ -97,8 +88,8 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
         expected = "lib.ops_review." + expected.removeprefix("review.")
     assert entry_calls[0].args[0].value == expected
     for option in entry_calls[0].keywords:
-        if timed and option.arg == "phase":
-            assert ast.unparse(option.value) == "metrics.phase"
+        if timed and option.arg == "started":
+            assert ast.unparse(option.value) == "_STARTED"
             continue
         ast.literal_eval(option.value)
     assert all(

@@ -70,7 +70,9 @@ def test_directory_replacement_refuses_save_under_an_old_lock(
     previous = parent_env.root / "previous"
     replacement = parent_env.root / "replacement"
     row_name = module.digest("o/r#1") + ".json"
-    row_relative = Path("parents") / row_name if replaced == "registry" else Path(row_name)
+    row_relative = (
+        Path("parents") / row_name if replaced == "registry" else Path(row_name)
+    )
     shutil.copytree(original, replacement)
     data = (original / row_relative).read_bytes()
 
@@ -78,7 +80,9 @@ def test_directory_replacement_refuses_save_under_an_old_lock(
         original.rename(previous)
         replacement.rename(original)
         store.parents["o/r#1"]["tasks"]["10"]["evidence"] = "must not be saved"
-        with pytest.raises((OSError, ValueError), match="directory.*changed|directory_changed"):
+        with pytest.raises(
+            (OSError, ValueError), match="directory.*changed|directory_changed"
+        ):
             store.save()
 
     assert (original / row_relative).read_bytes() == data
@@ -131,7 +135,9 @@ def test_v2_index_failure_preserves_split_registry_for_retry(
     with module.Store(directory).locked() as retry:
         retry.parents["o/r#1"]["status"] = "released"
         retry.save()
-    assert module.Store(directory).read_data()["parents"]["o/r#1"]["status"] == "released"
+    assert (
+        module.Store(directory).read_data()["parents"]["o/r#1"]["status"] == "released"
+    )
 
 
 @pytest.mark.parametrize("migrate", [False, True])
@@ -258,13 +264,15 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
     assert row["schema_version"] == 2 and row["entry"] is True
     # T0-T3: launcher to entry, the checkout guard, imports, parse, command.
     assert row["launch_source"] == "tl_runtime" and row["launch_seconds"] > 0
-    assert {
+    # The metrics module itself is imported only after the guard.
+    assert set(row["phases"]) == {
         "entry_import",
         "checkout_guard",
+        "metrics_import",
         "implementation_import",
         "parser_build",
         "argument_parse",
-    } <= set(row["phases"])
+    }
     assert row["process_elapsed_seconds"] > row["python_elapsed_seconds"]
     assert row["startup_cpu_seconds"] > 0
     # T4/T5/T8: registry work, its exclusive lock and the files it read.
@@ -278,8 +286,9 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
         assert re.fullmatch(r"(GET|POST|PATCH|PUT|DELETE) [a-z_:/-]+", name)
     for name in row["subprocesses"]:
         assert re.fullmatch(r"[A-Za-z0-9 ._:+-]+", name)
-    assert sum(e["requests"] for e in row["github_endpoints"].values()) == (
-        row["github_requests"]
+    assert (
+        sum(e["requests"] for e in row["github_endpoints"].values())
+        == (row["github_requests"])
     )
     # T9: resources of this process.
     assert row["resources"]["peak_rss_kib"] > 0

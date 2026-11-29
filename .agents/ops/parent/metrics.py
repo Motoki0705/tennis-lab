@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -207,7 +207,7 @@ class _Process:
         entry["wall_seconds"] += wall
         entry["cpu_seconds"] += cpu
 
-    def acquired(self, kind: str, wait: float) -> int:
+    def lock_entry(self, kind: str) -> dict[str, Any]:
         entry = self.locks.get(kind)
         if entry is None:
             entry = self.locks[kind] = {
@@ -218,6 +218,10 @@ class _Process:
                 "max_hold_seconds": 0.0,
                 "held_at_exit": 0,
             }
+        return entry
+
+    def acquired(self, kind: str, wait: float) -> int:
+        entry = self.lock_entry(kind)
         entry["acquisitions"] += 1
         entry["wait_seconds"] += wait
         entry["max_wait_seconds"] = max(entry["max_wait_seconds"], wait)
@@ -387,17 +391,6 @@ def _observe_read(path: Path, size: int, seconds: float) -> None:
         entry["large_bytes"] += size
 
 
-def _observe_checkout_lock(
-    name: str, exclusive: bool, wait: float
-) -> Callable[[], None]:
-    process = _process
-    if process is None:
-        return lambda: None
-    stem = name.removesuffix(".lock")
-    token = process.acquired(f"{stem}:{'ex' if exclusive else 'sh'}", wait)
-    return lambda: process.released(token)
-
-
 class _TimedPopen(subprocess.Popen[Any]):
     """Count each child, its lifetime and the CPU it used once reaped."""
 
@@ -482,46 +475,64 @@ def _enable(process: _Process) -> None:
 
 
 def _attach(process: _Process) -> None:
-    """Observe lib modules once loaded; importing them here would precede the guard."""
-    if process.unattached:
-        for name, install, observer in (
-            ("lib.checkout_lock", "observe_locks", _observe_checkout_lock),
-            ("lib.state_files", "observe_reads", _observe_read),
-        ):
-            module = sys.modules.get(name)
-            if name in process.unattached and module is not None:
-                getattr(module, install)(observer)
-                process.unattached.discard(name)
+    """Hook lib modules once the command loads them; never import them early.
+
+    The checkout fixtures of the entry tests carry only the bootstrap modules.
+    """
+    if not process.unattached:
+        return
+    checkout = sys.modules.get("lib.checkout_lock")
+    if "lib.checkout_lock" in process.unattached and checkout is not None:
+        # The entry's run_cli already records its guard lock; keep that.
+        checkout.record_locks(True)
+        process.unattached.discard("lib.checkout_lock")
+    files = sys.modules.get("lib.state_files")
+    if "lib.state_files" in process.unattached and files is not None:
+        files.observe_reads(_observe_read)
+        process.unattached.discard("lib.state_files")
 
 
 def _disable() -> None:
     global _process
-    for name, install in (
-        ("lib.checkout_lock", "observe_locks"),
-        ("lib.state_files", "observe_reads"),
-    ):
-        module = sys.modules.get(name)
-        if module is not None:
-            getattr(module, install)(None)
+    if (checkout := sys.modules.get("lib.checkout_lock")) is not None:
+        checkout.record_locks(False)
+    if (files := sys.modules.get("lib.state_files")) is not None:
+        files.observe_reads(None)
     subprocess.Popen = _original_popen  # type: ignore[misc]
     builtins.__import__ = _original_import
     _process = None
 
 
-def begin(started_ns: int, started_cpu: float) -> None:
-    """Start measuring at an entry's first statement, before operational imports.
+def begin(
+    started: tuple[int, float], marks: tuple[tuple[str, int, float], ...]
+) -> None:
+    """Start measuring from an entry's first statement; called by ``run_cli``.
 
-    ``started_ns`` is CLOCK_MONOTONIC and ``started_cpu`` the main thread's
-    CPU time, both read before the entry imported anything but ``time``.
+    ``started`` is (CLOCK_MONOTONIC ns, main-thread CPU seconds) read before
+    the entry imported anything but ``time``. Each mark is (phase, ns, CPU)
+    at that phase's end, in order. ``run_cli`` imports this module and calls
+    this only once its guard holds the checkout lock.
     """
-    if not os.environ.get("PARENT_METRICS_FILE") or _process is not None:
+    if not os.environ.get("PARENT_METRICS_FILE"):
+        if (checkout := sys.modules.get("lib.checkout_lock")) is not None:
+            checkout.record_locks(False)
         return
+    if _process is not None:
+        raise ValueError("parent metrics already started in this process")
+    started_ns, started_cpu = started
     process = _Process(started_ns, started_cpu)
+    previous = started
+    for name, ns, cpu in (*marks, ("metrics_import", *_now())):
+        process.phases[name] = {
+            "wall_seconds": (ns - previous[0]) / 1e9,
+            "cpu_seconds": cpu - previous[1],
+        }
+        previous = (ns, cpu)
     _enable(process)
-    process.phases["entry_import"] = {
-        "wall_seconds": (time.monotonic_ns() - started_ns) / 1e9,
-        "cpu_seconds": time.thread_time() - started_cpu,
-    }
+
+
+def _now() -> tuple[int, float]:
+    return time.monotonic_ns(), time.thread_time()
 
 
 def timed(name: str) -> _Section | _Disabled:
@@ -554,13 +565,7 @@ def count(field: str, value: float | int = 1) -> None:
         _current[field] = _current.get(field, 0) + value
 
 
-def github_exchange(
-    method: str, url: str, api_url: str, status: int | None, seconds: float, size: int
-) -> None:
-    process = _process
-    if process is None:
-        return
-    key = endpoint_template(method, url, api_url)
+def _github_entry(process: _Process, key: str) -> dict[str, Any]:
     entry = process.github.get(key)
     if entry is None:
         entry = process.github[key] = {
@@ -568,12 +573,34 @@ def github_exchange(
             "seconds": 0.0,
             "bytes": 0,
             "status": {},
+            "rate_limited": 0,
+            "rate_limit_wait_seconds": 0.0,
         }
+    return entry
+
+
+def github_exchange(
+    method: str, url: str, api_url: str, status: int | None, seconds: float, size: int
+) -> None:
+    process = _process
+    if process is None:
+        return
+    entry = _github_entry(process, endpoint_template(method, url, api_url))
     entry["requests"] += 1
     entry["seconds"] += seconds
     entry["bytes"] += size
     label = str(status) if status is not None else "none"
     entry["status"][label] = entry["status"].get(label, 0) + 1
+
+
+def github_rate_limit(method: str, endpoint: str, wait_seconds: float) -> None:
+    """A rate-limited response and the wait it announced, by endpoint shape."""
+    count("github_rate_limited")
+    process = _process
+    if process is not None:
+        entry = _github_entry(process, endpoint_template(method, endpoint, ""))
+        entry["rate_limited"] += 1
+        entry["rate_limit_wait_seconds"] += max(0.0, wait_seconds)
 
 
 def flock(file: Any, operation: int, *, kind: str | None = None) -> None:
@@ -605,9 +632,32 @@ def closed(file: Any) -> None:
             process.released(token)
 
 
+def _checkout_locks(process: _Process) -> None:
+    """Fold the checkout lock records of lib.checkout_lock into ``locks``."""
+    checkout = sys.modules.get("lib.checkout_lock")
+    if checkout is None:
+        return
+    now = time.monotonic()
+    for record in checkout.lock_records():
+        kind = (
+            f"{record.name.removesuffix('.lock')}:{'ex' if record.exclusive else 'sh'}"
+        )
+        entry = process.lock_entry(kind)
+        hold = (
+            record.released if record.released is not None else now
+        ) - record.acquired
+        entry["acquisitions"] += 1
+        entry["wait_seconds"] += record.wait
+        entry["max_wait_seconds"] = max(entry["max_wait_seconds"], record.wait)
+        entry["hold_seconds"] += hold
+        entry["max_hold_seconds"] = max(entry["max_hold_seconds"], hold)
+        entry["held_at_exit"] += record.released is None
+
+
 def _process_fields(process: _Process, command_cpu: float) -> dict[str, Any]:
     for token in list(process.open_holds):
         process.released(token, at_exit=True)
+    _checkout_locks(process)
     now_ns = time.monotonic_ns()
     python_elapsed = (now_ns - process.started_ns) / 1e9
     own = _usage(resource.RUSAGE_SELF)

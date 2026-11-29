@@ -114,7 +114,7 @@ def install_cli(repo: Path, entry: Entry = PARENT, project: str = PROJECT_WAIT) 
     ops = repo / ".agents/ops"
     sources = ["lib/checkout_lock.py", entry.source]
     if entry.source.startswith("parent/"):
-        # The parent entry starts its metrics timeline before the guard.
+        # run_cli imports the parent metrics module once its guard holds.
         sources.append("parent/metrics.py")
     if entry.dependency.startswith("review/"):
         sources.append("lib/ops_review/__init__.py")

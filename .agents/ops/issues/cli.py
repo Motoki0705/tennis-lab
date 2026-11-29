@@ -390,17 +390,22 @@ class GitHub:
         return response
 
     def _poll_limit(
-        self, response: HTTPResponse, principal: str, clock: Callable[[], float]
+        self,
+        response: HTTPResponse,
+        principal: str,
+        clock: Callable[[], float],
+        endpoint: str,
     ) -> RateLimit | None:
         from parent import metrics
 
+        now = clock()
         limit = rate_limit(
             response,
-            now=clock(),
+            now=now,
             secondary_attempt=self._secondary_limits.get(principal, 0) + 1,
         )
         if limit is not None:
-            metrics.count("github_rate_limited")
+            metrics.github_rate_limit("GET", endpoint, limit.resume_at - now)
         if limit is not None and limit.kind == "secondary":
             self._secondary_limits[principal] = limit.secondary_attempt
         elif response.status in {200, 304}:
@@ -419,7 +424,7 @@ class GitHub:
             endpoint, {"If-None-Match": cached[0]} if cached else {}
         )
         assert response.status is not None
-        limit = self._poll_limit(response, key[1], clock)
+        limit = self._poll_limit(response, key[1], clock, endpoint)
         if limit is not None:
             return GETResponse(
                 response.status,
@@ -466,7 +471,7 @@ class GitHub:
             return JobLog(getattr(exc, "status", None), None, str(exc))
         key = self._http.cache_key(endpoint)
         try:
-            limit = self._poll_limit(response, key[1], clock)
+            limit = self._poll_limit(response, key[1], clock, endpoint)
         except ValueError as exc:
             return JobLog(response.status, None, str(exc))
         if limit is not None:

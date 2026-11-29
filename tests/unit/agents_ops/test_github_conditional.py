@@ -387,7 +387,12 @@ def test_metrics_file_counts_actual_get_200_and_304_without_private_data(
     api: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     api.pending.extend(
-        [reply(200, [TOKEN], ETag='"v1"'), reply(304), reply(403, {"message": TOKEN})]
+        [
+            reply(200, [TOKEN], ETag='"v1"'),
+            reply(304),
+            reply(429, {"message": "slow down"}, **{"Retry-After": "30"}),
+            reply(403, {"message": TOKEN}),
+        ]
     )
     metric_file = tmp_path / "metrics.jsonl"
     monkeypatch.setenv("PARENT_METRICS_FILE", str(metric_file))
@@ -395,6 +400,7 @@ def test_metrics_file_counts_actual_get_200_and_304_without_private_data(
     with api.metrics.command("poll", Path(os.environ["PARENT_METRICS_FILE"])):
         assert gh.get_conditional(ENDPOINT).body == ["[REDACTED]"]
         gh.get_conditional(ENDPOINT)
+        assert gh.get_conditional(ENDPOINT, clock=lambda: 1000.0).rate_limit
         with pytest.raises(api.reader.GitHubHTTPError):
             gh.get_conditional(ENDPOINT)
     row = json.loads(metric_file.read_text())
@@ -403,7 +409,15 @@ def test_metrics_file_counts_actual_get_200_and_304_without_private_data(
         row["github_get_200"],
         row["github_get_304"],
         row["github_get_403"],
-    ) == (3, 1, 1, 1)
+        row["github_get_429"],
+        row["github_rate_limited"],
+    ) == (4, 1, 1, 1, 1, 1)
+    # Schema 2 groups the same requests by endpoint shape.
+    (endpoint,) = row["github_endpoints"].values()
+    assert list(row["github_endpoints"]) == ["GET repos/:repo/actions/runs"]
+    assert endpoint["requests"] == 4 and endpoint["rate_limited"] == 1
+    assert endpoint["rate_limit_wait_seconds"] == 30.0
+    assert endpoint["status"] == {"200": 1, "304": 1, "403": 1, "429": 1}
     assert (
         TOKEN not in metric_file.read_text() and ENDPOINT not in metric_file.read_text()
     )

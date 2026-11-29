@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
+from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, NoReturn
@@ -30,14 +31,33 @@ _registry_context: ContextVar[tuple[Path, int, str] | None] = ContextVar(
 _CAP_FD = "TENNIS_LAB_CHECKOUT_PARENT_FD"
 _CAP_DIRECTORY = "TENNIS_LAB_CHECKOUT_PARENT_DIRECTORY"
 _registry_stacks: dict[int, ExitStack] = {}
-LockObserver = Callable[[str, bool, float], Callable[[], None]]
-_lock_observer: LockObserver | None = None
 
 
-def observe_locks(observer: LockObserver | None) -> None:
-    """Report each acquired lock's file name, mode and wait; get its release."""
-    global _lock_observer
-    _lock_observer = observer
+@dataclass(slots=True)
+class LockRecord:
+    """One acquisition of a checkout lock file, in CLOCK_MONOTONIC seconds."""
+
+    name: str
+    exclusive: bool
+    wait: float
+    acquired: float
+    released: float | None = None
+
+
+_lock_records: list[LockRecord] | None = None
+
+
+def record_locks(enabled: bool) -> None:
+    """Start (keeping earlier records) or stop and drop lock recording."""
+    global _lock_records
+    if not enabled:
+        _lock_records = None
+    elif _lock_records is None:
+        _lock_records = []
+
+
+def lock_records() -> list[LockRecord]:
+    return list(_lock_records or ())
 
 
 class CheckoutRefused(SystemExit):
@@ -308,6 +328,10 @@ def checkout_wait() -> Iterator[None]:
             )
 
 
+def _untimed(_name: str) -> AbstractContextManager[None]:
+    return nullcontext()
+
+
 def run_cli(
     module: str,
     *,
@@ -315,26 +339,42 @@ def run_cli(
     finite_commands: tuple[str, ...] = (),
     maintenance_commands: tuple[str, ...] = (),
     release_before_main: bool = False,
-    phase: Callable[[str], AbstractContextManager[None]] | None = None,
+    metrics: str | None = None,
+    started: tuple[int, float] | None = None,
 ) -> None:
     """Thin entries load all operational implementation only after the guard.
 
-    ``phase`` times the guard and the implementation import for metrics.
+    An entry that measures itself passes ``started``, its first statement's
+    (CLOCK_MONOTONIC ns, thread CPU seconds), and the ``metrics`` module. That
+    module is imported only once the guard holds the lock; its
+    ``begin(started, marks)`` gets the end of each phase so far and decides
+    whether to keep recording the locks taken since this call.
     """
-    timed = phase or (lambda _name: nullcontext())
-    with timed("checkout_guard"):
-        parser = argparse.ArgumentParser(add_help=False)
-        for option in root_options:
-            parser.add_argument(option)
-        _, remaining = parser.parse_known_args()
-        command = remaining[0] if remaining else ""
-        guard_interactive_cli(
-            allow_exclusive=command in maintenance_commands,
-            recovery_owner=release_before_main,
+    if (metrics is None) != (started is None):
+        raise ValueError("run_cli takes metrics and started together")
+    entered = time.monotonic_ns(), time.thread_time()
+    if metrics is not None:
+        record_locks(True)
+    parser = argparse.ArgumentParser(add_help=False)
+    for option in root_options:
+        parser.add_argument(option)
+    _, remaining = parser.parse_known_args()
+    command = remaining[0] if remaining else ""
+    guard_interactive_cli(
+        allow_exclusive=command in maintenance_commands,
+        recovery_owner=release_before_main,
+    )
+    if command in finite_commands:
+        require_checkout_job()
+    phase: Callable[[str], AbstractContextManager[None]] = _untimed
+    if metrics is not None:
+        guarded = time.monotonic_ns(), time.thread_time()
+        recorder = importlib.import_module(metrics)
+        recorder.begin(
+            started, (("entry_import", *entered), ("checkout_guard", *guarded))
         )
-        if command in finite_commands:
-            require_checkout_job()
-    with timed("implementation_import"):
+        phase = recorder.phase
+    with phase("implementation_import"):
         implementation = importlib.import_module(module)
     if release_before_main:
         _release_cli_lock()
@@ -509,15 +549,17 @@ def _file_lock(
         except BlockingIOError:
             yield None
         else:
-            observer = _lock_observer
-            if observer is None:
+            records = _lock_records
+            if records is None:
                 yield stream.fileno()
                 return
-            release = observer(path.name, exclusive, time.monotonic() - started)
+            now = time.monotonic()
+            record = LockRecord(path.name, exclusive, now - started, now)
+            records.append(record)
             try:
                 yield stream.fileno()
             finally:
-                release()
+                record.released = time.monotonic()
 
 
 def _release_forked_locks() -> None:

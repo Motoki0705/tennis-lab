@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,49 @@ def test_lock_kinds_record_wait_hold_and_release_on_close(
     )
 
 
+def test_checkout_lock_records_fold_into_lock_kinds(
+    metrics: Any, tmp_path: Path
+) -> None:
+    checkout = importlib.import_module("lib.checkout_lock")
+    path = tmp_path / "metrics.jsonl"
+    with ExitStack() as still_held, metrics.command("status", path):
+        with checkout._file_lock(tmp_path / "ops-code.lock"):
+            busy(0.01)
+        still_held.enter_context(
+            checkout._file_lock(tmp_path / "registry.lock", exclusive=True)
+        )
+    locks = recorded(path)["locks"]
+    assert set(locks) == {"ops-code:sh", "registry:ex"}
+    assert locks["ops-code:sh"]["acquisitions"] == 1
+    assert locks["ops-code:sh"]["hold_seconds"] >= 0.01
+    assert (
+        locks["ops-code:sh"]["held_at_exit"],
+        locks["registry:ex"]["held_at_exit"],
+    ) == (0, 1)
+    # The direct command drops its records when it ends.
+    assert checkout.lock_records() == [] and checkout._lock_records is None
+
+
+def test_begin_keeps_the_entry_marks_in_order(
+    metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PARENT_METRICS_FILE", str(tmp_path / "metrics.jsonl"))
+    monkeypatch.delenv(metrics.LAUNCH_ENV, raising=False)
+    started = time.monotonic_ns(), time.thread_time()
+    busy(0.01)
+    guarded = time.monotonic_ns(), time.thread_time()
+    try:
+        metrics.begin(started, (("checkout_guard", *guarded),))
+        with pytest.raises(ValueError, match="already started"):
+            metrics.begin(started, ())
+        phases = metrics._process.phases
+    finally:
+        metrics._disable()
+    assert list(phases) == ["checkout_guard", "metrics_import"]
+    assert phases["checkout_guard"]["cpu_seconds"] >= 0.01
+    assert 0 <= phases["metrics_import"]["wall_seconds"] < 1
+
+
 def test_direct_command_counts_children_imports_and_restores_hooks(
     metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -165,7 +209,7 @@ def test_invalid_launch_time_fails_before_measuring(
     for value, message in (("soon", "nanoseconds"), (str(2**62), "later")):
         monkeypatch.setenv(metrics.LAUNCH_ENV, value)
         with pytest.raises(ValueError, match=message):
-            metrics.begin(time.monotonic_ns(), time.thread_time())
+            metrics.begin((time.monotonic_ns(), time.thread_time()), ())
 
 
 def test_section_overhead_is_small_against_a_registry_parse(
