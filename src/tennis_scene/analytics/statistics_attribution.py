@@ -100,23 +100,31 @@ class AttributionReader:
             team_missing_reason=row["scoring_team_missing_reason"],
         )
 
-    def point_pairs(self, point: Row, frames: list[int]) -> dict[str, Side | None]:
+    def point_pairs(
+        self, point: Row, frames: list[int]
+    ) -> tuple[dict[str, Side | None], dict[str, tuple[int, ...]]]:
         start, end = point.get("start_frame"), point.get("end_frame")
         if start is None:
             start = min(frames) if frames else None
         if end is None:
             end = max(frames) if frames else None
         if start is None or end is None:
-            return {}
+            return {}, {}
         rows = [
             row
             for row in self.pairs.get(point["clip_id"], ())
             if row["pair_key"] and _covers(row, start, end)
         ]
-        return {
-            key: only_known(row["scoring_team"] for row in group)
-            for key, group in group_rows(rows, "pair_key").items()
-        }
+        teams = {}
+        evidence = {}
+        for key, group in group_rows(rows, "pair_key").items():
+            team: Side | None = only_known(row["scoring_team"] for row in group)
+            teams[key] = team
+            if team is not None:
+                evidence[key] = tuple(
+                    sorted(row["id"] for row in group if row["scoring_team"] == team)
+                )
+        return teams, evidence
 
     def singles_receiver(
         self, clip_id: int, frame: int, receiver_team: Side | None

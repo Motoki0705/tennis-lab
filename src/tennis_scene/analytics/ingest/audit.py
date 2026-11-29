@@ -34,7 +34,7 @@ from src.tennis_scene.ball_event_labels import (
 )
 from src.tennis_scene.clip_studio.project import count_to_dict
 
-INGEST_DEFINITION_VERSION = "3"
+INGEST_DEFINITION_VERSION = "4"
 
 
 @dataclass(frozen=True)

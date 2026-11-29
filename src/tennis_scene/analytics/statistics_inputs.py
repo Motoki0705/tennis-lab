@@ -22,6 +22,7 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     bind_point,
     unassigned_shot,
 )
+from src.tennis_scene.analytics.statistics_serves import serve_context_hold, serve_views
 from src.utils.tennis_scoring import Side
 
 _T = TypeVar("_T")
@@ -76,12 +77,13 @@ class Contact:
         )
 
     @property
-    def serve_number(self) -> int | None:
-        return only_known(
-            view.attempt["serve_number"]
+    def attempts(self) -> tuple[Row, ...]:
+        rows = {
+            view.attempt["id"]: view.attempt
             for view in self.views
             if view.attempt is not None
-        )
+        }
+        return tuple(rows[key] for key in sorted(rows))
 
     @property
     def eligibility_reason(self) -> str | None:
@@ -89,6 +91,9 @@ class Contact:
             return "overlapping_contact_conflict"
         if self.point_reason is not None:
             return self.point_reason
+        context_holds = {view.context_hold for view in self.views if view.context_hold}
+        if context_holds:
+            return only_known(context_holds) or "overlapping_serve_context_conflict"
         if not any(
             view.event["status"] == "certain" and view.excluded is None
             for view in self.views
@@ -134,27 +139,33 @@ class CanonicalPoint:
         }
 
     @property
-    def first_in(self) -> bool | None:
-        result = only_known(
-            attempt["result"]
-            for point in self.local
-            for attempt in point.attempts
-            if attempt["serve_number"] == 1 and attempt["result"] in ("in", "fault")
-        )
-        return None if result is None else result == "in"
+    def attempts(self) -> tuple[Row, ...]:
+        rows = {
+            attempt["id"]: attempt for point in self.local for attempt in point.attempts
+        }
+        return tuple(rows[key] for key in sorted(rows))
 
     @property
-    def second_required(self) -> bool | None:
-        candidates = [
-            True
-            for point in self.local
-            for attempt in point.attempts
-            if attempt["serve_number"] == 2
-        ]
-        if self.first_in is not None:
-            candidates.append(not self.first_in)
-        candidates.extend(True for point in self.local if point.double_fault is True)
-        return only_known(candidates)
+    def contact_coverage_reason(self) -> str | None:
+        if not self.local:
+            return self.reason or "point_contact_bounds_unconfirmed"
+        holds = [point.contact_coverage_reason for point in self.local]
+        if None in holds:
+            return None
+        return only_known(holds) or "point_contact_coverage_unresolved"
+
+    def pair_evidence(self, pair: str) -> tuple[int, ...]:
+        team = self.pairs.get(pair)
+        return tuple(
+            sorted(
+                {
+                    row_id
+                    for view in self.local
+                    if team is not None and view.pairs.get(pair) == team
+                    for row_id in view.pair_assignment_ids.get(pair, ())
+                }
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -281,12 +292,23 @@ def _contact(
         len({shot.event["clip_id"] for shot in group}) != len(group)
         or len({shot.event["subtype"] for shot in group if shot.event["subtype"]}) > 1
     )
-    landing_calls = [
-        row["landing_result"]
-        for row in measured
-        if row["landing_source_kind"] == "observed"
-        and row["landing_result"] in ("in", *OUT_CAUSES)
-    ]
+    calls = []
+    confirmed = []
+    for shot in group:
+        if shot.excluded is not None or shot.context_hold is not None:
+            continue
+        if shot.immediate in OUT_CAUSES:
+            confirmed.append(shot.immediate)
+        elif shot.immediate == "fault" and shot.attempt is not None:
+            if shot.attempt["fault_cause"] in OUT_CAUSES:
+                confirmed.append(shot.attempt["fault_cause"])
+        elif shot.immediate in ("in", "legal"):
+            calls.append("in")
+            if (
+                shot.attempt is not None
+                and shot.attempt["source_kind"] == "manual_confirmed"
+            ):
+                confirmed.append("in")
     return Contact(
         tuple(group),
         point_id,
@@ -296,7 +318,7 @@ def _contact(
         identity_conflict,
         bins,
         reasons,
-        only_known(landing_calls),
+        only_known(confirmed or calls),
     )
 
 
@@ -350,19 +372,20 @@ def _canonical(
         )
     )
     aliases = {shot.id: contact.id for contact in contacts for shot in contact.views}
-    legal = [
-        attempt
+    legal_by_id = {
+        attempt["id"]: attempt
         for point in local
         for attempt in point.attempts
-        if attempt["result"] == "in"
-    ]
+        if attempt["result"] == "in" and serve_context_hold(attempt) is None
+    }
+    legal = list(legal_by_id.values())
     linked_serves = {
         aliases[attempt["ball_event_id"]]
         for attempt in legal
         if attempt["ball_event_id"] in aliases
     }
     if len(linked_serves) > 1 or any(
-        sum(attempt["result"] == "in" for attempt in point.attempts) > 1
+        sum(attempt["id"] in legal_by_id for attempt in point.attempts) > 1
         for point in local
     ):
         legal = []
@@ -407,7 +430,7 @@ def statistics_input(tables: Tables) -> StatisticsInput:
     reader = AttributionReader(tables)
     geometry = _geometry(tables)
     events = group_rows(tables["ball_events"], "clip_id")
-    attempts = group_rows(tables["serve_attempts"], "point_id")
+    attempts, attempts_by_event = serve_views(tables)
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
     placeholders = []
@@ -428,9 +451,8 @@ def statistics_input(tables: Tables) -> StatisticsInput:
                 point,
                 clip,
                 relevant,
-                sorted(
-                    attempts.get(point["id"], ()), key=lambda row: row["attempt_index"]
-                ),
+                attempts.get(point["id"], ()),
+                attempts_by_event,
                 reader,
                 geometry,
             )

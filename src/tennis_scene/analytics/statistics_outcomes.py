@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     only_known,
 )
+from src.tennis_scene.analytics.statistics_serves import serve_context_hold
 from src.utils.tennis_scoring import Side, other_side
 
 OUT_CAUSES = ("out_long", "out_wide", "out_both")
@@ -34,6 +35,7 @@ class ShotFacts:
     excluded: str | None = None
     evidence_event_ids: tuple[int, ...] = ()
     attempt: Row | None = None
+    context_hold: str | None = None
 
     @property
     def id(self) -> int:
@@ -47,12 +49,17 @@ class PointFacts:
     shots: tuple[ShotFacts, ...]
     attempts: tuple[Row, ...]
     pairs: dict[str, Side | None]
+    pair_assignment_ids: dict[str, tuple[int, ...]]
+    contact_coverage_reason: str | None = None
     winner: Side | None = None
     server: Side | None = None
     cause: TerminalCause | None = None
+    cause_source: str | None = None
     assessment: ErrorAssessment | None = None
     terminal_shot_id: int | None = None
     terminal_serve_attempt_id: int | None = None
+    terminal_event_ids: tuple[int, ...] = ()
+    terminal_attempt_ids: tuple[int, ...] = ()
     terminal_reason: str | None = None
     server_player: str | None = None
     receiver_player: str | None = None
@@ -113,6 +120,24 @@ def _certain_sequence(
     )
 
 
+def _point_contact_coverage(point: Row, clip: Row, events: Sequence[Row]) -> str | None:
+    if point["completeness"] in ("truncated_start", "truncated_end", "truncated_both"):
+        return "point_contact_coverage_truncated"
+    start, end = point["start_frame"], point["end_frame"]
+    if start is None or end is None:
+        return "point_contact_bounds_unconfirmed"
+    if not _clear_coverage(clip, start, end):
+        return "point_contact_coverage_gap"
+    if any(
+        event["adopted_in_v4"]
+        and event["in_point"]
+        and (event["kind"] == "unknown" or event["status"] != "certain")
+        for event in events
+    ):
+        return "point_contact_annotation_uncertain"
+    return None
+
+
 def _opposite(first: ShotFacts, second: ShotFacts) -> bool:
     left, right = first.event["court_side"], second.event["court_side"]
     if left in (-1, 1) and right in (-1, 1):
@@ -133,12 +158,17 @@ def _initial_shot(
         if event["adopted_in_v4"] is False
         else event["provenance_json"].get("outside_point_reason") or "outside_point"
     )
-    if attempt is not None and attempt["result"] == "let":
-        return ShotFacts(
-            event, attribution, role, "let", "service_let", attempt=attempt
-        )
     if not event["adopted_in_v4"] or not event["in_point"]:
         return ShotFacts(event, attribution, excluded=exclusion)
+    if attempt is not None:
+        if (hold := serve_context_hold(attempt)) is not None:
+            return ShotFacts(
+                event, attribution, role, attempt=attempt, context_hold=hold
+            )
+        if attempt["result"] == "let":
+            return ShotFacts(
+                event, attribution, role, "let", "service_let", attempt=attempt
+            )
     return ShotFacts(
         event,
         attribution,
@@ -157,19 +187,9 @@ def unassigned_shot(event: Row, attribution: Attribution) -> ShotFacts:
 def _sequence_shots(
     clip: Row,
     events: Sequence[Row],
-    attempts: tuple[Row, ...],
+    by_event: dict[int, Row],
     reader: AttributionReader,
 ) -> tuple[list[ShotFacts], list[tuple[int, int]]]:
-    by_event: dict[int, Row] = {}
-    for attempt in attempts:
-        event_id = attempt["ball_event_id"]
-        if event_id is not None:
-            if event_id in by_event:
-                raise ValueError(
-                    f"Multiple persisted serve attempts for ball event {event_id}"
-                )
-            by_event[event_id] = attempt
-
     shots: list[ShotFacts] = []
     locations: list[int] = []
     links: list[tuple[int, int]] = []
@@ -183,6 +203,7 @@ def _sequence_shots(
             next_event = events[position + 1 : position + 2]
             if (
                 shot.immediate is None
+                and shot.context_hold is None
                 and next_event
                 and next_event[0]["subtype"] == "service_let"
                 and _certain_sequence(clip, [event, *next_event])
@@ -198,6 +219,8 @@ def _sequence_shots(
             path = events[locations[-1] : position + 1]
             if (
                 previous.excluded is None
+                and previous.context_hold is None
+                and shot.context_hold is None
                 and _opposite(previous, shot)
                 and _certain_sequence(clip, path)
                 and not any(
@@ -263,6 +286,7 @@ def _terminal_contact(
                 matching
                 and matching.excluded is None
                 and matching.role != "serve"
+                and matching.context_hold is None
                 and matching.attribution.team in (None, other_side(winner))
                 and _certain_sequence(clip, path)
                 and not any(
@@ -277,7 +301,7 @@ def _terminal_contact(
         return None, None, "point_end_unresolved"
 
     shot = shots[-1]
-    if shot.excluded is not None:
+    if shot.excluded is not None or shot.context_hold is not None:
         return None, end_frame, "terminal_contact_unresolved"
     expected = winner if cause == "unreturned" else other_side(winner)
     team = shot.attribution.team
@@ -360,7 +384,7 @@ def _rally(
         shot for shot in shots if start_frame <= shot.event["frame"] <= end_frame
     ]
     if any(
-        shot.excluded or shot.role is None or shot.role == "serve"
+        shot.excluded or shot.context_hold or shot.role is None or shot.role == "serve"
         for shot in contacts[1:]
     ):
         return None, None
@@ -377,6 +401,7 @@ def bind_point(
     clip: Row,
     events: Sequence[Row],
     attempts: Sequence[Row],
+    attempts_by_event: dict[int, Row],
     reader: AttributionReader,
     geometry: dict[int, Row],
 ) -> PointFacts:
@@ -396,11 +421,18 @@ def bind_point(
         else None
     )
     attempts = tuple(attempts) if confirmed else ()
-    shots, links = _sequence_shots(clip, events, attempts, reader)
-    pair_teams = reader.point_pairs(
+    shots, links = _sequence_shots(
+        clip, events, attempts_by_event if confirmed else {}, reader
+    )
+    pair_teams, pair_ids = reader.point_pairs(
         point, [shot.event["frame"] for shot in shots if shot.excluded is None]
     )
-    legal_attempts = [attempt for attempt in attempts if attempt["result"] == "in"]
+    usable_attempts = [
+        attempt for attempt in attempts if serve_context_hold(attempt) is None
+    ]
+    legal_attempts = [
+        attempt for attempt in usable_attempts if attempt["result"] == "in"
+    ]
     legal = legal_attempts[0] if len(legal_attempts) == 1 else None
     legal_shot = next(
         (
@@ -410,6 +442,52 @@ def bind_point(
         ),
         None,
     )
+    faults = [
+        attempt
+        for attempt in usable_attempts
+        if attempt["serve_number"] == 2 and attempt["result"] == "fault"
+    ]
+    reviewed_faults = tuple(
+        attempt["id"]
+        for attempt in usable_attempts
+        if attempt["source_kind"] == "manual_confirmed"
+        and attempt["serve_number"] in (1, 2)
+        and attempt["result"] == "fault"
+    )
+    reviewed_df = (
+        any(attempt["id"] in reviewed_faults for attempt in faults)
+        and winner is not None
+        and server is not None
+        and winner != server
+        and not legal_attempts
+    )
+    cause_source = point["terminal_cause_source"] if cause is not None else None
+    diagnostics = []
+    if reviewed_df and cause != "double_fault":
+        if cause is not None:
+            diagnostics.append(
+                {
+                    "reason": "manual_terminal_cause_conflicts_with_double_fault"
+                    if cause_source == "manual_confirmed"
+                    else "derived_terminal_cause_conflicts_with_double_fault",
+                    "confirmed_cause": cause,
+                    "serve_attempt_ids": reviewed_faults,
+                }
+            )
+        if cause_source != "manual_confirmed":
+            cause, cause_source = "double_fault", "manual_serve_attempts_and_score"
+    df: bool | None = None
+    if (
+        cause == "double_fault"
+        and winner is not None
+        and server is not None
+        and winner != server
+        and not legal_attempts
+    ):
+        df = True
+    elif cause not in (None, "double_fault") or (legal is not None and cause is None):
+        df = False
+
     terminal_id, end, terminal_reason = _terminal_contact(
         point, clip, shots, events, cause, server, winner, legal_shot
     )
@@ -429,34 +507,19 @@ def bind_point(
                     if shot.event["frame"] < event["frame"] <= end
                 ),
             )
-
-    faults = [
-        attempt
-        for attempt in attempts
-        if attempt["serve_number"] == 2 and attempt["result"] == "fault"
-    ]
-    second_fault = any(
-        attempt["source_kind"] == "manual_confirmed" for attempt in faults
-    )
-    df: bool | None = None
-    if (
-        (cause == "double_fault" or (cause is None and second_fault))
-        and winner is not None
-        and server is not None
-        and winner != server
-        and not legal_attempts
-    ):
-        df = True
-    elif cause not in (None, "double_fault") or (
-        legal is not None and cause is None and not second_fault
-    ):
-        df = False
     terminal_attempt = faults[0] if df is True and len(faults) == 1 else None
     if df is True:
         terminal_reason = (
             None if terminal_attempt else "second_serve_attempt_unresolved"
         )
-        terminal_id = terminal_attempt["ball_event_id"] if terminal_attempt else None
+        terminal_id = next(
+            (
+                shot.id
+                for shot in shots
+                if terminal_attempt and shot.attempt == terminal_attempt
+            ),
+            None,
+        )
     ace, return_result, return_evidence = _return_result(
         shots, links, legal_shot, terminal_id, cause, df, server, winner
     )
@@ -468,6 +531,7 @@ def bind_point(
         shot.attribution.player
         for shot in shots
         if shot.role == "serve"
+        and shot.context_hold is None
         and shot.attribution.team == server
         and shot.attribution.player is not None
     }
@@ -484,23 +548,40 @@ def bind_point(
         designated = reader.singles_receiver(
             point["clip_id"], serve_frame, receiving_team
         )
-    diagnostics = tuple(
+    diagnostics.extend(
         conflict
         for shot in shots
         if (conflict := _landing_diagnostic(shot, geometry.get(shot.id))) is not None
     )
+    terminal_events = {
+        event_id
+        for shot in shots
+        if shot.id == terminal_id
+        for event_id in (shot.id, *shot.evidence_event_ids)
+    }
+    terminal_attempt_ids = set(reviewed_faults if df is True and reviewed_df else ())
+    if terminal_attempt is not None:
+        terminal_attempt_ids.add(terminal_attempt["id"])
+        terminal_events.update(
+            terminal_attempt["evidence_json"].get("evidence_ball_event_ids", ())
+        )
     return PointFacts(
         row=point,
         clip=clip,
         shots=tuple(shots),
         attempts=attempts,
         pairs=pair_teams,
+        pair_assignment_ids=pair_ids,
+        contact_coverage_reason=_point_contact_coverage(point, clip, events),
         winner=winner,
         server=server,
         cause=cause,
+        cause_source=cause_source,
         assessment=assessment,
         terminal_shot_id=terminal_id,
         terminal_serve_attempt_id=terminal_attempt["id"] if terminal_attempt else None,
+        terminal_event_ids=tuple(sorted(terminal_events)),
+        terminal_attempt_ids=tuple(sorted(terminal_attempt_ids)),
         terminal_reason=terminal_reason,
         server_player=only_known(serving_players),
         receiver_player=designated,
@@ -512,7 +593,7 @@ def bind_point(
         unreturned_shot_id=unreturned_id,
         rally_contact_ids=contacts,
         rally_completed_ids=completed,
-        diagnostics=diagnostics,
+        diagnostics=tuple(diagnostics),
     )
 
 

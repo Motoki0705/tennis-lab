@@ -36,6 +36,7 @@ def _store_clip(
     item: PreparedClip,
     *,
     scene_schema_version: int,
+    manifest_sha256: str,
 ) -> None:
     scored = item.scored
     clip = scored.v4
@@ -154,6 +155,12 @@ def _store_clip(
                 "in_point": in_point,
                 "excluded_reason": event.excluded_reason,
                 "provenance_json": {
+                    "manifest_sha256": manifest_sha256,
+                    "scene_schema_version": scene_schema_version,
+                    "scene_npz_sha256": clip.provenance["scene_npz"]["sha256"],
+                    "event_component_sha256": clip.provenance["event_detection"][
+                        "sha256"
+                    ],
                     "event_evidence": event.evidence,
                     "v4_point_eligibility": event.in_point,
                     "outside_point_reason": (
@@ -284,5 +291,6 @@ def persist_ingest(
                     match_id,
                     clip,
                     scene_schema_version=release.scene_schema_version,
+                    manifest_sha256=release.manifest_sha256,
                 )
     return {"ingest_run_id": int(run_id), "match_context_id": int(match_id)}

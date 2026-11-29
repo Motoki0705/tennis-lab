@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
@@ -16,7 +16,7 @@ from src.tennis_scene.analytics.metrics import (
     SubjectType,
     metric_status,
 )
-from src.tennis_scene.analytics.statistics_attribution import Tables, only_known
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
@@ -29,6 +29,10 @@ from src.tennis_scene.analytics.statistics_scoring import (
     ScoreOpportunity,
     score_populations,
 )
+from src.tennis_scene.analytics.statistics_serves import (
+    NUMBER_DEPENDS_ON_RESULT,
+    serve_number_evidence,
+)
 from src.tennis_scene.ball_event_labels import (
     EVENT_SUBTYPES_BY_KIND_V4,
     EVENT_SUBTYPES_V4,
@@ -40,6 +44,11 @@ SHOT_SUBTYPES = tuple(
 )
 SHOT_ROLES = ("serve", "return", "rally")
 CAUSES = (*SHOT_ERRORS, "double_fault", "unreturned", "other")
+_NUMBERED_POINT_METRICS = {
+    "serve.first_in_rate",
+    "serve.first_point_win_rate",
+    "serve.second_point_win_rate",
+}
 
 
 @dataclass(frozen=True)
@@ -51,6 +60,8 @@ class Sample:
     shots: tuple[int, ...] = ()
     points: tuple[int, ...] = ()
     attempts: tuple[int, ...] = ()
+    pairs: tuple[int, ...] = ()
+    number_basis: str | None = None
 
 
 def _result(event_id: int, value: bool, **evidence: Any) -> Sample:
@@ -63,6 +74,49 @@ def _unknown(event_id: int | None, reason: str) -> Sample:
 
 def _excluded(event_id: int | None, reason: str) -> Sample:
     return Sample(event_id, reason=reason, excluded=True)
+
+
+def _number_basis(bases: Iterable[str]) -> str:
+    values = set(bases)
+    if not values:
+        return "numbering_basis_unavailable"
+    return next(iter(values)) if len(values) == 1 else "multiple_numbering_bases"
+
+
+def _numbering_population(population: tuple[Sample, ...], unit: str) -> dict[str, Any]:
+    by_basis: dict[str, list[Sample]] = defaultdict(list)
+    for sample in population:
+        if sample.number_basis is not None:
+            by_basis[sample.number_basis].append(sample)
+    return {
+        "population": (
+            "subject_points_with_relevant_serve_context"
+            if unit == "point"
+            else "subject_serve_contacts_in_selected_bin"
+        ),
+        "unit": unit,
+        "by_basis": {
+            basis: {
+                "candidates": len(samples),
+                "adopted": sum(sample.numerator_ids is not None for sample in samples),
+                "excluded_by_reason": dict(
+                    Counter(
+                        sample.reason
+                        for sample in samples
+                        if sample.excluded and sample.reason
+                    )
+                ),
+                "unknown_by_reason": dict(
+                    Counter(
+                        sample.reason
+                        for sample in samples
+                        if not sample.excluded and sample.reason
+                    )
+                ),
+            }
+            for basis, samples in sorted(by_basis.items())
+        },
+    }
 
 
 @dataclass(frozen=True)
@@ -111,9 +165,30 @@ def _cell(
                 "serve_attempt_ids",
                 {item for sample in rows for item in sample.attempts},
             ),
+            (
+                "team_pair_assignment_ids",
+                {item for sample in rows for item in sample.pairs},
+            ),
         ):
             if ids:
                 source_ids[f"{purpose}_support_{suffix}"] = sorted(ids)
+
+    if definition.metric_id in _NUMBERED_POINT_METRICS or (
+        definition.metric_id == "conditional.shot_error_rate"
+        and filters.get("shot_role") == "serve"
+    ):
+        filters = {
+            **filters,
+            "serve_number_evidence": _numbering_population(population, definition.unit),
+        }
+        numbered_attempts = {
+            key
+            for sample in population
+            if sample.number_basis and sample.numerator_ids is None
+            for key in sample.attempts
+        }
+        if numbered_attempts:
+            source_ids["support_serve_attempt_ids"] = sorted(numbered_attempts)
 
     n, d = len(numerator), len(denominator)
     unknown_count = sum(unknown.values())
@@ -200,6 +275,72 @@ def _point_opportunity(
     return _result(point.id, point.winner == side, points=score.point_ids)
 
 
+def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample:
+    event_id = point.id
+    assert event_id is not None
+    second = metric_id == "serve.second_point_win_rate"
+    attempts = point.attempts
+    evidence: list[tuple[Row, str, str | None, bool | None]] = []
+    for attempt in attempts:
+        number, result = attempt["serve_number"], attempt["result"]
+        if number == 1 and result != "let":
+            eligible = (result == "fault") if second else (result == "in")
+            value = eligible if result in ("in", "fault") else None
+        elif second and number == 2:
+            value = True
+        else:
+            continue
+        basis, hold = serve_number_evidence(attempt)
+        evidence.append((attempt, basis, hold, value))
+    accepted = [
+        (attempt, basis, value)
+        for attempt, basis, hold, value in evidence
+        if hold is None and value is not None
+    ]
+    if accepted:
+        if second and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted):
+            # A numbered second serve is the direct evidence for the opportunity.
+            # Preserve a conflict if an independent first serve was called in.
+            accepted = [
+                (attempt, basis, value)
+                for attempt, basis, value in accepted
+                if attempt["serve_number"] == 2 or value is False
+            ]
+        basis = _number_basis(basis for _, basis, _ in accepted)
+        support = tuple(attempt["id"] for attempt, _, _ in accepted)
+        value = only_known(value for _, _, value in accepted)
+        if value is None:
+            sample = _unknown(event_id, "conflicting_numbered_serve_evidence")
+        elif metric_id == "serve.first_in_rate":
+            sample = _result(event_id, value)
+        elif not value:
+            sample = _excluded(event_id, "other_serve_number")
+        elif point.winner is None:
+            sample = _unknown(event_id, "winner_unknown")
+        else:
+            sample = _result(event_id, point.winner == side)
+    elif evidence:
+        basis = _number_basis(basis for _, basis, _, _ in evidence)
+        support = tuple(attempt["id"] for attempt, _, _, _ in evidence)
+        holds = {hold or "serve_result_unknown" for _, _, hold, _ in evidence}
+        if holds == {NUMBER_DEPENDS_ON_RESULT}:
+            sample = _excluded(event_id, NUMBER_DEPENDS_ON_RESULT)
+        else:
+            sample = _unknown(
+                event_id, only_known(holds) or "serve_number_or_result_unknown"
+            )
+    else:
+        basis = _number_basis(serve_number_evidence(attempt)[0] for attempt in attempts)
+        support = tuple(attempt["id"] for attempt in attempts)
+        sample = _unknown(
+            event_id,
+            "first_serve_result_unknown"
+            if not second
+            else "serve_number_or_result_unknown",
+        )
+    return replace(sample, number_basis=basis, attempts=support)
+
+
 def _point_result(
     metric_id: str,
     subject: Subject,
@@ -215,8 +356,9 @@ def _point_result(
     side = _point_team(point, subject)
     if subject.kind == "pair" and subject.id not in point.pairs:
         return _unknown(event_id, "pair_participation_unknown")
+    pairs = point.pair_evidence(subject.id) if subject.kind == "pair" else ()
     if metric_id == "point.played_count":
-        return _result(event_id, True)
+        return _result(event_id, True, pairs=pairs)
 
     if role is not None:
         role_team = _point_role_team(point, role)
@@ -242,28 +384,14 @@ def _point_result(
     if side is None:
         return _unknown(event_id, "scoring_team_unknown")
     if metric_id.startswith("score."):
-        return _point_opportunity(point, side, metric_id, opportunities.get(event_id))
-
-    attempts = tuple(
-        attempt["id"] for local in point.local for attempt in local.attempts
-    )
-    if metric_id == "serve.first_in_rate":
-        first = point.first_in
-        return (
-            _unknown(event_id, "first_serve_result_unknown")
-            if first is None
-            else _result(event_id, first, attempts=attempts)
+        return replace(
+            _point_opportunity(point, side, metric_id, opportunities.get(event_id)),
+            pairs=pairs,
         )
-    if metric_id in ("serve.first_point_win_rate", "serve.second_point_win_rate"):
-        first = metric_id == "serve.first_point_win_rate"
-        eligible = point.first_in if first else point.second_required
-        if eligible is None:
-            return _unknown(event_id, "serve_number_or_result_unknown")
-        if not eligible:
-            return _excluded(event_id, "other_serve_number")
-        if point.winner is None:
-            return _unknown(event_id, "winner_unknown")
-        return _result(event_id, point.winner == side, attempts=attempts)
+
+    attempts = tuple(attempt["id"] for attempt in point.attempts)
+    if metric_id in _NUMBERED_POINT_METRICS:
+        return replace(_numbered_point(metric_id, point, side), pairs=pairs)
     if metric_id in (
         "serve.double_fault_count",
         "serve.double_fault_rate",
@@ -280,7 +408,11 @@ def _point_result(
                 "double_fault_status_unknown" if double_fault else "ace_status_unknown",
             )
         return _result(
-            event_id, result, attempts=attempts, shots=point.return_evidence_ids
+            event_id,
+            result,
+            attempts=attempts,
+            shots=point.return_evidence_ids,
+            pairs=pairs,
         )
     if point.winner is None:
         return _unknown(event_id, "winner_unknown")
@@ -289,6 +421,7 @@ def _point_result(
             event_id,
             point.winner == side,
             attempts=attempts if subject.kind == "player" else (),
+            pairs=pairs,
         )
     if point.winner == side:
         return _excluded(event_id, "point_won")
@@ -297,13 +430,37 @@ def _point_result(
         return (
             _unknown(event_id, "terminal_cause_unknown")
             if cause is None
-            else _result(event_id, cause == filters["terminal_cause"])
+            else _result(
+                event_id,
+                cause == filters["terminal_cause"],
+                pairs=pairs,
+                shots=tuple(
+                    sorted(
+                        {
+                            key
+                            for view in point.local
+                            for key in view.terminal_event_ids
+                            if view.cause == cause
+                        }
+                    )
+                ),
+                attempts=tuple(
+                    sorted(
+                        {
+                            key
+                            for view in point.local
+                            for key in view.terminal_attempt_ids
+                            if view.cause == cause
+                        }
+                    )
+                ),
+            )
         )
     assessment = only_known(view.assessment for view in point.local)
     if assessment is None:
         return _unknown(event_id, "error_assessment_undetermined")
     expected = "forced" if metric_id == "point.forced_error_count" else "unforced"
-    return _result(event_id, assessment == expected)
+    return _result(event_id, assessment == expected, pairs=pairs)
 
 
 def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
@@ -341,6 +498,7 @@ def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
         points=(point.id,),
         shots=point.return_evidence_ids,
         attempts=point.serve_attempt_ids,
+        pairs=point.pair_evidence(subject.id) if subject.kind == "pair" else (),
     )
 
 
@@ -499,11 +657,27 @@ def _shot_sample(
         )
     immediate = shot.immediate
     if shot.role == "serve":
-        if shot.serve_number is None:
-            return _unknown(shot.id, "serve_number_unknown")
-        if immediate not in ("in", "fault"):
-            return _unknown(shot.id, "serve_result_unknown")
-        return _result(shot.id, immediate == "fault")
+        decisions = [serve_number_evidence(attempt) for attempt in shot.attempts]
+        basis = _number_basis(basis for basis, _ in decisions)
+        holds = {hold for _, hold in decisions if hold is not None}
+        if not decisions:
+            sample = _unknown(shot.id, "serve_number_unknown")
+        elif all(hold is not None for _, hold in decisions):
+            hold_reason = only_known(holds) or "serve_number_or_result_unknown"
+            sample = (
+                _excluded(shot.id, hold_reason)
+                if hold_reason == NUMBER_DEPENDS_ON_RESULT
+                else _unknown(shot.id, hold_reason)
+            )
+        elif immediate not in ("in", "fault"):
+            sample = _unknown(shot.id, "serve_result_unknown")
+        else:
+            sample = _result(shot.id, immediate == "fault")
+        return replace(
+            sample,
+            number_basis=basis,
+            attempts=tuple(row["id"] for row in shot.attempts),
+        )
     if immediate not in ("legal", *SHOT_ERRORS):
         return _unknown(shot.id, "immediate_result_unknown")
     return _result(shot.id, immediate in SHOT_ERRORS)
@@ -512,8 +686,16 @@ def _shot_sample(
 def _shot_point_sample(
     metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
 ) -> Sample | None:
+    conditional = metric_id.startswith("conditional.")
     if not point.shots:
-        return None
+        if not conditional or point.reason == "score_not_point":
+            return None
+        reason = point.contact_coverage_reason
+        return (
+            _unknown(point.id, reason)
+            if reason
+            else _excluded(point.id, "no_qualifying_shot")
+        )
     eligible = []
     holds = []
     for shot in point.shots:
@@ -531,6 +713,8 @@ def _shot_point_sample(
                 point.id,
                 reasons[0] if len(reasons) == 1 else "multiple_unresolved_shots",
             )
+        if conditional and (reason := point.contact_coverage_reason) is not None:
+            return _unknown(point.id, reason)
         excluded = sorted({sample.reason for sample in holds if sample.reason})
         return _excluded(
             point.id, excluded[0] if len(excluded) == 1 else "no_qualifying_shot"

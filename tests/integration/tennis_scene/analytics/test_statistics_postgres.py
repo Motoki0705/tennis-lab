@@ -35,6 +35,7 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.profiles import resolve_profile
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
@@ -155,7 +156,7 @@ def _held_serve_attribution(
 
 
 def _persist_fixture_attribution(
-    db: Engine, owner: int
+    db: Engine, owner: int, manifest_sha256: str
 ) -> tuple[int, list[dict[str, Any]]]:
     with Session(db) as session, session.begin():
         profile_id = save_court_net_profile(
@@ -278,6 +279,7 @@ def _persist_fixture_attribution(
                         scoring_team=team,
                     )
                 )
+            source = geometry_provenance(vars(clip), manifest_sha256)
             arc = FlightArc(
                 owner_team_id=owner,
                 clip_id=clip.id,
@@ -291,6 +293,7 @@ def _persist_fixture_attribution(
                 valid_frame_count=3,
                 total_frame_count=6,
                 source_kind="observed",
+                quality_json={**source, "definition_version": DEFINITION_VERSION},
             )
             session.add(arc)
             session.flush()
@@ -308,6 +311,7 @@ def _persist_fixture_attribution(
                     bins_json={"contact_height": "1.0-1.5m"},
                     contact_height_m=1.2,
                     landing_missing_reason="net_stopped",
+                    quality_json=source,
                 )
             )
             session.add(
@@ -344,7 +348,8 @@ def _find(
         for row in report["metric_snapshots"]
         if row["metric_id"] == metric_id
         and (row["subject_type"], row["subject_id"]) == subject
-        and row["filters"] == {"generation": report["generation"], **filters}
+        and {k: v for k, v in row["filters"].items() if k != "serve_number_evidence"}
+        == {"generation": report["generation"], **filters}
     )
 
 
@@ -360,7 +365,9 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     ids = json.loads(
         _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     )
-    returned, attribution_rows = _persist_fixture_attribution(postgres_db, owner)
+    returned, attribution_rows = _persist_fixture_attribution(
+        postgres_db, owner, inputs.manifest_sha256
+    )
     args = [
         "metrics",
         "generate",
@@ -427,6 +434,19 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     assert (score["numerator"], score["denominator"]) == (1, 3)
     pair = _find(data, "serve.first_in_rate", ("pair", "pair-A"))
     assert (pair["numerator"], pair["denominator"]) == (1, 1)
+    persisted = json.loads(
+        _cli(capsys, "query", "metric_snapshots", "--id", str(pair["id"]))
+    )[0]
+    assert (
+        persisted["filters"]["serve_number_evidence"]
+        == pair["filters"]["serve_number_evidence"]
+    )
+    assert (
+        persisted["filters"]["serve_number_evidence"]["by_basis"]["manual_confirmed"][
+            "adopted"
+        ]
+        == 1
+    )
     receiver = _find(data, "return.in_play_rate", ("player", "B2"))
     assert (receiver["numerator"], receiver["denominator"]) == (0, 1)
     rate = _find(
@@ -478,6 +498,50 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         ("denominator_ball_event_ids", returned),
         ("numerator_ball_event_ids", returned),
     ]
+    cause = _find(
+        data, "point.terminal_cause_count", ("team", "B"), terminal_cause="net_error"
+    )
+    pair_score = _find(data, "point.win_rate", ("pair", "pair-A"))
+    for cell, group, field, key, frames in (
+        (
+            cause,
+            "numerator_support_ball_event_ids",
+            "event",
+            "source_event_id",
+            {"e006": 358, "e007": 364},
+        ),
+        (
+            pair_score,
+            "numerator_support_team_pair_assignment_ids",
+            "assignment",
+            "pair_key",
+            {"pair-A": 338},
+        ),
+    ):
+        command = (
+            "metrics",
+            "evidence",
+            "--id",
+            str(cell["id"]),
+            "--owner-team",
+            str(owner),
+        )
+        report = json.loads(_cli(capsys, *command))
+        csv_rows = list(
+            csv.DictReader(StringIO(_cli(capsys, *command, "--format", "csv")))
+        )
+        records = [row["record"] for row in report["evidence"] if row["group"] == group]
+        assert [
+            json.loads(row["record"]) for row in csv_rows if row["group"] == group
+        ] == records
+        assert [record[field]["id"] for record in records] == cell["source_ids"][group]
+        assert {
+            record[field][key]: record["source" if field == "event" else "start"][
+                "cameras"
+            ][0]["source_frame"]
+            for record in records
+            if record["clip"]["clip_id"].endswith("clip_009")
+        } == frames
     assert main([*evidence, "--owner-team", str(other)]) == 1
     assert "requested scope" in capsys.readouterr().err
     assert main([*args[:-1], "f" * 64]) == 1
@@ -495,3 +559,61 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     assert regenerated["generation"] != data["generation"]
     assert _find(regenerated, "point.win_rate", ("team", "A"))["id"] != score["id"]
     _cli(capsys, "db", "check")
+
+
+def test_legacy_terminal_cause_snapshot_is_rejected_and_can_be_regenerated(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _cli(capsys, "db", "upgrade")
+    owner, _ = _owners(postgres_db)
+    inputs = make_ingest_fixture(tmp_path)
+    ids = json.loads(
+        _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
+    )
+    generate = [
+        "metrics",
+        "generate",
+        "--owner-team",
+        str(owner),
+        "--match-context",
+        str(ids["match_context_id"]),
+        "--manifest-sha256",
+        inputs.manifest_sha256,
+    ]
+    data = json.loads(_cli(capsys, *generate))
+    cause = _find(
+        data, "point.terminal_cause_count", ("team", "B"), terminal_cause="net_error"
+    )
+    with postgres_db.begin() as conn:
+        conn.execute(
+            update(MetricSnapshot).values(
+                filters=MetricSnapshot.filters.op("||")({"generation": "legacy"})
+            )
+        )
+        conn.execute(
+            update(MetricSnapshot)
+            .where(MetricSnapshot.id == cause["id"])
+            .values(definition_version="1")
+        )
+
+    for command in (["query", "metric_snapshots"], ["metrics", "evidence"]):
+        status = main([*command, "--id", str(cause["id"]), "--owner-team", str(owner)])
+        assert status == 1
+        assert "Regenerate" in capsys.readouterr().err
+    regenerated = json.loads(_cli(capsys, *generate))
+    current = _find(
+        regenerated,
+        "point.terminal_cause_count",
+        ("team", "B"),
+        terminal_cause="net_error",
+    )
+    assert current["definition_version"] == "2" and current["id"] != cause["id"]
+    _cli(
+        capsys,
+        "metrics",
+        "evidence",
+        "--id",
+        str(current["id"]),
+        "--owner-team",
+        str(owner),
+    )

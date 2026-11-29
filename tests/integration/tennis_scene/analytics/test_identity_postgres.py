@@ -504,6 +504,64 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     old = next(row for row in old_doc["clips"] if row["clip_id"] == clip["clip_id"])
     assert source["scene_npz_sha256"] != old["exports"]["scene/scene"]["sha256"]
     assert source["event_detection_sha256"] != old["ball_events"]["component"]["sha256"]
+    tables = Base.metadata.tables
+    event = next(
+        row for row in export["ball_events"] if row["id"] == shot["ball_event_id"]
+    )
+    feature_arcs = {row["flight_arc_id"] for row in export["shot_geometry_features"]}
+    crossing_arc_ids = {row["flight_arc_id"] for row in export["net_plane_crossings"]}
+    crossing_arc = next(
+        row
+        for row in export["flight_arcs"]
+        if row["clip_id"] == clip["id"] and row["id"] in crossing_arc_ids - feature_arcs
+    )
+    failures = {}
+    for table, row, column, bad_value, error in (
+        ("clips", clip, "scene_schema_version", 4, "mixes SceneResult versions"),
+        (
+            "ball_events",
+            event,
+            "provenance_json",
+            {
+                **event["provenance_json"],
+                "event_component_sha256": old["ball_events"]["component"]["sha256"],
+            },
+            "Ball event source evidence differs from ingest",
+        ),
+        (
+            "flight_arcs",
+            crossing_arc,
+            "quality_json",
+            {
+                **crossing_arc["quality_json"],
+                "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+            },
+            "Flight arc source evidence differs from ingest",
+        ),
+    ):
+        relation = tables[table]
+        change = relation.update().where(relation.c.id == row["id"])
+        with postgres_db.begin() as conn:
+            conn.execute(change.values({column: bad_value}))
+        try:
+            evidence_args = [
+                "metrics",
+                "evidence",
+                "--id",
+                str(cell["id"]),
+                "--owner-team",
+                owner,
+            ]
+            for action in (generate, evidence_args):
+                status = main(action)
+                captured = capsys.readouterr()
+                if status != 1 or error not in captured.err:
+                    failures[f"{table}:{action[1]}"] = (status, captured.err)
+        finally:
+            with postgres_db.begin() as conn:
+                conn.execute(change.values({column: row[column]}))
+    assert failures == {}
+
     features = Base.metadata.tables["shot_geometry_features"]
     with postgres_db.begin() as conn:
         conn.execute(

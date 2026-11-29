@@ -259,7 +259,10 @@ def _metric(
         for cell in cells
         if (cell.record.metric_id, cell.record.subject_type, cell.record.subject_id)
         == (metric_id, kind, subject_id)
-        and cell.record.filters == {"generation": "fixture", **filters}
+        and {
+            k: v for k, v in cell.record.filters.items() if k != "serve_number_evidence"
+        }
+        == {"generation": "fixture", **filters}
     )
 
 
@@ -691,7 +694,7 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     rate = _metric(
         cells, "conditional.landing_out_rate", "B", bins={"landing_depth": "0-2m"}
     )
-    assert (rate.value, rate.denominator) == (0, 1)
+    assert (rate.value, rate.denominator) == (1, 1)
     assert rate.excluded_by_reason == {"estimated_landing": 1}
     assert (
         _metric(
@@ -704,6 +707,196 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     )
     assert _metric(cells, "point.forced_error_count", "B").value == 1
     assert _metric(cells, "point.unforced_error_count", "B").value == 0
+
+
+def test_first_serve_denominator_requires_numbering_independent_of_its_result() -> None:
+    fixture = MatchFixture()
+    for winner in ("A", "B"):
+        point = fixture.point(fixture.clip(), winner=winner, start_frame=None)
+        serve = fixture.event(point, 8, "serve_overhead", -1)
+        fixture.attempt(point, serve, 1, "in").update(
+            serve_number=None,
+            source_kind="derived_v4_score",
+            evidence_json={"number_reason": "initial_or_transition_unconfirmed"},
+        )
+    point = fixture.point(fixture.clip(), start_frame=None)
+    fault = fixture.event(point, 8, "serve_overhead", -1)
+    second = fixture.event(point, 28, "serve_overhead", -1)
+    for event, number, result in ((fault, 1, "fault"), (second, 2, "in")):
+        fixture.attribute_to(event, "A")
+        fixture.geometry(event)
+        fixture.attempt(point, event, number, result).update(
+            source_kind="derived_v4_score",
+            evidence_json={"number_reason": "observed_fault_transition"},
+        )
+    _, cells = fixture.aggregate()
+    first = _metric(cells, "serve.first_in_rate", "A")
+    assert (first.value, first.denominator, first.unknown_count) == (None, 0, 2)
+    assert first.excluded_by_reason == {"serve_number_depends_on_own_result": 1}
+    assert first.filters["serve_number_evidence"]["by_basis"][
+        "observed_fault_transition"
+    ] == {
+        "candidates": 1,
+        "adopted": 0,
+        "excluded_by_reason": {"serve_number_depends_on_own_result": 1},
+        "unknown_by_reason": {},
+    }
+    rate = _metric(cells, "serve.second_point_win_rate", "A")
+    assert (rate.numerator, rate.denominator) == (1, 1)
+    shot_rate = _metric(
+        cells,
+        "conditional.shot_error_rate",
+        "A",
+        shot_role="serve",
+        bins={"contact_height": "1.0-1.5m"},
+    )
+    assert (shot_rate.numerator, shot_rate.denominator) == (0, 1)
+
+    point = fixture.point(fixture.clip())
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attempt(point, serve, 1, "in").update(
+        source_kind="derived_v4_score",
+        evidence_json={
+            "number_reason": "confirmed_start_and_transitions",
+            "start_frame_confirmed": 0,
+        },
+    )
+    _, cells = fixture.aggregate()
+    first = _metric(cells, "serve.first_in_rate", "A")
+    assert (first.numerator, first.denominator, first.status) == (1, 1, "partial")
+    assert (
+        first.filters["serve_number_evidence"]["by_basis"][
+            "confirmed_start_and_transitions"
+        ]["adopted"]
+        == 1
+    )
+
+
+@pytest.mark.parametrize("attempt_view", [0, 1], ids=["cut_clip", "full_clip"])
+def test_return_and_rally_use_all_persisted_serve_observations(
+    attempt_view: int,
+) -> None:
+    fixture = MatchFixture()
+    points = [
+        fixture.point(
+            fixture.clip(start=10.0),
+            key="same",
+            completeness="truncated_end",
+            end_frame=None,
+        ),
+        fixture.point(
+            fixture.clip(start=10.0), key="same", cause="net_error", end_frame=36
+        ),
+    ]
+    serves = [fixture.event(point, 5, "serve_overhead", -1) for point in points]
+    returned = fixture.event(points[1], 26, "groundstroke_forehand", 1)
+    fixture.event(points[1], 33, "net_fault", kind="net")
+    for serve in serves:
+        fixture.attribute_to(serve, "A")
+    fixture.attribute_to(returned, "B")
+    attempt = fixture.attempt(points[attempt_view], serves[attempt_view], 1, "in")
+    attempt["evidence_json"]["overlapping_observations"] = [
+        {
+            "clip_id": point["clip_id"],
+            "point_id": point["id"],
+            "ball_event_id": serve["id"],
+            "result": "in",
+        }
+        for point, serve in zip(points, serves, strict=True)
+    ]
+    data, cells = fixture.aggregate()
+    rate = _metric(cells, "return.in_play_rate", "B")
+    assert (rate.numerator, rate.denominator) == (0, 1)
+    assert rate.source_ids["denominator_serve_attempt_ids"] == [attempt["id"]]
+    assert data.points[0].serve_attempt_ids == (attempt["id"],)
+    assert data.points[0].rally_contact_ids == (serves[0]["id"], returned["id"])
+    assert data.points[0].rally_completed_ids == (serves[0]["id"],)
+
+
+def test_context_held_serve_is_an_unknown_contact() -> None:
+    fixture = MatchFixture()
+    point = fixture.point(fixture.clip())
+    first = fixture.event(point, 5, "serve_overhead", -1)
+    second = fixture.event(point, 30, "serve_overhead", -1)
+    for serve in (first, second):
+        fixture.attribute_to(serve, "A")
+    attempt = fixture.attempt(point, second, 2, "unknown")
+    attempt.update(serve_number=None, source_kind="derived_v4_score")
+    attempt["evidence_json"]["point_context_reason"] = "serve_after_live_play"
+    _, cells = fixture.aggregate()
+    record = _metric(cells, "shot.count", "A")
+    assert (record.numerator, record.denominator, record.unknown_count) == (1, 1, 1)
+    assert record.source_ids["denominator_ball_event_ids"] == [first["id"]]
+    cell = next(cell for cell in cells if cell.record is record)
+    assert cell.unknown_by_reason == {"serve_after_live_play": 1}
+
+
+@pytest.mark.parametrize("manual_cause", ["unknown", "other"])
+def test_reviewed_double_fault_supplies_one_terminal_cause(manual_cause: str) -> None:
+    fixture = MatchFixture()
+    point = fixture.point(fixture.clip(), winner="B", cause=manual_cause)
+    for number, frame in ((1, 7), (2, 28)):
+        fault = fixture.event(point, frame, "serve_overhead", -1)
+        fixture.attempt(point, fault, number, "fault", fault="net_fault")
+        fixture.event(point, frame + 4, "net_fault", kind="net")
+    data, cells = fixture.aggregate()
+    cause = _metric(
+        cells, "point.terminal_cause_count", "A", terminal_cause="double_fault"
+    )
+    double_fault = _metric(cells, "serve.double_fault_count", "A")
+    if manual_cause == "unknown":
+        assert (cause.numerator, cause.denominator) == (1, 1)
+        assert (double_fault.numerator, double_fault.denominator) == (1, 1)
+        assert cause.source_ids["numerator_support_serve_attempt_ids"] == [1, 2]
+        assert cause.source_ids["numerator_point_ids"] == [point["id"]]
+    else:
+        assert (cause.numerator, cause.denominator) == (0, 1)
+        assert data.points[0].local[0].cause == "other"
+        assert (
+            data.points[0].local[0].diagnostics[-1]["reason"]
+            == "manual_terminal_cause_conflicts_with_double_fault"
+        )
+
+
+@pytest.mark.parametrize(
+    "metric_id,bins",
+    [
+        ("conditional.point_win_rate", {"contact_height": "1.0-1.5m"}),
+        ("conditional.landing_point_win_rate", {"landing_lane": "right"}),
+    ],
+)
+def test_conditional_points_keep_unobservable_points(
+    metric_id: str, bins: dict[str, str]
+) -> None:
+    fixture = MatchFixture()
+    covered = fixture.point(fixture.clip())
+    shot = fixture.event(covered, 18, "volley_forehand", -1)
+    fixture.attribute_to(shot, "A")
+    fixture.geometry(shot, bins_json=bins, landing_source_kind="observed")
+    fixture.point(fixture.clip(gaps=((0, 105),)), winner="B")
+    outside = fixture.point(fixture.clip(), winner="B")
+    other = fixture.event(outside, 18, "volley_forehand", -1)
+    fixture.attribute_to(other, "A")
+    fixture.geometry(
+        other,
+        bins_json={"contact_height": "0.5-1.0m", "landing_lane": "left"},
+        landing_source_kind="observed",
+    )
+    _, cells = fixture.aggregate()
+    cell = next(
+        cell
+        for cell in cells
+        if cell.record is _metric(cells, metric_id, "A", bins=bins)
+    )
+    record = cell.record
+    assert (
+        record.numerator,
+        record.denominator,
+        record.unknown_count,
+        record.status,
+    ) == (1, 1, 1, "partial")
+    assert record.excluded_by_reason == {"other_bin": 1}
+    assert cell.unknown_by_reason == {"point_contact_coverage_gap": 1}
 
 
 def test_coverage_gap_truncation_and_unconfirmed_scores_hold_only_affected_populations() -> (

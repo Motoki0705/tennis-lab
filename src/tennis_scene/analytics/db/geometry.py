@@ -40,10 +40,7 @@ from src.tennis_scene.analytics.geometry import (
     ShotGeometry,
     extract_geometry,
 )
-from src.tennis_scene.analytics.geometry_v4 import (
-    GeometryClip,
-    native_geometry_provenance,
-)
+from src.tennis_scene.analytics.geometry_v4 import GeometryClip
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.ingest.v4_reader import validate_annotation_coverage
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
@@ -318,7 +315,7 @@ def _refresh_derived_rows(
         shots.c.clip_id == clip_db_id,
         shots.c.definition_version.in_(_S4_DEFINITIONS),
     )
-    # Native geometry carries the release/scene/component pin on both rows.
+    # Both derived tables carry the release, scene and component pins.
     source = {
         key: value for key, value in evidence.items() if key != "definition_version"
     }
@@ -331,16 +328,15 @@ def _refresh_derived_rows(
         raise ValueError(
             f"Conflicting flight_arcs source evidence for clip {clip_db_id}"
         )
-    if evidence.get("scene_schema_version") == 5:
-        for quality in connection.execute(
-            select(shots.c.quality_json).where(*shot_scope)
-        ).scalars():
-            if not isinstance(quality, dict) or any(
-                quality.get(key) != value for key, value in source.items()
-            ):
-                raise ValueError(
-                    f"Conflicting shot geometry source evidence for clip {clip_db_id}"
-                )
+    for quality in connection.execute(
+        select(shots.c.quality_json).where(*shot_scope)
+    ).scalars():
+        if not isinstance(quality, dict) or any(
+            quality.get(key) != value for key, value in source.items()
+        ):
+            raise ValueError(
+                f"Conflicting shot geometry source evidence for clip {clip_db_id}"
+            )
     if not qualities:
         return
     stale_definition = any(
@@ -447,17 +443,13 @@ def _persist_clip(
             key=VISIBILITIES.index,
         ),
     }
-    native_source = (
-        native_geometry_provenance(record, manifest_sha256)
-        if clip.native_clip is not None
-        else {}
-    )
-    input_evidence = {
-        "definition_version": DEFINITION_VERSION,
+    source = {
         "manifest_sha256": manifest_sha256,
+        "scene_schema_version": clip.scene_schema_version,
+        "scene_npz_sha256": clip.scene_npz_sha256,
         "event_detection_sha256": clip.component_sha256,
-        **native_source,
     }
+    input_evidence = {**source, "definition_version": DEFINITION_VERSION}
     _refresh_derived_rows(
         connection,
         owner_team_id=owner_team_id,
@@ -515,7 +507,7 @@ def _persist_clip(
             {
                 **featured,
                 **_shot_record(shot_geometry, clip.trajectory.fps),
-                "quality_json": {**shot_geometry.quality, **native_source},
+                "quality_json": {**shot_geometry.quality, **source},
                 "profile_id": profile_id,
                 "ball_event_id": event_ids[shot_geometry.shot_event.source_event_id],
                 "flight_arc_id": arc_ids[shot_geometry.flight_arc_index],

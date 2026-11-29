@@ -61,7 +61,19 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
     )
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]
-        assert definition["definition_version"] == "1"
+        revised = {
+            "serve.first_in_rate",
+            "serve.first_point_win_rate",
+            "serve.second_point_win_rate",
+            "point.terminal_cause_count",
+            "conditional.point_win_rate",
+            "conditional.shot_error_rate",
+            "conditional.landing_out_rate",
+            "conditional.landing_point_win_rate",
+        }
+        assert definition["definition_version"] == (
+            "2" if definition["metric_id"] in revised else "1"
+        )
         assert definition["unit"] in {"point", "game", "serve_attempt", "shot_attempt"}
         assert definition["subject_types"]
         assert definition["count_relation"] in {
@@ -169,6 +181,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
             replace(
                 record,
                 metric_id=metric_id,
+                definition_version="2",
                 filters=filters,
                 bin_version="bins-v1",
                 source_ids=source_ids,
@@ -179,11 +192,17 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.shot_error_rate",
+            definition_version="2",
             filters={"shot_role": "rally", **filters},
             bin_version="bins-v1",
         )
     with pytest.raises(ValueError, match="require condition bins and bin_version"):
-        replace(record, metric_id="conditional.landing_out_rate", filters=filters)
+        replace(
+            record,
+            metric_id="conditional.landing_out_rate",
+            definition_version="2",
+            filters=filters,
+        )
 
 
 def test_terminal_cause_and_manual_error_assessment_keep_their_provenance() -> None:
@@ -232,6 +251,17 @@ def _partial_win_rate() -> MetricRecord:
             "denominator_point_ids": ["p-1", "p-2", "p-3", "p-4"],
         },
     )
+
+
+def test_saved_terminal_cause_v1_requires_regeneration() -> None:
+    row = _partial_win_rate().to_record()
+    row.update(
+        metric_id="point.terminal_cause_count",
+        value=1.0,
+        filters={"terminal_cause": "net_error"},
+    )
+    with pytest.raises(ValueError, match="definition version.*Regenerate"):
+        MetricRecord.from_record(row)
 
 
 def test_metric_record_preserves_raw_counts_and_source_ids() -> None:
@@ -320,12 +350,16 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
         ({"subject_type": "player"}, "Invalid metric subject"),
         (
             {"definition_version": "unreleased"},
-            "Unknown metric ID or definition version",
+            "definition version.*Regenerate",
         ),
-        ({"metric_id": "point.terminal_cause_count"}, "Missing required metric filter"),
+        (
+            {"metric_id": "point.terminal_cause_count", "definition_version": "2"},
+            "Missing required metric filter",
+        ),
         (
             {
                 "metric_id": "point.terminal_cause_count",
+                "definition_version": "2",
                 "filters": {"terminal_cause": "unknown"},
             },
             "requires a known terminal cause",
@@ -404,6 +438,7 @@ def test_conditional_shot_error_rate_requires_a_single_role_population() -> None
         replace(
             _partial_win_rate(),
             metric_id=metric.metric_id,
+            definition_version=metric.definition_version,
             filters={"bins": bins},
             bin_version="b1",
         )
@@ -411,6 +446,7 @@ def test_conditional_shot_error_rate_requires_a_single_role_population() -> None
         replace(
             _partial_win_rate(),
             metric_id=metric.metric_id,
+            definition_version=metric.definition_version,
             filters={"shot_role": "all", "bins": bins},
             bin_version="b1",
         )
@@ -444,7 +480,7 @@ def test_conditional_shot_error_rate_requires_a_single_role_population() -> None
         ]
         record = MetricRecord(
             metric_id=metric.metric_id,
-            definition_version="1",
+            definition_version=metric.definition_version,
             subject_type="team",
             subject_id="A",
             filters={"shot_role": role, "bins": bins},

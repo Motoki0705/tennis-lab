@@ -268,26 +268,29 @@ _DEFINITIONS = (
     MetricDefinition(
         "serve.first_in_rate",
         "Points started with a legal first serve.",
-        "Points with a known in/fault result on the first serve after any replays.",
+        "Points with a known in/fault result and a first-serve number established independently of that result.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.first_point_win_rate",
         "Points won after a legal first serve.",
-        "Points with a legal first serve and a known winner.",
+        "Points with an independently numbered legal first serve and a known winner.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.second_point_win_rate",
         "Points won when a second serve was required.",
-        "Points requiring a second serve with a known winner, including double faults.",
+        "Points with a known winner and independently established second-serve requirement, including double faults.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.double_fault_count",
@@ -400,6 +403,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("point", "conditional_points"),
         bin_axes=_SHOT_AXES,
+        definition_version="2",
     ),
     MetricDefinition(
         "game.service_win_rate",
@@ -458,6 +462,7 @@ _DEFINITIONS = (
         count_relation="subset_count",
         rules=("point", "terminal_cause"),
         required_filters=("terminal_cause",),
+        definition_version="2",
     ),
     MetricDefinition(
         "point.forced_error_count",
@@ -480,21 +485,23 @@ _DEFINITIONS = (
     MetricDefinition(
         "conditional.shot_error_rate",
         "Immediate terminal net/out errors in non-serve bins, or faults in serve-attempt bins.",
-        "Actual shot attempts in the selected bins with a known immediate outcome.",
+        "Actual shots in the selected bins with a known immediate outcome. Serve numbers must be established independently of the attempt's own result.",
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("shot_attempts", "shot_error", "shot_error_role"),
         bin_axes=tuple(axis for axis in _SHOT_AXES if axis != "shot_role"),
         required_filters=("shot_role",),
+        definition_version="2",
     ),
     MetricDefinition(
         "conditional.landing_out_rate",
-        "Observed landings judged out, optionally for a selected out subtype.",
-        "Shots with an observed landing in the selected zone and a known line decision.",
+        "Observed landings with a confirmed out decision, optionally for a selected out subtype.",
+        "Shots with an observed landing in the selected zone and a line decision established by reviewed results or confirmed play.",
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("observed_landing",),
         bin_axes=_LANDING_AXES,
+        definition_version="2",
     ),
     MetricDefinition(
         "conditional.landing_point_win_rate",
@@ -504,6 +511,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("point", "conditional_points", "observed_landing"),
         bin_axes=_LANDING_AXES,
+        definition_version="2",
     ),
 )
 
@@ -581,11 +589,13 @@ class MetricRecord:
 
     def validate(self) -> None:
         definition = METRIC_DEFINITIONS.get(self.metric_id)
-        if (
-            definition is None
-            or self.definition_version != definition.definition_version
-        ):
-            raise ValueError("Unknown metric ID or definition version")
+        if definition is None:
+            raise ValueError(f"Unknown metric ID {self.metric_id}")
+        if self.definition_version != definition.definition_version:
+            raise ValueError(
+                f"{self.metric_id} definition version {self.definition_version} differs from "
+                f"the current version {definition.definition_version}. Regenerate with metrics generate."
+            )
         if self.subject_type not in definition.subject_types or not self.subject_id:
             raise ValueError("Invalid metric subject")
 

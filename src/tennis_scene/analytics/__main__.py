@@ -290,6 +290,7 @@ def _run(args: argparse.Namespace) -> None:
                 ingest_run_id=args.ingest_run,
                 match_context_id=args.match_context,
                 owner_team_id=args.owner_team,
+                include_metric_snapshots=args.command == "export",
             )
     finally:
         engine.dispose()

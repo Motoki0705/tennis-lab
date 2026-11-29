@@ -65,7 +65,7 @@ class GeometryClip:
         return 5 if self.native_clip is not None else 4
 
 
-def native_geometry_provenance(
+def geometry_provenance(
     clip: Mapping[str, Any], manifest_sha256: str
 ) -> dict[str, int | str]:
     return {
