@@ -17,7 +17,7 @@ from src.tasks.base.generate_dataset import (
     resolve_court_keypoint_contract,
 )
 from src.tasks.base.model_io import write_model_artifact_court_keypoint_contract
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.geometry.keypoints import denormalize_grid_keypoints
 from src.utils.geometry.multiview_consistency import (

@@ -45,7 +45,9 @@ from src.tasks.player_association.association.associate import (
 )
 from src.tennis_scene.configuration import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.components.camera_geometry import calibrate_local_courts
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    calibrate_local_courts,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source

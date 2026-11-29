@@ -43,7 +43,7 @@ from src.tasks.player_detection.evaluation.person_sources import (
     summarize_sources,
     write_csv,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput

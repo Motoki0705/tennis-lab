@@ -5,7 +5,9 @@
 
 | 場所 | 責務 |
 |---|---|
-| `components/` | 検出、追跡、pose、人物対応、幾何、身体復元・配置、ボールイベント。各IO契約の所有者 |
+| `components/court/` | コート検出と資産、校正、コート向き、カメラ幾何・整列の実装とIO契約 |
+| `components/ball/` | ボール検出、観測・注釈、2D点処理、ボール三角測量の実装とIO契約 |
+| `components/` | 人物検出・追跡・pose・対応・三角測量、身体復元・配置、ボールイベント、シーン組立の実装とIO契約 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
 | `definition.py` | 実装の選択、入力portとproducerの明示的な接続、モデル資産・設定の束縛 |
 | `runtime/execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |

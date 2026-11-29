@@ -8,7 +8,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -23,7 +23,12 @@ from src.tennis_scene.pipeline.components.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CameraGeometryResult,
+)
 from src.tennis_scene.pipeline.components.gvhmr import GVHMRInput, GVHMRModule
 from src.tennis_scene.pipeline.components.hmr2_features import (
     HMR2FeaturesInput,
@@ -244,6 +249,10 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
     monkeypatch.setattr('src.tennis_scene.pipeline.components.body_placement.SmplGeometry', geometry)
     cfg = make_people_config(tmp_path)
     case = _build_case()
+    # Supply the camera matrices used by the placement step in this fixture.
+    alignment = CameraAlignmentOutput(
+        cast(CameraGeometryResult, SimpleNamespace(cameras=case.cameras)),
+    )
     image = materialize_model_weights(HMR2FeaturesModule(cfg))
     mesh = materialize_model_weights(GVHMRModule(cfg))
     placement = materialize_model_weights(BodyPlacementModule(('cam0', 'cam1'), cfg, case.config, reprojection_px=20))
@@ -276,7 +285,7 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
         for i, value in inputs.items():
             with runtime.node((str(i), 'body_placement')) as borrower:
                 result = placement.process_with_models(BodyPlacementInput(value.source,
-                    CameraAlignmentOutput(SimpleNamespace(cameras=case.cameras)), case.raw, case.grouped,
+                    alignment, case.raw, case.grouped,
                     PlayerTriangulationOutput(case.skeleton), recovered[i]), borrower).players
             assert result is not None
             np.testing.assert_array_equal(np.flatnonzero(result.smpl_valid[0]), [0, 1, 2, 4, 5])

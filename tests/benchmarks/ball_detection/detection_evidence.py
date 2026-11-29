@@ -19,7 +19,7 @@ from omegaconf import OmegaConf
 
 from src.tennis_scene.configuration import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator

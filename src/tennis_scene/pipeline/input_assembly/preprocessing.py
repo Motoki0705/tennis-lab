@@ -6,11 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionInput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionInput
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationInput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtDetectionInput
+from src.tennis_scene.pipeline.components.court.court_kp import CourtDetectionInput
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionInput
 from src.tennis_scene.pipeline.components.person_features import (
     PersonAppearanceFeaturesInput,

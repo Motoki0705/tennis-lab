@@ -177,7 +177,7 @@ def report_clip(
     else:
         sides = legacy_sides(store) if ids else {}
         if ids and fields:
-            from src.tennis_scene.pipeline.components.camera_alignment import (
+            from src.tennis_scene.pipeline.components.court.camera_alignment import (
                 CameraAlignmentOutput,
             )
 

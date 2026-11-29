@@ -16,10 +16,10 @@ from src.tasks.person_tracking.sequence import CLIP_ENCODER, TrackEvidence
 from src.tasks.player_association.appearance import sampling
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
 from src.tennis_scene.pipeline.components import person_features
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.components.identity import (
     PlayerAssociationInput,
     PlayerAssociationModule,

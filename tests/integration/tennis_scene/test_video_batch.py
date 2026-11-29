@@ -285,7 +285,7 @@ def test_batch_keeps_the_single_entry_data_path_authority(tmp_path: Path, monkey
 
 def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import src.tennis_scene.pipeline.orchestration.video_batch as batch
-    from src.tennis_scene.pipeline.components.court_side import CourtSideModule
+    from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
 
     pipeline, dataset, clips, _, _ = harness(tmp_path, monkeypatch, 3)
     process = CourtSideModule.process

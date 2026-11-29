@@ -38,7 +38,7 @@ from src.tasks.player_association.association.config import (
 )
 from src.tasks.player_association.calibration.samples import prepare_clip
 from src.tasks.player_association.calibration.validation import calibrate
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity

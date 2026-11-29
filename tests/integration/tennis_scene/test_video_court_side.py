@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.court_side import CourtSideModule
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
