@@ -57,7 +57,7 @@ def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -
     for consumer in ("court_side", "camera_alignment", "ball_triangulation"):
         assert nodes[consumer].bindings["ball_cam0"] == "ball_points/cam0"
         assert nodes[consumer].io.inputs["ball_cam0"].schema == "ball_points"
-        assert nodes[consumer].io.inputs["ball_cam0"].version == 4
+        assert nodes[consumer].io.inputs["ball_cam0"].version == 5
         assembler = nodes[consumer].assembler
         assert isinstance(assembler, (CourtSideInputAssembler, CameraAlignmentInputAssembler, BallTriangulationInputAssembler))
         assert assembler.ball_threshold == 0

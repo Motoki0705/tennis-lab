@@ -189,7 +189,7 @@ def test_excluded_middle_camera_preserves_observations_id_switch_and_world_point
     assert ball_module.io.inputs == {
         "alignment": InputPort("aligned_cameras", 1),
         "calibration": InputPort("local_court_calibration", 1),
-        **{f"ball_{camera_id}": InputPort("ball_points", 4) for camera_id in CAMERAS},
+        **{f"ball_{camera_id}": InputPort("ball_points", 5) for camera_id in CAMERAS},
     }
     assert (ball_module.io.output_schema, ball_module.io.version) == ("ball_trajectory", 1)
     assert ball_module.io.output_type is BallTriangulationOutput
