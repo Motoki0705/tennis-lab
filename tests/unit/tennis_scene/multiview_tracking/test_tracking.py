@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tasks.person_tracking.features import FeatureConfig
+from src.tasks.person_tracking.sequence import CLIP_ENCODER
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates, RowRejection
 from src.tennis_scene.multiview_scene.inputs import assemble_players
 from src.tennis_scene.multiview_tracking import slot_assignment, tracking
@@ -38,7 +39,6 @@ from src.tennis_scene.pipeline.components.people.person_detection import (
 )
 from src.tennis_scene.pipeline.components.people.person_features import (
     CLIP_DIMENSION,
-    CLIP_ENCODER,
     PersonAppearanceFeaturesOutput,
     PersonPoseFeaturesOutput,
 )

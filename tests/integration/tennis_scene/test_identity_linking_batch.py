@@ -14,7 +14,8 @@ from numpy.typing import NDArray
 
 from src.tasks.person_tracking.sequence import TrackEvidence
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.ball_event_schema import EventSource, ball_event_metadata
+from src.tennis_scene.ball_event_labels import EventSource
+from src.tennis_scene.ball_event_schema import ball_event_metadata
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionInput,
 )

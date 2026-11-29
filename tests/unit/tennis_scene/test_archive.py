@@ -13,7 +13,8 @@ import pytest
 
 import src.tennis_scene as tennis_scene_package
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS, EventSource
+from src.tennis_scene.ball_event_labels import EventSource
+from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
 from src.tennis_scene.schema import (
     SCENE_MASK_FIELDS,
     SCENE_REASON_FIELDS,

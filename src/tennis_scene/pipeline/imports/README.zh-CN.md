@@ -61,7 +61,8 @@ confidence是位置接受值0/1，不是模型概率。support、遮挡、连续
 bytes都与原数组checksum一致才接受。否则失败，不自动fallback或重新推理球场。
 
 ```python
-from src.tennis_scene.pipeline.imports import BallAnnotationImporter, FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import BallAnnotationImporter
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 
 # source/store/nodes由调用方的clip recipe构建。
@@ -112,7 +113,7 @@ result = runner.output("ball_triangulation")
 对于保存了球员重建失败记录的片段，根据现有标定和视频级朝向构建相机几何。
 场景记录原失败原因、空的球员轴及有效掩码，以及是否经过球员验证。
 导入会核对完成标记声明的场景版本、归档的元数据和已采用产物的依赖关系。v2导出引用
-`scene_assembly`。带有帧标注的v3在相同视频、时间轴和相机几何下保留事件列、覆盖掩码和证据，
+`scene_assembly`。带有事件标注的v3或v4在相同视频、时间轴和相机几何下保留事件列、覆盖掩码和证据，
 其 `event_detection` 导出依赖新的 `scene_assembly`。已有推断事件的片段需要在新轨迹上重新
 检测事件，本命令会在切换引用前停止。
 场景元数据中的 `external_ball.status_codes` 和 `status_labels` 按相机和帧保留输入状态。

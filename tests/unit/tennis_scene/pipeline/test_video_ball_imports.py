@@ -24,10 +24,10 @@ from src.tennis_scene.pipeline.components.court.camera_alignment import (
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.imports import (
+from src.tennis_scene.pipeline.imports.fixed_geometry import (
     FixedGeometryImporter,
+    _court_from_broadcast,
 )
-from src.tennis_scene.pipeline.imports.fixed_geometry import _court_from_broadcast
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec

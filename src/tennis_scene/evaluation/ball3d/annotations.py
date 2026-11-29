@@ -9,12 +9,12 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.ground_truth import (
+from src.tennis_scene.ground_truth.contracts import (
     ReferenceIdentity,
     ReferenceSelection,
     UserReference,
-    load_user_reference,
 )
+from src.tennis_scene.ground_truth.reader import load_user_reference
 from src.utils.io import json_value
 
 from .bundle import FixedInputBundle

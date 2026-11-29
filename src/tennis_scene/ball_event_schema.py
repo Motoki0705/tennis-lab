@@ -9,25 +9,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_refiner_3d.events import EVENT_CLASSES
-from src.tennis_scene.ball_event_labels import (
-    EVENT_CLASSES_V4 as EVENT_CLASSES_V4,
-)
-from src.tennis_scene.ball_event_labels import (
-    EVENT_SOURCES as EVENT_SOURCES,
-)
-from src.tennis_scene.ball_event_labels import (
-    EVENT_STATUS as EVENT_STATUS,
-)
-from src.tennis_scene.ball_event_labels import (
-    EVENT_SUBTYPES_BY_KIND_V4 as EVENT_SUBTYPES_BY_KIND_V4,
-)
-from src.tennis_scene.ball_event_labels import (
-    EVENT_SUBTYPES_V4 as EVENT_SUBTYPES_V4,
-)
-from src.tennis_scene.ball_event_labels import (
-    EventSource as EventSource,
-)
+from src.tasks.ball_refiner_3d import events as ball_refiner_events
+from src.tennis_scene import ball_event_labels
 
 if TYPE_CHECKING:
     from src.tennis_scene.schema import SceneResult
@@ -61,16 +44,16 @@ _PREDICTION = {"ball_event_score": np.float32}
 BALL_EVENT_FIELDS = tuple((*_COMMON, *_ANNOTATION_V3, *_PREDICTION))
 
 _CLASSES_BY_EVENT_VERSION: dict[int, tuple[str, ...]] = {
-    1: tuple(EVENT_CLASSES),
-    2: EVENT_CLASSES_V4,
+    1: tuple(ball_refiner_events.EVENT_CLASSES),
+    2: ball_event_labels.EVENT_CLASSES_V4,
 }
 _SUBTYPES_BY_EVENT_VERSION: dict[int, tuple[str | None, ...]] = {
     1: EVENT_SUBTYPES,
-    2: EVENT_SUBTYPES_V4,
+    2: ball_event_labels.EVENT_SUBTYPES_V4,
 }
 
 
-def _event_metadata_version(scene_version: int, source: EventSource | None) -> int:
+def _event_metadata_version(scene_version: int, source: ball_event_labels.EventSource | None) -> int:
     if scene_version == 3:
         return 1
     if scene_version == 4:
@@ -86,18 +69,22 @@ def _event_metadata_version(scene_version: int, source: EventSource | None) -> i
     raise ValueError(f"Unsupported ball-event scene schema version: {scene_version}")
 
 
-def event_classes_for_version(scene_version: int, *, source: EventSource | None = None) -> tuple[str, ...]:
+def event_classes_for_version(
+    scene_version: int, *, source: ball_event_labels.EventSource | None = None,
+) -> tuple[str, ...]:
     """Return the ordered kinds for the source's event format."""
     return _CLASSES_BY_EVENT_VERSION[_event_metadata_version(scene_version, source)]
 
 
-def event_subtypes_for_version(scene_version: int, *, source: EventSource | None = None) -> tuple[str | None, ...]:
+def event_subtypes_for_version(
+    scene_version: int, *, source: ball_event_labels.EventSource | None = None,
+) -> tuple[str | None, ...]:
     """Return the ordered subtypes for the source's event format."""
     return _SUBTYPES_BY_EVENT_VERSION[_event_metadata_version(scene_version, source)]
 
 
 def ball_event_metadata(
-    source: EventSource,
+    source: ball_event_labels.EventSource,
     provenance: dict[str, Any],
     *,
     scene_version: int = 3,
@@ -107,7 +94,7 @@ def ball_event_metadata(
         "version": event_version,
         "source": source,
         "classes": list(_CLASSES_BY_EVENT_VERSION[event_version]),
-        "statuses": list(EVENT_STATUS),
+        "statuses": list(ball_event_labels.EVENT_STATUS),
         "subtypes": list(_SUBTYPES_BY_EVENT_VERSION[event_version]),
         "provenance": provenance,
     }
@@ -145,7 +132,7 @@ def validate_ball_event_columns(
     if not isinstance(metadata, dict):
         raise ValueError(f"v{version} requires metadata.ball_events")
     source = metadata.get("source")
-    if source not in EVENT_SOURCES:
+    if source not in ball_event_labels.EVENT_SOURCES:
         raise ValueError("Unknown ball-event source")
     provenance = metadata.get("provenance")
     if (
@@ -176,7 +163,7 @@ def validate_ball_event_columns(
     frames = arrays["ball_event_frame"]
     kinds = arrays["ball_event_kind"]
     classes = metadata["classes"]
-    subtypes_by_kind = EVENT_SUBTYPES_BY_KIND_V4 if detailed else EVENT_SUBTYPES_BY_KIND
+    subtypes_by_kind = ball_event_labels.EVENT_SUBTYPES_BY_KIND_V4 if detailed else EVENT_SUBTYPES_BY_KIND
     for name, value in arrays.items():
         length = num_frames if name == "ball_event_coverage" else len(frames)
         if len(value) != length:
@@ -192,7 +179,7 @@ def validate_ball_event_columns(
         raise ValueError("Duplicate ball-event kind and frame")
 
     if source == "annotation":
-        if np.any(arrays["ball_event_status"] >= len(EVENT_STATUS)):
+        if np.any(arrays["ball_event_status"] >= len(ball_event_labels.EVENT_STATUS)):
             raise ValueError("Unknown ball-event status")
         subtypes = arrays["ball_event_subtype"]
         for kind, allowed in enumerate(subtypes_by_kind):
@@ -207,7 +194,7 @@ def validate_ball_event_columns(
             raise ValueError("Ball-event scores must be finite and in [0, 1]")
 
 
-def _validate_provenance(source: EventSource, provenance: dict[str, Any]) -> None:
+def _validate_provenance(source: ball_event_labels.EventSource, provenance: dict[str, Any]) -> None:
     commit = provenance.get("code_commit")
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None:
         raise ValueError("Ball-event provenance requires the complete execution commit")

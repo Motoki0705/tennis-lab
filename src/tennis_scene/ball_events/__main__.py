@@ -16,11 +16,12 @@ from zipfile import BadZipFile
 import numpy as np
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.ball_events import RuleThresholds, detect_scene_events
+from src.tennis_scene.ball_events import detect_scene_events
 from src.tennis_scene.ball_events.rules import (
     DEFAULT_THRESHOLDS,
     EVENT_KINDS,
     BallEvent,
+    RuleThresholds,
 )
 from src.utils.checksum import FileIntegrityError
 from src.utils.configuration import (

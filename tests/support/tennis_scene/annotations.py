@@ -11,8 +11,10 @@ import numpy as np
 from src.tennis_scene.ball_event_schema import ball_event_metadata
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
-    ANNOTATION_RELATIVE_DIR,
     generate_pseudo_annotations,
+)
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
 )
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec

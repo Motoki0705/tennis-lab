@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.tennis_scene.visualization.player_view import PlayerViewBundleConfig
+from src.tennis_scene.visualization.player_view.bundle import PlayerViewBundleConfig
 
 
 @pytest.mark.parametrize(

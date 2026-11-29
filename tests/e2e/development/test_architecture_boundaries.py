@@ -10,6 +10,7 @@ import sys
 from collections import Counter, deque
 from collections.abc import Hashable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from importlib.util import resolve_name
 from pathlib import Path
 from types import MappingProxyType
 from typing import TypeVar, cast
@@ -17,6 +18,8 @@ from typing import TypeVar, cast
 import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+TENNIS_SCENE_ROOT = REPOSITORY_ROOT / "src/tennis_scene"
+TENNIS_SCENE_MODULE = "src.tennis_scene"
 BoundaryIdentityT = TypeVar("BoundaryIdentityT", bound=Hashable)
 BASE_REVISION = "4a307dbdfaafa16229347bf29c29ae027998a363"
 CONFIG_MERGE_REVISION = "aa57e9e1d2371587765c8032680c584625745d7e"
@@ -353,7 +356,34 @@ COURT_OFFLINE_TARGET_REMOVED_MODULES = (
     "src.tasks.court_detection.data.target_generation.store",
 )
 TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES = {
+    "src.tennis_scene.configuration": (
+        "blender", "clip_studio", "common", "dataset", "pipeline", "visualization",
+    ),
     "src.tennis_scene.pipeline.recipes": ("registry", "assets", "standard"),
+}
+TENNIS_SCENE_REEXPORT_ALLOWLIST = {
+    # Public hitter evaluation API owned by the parallel analytics work.
+    **{
+        f"src.tennis_scene.analytics.hitter_eval.{name}":
+        f"src.tennis_scene.analytics.hitter_eval.evaluation.{name}"
+        for name in (
+            "VisualLabel", "audit_splits", "evaluate", "labeled_shots", "read_labels", "summarize",
+        )
+    },
+    # The tracking regression imports the frozen benchmark in knowledge/runs.
+    "src.tennis_scene.multiview_tracking.selection.COURT_HALF_X_M":
+    "src.utils.schema.court.HALF_DOUBLES_WIDTH",
+}
+TENNIS_SCENE_DYNAMIC_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {}
+TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
+    "ball_events.observations": "Shared ball and player evidence contracts.",
+    "ball_events.rules": "Court-space event rules shared with point-outcome analysis.",
+    "clip_studio.project": "Stored projects.json contract.",
+    "clip_studio.score_chain": "Match score calculation over the stored ledger.",
+    "generate_dataset.manifest": "Stored clip and dataset manifests.",
+    "visualization.blender.export.camera": "Pinhole projection for audit images.",
+    "pipeline.storage": "Read-only artifact formats and adopted scene references.",
+    "pipeline.provenance.source_identity": "Source pinning for point-outcome provenance.",
 }
 TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.blender_export",
@@ -1431,6 +1461,144 @@ def _absolute_import_module(
     return ".".join([*package_parts[:keep], *suffix])
 
 
+SceneImport = tuple[ast.Import | ast.ImportFrom | ast.Call, tuple[str, ...]]
+
+
+def _in_module(name: str, module: str) -> bool:
+    return name == module or name.startswith(f"{module}.")
+
+
+def _dynamic_import_names(nodes: Iterable[ast.AST]) -> dict[str, str]:
+    calls = {
+        "importlib.import_module": "import_module",
+        "__import__": "__import__",
+        "builtins.__import__": "__import__",
+    }
+    functions = {"importlib": "import_module", "builtins": "__import__"}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname and (function := functions.get(alias.name)):
+                    calls[f"{alias.asname}.{function}"] = function
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            function = functions.get(node.module)
+            for alias in node.names:
+                if function and alias.name == function:
+                    calls[alias.asname or alias.name] = function
+    return calls
+
+
+def _import_argument(node: ast.Call, index: int, keyword: str) -> ast.expr | None:
+    if index < len(node.args):
+        return node.args[index]
+    return next((arg.value for arg in node.keywords if arg.arg == keyword), None)
+
+
+def _literal_import_package(anchor: ast.expr | None, package: str) -> str | None:
+    if isinstance(anchor, ast.Constant) and isinstance(anchor.value, str):
+        return anchor.value
+    if isinstance(anchor, ast.Name) and anchor.id == "__package__":
+        return package
+    return None
+
+
+def _dynamic_import_targets(
+    node: ast.Call, function: str, package: str
+) -> tuple[str, ...] | None:
+    if any(isinstance(arg, ast.Starred) for arg in node.args) or any(
+        keyword.arg is None for keyword in node.keywords
+    ):
+        return None
+    name = _import_argument(node, 0, "name")
+    if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+        return None
+    module: str = name.value
+    members: list[str] = []
+    if function == "import_module" and module.startswith("."):
+        anchor = _literal_import_package(_import_argument(node, 1, "package"), package)
+        if anchor is None:
+            return None
+        package = anchor
+    elif function == "__import__":
+        level = _import_argument(node, 4, "level")
+        if level is not None:
+            if not isinstance(level, ast.Constant) or type(level.value) is not int:
+                return None
+            if level.value:
+                namespace = _import_argument(node, 1, "globals")
+                if isinstance(namespace, ast.Dict):
+                    package_expr = next((
+                        value for key, value in zip(namespace.keys, namespace.values, strict=True)
+                        if isinstance(key, ast.Constant) and key.value == "__package__"
+                    ), None)
+                    resolved_package = _literal_import_package(package_expr, package)
+                    if resolved_package is None:
+                        return None
+                    package = resolved_package
+                elif not (
+                    isinstance(namespace, ast.Call) and _call_name(namespace) == "globals"
+                    and not namespace.args and not namespace.keywords
+                ):
+                    return None
+                module = "." * level.value + module
+        fromlist = _import_argument(node, 3, "fromlist")
+        if fromlist is not None:
+            if not isinstance(fromlist, (ast.List, ast.Tuple)):
+                return None
+            for member in fromlist.elts:
+                if not isinstance(member, ast.Constant) or not isinstance(member.value, str):
+                    return None
+                members.append(member.value)
+    try:
+        module = resolve_name(module, package)
+    except ImportError:
+        return None
+    return (module, *(f"{module}.{member}" for member in members))
+
+
+def _tennis_scene_imports(path: Path, tree: ast.Module) -> Iterator[SceneImport]:
+    current_module = _source_module_name(path)
+    package = current_module if path.name == "__init__.py" else current_module.rpartition(".")[0]
+    nodes = list(ast.walk(tree))
+    dynamic_imports = _dynamic_import_names(nodes)
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            names = tuple(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = _absolute_import_module(
+                current_module=current_module,
+                current_path=path,
+                imported_module=node.module,
+                level=node.level,
+            )
+            # Include each named member so that `from .. import recipes` and
+            # grouped imports cannot hide a dependency behind a parent package.
+            names = (module, *(f"{module}.{alias.name}" for alias in node.names))
+        elif isinstance(node, ast.Call) and (function := dynamic_imports.get(_call_name(node))):
+            targets = _dynamic_import_targets(node, function, package)
+            if targets is None:
+                yield node, ()
+                continue
+            names = targets
+        else:
+            continue
+        scene_names = tuple(
+            name for name in names if _in_module(name, TENNIS_SCENE_MODULE)
+        )
+        if scene_names:
+            yield node, scene_names
+
+
+@pytest.fixture(scope="module")
+def tennis_scene_imports(
+    repository_snapshot: _RepositorySnapshot,
+) -> Mapping[Path, tuple[SceneImport, ...]]:
+    return {
+        path: tuple(_tennis_scene_imports(path, repository_snapshot.trees[path]))
+        for path in repository_snapshot.reference_python_files
+    }
+
+
 def _repository_function_index(
     repository_snapshot: _RepositorySnapshot,
 ) -> tuple[
@@ -1844,17 +2012,361 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
     assert not stale, "stale removed-module references:\n" + "\n".join(stale)
 
 
+def _is_removed_tennis_scene_import(name: str) -> bool:
+    for module in TENNIS_SCENE_REMOVED_MODULES:
+        if not _in_module(name, module):
+            continue
+        children = TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES.get(module, ())
+        child = name.removeprefix(f"{module}.").partition(".")[0]
+        return name == module or child not in children
+    return False
+
+
+def test_tennis_scene_removed_modules_have_no_imports(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+) -> None:
+    violations = [
+        f"{_source_reference(path, node)}: {name}"
+        for path, imports in tennis_scene_imports.items()
+        for node, names in imports
+        for name in names
+        if _is_removed_tennis_scene_import(name)
+    ]
+    assert not violations, "removed tennis-scene imports:\n" + "\n".join(violations)
+
+
+def test_tennis_scene_dynamic_import_targets_are_explicit(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+) -> None:
+    violations = []
+    for path, imports in tennis_scene_imports.items():
+        if not path.is_relative_to(TENNIS_SCENE_ROOT):
+            continue
+        for node, names in imports:
+            if not isinstance(node, ast.Call) or names:
+                continue
+            invocation = ast.unparse(node)
+            source = _source_module_name(path)
+            if not TENNIS_SCENE_DYNAMIC_IMPORT_ALLOWLIST.get((source, invocation)):
+                violations.append(f"{_source_reference(path, node)}: {invocation}")
+    assert not violations, "unresolved tennis-scene dynamic imports:\n" + "\n".join(violations)
+
+
+def _tennis_scene_reexports(path: Path, tree: ast.Module) -> dict[str, str]:
+    """Map explicitly exported names and aliases of module-level imports to their owners."""
+    module = _source_module_name(path)
+    imports: dict[str, str] = {}
+    exported: set[str] = set()
+    renamed: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            owner = _absolute_import_module(
+                current_module=module, current_path=path,
+                imported_module=node.module, level=node.level,
+            )
+            for alias in node.names:
+                name = alias.asname or alias.name
+                imports[name] = f"{owner}.{alias.name}"
+                if alias.asname == alias.name or name == "*":
+                    exported.add(name)
+                elif alias.asname and not name.startswith("_"):
+                    renamed.add(name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                name = alias.asname or alias.name.partition(".")[0]
+                imports[name] = alias.name if alias.asname else name
+                if alias.asname == alias.name:
+                    exported.add(name)
+                elif alias.asname and not name.startswith("_"):
+                    renamed.add(name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    continue
+                if target.id == "__all__":
+                    assert isinstance(node.value, (ast.List, ast.Tuple)), (
+                        f"{_source_reference(path, node)}: __all__ must list names statically"
+                    )
+                    for item in node.value.elts:
+                        assert isinstance(item, ast.Constant) and isinstance(item.value, str), (
+                            f"{_source_reference(path, node)}: __all__ must list names statically"
+                        )
+                        exported.add(item.value)
+                else:
+                    root, dot, member = _qualified_name(node.value).partition(".")
+                    if root in imports:
+                        imports[target.id] = imports[root] + dot + member
+                        if not target.id.startswith("_"):
+                            exported.add(target.id)
+                    else:
+                        imports.pop(target.id, None)
+    if renamed:
+        used = {
+            node.id for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+        exported.update(renamed - used)
+    return {f"{module}.{name}": imports[name] for name in sorted(exported & imports.keys())}
+
+
+def _unexpected_tennis_scene_reexports(path: Path, tree: ast.Module) -> list[str]:
+    return [
+        f"{name}: use {owner} directly"
+        for name, owner in _tennis_scene_reexports(path, tree).items()
+        if TENNIS_SCENE_REEXPORT_ALLOWLIST.get(name) != owner
+    ]
+
+
+def test_tennis_scene_does_not_reexport_imported_symbols(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    violations = [
+        issue
+        for path, tree in repository_snapshot.trees.items()
+        if path.is_relative_to(TENNIS_SCENE_ROOT)
+        for issue in _unexpected_tennis_scene_reexports(path, tree)
+    ]
+    assert not violations, "unexpected tennis-scene re-exports:\n" + "\n".join(violations)
+
+
 def test_tennis_scene_components_are_grouped_by_domain() -> None:
-    components = REPOSITORY_ROOT / "src/tennis_scene/pipeline/components"
+    components = TENNIS_SCENE_ROOT / "pipeline/components"
     assert sorted(path.name for path in components.glob("*.py")) == ["__init__.py"]
 
 
-def test_tennis_scene_recipe_package_declares_no_exports(
+@pytest.mark.parametrize("directory", ["configuration", "pipeline/recipes"])
+def test_tennis_scene_package_declares_no_exports(
     repository_snapshot: _RepositorySnapshot,
+    directory: str,
 ) -> None:
-    package = REPOSITORY_ROOT / "src/tennis_scene/pipeline/recipes/__init__.py"
+    package = TENNIS_SCENE_ROOT / directory / "__init__.py"
     tree = repository_snapshot.trees[package]
-    assert len(tree.body) == 1 and ast.get_docstring(tree)
+    assert len(tree.body) == 1 and ast.get_docstring(tree), (
+        f"{package} must contain only a docstring"
+    )
+
+
+TENNIS_SCENE_DEPENDENCY_RULES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    "runtime": (
+        "pipeline/runtime",
+        ("pipeline.components", "pipeline.recipes", "clip_studio", "visualization"),
+        (),
+    ),
+    "components": ("pipeline/components", ("clip_studio", "visualization"), ()),
+    "ground-truth": (
+        "ground_truth", ("pipeline", "multiview_pose", "multiview_tracking", "multiview_scene"), (),
+    ),
+    "analytics": (
+        "analytics", ("ball_events", "clip_studio", "generate_dataset", "visualization", "pipeline", "configuration"),
+        tuple(TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST),
+    ),
+    "clip-studio": ("clip_studio", ("generate_dataset",), ("generate_dataset.manifest",)),
+    "dataset": ("generate_dataset", ("clip_studio",), ()),
+}
+
+
+@pytest.mark.parametrize(
+    ("directory", "forbidden", "allowed"),
+    list(TENNIS_SCENE_DEPENDENCY_RULES.values()),
+    ids=list(TENNIS_SCENE_DEPENDENCY_RULES),
+)
+def test_tennis_scene_dependency_boundaries(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+    directory: str,
+    forbidden: tuple[str, ...],
+    allowed: tuple[str, ...],
+) -> None:
+    """Check every module, including imports in functions and conditional branches."""
+    source = TENNIS_SCENE_ROOT / directory
+    forbidden_modules = tuple(f"{TENNIS_SCENE_MODULE}.{name}" for name in forbidden)
+    allowed_modules = tuple(f"{TENNIS_SCENE_MODULE}.{name}" for name in allowed)
+    violations: list[str] = []
+    for path, imports in tennis_scene_imports.items():
+        if not path.is_relative_to(source):
+            continue
+        for node, names in imports:
+            target = next(
+                (
+                    name
+                    for name in names
+                    if any(_in_module(name, module) for module in forbidden_modules)
+                    and not any(_in_module(name, module) for module in allowed_modules)
+                ),
+                None,
+            )
+            if target is not None:
+                violations.append(f"{_source_reference(path, node)}: {target}")
+    assert not violations, "forbidden tennis-scene dependencies:\n" + "\n".join(violations)
+
+
+def _is_tennis_scene_cli(module: str) -> bool:
+    return _in_module(module, f"{TENNIS_SCENE_MODULE}.scripts") or (
+        "__main__" in module.split(".")
+    )
+
+
+def test_tennis_scene_libraries_do_not_import_cli(
+    tennis_scene_imports: Mapping[Path, tuple[SceneImport, ...]],
+) -> None:
+    violations = [
+        f"{_source_reference(path, node)}: {name}"
+        for path, imports in tennis_scene_imports.items()
+        if path.is_relative_to(TENNIS_SCENE_ROOT)
+        and not _is_tennis_scene_cli(_source_module_name(path))
+        for node, names in imports
+        for name in names
+        if _is_tennis_scene_cli(name)
+    ]
+    assert not violations, "tennis-scene libraries importing CLI modules:\n" + "\n".join(violations)
+
+
+@pytest.mark.parametrize(
+    ("relative", "injected", "rule", "target"),
+    [
+        pytest.param(
+            "pipeline/runtime/runner.py",
+            'import importlib\nimportlib.import_module("src.tennis_scene.pipeline.recipes.standard")',
+            "runtime", "src.tennis_scene.pipeline.recipes.standard", id="runtime-absolute",
+        ),
+        pytest.param(
+            "pipeline/runtime/runner.py",
+            'from importlib import import_module as load\n'
+            'load(name="..recipes.standard", package="src.tennis_scene.pipeline.runtime")',
+            "runtime", "src.tennis_scene.pipeline.recipes.standard", id="aliased-relative-package",
+        ),
+        pytest.param(
+            "ground_truth/reader.py",
+            'if False:\n    __import__("src.tennis_scene.pipeline.components.ball.ball_detection")',
+            "ground-truth", "src.tennis_scene.pipeline.components.ball.ball_detection", id="conditional-builtin",
+        ),
+        pytest.param(
+            "archive.py",
+            'import importlib as il\ndef load_cli():\n    il.import_module(".scripts.run_pipeline", __package__)',
+            "cli", "src.tennis_scene.scripts.run_pipeline", id="lazy-library-to-cli",
+        ),
+        pytest.param(
+            "pipeline/runtime/runner.py",
+            'from importlib import import_module\nimport_module("..runner", __package__)',
+            "removed", "src.tennis_scene.pipeline.runner", id="retired-relative-runner",
+        ),
+        pytest.param(
+            "archive.py",
+            '__import__("runner", {"__package__": "src.tennis_scene.pipeline.runtime"}, level=2)',
+            "removed", "src.tennis_scene.pipeline.runner", id="retired-builtin-relative-runner",
+        ),
+        pytest.param(
+            "analytics/hitter_audit.py",
+            'def render_preview():\n    import src.tennis_scene.clip_studio.web',
+            "analytics", "src.tennis_scene.clip_studio.web", id="analytics-lazy-web",
+        ),
+        pytest.param(
+            "analytics/metrics.py",
+            'import src.tennis_scene.generate_dataset.pseudo_annotation',
+            "analytics", "src.tennis_scene.generate_dataset.pseudo_annotation", id="analytics-dataset-runner",
+        ),
+        pytest.param(
+            "analytics/metrics.py",
+            'from builtins import __import__ as load\n'
+            'load("src.tennis_scene.pipeline", fromlist=["orchestration"])',
+            "analytics", "src.tennis_scene.pipeline", id="analytics-builtin-fromlist",
+        ),
+        pytest.param(
+            "archive.py",
+            'from importlib import import_module\ndef extension(name):\n    import_module(name)',
+            "unresolved", "import_module(name)", id="computed-target",
+        ),
+    ],
+)
+def test_tennis_scene_import_checks_reject_injected_dependencies(
+    repository_snapshot: _RepositorySnapshot,
+    relative: str,
+    injected: str,
+    rule: str,
+    target: str,
+) -> None:
+    path = TENNIS_SCENE_ROOT / relative
+    source = repository_snapshot.texts[path]
+
+    def check(tree: ast.Module) -> None:
+        imports = {path: tuple(_tennis_scene_imports(path, tree))}
+        if rule in TENNIS_SCENE_DEPENDENCY_RULES:
+            test_tennis_scene_dependency_boundaries(imports, *TENNIS_SCENE_DEPENDENCY_RULES[rule])
+        else:
+            checks = {
+                "cli": test_tennis_scene_libraries_do_not_import_cli,
+                "removed": test_tennis_scene_removed_modules_have_no_imports,
+                "unresolved": test_tennis_scene_dynamic_import_targets_are_explicit,
+            }
+            checks[rule](imports)
+
+    with pytest.raises(AssertionError, match=re.escape(target)):
+        check(ast.parse(f"{source}\n\n{injected}\n"))
+    check(repository_snapshot.trees[path])
+
+
+@pytest.mark.parametrize(
+    ("injected", "reported"),
+    [
+        (
+            'from .schema import SceneResult\n__all__ = ["SceneResult"]',
+            "src.tennis_scene.archive.SceneResult",
+        ),
+        (
+            'from .schema import SceneResult as PublicScene',
+            "src.tennis_scene.archive.PublicScene",
+        ),
+        (
+            'from .schema import SceneResult as _Scene\nPublicScene = _Scene',
+            "src.tennis_scene.archive.PublicScene",
+        ),
+    ],
+)
+def test_tennis_scene_reexport_check_rejects_injected_aliases(
+    injected: str, reported: str,
+) -> None:
+    path = TENNIS_SCENE_ROOT / "archive.py"
+    violations = _unexpected_tennis_scene_reexports(path, ast.parse(injected))
+    assert violations == [f"{reported}: use src.tennis_scene.schema.SceneResult directly"]
+    assert not _unexpected_tennis_scene_reexports(path, ast.parse("class SceneResult: pass"))
+
+
+@pytest.mark.parametrize(
+    ("reader", "forbidden"),
+    [
+        (
+            "analytics.ingest.score_adapter",
+            (
+                "pipeline.orchestration", "pipeline.runtime", "pipeline.components", "pipeline.recipes",
+                "configuration", "clip_studio.export", "clip_studio.web",
+                "generate_dataset.pseudo_annotation",
+            ),
+        ),
+        ("analytics.hitter_audit", ("visualization.blender.export.bundle",)),
+    ],
+)
+def test_tennis_scene_shared_readers_do_not_load_application_code(
+    reader: str, forbidden: tuple[str, ...],
+) -> None:
+    """Check import-time effects of package initializers for these shared readers."""
+    result = subprocess.run(
+        [sys.executable, "-c", (
+            "import importlib, sys\n"
+            "importlib.import_module(sys.argv[1])\n"
+            "print(*sorted(sys.modules), sep='\\n')"
+        ), f"{TENNIS_SCENE_MODULE}.{reader}"],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    modules = result.stdout.splitlines()
+    unexpected = [
+        name for name in modules
+        if any(_in_module(name, f"{TENNIS_SCENE_MODULE}.{target}") for target in forbidden)
+    ]
+    assert not unexpected, f"{reader} loaded unexpected modules: {unexpected}"
 
 
 def test_task_local_generation_and_chunk_consumers_remain_supported() -> None:

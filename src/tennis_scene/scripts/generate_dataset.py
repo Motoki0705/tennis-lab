@@ -71,8 +71,10 @@ def _compose_pipeline_config(
 def main(cfg: DictConfig) -> int:
     """Run pseudo annotation generation for selected or pending clips."""
     from src.tennis_scene.configuration.dataset import parse_generate_dataset_config
-    from src.tennis_scene.generate_dataset import generate_pseudo_annotations
     from src.tennis_scene.generate_dataset.pseudo_annotation import (
+        generate_pseudo_annotations,
+    )
+    from src.tennis_scene.pipeline.orchestration.dataset_publication import (
         ANNOTATION_RELATIVE_DIR,
     )
     from src.tennis_scene.pipeline.orchestration.orchestrator import (
