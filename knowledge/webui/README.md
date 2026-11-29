@@ -1,9 +1,10 @@
 # Research Library — Web UI
 
 タスクごとの実験・知識グラフ・関連論文・横断summaryを閲覧するNext.js / React Flow UI。
-保存形式は [knowledge/README.md](../README.md) が正本。
+保存形式は [ノード・レジストリ・summary](../docs/format.md) と
+[Papers・引用探索](../docs/papers-and-citations.md) を参照。
 
-![研究ライブラリの実験一覧](assets/library.png)
+![研究ライブラリの実験一覧と詳細条件](assets/library.png)
 
 ![Papersの一次資料リンク・要約・採録理由](assets/papers.png)
 
@@ -15,7 +16,9 @@ npm run build && npm start      # production
 ```
 
 - タスクはノードと論文metadataから自動発見。新しいトピックにも対応。
-- 実験一覧: 実験日順、6桁連番、全文/設定検索、status/provider/tag/issue/論文の絞り込み、30件ずつのページ表示。
+- 実験一覧: 実験日順、6桁連番、30件ずつのページ表示。グラフも同じ条件で絞り込む。
+- 絞り込み: 基本はタスク・全文/設定検索・状態。記録者・Issue・関連論文・タグは「詳細条件」に置く。各候補の件数は、その条件自身を除くほかの条件に一致するノード数。適用中の条件は詳細を閉じても常に表示し、1件ずつ・まとめて解除できる。0件になった条件は警告し、1つ外すと見つかる条件と件数を示す。
+- タグ候補: 件数順で、初期表示は上位10件（種類別ではグループごと）。名前検索と「すべて表示」で低頻度のタグも選べる。種類は `src/lib/tag-groups.ts` の対応表で分け、表にないタグは「その他」。タスク名・Issue番号のタグ（ハイフン表記のタスク名は同ファイルの `TASK_TAG_ALIASES` に明示）は、ノードのあるタスク・Issueへの切替を併記する。表記の揺れは統合せず、`tag` は完全一致。
 - グラフ: 前提から後続への有向線、グループの囲み、任意の関連線、zoom/minimap。初期表示と全体表示は全ノードを収める。
 - 詳細: 考察、実測metrics、config、曲線、再現bundleのパス、前提・後続・関連実験、論文参照。Escapeで閉じる。
 - 実験比較: 最大4件の条件・metricsを並置しCSV出力。異なる評価条件に自動の優劣を付けない。
@@ -70,8 +73,10 @@ KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
 - `src/lib/citation-documents.ts`: 引用frontmatter・文書間整合性の厳密な検証、外部IDによるPapers結合。
 - `src/lib/citation-library.ts`: 文書読込、外部ID衝突の全参加文書の特定、探索ごとの依存とエラーの判定。
 - `src/lib/citations.ts`: 探索範囲の引用関係と、異なる引用元数による集計。
-- `src/lib/explorer.ts`: 絞り込み・並び順・CSV。
+- `src/lib/explorer.ts`: 絞り込み・条件ごとの候補件数・並び順・CSV。
+- `src/lib/{tag-groups,tag-facets,filter-labels}.ts`: タグの種類対応表、タグ候補の分類・表示範囲、条件の表示名。
 - `src/components/ResearchExplorer.tsx`: ライブラリの状態と各ビュー。
+- `src/components/{LibraryFilters,TagPicker}.tsx`: 絞り込み・適用中の条件・タグ候補。
 - `src/components/{GraphView,DetailPanel}.tsx`: グラフとノード詳細。
 - `src/lib/citation-view.ts`: 地図に描く関係の選択、役割別の関係数、問題箇所のまとめ（表示だけを決め、集計は変えない）。
 - `src/components/{CitationExplorer,CitationMap,CitationDetail,CitationIssues,CitationEvidence}.tsx`: 概観・引用マップ・ランキング・論文詳細・根拠と問題箇所の表示。`inertOutside.ts` は拡大した地図の背後を操作対象から外す。
@@ -85,6 +90,7 @@ KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
 
 ![WASB 比較対象のランキング](assets/wasb-citation-ranking.png)
 
-一覧のDOMはページ単位、グラフは可視範囲だけを描画する。現在の200ノード規模では
-サーバがMarkdownを読み、検索用本文もclientへ渡す。数千〜数万ノードに拡大する際は
-本文取得と検索をサーバ側に分離する必要がある。別途生成したindexを正本として維持しない。
+一覧のDOMはページ単位、グラフは可視範囲だけを描画する。
+サーバがMarkdownを読み、検索用本文もclientへ渡す。
+ライブラリが大規模になった際は本文取得と検索をサーバ側に分離する必要がある。
+検索用にindexを生成する場合は、保存済みMarkdownを正本とする。

@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path

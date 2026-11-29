@@ -3,6 +3,7 @@
 エントリから自動生成する。更新手順は [memory skill](../../skills/memory/SKILL.md#形式) を参照。
 
 - [判断を仰ぐときは、既に答えが出ている事項を聞き直さず、各選択肢を説明付きで示す](ask-only-open-decisions.md)
+- [判断の難しい手動注釈を評価の前提にしない](avoid-hard-manual-annotation.md)
 - [2026-06-21のPLCS整理では、指標記録済みでbackfill不能な旧ckptの手動削除が認められた](ckpt-force-delete-policy.md)
 - [Colabで複数条件を学習するときは、1セッションで逐次に実行し、VMの消失から再開できるようにする](colab-single-session-sequential.md)
 - [独立した目的の変更は別PRに分ける](focused-pull-requests.md)

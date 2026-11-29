@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     BodyGeometryModel,
     PlacementTrace,
     trace_player_placement,
@@ -649,8 +649,8 @@ def rank_placement_candidates(
         "candidates": [candidate.to_dict() for candidate in selected],
         "git_commit": git_commit if git_commit is not None else _git_commit(),
         "implementation": {
-            "trace": "src.tennis_scene.pipeline.components.player_reconstruction.trace_player_placement",
-            "geometry": "src.tennis_scene.pipeline.components.body_placement.SmplGeometry",
+            "trace": "src.tennis_scene.pipeline.components.body.reconstruction.trace_player_placement",
+            "geometry": "src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry",
             "world": "src.tennis_scene.visualization.rendering.smpl_court.smpl_vertices_to_court",
         },
     }

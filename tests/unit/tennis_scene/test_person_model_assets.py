@@ -5,15 +5,11 @@ from pathlib import Path
 import pytest
 
 from src.submodules.smpl_assets import SMPL_ASSET_SOURCES
-from src.tennis_scene.configuration import (
-    PipelineRuntimeConfig,
-    parse_visualization_config,
-)
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.configuration.visualization import parse_visualization_config
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from tests.unit.tennis_scene.pipeline.config_factories import (
     materialize_court_assets,
     materialize_dino_sources,

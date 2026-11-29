@@ -15,10 +15,10 @@ from src.tasks.court_side.hypothesis import (
     evidence_kind,
     judge_side_evidence,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import load_document

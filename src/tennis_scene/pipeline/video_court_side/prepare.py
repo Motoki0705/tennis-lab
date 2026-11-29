@@ -19,7 +19,7 @@ from src.tasks.court_side.hypothesis import (
 )
 from src.tasks.court_side.player import PlayerFootpoints, collect_player_side_evidence
 from src.tasks.court_side.video import pool_side_evidence
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     PlayerCourtSideInput,
 )

@@ -11,6 +11,7 @@ def test_runtime_and_scene_export_do_not_import_components_or_apps() -> None:
     forbidden = (
         "src.tennis_scene.pipeline.components",
         "src.tennis_scene.pipeline.orchestration",
+        "src.tennis_scene.pipeline.recipes",
         "src.tennis_scene.clip_studio",
         "src.tennis_scene.scripts",
         "src.tennis_scene.visualization",

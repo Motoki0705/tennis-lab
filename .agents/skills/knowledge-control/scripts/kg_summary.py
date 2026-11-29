@@ -55,7 +55,13 @@ def check_summary() -> list[str]:
         errors.append("summary.md needs a substantive narrative, not just headings/comments")
     if len(text) > SUMMARY_BUDGET:
         errors.append(f"summary.md has {len(text)} characters (budget {SUMMARY_BUDGET}); keep only current judgements and move settled history into group nodes")
-    maintained = [path, base / "README.md", base / "Papers/README.md", *sorted((base / "reports").glob("*.md"))]
+    maintained = [
+        path,
+        base / "README.md",
+        base / "Papers/README.md",
+        *sorted((base / "docs").rglob("*.md")),
+        *sorted((base / "reports").glob("*.md")),
+    ]
     for document in maintained:
         if document.is_file():
             errors.extend(broken_links(document, document.read_text(encoding="utf-8")))

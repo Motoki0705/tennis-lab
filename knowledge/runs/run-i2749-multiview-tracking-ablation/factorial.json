@@ -1,0 +1,4885 @@
+{
+  "appearance_audit": {
+    "artifact_absent": 0,
+    "masked_source_crop": 0,
+    "supported": 1144875,
+    "valid": 1144875
+  },
+  "dev_calibration": {
+    "calibration_pairs": {
+      "clip_007": {
+        "different_camera": 4104,
+        "same_camera": 1369
+      },
+      "clip_013": {
+        "different_camera": 4532,
+        "same_camera": 1528
+      },
+      "clip_018": {
+        "different_camera": 3894,
+        "same_camera": 1298
+      },
+      "clip_029": {
+        "different_camera": 11286,
+        "same_camera": 3762
+      }
+    },
+    "chosen_calibration": {
+      "different_camera": [
+        55.77994180633944,
+        -45.34179136142446
+      ],
+      "max_log_likelihood_ratio": 4.0,
+      "same_camera": [
+        51.303630156252375,
+        -44.96655581240347
+      ],
+      "weight": 0.1
+    },
+    "fit": {
+      "different_camera": {
+        "negative_cosine_mean": 0.7478729099111493,
+        "negative_pairs": 11897,
+        "penalized_cross_entropy": 0.1740142241634785,
+        "positive_cosine_mean": 0.8822227380050974,
+        "positive_pairs": 11919,
+        "slope_intercept": [
+          55.77994180633944,
+          -45.34179136142446
+        ]
+      },
+      "same_camera": {
+        "negative_cosine_mean": 0.7634380778141922,
+        "negative_pairs": 3964,
+        "penalized_cross_entropy": 0.06157697645931723,
+        "positive_cosine_mean": 0.9637695414030811,
+        "positive_pairs": 3993,
+        "slope_intercept": [
+          51.303630156252375,
+          -44.96655581240347
+        ]
+      }
+    },
+    "pair_gap_seconds": 1.5,
+    "pair_window_seconds": 0.4,
+    "slope_penalty": 0.001,
+    "weights": [
+      0.1,
+      0.25,
+      0.4
+    ]
+  },
+  "dev_weight_trials": {
+    "T3_w0.10": {
+      "correct_four_coverage": 0.8544078361531612,
+      "idf1": 0.9623072212014921,
+      "new_correct_frames": 462,
+      "new_wrong_frames": 0
+    },
+    "T3_w0.25": {
+      "correct_four_coverage": 0.8544078361531612,
+      "idf1": 0.9623072212014921,
+      "new_correct_frames": 462,
+      "new_wrong_frames": 0
+    },
+    "T3_w0.40": {
+      "correct_four_coverage": 0.8544078361531612,
+      "idf1": 0.9623072212014921,
+      "new_correct_frames": 462,
+      "new_wrong_frames": 0
+    }
+  },
+  "frozen": {
+    "additional_axes": {
+      "C": "No anchor conflict or proven wrong core assignment in dev T3.",
+      "P": "CLIP-ReID moved no verified decisions. Proven remaining mixed source rows are upstream of the fixed-candidate comparison.",
+      "S": "No verified temporal identity mixture in dev T3; zero switches."
+    },
+    "adopted": "T2",
+    "appearance_audit_sha256": "4328090aab66aab83799132dc4901c3d984c81632821de0cd4373cc224dce538",
+    "checksums_sha256": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b",
+    "dev_receipt_sha256": "3cc4bf8ffc9388f283050c6db850e85cd2f96653889c7a20dc4c833821af78ee",
+    "dev_residual_people": {
+      "no_valid_candidate": 29,
+      "temporal_disconnect": 4,
+      "unresolved": 309
+    },
+    "git_head": "a436c22eaec2740d19d409da2af7826baff800bf",
+    "implementation": {
+      "experiment": {
+        "ablation.py": "6337c445c9c85bbf761c82c1fb297aaae95b77da85dcde7449a62b5f53072aef",
+        "benchmark.py": "4c01c2a28983e711d89e4f814525b284ddea407fe7fcdcb2dfd487326a3002d8",
+        "cache_audit.py": "c2235e0c5b680c9a0d8ba87185c00375b319e8c2e80b7989fb9d6f92ce7ba0e7",
+        "evaluate.py": "50c89cccfbff88ef0ec2aa113a7ab1a48aaf4a40b197d76c1ce1b78ba6300418",
+        "frozen_test.py": "1335d64c312b32780aa6cdd935697be4b8e78bfa16082af5a0d0cf72881b18ad",
+        "missing_causes.py": "c2eceec30af6e868cc455266bf28e165d0c070ce202c164dafd14d4aa6fe713c",
+        "replay.py": "91815c93dbc645f5e1cdeb6a40695d7a449194755e0f9d68eade1e3d843e4d06",
+        "review.py": "f7641f602b276b30d4d0236d3116832246d1d823eaa6618be707f167db779791"
+      },
+      "tracking": {
+        "__init__.py": "7a71becf14926719a370ec45be6a8ded47b1a3278b0a22d4a38f76bea9e2630b",
+        "__main__.py": "fed67c99e55132bd0c537294dc101fec2e424391ab81fc61fcba50a962155ce3",
+        "appearance.py": "27fe0c971d0664da7d28c6762dfe71a32b1fce3998b34f9d9d45ddb21d7259a6",
+        "association.py": "ec978ca742c6f5d3309d8d8ee7ce0a47333137a8b3567b10c7c39fbdfd98b350",
+        "fragments.py": "a25e9f8fb479c08b4d46a3deb2ca3f0aa5f23b7761910cf4d38893366af682a2",
+        "reassignment.py": "7387557c85efa002bf0d5204a94072c22cbcfb3de7f8e924dbf603b1a41592c2",
+        "schema.py": "4b5e14120da922931d845f8ec19ae4453678da8e4ee28577ceda777b9d177f8e",
+        "selection.py": "382c6f76c39f3726f002487c43eaea4dacb3f9d53dff01d49285c83e574ef106",
+        "slot_assignment.py": "08c5267cc2891ca3029dfa1d468f54f57f34c3a24f6242b344af9021c5ddb356",
+        "storage.py": "eea75030fa2b63d940127b8eef13fd3e98fdd9dc242894af14f74394dfc5262e",
+        "tracking.py": "0b39cd21fb11fbae21848a534cb713dcfcc914ec8e6110a6741ef8f43be4a68d"
+      }
+    },
+    "leave_one_out": {
+      "overlap_reassignment": "T0"
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "settings": {
+      "calibration": {
+        "different_camera": [
+          55.77994180633944,
+          -45.34179136142446
+        ],
+        "max_log_likelihood_ratio": 4.0,
+        "same_camera": [
+          51.303630156252375,
+          -44.96655581240347
+        ],
+        "weight": 0.1
+      },
+      "pooling": {
+        "max_crops_per_camera": 12,
+        "min_interval_seconds": 0.1
+      },
+      "terms_A_O": {
+        "T0": [
+          false,
+          false
+        ],
+        "T1": [
+          true,
+          false
+        ],
+        "T2": [
+          false,
+          true
+        ],
+        "T3": [
+          true,
+          true
+        ]
+      },
+      "tracking": {
+        "ambiguity_margin": 0.08,
+        "commit_seconds": 0.5,
+        "fragment_integration": {
+          "ambiguity_margin": 0.08,
+          "endpoint_span_seconds": 0.2,
+          "max_gap_seconds": 1.5,
+          "max_log_bone_difference": 0.35,
+          "min_residence_seconds": 0.1,
+          "slot_time_limit_seconds": 5.0
+        },
+        "max_occlusion_seconds": 0.4,
+        "max_speed_mps": 8.0,
+        "motion_span_seconds": 0.16,
+        "players_per_side": 2,
+        "window_seconds": 1.2
+      }
+    },
+    "split": {
+      "dev": [
+        "clip_007",
+        "clip_013",
+        "clip_018",
+        "clip_029"
+      ],
+      "diagnosis": [
+        "clip_014"
+      ],
+      "shared_source_frames": {
+        "cam0": 0,
+        "cam1": 0,
+        "cam2": 0,
+        "cam3": 0
+      },
+      "source_frame_gap_between_blocks": {
+        "cam0": 20651,
+        "cam1": 20650,
+        "cam2": 20651,
+        "cam3": 20650
+      },
+      "test": [
+        "clip_044",
+        "clip_049",
+        "clip_056",
+        "clip_061"
+      ]
+    },
+    "test_gt_sha256": {
+      "clip_044": "82de1a4d68f4abb9d022a073d2fd93d702f7be2a1160c7c7ed6a169feab38baf",
+      "clip_049": "4aab20d427bfb4675cfd12b4d83a639d0f7963da2f5954a80d3c852885e93515",
+      "clip_056": "dd605bcccb5746d208acca1fb8aefd56431bd804f6c5de996a2a0f7ae2f1b944",
+      "clip_061": "6053d96c98eef7da59f36faeac05d57f88e3486aea2d4eda8cc8aba8a29d2f06"
+    },
+    "version": 1
+  },
+  "gpu_appearance_extraction_runs": 0,
+  "receipts": {
+    "appearance.json": "4328090aab66aab83799132dc4901c3d984c81632821de0cd4373cc224dce538",
+    "baseline/baseline.json": "2276acc147556f5cb4ced3ba6f3af5f5021315683b4586dcfa538729ea3cd0f9",
+    "dev/dev.json": "3cc4bf8ffc9388f283050c6db850e85cd2f96653889c7a20dc4c833821af78ee",
+    "diagnostic/replay/replay.json": "4853e4b6fe17195d9ea9a48721b8c8af8c9e3f8cdb217d8cef9e2ffe8774f21c",
+    "diagnostic/score/scores.json": "f2ba599d183b53b6f674b348b069245a9c0064e16bcefed9facef8152f4a347c",
+    "frozen.json": "ec4ea459c8125c9626de968f901d988262732251372fe1fce69ad3c6833ab638",
+    "split.json": "6489026644c1907ee566a7dffb54940c84714e631e98462da44e1d27dfbc61d7",
+    "structural/replay.json": "30c4575feabd43575b102a83ca02659ee8de193b5b76d15fb20c1be58bed3531",
+    "test/test.json": "adb3a56deda7208b4d9f7c50896e2df23f5da527e65a5ea8cde7aa198905a702"
+  },
+  "splits": {
+    "dev": {
+      "clips": {
+        "clip_007": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                4
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 3213,
+            "known_missing_people": {
+              "no_valid_candidate": 1,
+              "unresolved": 53
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.033042394014962596,
+              "ass_a": 0.9442001272015076,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8728179551122195,
+              "det_a": 0.9348612786489746,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 350,
+                "correct_four": 350,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 401,
+                "frames": 401,
+                "gt_four": 401,
+                "gt_four_confirmed_in_2d": 401,
+                "mixed_predicted": 1,
+                "possibly_correct_four": 400,
+                "unknown_predicted": 53
+              },
+              "hota": 0.9395190994419038,
+              "hota_association_sum": 1463.5101971623367,
+              "hota_fn": 54,
+              "hota_fp": 54,
+              "hota_tp": 1550,
+              "id_map": {
+                "0": "B",
+                "1": "A",
+                "2": "C",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9663341645885287,
+              "idfn": 54,
+              "idfp": 54,
+              "idtp": 1550,
+              "max_missing_run_frames": 49,
+              "p95_missing_run_frames": 37.0,
+              "possible_four_coverage": 0.9975062344139651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1550,
+                  "count": 1604,
+                  "coverage": 1.0,
+                  "precision": 0.9663341645885287
+                },
+                "unambiguous": {
+                  "correct": 1545,
+                  "count": 1596,
+                  "coverage": 0.9950124688279302,
+                  "precision": 0.9680451127819549
+                }
+              },
+              "wrong_player_rate": 0.0006234413965087282
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 8.152400550898165e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 3.521698818076402e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 1.3103554620029172,
+            "stage1_sha256": "f2841baa621357ccb09f9eaa2f28a22d111191f069e05bd02ce8c3a852b0800d",
+            "stage2_seconds": 0.006777809001505375,
+            "track_artifact_id": "deba98d8bab0ff43ea37e7d0d256c881ad9902cac5a32a64ade796e4194a4653",
+            "track_sha256": "0b56cac56dd264f93aaee48e75821773f1dc571361a1f0957e69e93a794ce966"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 3.691858457008493,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                4
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 3213,
+            "known_missing_people": {
+              "no_valid_candidate": 1,
+              "unresolved": 53
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.033042394014962596,
+              "ass_a": 0.9442001272015076,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8728179551122195,
+              "det_a": 0.9348612786489746,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 350,
+                "correct_four": 350,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 401,
+                "frames": 401,
+                "gt_four": 401,
+                "gt_four_confirmed_in_2d": 401,
+                "mixed_predicted": 1,
+                "possibly_correct_four": 400,
+                "unknown_predicted": 53
+              },
+              "hota": 0.9395190994419038,
+              "hota_association_sum": 1463.5101971623367,
+              "hota_fn": 54,
+              "hota_fp": 54,
+              "hota_tp": 1550,
+              "id_map": {
+                "0": "B",
+                "1": "A",
+                "2": "C",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9663341645885287,
+              "idfn": 54,
+              "idfp": 54,
+              "idtp": 1550,
+              "max_missing_run_frames": 49,
+              "p95_missing_run_frames": 37.0,
+              "possible_four_coverage": 0.9975062344139651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1550,
+                  "count": 1604,
+                  "coverage": 1.0,
+                  "precision": 0.9663341645885287
+                },
+                "unambiguous": {
+                  "correct": 1545,
+                  "count": 1596,
+                  "coverage": 0.9950124688279302,
+                  "precision": 0.9680451127819549
+                }
+              },
+              "wrong_player_rate": 0.0006234413965087282
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 3.9592006942257285e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.2239997633732855e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 1.3103554620029172,
+            "stage1_sha256": "f2841baa621357ccb09f9eaa2f28a22d111191f069e05bd02ce8c3a852b0800d",
+            "stage2_seconds": 0.008020026987651363,
+            "track_artifact_id": "5c0af192c363cc0c13f5bab1e3a0c5d77f9e75f04dd83cf078c76d1035abca0b",
+            "track_sha256": "27f8146f744b89f96764cf2555a6d9f842e5dd4c43590f95a165d259f2ac76c8"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                4
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.010417152006994002,
+            "input_candidates": 3213,
+            "known_missing_people": {
+              "no_valid_candidate": 1,
+              "unresolved": 53
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.033042394014962596,
+              "ass_a": 0.9442001272015076,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8728179551122195,
+              "det_a": 0.9348612786489746,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 350,
+                "correct_four": 350,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 401,
+                "frames": 401,
+                "gt_four": 401,
+                "gt_four_confirmed_in_2d": 401,
+                "mixed_predicted": 1,
+                "possibly_correct_four": 400,
+                "unknown_predicted": 53
+              },
+              "hota": 0.9395190994419038,
+              "hota_association_sum": 1463.5101971623367,
+              "hota_fn": 54,
+              "hota_fp": 54,
+              "hota_tp": 1550,
+              "id_map": {
+                "0": "B",
+                "1": "A",
+                "2": "C",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9663341645885287,
+              "idfn": 54,
+              "idfp": 54,
+              "idtp": 1550,
+              "max_missing_run_frames": 49,
+              "p95_missing_run_frames": 37.0,
+              "possible_four_coverage": 0.9975062344139651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1550,
+                  "count": 1604,
+                  "coverage": 1.0,
+                  "precision": 0.9663341645885287
+                },
+                "unambiguous": {
+                  "correct": 1545,
+                  "count": 1596,
+                  "coverage": 0.9950124688279302,
+                  "precision": 0.9680451127819549
+                }
+              },
+              "wrong_player_rate": 0.0006234413965087282
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 16,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.3741998272016644e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "fcf48c2b2406ddcde83dae7fc3ff609a0bea4ca82e179f8914c0f76970552a12",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 1.3103554620029172,
+            "stage1_sha256": "f2841baa621357ccb09f9eaa2f28a22d111191f069e05bd02ce8c3a852b0800d",
+            "stage2_seconds": 0.00690225898870267,
+            "track_artifact_id": "5274952a3e349b6d08b12653c94f150b1183eff0ff52f6ce6601bb6f2557e1ce",
+            "track_sha256": "7c97a63a31cfc08af6932c8d07ff31d6d67c182f88a7eb5646c0f1d733da5761"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 3.691858457008493,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                4
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.010417152006994002,
+            "input_candidates": 3213,
+            "known_missing_people": {
+              "no_valid_candidate": 1,
+              "unresolved": 53
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.033042394014962596,
+              "ass_a": 0.9442001272015076,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8728179551122195,
+              "det_a": 0.9348612786489746,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 350,
+                "correct_four": 350,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 401,
+                "frames": 401,
+                "gt_four": 401,
+                "gt_four_confirmed_in_2d": 401,
+                "mixed_predicted": 1,
+                "possibly_correct_four": 400,
+                "unknown_predicted": 53
+              },
+              "hota": 0.9395190994419038,
+              "hota_association_sum": 1463.5101971623367,
+              "hota_fn": 54,
+              "hota_fp": 54,
+              "hota_tp": 1550,
+              "id_map": {
+                "0": "B",
+                "1": "A",
+                "2": "C",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9663341645885287,
+              "idfn": 54,
+              "idfp": 54,
+              "idtp": 1550,
+              "max_missing_run_frames": 49,
+              "p95_missing_run_frames": 37.0,
+              "possible_four_coverage": 0.9975062344139651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1550,
+                  "count": 1604,
+                  "coverage": 1.0,
+                  "precision": 0.9663341645885287
+                },
+                "unambiguous": {
+                  "correct": 1545,
+                  "count": 1596,
+                  "coverage": 0.9950124688279302,
+                  "precision": 0.9680451127819549
+                }
+              },
+              "wrong_player_rate": 0.0006234413965087282
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 16,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.4643009207211435e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "fcf48c2b2406ddcde83dae7fc3ff609a0bea4ca82e179f8914c0f76970552a12",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 1.3103554620029172,
+            "stage1_sha256": "f2841baa621357ccb09f9eaa2f28a22d111191f069e05bd02ce8c3a852b0800d",
+            "stage2_seconds": 0.010206761013250798,
+            "track_artifact_id": "5b7ae1c6ec4f0d96935761a68450f414a0ae14c7a1f87b0f8d898d7787b8d1d8",
+            "track_sha256": "60305c238ef4d876a3a7945dafc07e80b3298285df27596c641ae0d9ad4bea40"
+          }
+        },
+        "clip_013": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                2,
+                10
+              ],
+              [
+                0,
+                5
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 3138,
+            "known_missing_people": {
+              "no_valid_candidate": 25,
+              "temporal_disconnect": 266,
+              "unresolved": 77
+            },
+            "metrics": {
+              "abstain_rate": 0.14445628997867804,
+              "annotation_unknown_rate": 0.044859813084112146,
+              "ass_a": 0.7891452746207871,
+              "candidate_conditioned_correct_four_coverage": 0.35656836461126007,
+              "correct_four_coverage": 0.2835820895522388,
+              "det_a": 0.76431829700963,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 11,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 373,
+                "correct_four": 133,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 198,
+                "frames": 469,
+                "gt_four": 469,
+                "gt_four_confirmed_in_2d": 469,
+                "mixed_predicted": 25,
+                "possibly_correct_four": 186,
+                "unknown_predicted": 72
+              },
+              "hota": 0.7766325851980181,
+              "hota_association_sum": 1190.0310741281469,
+              "hota_fn": 368,
+              "hota_fp": 97,
+              "hota_tp": 1508,
+              "id_map": {
+                "0": "C",
+                "10": "B",
+                "2": "A",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.8664176960643494,
+              "idfn": 368,
+              "idfp": 97,
+              "idtp": 1508,
+              "max_missing_run_frames": 215,
+              "p95_missing_run_frames": 123.79999999999978,
+              "possible_four_coverage": 0.39658848614072495,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1508,
+                  "count": 1605,
+                  "coverage": 0.855543710021322,
+                  "precision": 0.9395638629283489
+                },
+                "unambiguous": {
+                  "correct": 1480,
+                  "count": 1571,
+                  "coverage": 0.8374200426439232,
+                  "precision": 0.9420751113940166
+                }
+              },
+              "wrong_player_rate": 0.01557632398753894
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 4.916300531476736e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.362400118727237e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 1.5456982729956508,
+            "stage1_sha256": "213929dafef7d40c2e7eb8e43de9aaaa61ec9d090a5356013330bbbd29bc1050",
+            "stage2_seconds": 0.004790710998349823,
+            "track_artifact_id": "e39934b75db4231fc14b7e3d7dcb5771011e2aa0c1b5673988c20badb746b2f2",
+            "track_sha256": "18582336d6ba02b5f79675ecd68979f7afb9153c6187d9445d9af75ca786dd47"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 4.084144553009537,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                2,
+                10
+              ],
+              [
+                0,
+                5
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 3138,
+            "known_missing_people": {
+              "no_valid_candidate": 25,
+              "temporal_disconnect": 266,
+              "unresolved": 77
+            },
+            "metrics": {
+              "abstain_rate": 0.14445628997867804,
+              "annotation_unknown_rate": 0.044859813084112146,
+              "ass_a": 0.7891452746207871,
+              "candidate_conditioned_correct_four_coverage": 0.35656836461126007,
+              "correct_four_coverage": 0.2835820895522388,
+              "det_a": 0.76431829700963,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 11,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 373,
+                "correct_four": 133,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 198,
+                "frames": 469,
+                "gt_four": 469,
+                "gt_four_confirmed_in_2d": 469,
+                "mixed_predicted": 25,
+                "possibly_correct_four": 186,
+                "unknown_predicted": 72
+              },
+              "hota": 0.7766325851980181,
+              "hota_association_sum": 1190.0310741281469,
+              "hota_fn": 368,
+              "hota_fp": 97,
+              "hota_tp": 1508,
+              "id_map": {
+                "0": "C",
+                "10": "B",
+                "2": "A",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.8664176960643494,
+              "idfn": 368,
+              "idfp": 97,
+              "idtp": 1508,
+              "max_missing_run_frames": 215,
+              "p95_missing_run_frames": 123.79999999999978,
+              "possible_four_coverage": 0.39658848614072495,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1508,
+                  "count": 1605,
+                  "coverage": 0.855543710021322,
+                  "precision": 0.9395638629283489
+                },
+                "unambiguous": {
+                  "correct": 1480,
+                  "count": 1571,
+                  "coverage": 0.8374200426439232,
+                  "precision": 0.9420751113940166
+                }
+              },
+              "wrong_player_rate": 0.01557632398753894
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 4.313800309319049e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.1157989976927638e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 1.5456982729956508,
+            "stage1_sha256": "213929dafef7d40c2e7eb8e43de9aaaa61ec9d090a5356013330bbbd29bc1050",
+            "stage2_seconds": 0.011298030003672466,
+            "track_artifact_id": "f91ab9a2093abe2a72d57cecd83ad2887b471148d7370970de012c8af9b53fd4",
+            "track_sha256": "c38cb731892915adedcff083de119289edb378829a2c39c32973a9fb89cc0de6"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                2,
+                10
+              ],
+              [
+                0,
+                5
+              ]
+            ],
+            "edge_count": 4,
+            "graph_seconds": 0.013795182007015683,
+            "input_candidates": 3138,
+            "known_missing_people": {
+              "no_valid_candidate": 25,
+              "temporal_disconnect": 2,
+              "unresolved": 77
+            },
+            "metrics": {
+              "abstain_rate": 0.0010660980810234541,
+              "annotation_unknown_rate": 0.04108858057630736,
+              "ass_a": 0.9043195917812717,
+              "candidate_conditioned_correct_four_coverage": 0.9973190348525469,
+              "correct_four_coverage": 0.7931769722814499,
+              "det_a": 0.8958543983822043,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 12,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 373,
+                "correct_four": 372,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 467,
+                "frames": 469,
+                "gt_four": 469,
+                "gt_four_confirmed_in_2d": 469,
+                "mixed_predicted": 25,
+                "possibly_correct_four": 444,
+                "unknown_predicted": 77
+              },
+              "hota": 0.9000770432804359,
+              "hota_association_sum": 1602.4543166364135,
+              "hota_fn": 104,
+              "hota_fp": 102,
+              "hota_tp": 1772,
+              "id_map": {
+                "0": "C",
+                "1": "B",
+                "2": "A",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9450666666666667,
+              "idfn": 104,
+              "idfp": 102,
+              "idtp": 1772,
+              "max_missing_run_frames": 63,
+              "p95_missing_run_frames": 34.94999999999996,
+              "possible_four_coverage": 0.9466950959488273,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1772,
+                  "count": 1874,
+                  "coverage": 0.9989339019189766,
+                  "precision": 0.9455709711846318
+                },
+                "unambiguous": {
+                  "correct": 1734,
+                  "count": 1829,
+                  "coverage": 0.9749466950959488,
+                  "precision": 0.9480590486604702
+                }
+              },
+              "wrong_player_rate": 0.013340448239060833
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 3,
+                "constraints": 23,
+                "margin_calls": 2,
+                "mip_gap": 0.0,
+                "objective": -3.3765384065647974,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 14
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.004264585004420951,
+                "total_seconds": 0.012772411006153561
+              }
+            ],
+            "new_correct_frames": 239,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "1426db02c600a815fa8dfc02fee20cb4c7395d50b203405bf408fbdf52b607a9",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 1.5456982729956508,
+            "stage1_sha256": "213929dafef7d40c2e7eb8e43de9aaaa61ec9d090a5356013330bbbd29bc1050",
+            "stage2_seconds": 0.020875189002254046,
+            "track_artifact_id": "5a9d1b808eb50c50fe71ed34a370ab25c7d123413a77e78c1bdef757d1602e65",
+            "track_sha256": "7fc16feb6e9de154021346e42bfaba6ee8f4b4efe3bb1c0c654cf7a74add7256"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 4.084144553009537,
+            "appearance_link_counts": [
+              {
+                "applied": 2,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 24,
+                "internal_split": 2,
+                "missing_prototype": 0,
+                "same_camera_pairs": 8
+              }
+            ],
+            "cores": [
+              [
+                2,
+                10
+              ],
+              [
+                0,
+                5
+              ]
+            ],
+            "edge_count": 4,
+            "graph_seconds": 0.013795182007015683,
+            "input_candidates": 3138,
+            "known_missing_people": {
+              "no_valid_candidate": 25,
+              "temporal_disconnect": 2,
+              "unresolved": 77
+            },
+            "metrics": {
+              "abstain_rate": 0.0010660980810234541,
+              "annotation_unknown_rate": 0.04108858057630736,
+              "ass_a": 0.9043195917812717,
+              "candidate_conditioned_correct_four_coverage": 0.9973190348525469,
+              "correct_four_coverage": 0.7931769722814499,
+              "det_a": 0.8958543983822043,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 12,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 373,
+                "correct_four": 372,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 467,
+                "frames": 469,
+                "gt_four": 469,
+                "gt_four_confirmed_in_2d": 469,
+                "mixed_predicted": 25,
+                "possibly_correct_four": 444,
+                "unknown_predicted": 77
+              },
+              "hota": 0.9000770432804359,
+              "hota_association_sum": 1602.4543166364135,
+              "hota_fn": 104,
+              "hota_fp": 102,
+              "hota_tp": 1772,
+              "id_map": {
+                "0": "C",
+                "1": "B",
+                "2": "A",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9450666666666667,
+              "idfn": 104,
+              "idfp": 102,
+              "idtp": 1772,
+              "max_missing_run_frames": 63,
+              "p95_missing_run_frames": 34.94999999999996,
+              "possible_four_coverage": 0.9466950959488273,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1772,
+                  "count": 1874,
+                  "coverage": 0.9989339019189766,
+                  "precision": 0.9455709711846318
+                },
+                "unambiguous": {
+                  "correct": 1734,
+                  "count": 1829,
+                  "coverage": 0.9749466950959488,
+                  "precision": 0.9480590486604702
+                }
+              },
+              "wrong_player_rate": 0.013340448239060833
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 3,
+                "constraints": 23,
+                "margin_calls": 2,
+                "mip_gap": 0.0,
+                "objective": -3.576538406564797,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 14
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0035300680028740317,
+                "total_seconds": 0.0058542579936329275
+              }
+            ],
+            "new_correct_frames": 239,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "1426db02c600a815fa8dfc02fee20cb4c7395d50b203405bf408fbdf52b607a9",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 1.5456982729956508,
+            "stage1_sha256": "213929dafef7d40c2e7eb8e43de9aaaa61ec9d090a5356013330bbbd29bc1050",
+            "stage2_seconds": 0.020586579994414933,
+            "track_artifact_id": "26b9674d85231ffa03f315eb8fd0bb89a82a7e1d13ec19025fb43f3b357ae010",
+            "track_sha256": "45b7fd891f6a201b41ac6d03bfeaeb07b220e52753538d39fd5f45e3bec61b3f"
+          }
+        },
+        "clip_018": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                4
+              ],
+              [
+                2,
+                5
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 2861,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 1,
+              "unresolved": 86
+            },
+            "metrics": {
+              "abstain_rate": 0.0025906735751295338,
+              "annotation_unknown_rate": 0.05584415584415584,
+              "ass_a": 0.9119813946988434,
+              "candidate_conditioned_correct_four_coverage": 0.9966329966329966,
+              "correct_four_coverage": 0.7668393782383419,
+              "det_a": 0.8920245398773006,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 16,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 297,
+                "correct_four": 296,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 382,
+                "frames": 386,
+                "gt_four": 386,
+                "gt_four_confirmed_in_2d": 386,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 382,
+                "unknown_predicted": 86
+              },
+              "hota": 0.9019477723143922,
+              "hota_association_sum": 1326.0209478921183,
+              "hota_fn": 90,
+              "hota_fp": 86,
+              "hota_tp": 1454,
+              "id_map": {
+                "0": "A",
+                "2": "C",
+                "4": "B",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9429312581063554,
+              "idfn": 90,
+              "idfp": 86,
+              "idtp": 1454,
+              "max_missing_run_frames": 68,
+              "p95_missing_run_frames": 16.799999999999955,
+              "possible_four_coverage": 0.9896373056994818,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1454,
+                  "count": 1540,
+                  "coverage": 0.9974093264248705,
+                  "precision": 0.9441558441558442
+                },
+                "unambiguous": {
+                  "correct": 1420,
+                  "count": 1497,
+                  "coverage": 0.969559585492228,
+                  "precision": 0.948563794255177
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 4.215999797452241e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 1.601999974809587e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 0.7241473800095264,
+            "stage1_sha256": "51bcfaa03fe746f98ba61c0a6e783c4c97648c539ae6363e12c8587b3efd08e6",
+            "stage2_seconds": 0.0057572209916543216,
+            "track_artifact_id": "4959a7d711ffd6d584285215926beb4a86011e8a29ccc305aff9e56bba8f1f9f",
+            "track_sha256": "b5b26ab7b025ee84ca6ab9671ca15e7fd81aca94c426393be9fcc4bf3ba16eef"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 3.8721008769934997,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                4
+              ],
+              [
+                2,
+                5
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 2861,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 1,
+              "unresolved": 86
+            },
+            "metrics": {
+              "abstain_rate": 0.0025906735751295338,
+              "annotation_unknown_rate": 0.05584415584415584,
+              "ass_a": 0.9119813946988434,
+              "candidate_conditioned_correct_four_coverage": 0.9966329966329966,
+              "correct_four_coverage": 0.7668393782383419,
+              "det_a": 0.8920245398773006,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 16,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 297,
+                "correct_four": 296,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 382,
+                "frames": 386,
+                "gt_four": 386,
+                "gt_four_confirmed_in_2d": 386,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 382,
+                "unknown_predicted": 86
+              },
+              "hota": 0.9019477723143922,
+              "hota_association_sum": 1326.0209478921183,
+              "hota_fn": 90,
+              "hota_fp": 86,
+              "hota_tp": 1454,
+              "id_map": {
+                "0": "A",
+                "2": "C",
+                "4": "B",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9429312581063554,
+              "idfn": 90,
+              "idfp": 86,
+              "idtp": 1454,
+              "max_missing_run_frames": 68,
+              "p95_missing_run_frames": 16.799999999999955,
+              "possible_four_coverage": 0.9896373056994818,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1454,
+                  "count": 1540,
+                  "coverage": 0.9974093264248705,
+                  "precision": 0.9441558441558442
+                },
+                "unambiguous": {
+                  "correct": 1420,
+                  "count": 1497,
+                  "coverage": 0.969559585492228,
+                  "precision": 0.948563794255177
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 3.3831995096988976e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 1.6129997675307095e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 0.7241473800095264,
+            "stage1_sha256": "51bcfaa03fe746f98ba61c0a6e783c4c97648c539ae6363e12c8587b3efd08e6",
+            "stage2_seconds": 0.005943756012129597,
+            "track_artifact_id": "29a6fa44d0a60ee4cfdf61b49290183c83cafcf69a2017d8b6dc5b1b73a62b7d",
+            "track_sha256": "99b4c67d086bb97318b53d807fe68d12d7c3f724e711ce936dfa306bee8b36c9"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                4
+              ],
+              [
+                2,
+                5
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.010711973998695612,
+            "input_candidates": 2861,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 1,
+              "unresolved": 86
+            },
+            "metrics": {
+              "abstain_rate": 0.0025906735751295338,
+              "annotation_unknown_rate": 0.05584415584415584,
+              "ass_a": 0.9119813946988434,
+              "candidate_conditioned_correct_four_coverage": 0.9966329966329966,
+              "correct_four_coverage": 0.7668393782383419,
+              "det_a": 0.8920245398773006,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 16,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 297,
+                "correct_four": 296,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 382,
+                "frames": 386,
+                "gt_four": 386,
+                "gt_four_confirmed_in_2d": 386,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 382,
+                "unknown_predicted": 86
+              },
+              "hota": 0.9019477723143922,
+              "hota_association_sum": 1326.0209478921183,
+              "hota_fn": 90,
+              "hota_fp": 86,
+              "hota_tp": 1454,
+              "id_map": {
+                "0": "A",
+                "2": "C",
+                "4": "B",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9429312581063554,
+              "idfn": 90,
+              "idfp": 86,
+              "idtp": 1454,
+              "max_missing_run_frames": 68,
+              "p95_missing_run_frames": 16.799999999999955,
+              "possible_four_coverage": 0.9896373056994818,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1454,
+                  "count": 1540,
+                  "coverage": 0.9974093264248705,
+                  "precision": 0.9441558441558442
+                },
+                "unambiguous": {
+                  "correct": 1420,
+                  "count": 1497,
+                  "coverage": 0.969559585492228,
+                  "precision": 0.948563794255177
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 17,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 6.578399916179478e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "61ab58a84a840dc678aff79367de253ddf1c6ad847b795056f3e1b3f6e6d6226",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 0.7241473800095264,
+            "stage1_sha256": "51bcfaa03fe746f98ba61c0a6e783c4c97648c539ae6363e12c8587b3efd08e6",
+            "stage2_seconds": 0.010303328002919443,
+            "track_artifact_id": "62319b6f6fd661439b65d4bbaad45fb8e2f9b31936809dc86cbe7139a2e88987",
+            "track_sha256": "8d7992140c75b27c48091676817f66a84dfe0201772df55890653870efbc409e"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 3.8721008769934997,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                4
+              ],
+              [
+                2,
+                5
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.010711973998695612,
+            "input_candidates": 2861,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 1,
+              "unresolved": 86
+            },
+            "metrics": {
+              "abstain_rate": 0.0025906735751295338,
+              "annotation_unknown_rate": 0.05584415584415584,
+              "ass_a": 0.9119813946988434,
+              "candidate_conditioned_correct_four_coverage": 0.9966329966329966,
+              "correct_four_coverage": 0.7668393782383419,
+              "det_a": 0.8920245398773006,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 16,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 297,
+                "correct_four": 296,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 382,
+                "frames": 386,
+                "gt_four": 386,
+                "gt_four_confirmed_in_2d": 386,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 382,
+                "unknown_predicted": 86
+              },
+              "hota": 0.9019477723143922,
+              "hota_association_sum": 1326.0209478921183,
+              "hota_fn": 90,
+              "hota_fp": 86,
+              "hota_tp": 1454,
+              "id_map": {
+                "0": "A",
+                "2": "C",
+                "4": "B",
+                "5": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9429312581063554,
+              "idfn": 90,
+              "idfp": 86,
+              "idtp": 1454,
+              "max_missing_run_frames": 68,
+              "p95_missing_run_frames": 16.799999999999955,
+              "possible_four_coverage": 0.9896373056994818,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1454,
+                  "count": 1540,
+                  "coverage": 0.9974093264248705,
+                  "precision": 0.9441558441558442
+                },
+                "unambiguous": {
+                  "correct": 1420,
+                  "count": 1497,
+                  "coverage": 0.969559585492228,
+                  "precision": 0.948563794255177
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 17,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 7.282700971700251e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "61ab58a84a840dc678aff79367de253ddf1c6ad847b795056f3e1b3f6e6d6226",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 0.7241473800095264,
+            "stage1_sha256": "51bcfaa03fe746f98ba61c0a6e783c4c97648c539ae6363e12c8587b3efd08e6",
+            "stage2_seconds": 0.021362346000387333,
+            "track_artifact_id": "f79b552e7c9b25974b4f0488326721c5c10867a86907d688ee4f2d1b630f7e47",
+            "track_sha256": "f2dc9e1b826044a2c022402a2b42990d6dcbc8ddc095cdec88498b2c83f951fe"
+          }
+        },
+        "clip_029": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                6,
+                7
+              ]
+            ],
+            "edge_count": 7,
+            "graph_seconds": 0.0,
+            "input_candidates": 8410,
+            "known_missing_people": {
+              "temporal_disconnect": 262,
+              "unresolved": 93
+            },
+            "metrics": {
+              "abstain_rate": 0.06641414141414141,
+              "annotation_unknown_rate": 0.024885041925885854,
+              "ass_a": 0.8999210948835424,
+              "candidate_conditioned_correct_four_coverage": 0.7516629711751663,
+              "correct_four_coverage": 0.6848484848484848,
+              "det_a": 0.8896841066140178,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 20,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 902,
+                "correct_four": 678,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 727,
+                "frames": 990,
+                "gt_four": 990,
+                "gt_four_confirmed_in_2d": 990,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 727,
+                "unknown_predicted": 92
+              },
+              "hota": 0.8947879610972497,
+              "hota_association_sum": 3244.2155470551706,
+              "hota_fn": 355,
+              "hota_fp": 92,
+              "hota_tp": 3605,
+              "id_map": {
+                "0": "C",
+                "1": "D",
+                "6": "B",
+                "7": "A"
+              },
+              "id_switches": 0,
+              "idf1": 0.9416220451874102,
+              "idfn": 355,
+              "idfp": 92,
+              "idtp": 3605,
+              "max_missing_run_frames": 262,
+              "p95_missing_run_frames": 32.0,
+              "possible_four_coverage": 0.7343434343434343,
+              "precision_coverage": {
+                "all": {
+                  "correct": 3605,
+                  "count": 3697,
+                  "coverage": 0.9335858585858586,
+                  "precision": 0.9751149580741142
+                },
+                "unambiguous": {
+                  "correct": 3593,
+                  "count": 3678,
+                  "coverage": 0.9287878787878788,
+                  "precision": 0.976889613920609
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 17,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.2319010137580335e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 1.8324994016438723e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 3.955530670005828,
+            "stage1_sha256": "9718ef53fc33c6f5529d0716f0b38a07256e3879620dc6211b822a20497c3418",
+            "stage2_seconds": 0.01208312000380829,
+            "track_artifact_id": "b65c026dbacbc557acb74f627f0f145a1787c89dfe98507248fcf43b7d9d7901",
+            "track_sha256": "afcbf530c71a15d8b4a3913ac9c94bf7bbad09a450fcfd10d1d2e5dc5bfc677c"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 4.166904744997737,
+            "appearance_link_counts": [
+              {
+                "applied": 7,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 14,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 14
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                6,
+                7
+              ]
+            ],
+            "edge_count": 7,
+            "graph_seconds": 0.0,
+            "input_candidates": 8410,
+            "known_missing_people": {
+              "temporal_disconnect": 262,
+              "unresolved": 93
+            },
+            "metrics": {
+              "abstain_rate": 0.06641414141414141,
+              "annotation_unknown_rate": 0.024885041925885854,
+              "ass_a": 0.8999210948835424,
+              "candidate_conditioned_correct_four_coverage": 0.7516629711751663,
+              "correct_four_coverage": 0.6848484848484848,
+              "det_a": 0.8896841066140178,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 20,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 902,
+                "correct_four": 678,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 727,
+                "frames": 990,
+                "gt_four": 990,
+                "gt_four_confirmed_in_2d": 990,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 727,
+                "unknown_predicted": 92
+              },
+              "hota": 0.8947879610972497,
+              "hota_association_sum": 3244.2155470551706,
+              "hota_fn": 355,
+              "hota_fp": 92,
+              "hota_tp": 3605,
+              "id_map": {
+                "0": "C",
+                "1": "D",
+                "6": "B",
+                "7": "A"
+              },
+              "id_switches": 0,
+              "idf1": 0.9416220451874102,
+              "idfn": 355,
+              "idfp": 92,
+              "idtp": 3605,
+              "max_missing_run_frames": 262,
+              "p95_missing_run_frames": 32.0,
+              "possible_four_coverage": 0.7343434343434343,
+              "precision_coverage": {
+                "all": {
+                  "correct": 3605,
+                  "count": 3697,
+                  "coverage": 0.9335858585858586,
+                  "precision": 0.9751149580741142
+                },
+                "unambiguous": {
+                  "correct": 3593,
+                  "count": 3678,
+                  "coverage": 0.9287878787878788,
+                  "precision": 0.976889613920609
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 17,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 4.919999628327787e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 3.256899071857333e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 3.955530670005828,
+            "stage1_sha256": "9718ef53fc33c6f5529d0716f0b38a07256e3879620dc6211b822a20497c3418",
+            "stage2_seconds": 0.031578142996295355,
+            "track_artifact_id": "a14b7bb1412a4610125098f147b01bce042d22bf7ed4227feae3b50bcd910d6a",
+            "track_sha256": "494e82d7e030231c7c4887998c2d0646167ef20258ef5eef1fb3904884386af6"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                6,
+                7
+              ]
+            ],
+            "edge_count": 29,
+            "graph_seconds": 0.046673603006638587,
+            "input_candidates": 8410,
+            "known_missing_people": {
+              "temporal_disconnect": 1,
+              "unresolved": 93
+            },
+            "metrics": {
+              "abstain_rate": 0.0002525252525252525,
+              "annotation_unknown_rate": 0.023490780500126294,
+              "ass_a": 0.9556073418996684,
+              "candidate_conditioned_correct_four_coverage": 0.9988913525498891,
+              "correct_four_coverage": 0.9101010101010101,
+              "det_a": 0.9538613372810264,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 21,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 902,
+                "correct_four": 901,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 989,
+                "frames": 990,
+                "gt_four": 990,
+                "gt_four_confirmed_in_2d": 990,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 989,
+                "unknown_predicted": 93
+              },
+              "hota": 0.9547339404567038,
+              "hota_association_sum": 3694.3779837841184,
+              "hota_fn": 94,
+              "hota_fp": 93,
+              "hota_tp": 3866,
+              "id_map": {
+                "0": "C",
+                "1": "D",
+                "6": "B",
+                "7": "A"
+              },
+              "id_switches": 0,
+              "idf1": 0.9763859073115292,
+              "idfn": 94,
+              "idfp": 93,
+              "idtp": 3866,
+              "max_missing_run_frames": 32,
+              "p95_missing_run_frames": 24.0,
+              "possible_four_coverage": 0.998989898989899,
+              "precision_coverage": {
+                "all": {
+                  "correct": 3866,
+                  "count": 3959,
+                  "coverage": 0.9997474747474747,
+                  "precision": 0.9765092194998737
+                },
+                "unambiguous": {
+                  "correct": 3836,
+                  "count": 3921,
+                  "coverage": 0.9901515151515151,
+                  "precision": 0.978321856669217
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 2,
+                "constraints": 38,
+                "margin_calls": 1,
+                "mip_gap": 0.0,
+                "objective": -1.7985165718468485,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 11
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.001951575992279686,
+                "total_seconds": 0.005255758005660027
+              }
+            ],
+            "new_correct_frames": 223,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "f0dd00d576bf5b041abc99bb1587146192faffbf3267cddf6a51f924aec1273e",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 3.955530670005828,
+            "stage1_sha256": "9718ef53fc33c6f5529d0716f0b38a07256e3879620dc6211b822a20497c3418",
+            "stage2_seconds": 0.03749779200006742,
+            "track_artifact_id": "32925f932568f418db33663fd4c68e78a7f9dfa4289097da0d1e819950386fe5",
+            "track_sha256": "bdd649b8f50c4ec522d055d96d338e492c6d0139c23d4b1957ac5cd5dcb85c74"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 4.166904744997737,
+            "appearance_link_counts": [
+              {
+                "applied": 20,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 80,
+                "internal_split": 9,
+                "missing_prototype": 0,
+                "same_camera_pairs": 48
+              }
+            ],
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                6,
+                7
+              ]
+            ],
+            "edge_count": 29,
+            "graph_seconds": 0.046673603006638587,
+            "input_candidates": 8410,
+            "known_missing_people": {
+              "temporal_disconnect": 1,
+              "unresolved": 93
+            },
+            "metrics": {
+              "abstain_rate": 0.0002525252525252525,
+              "annotation_unknown_rate": 0.023490780500126294,
+              "ass_a": 0.9556073418996684,
+              "candidate_conditioned_correct_four_coverage": 0.9988913525498891,
+              "correct_four_coverage": 0.9101010101010101,
+              "det_a": 0.9538613372810264,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 21,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 902,
+                "correct_four": 901,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 989,
+                "frames": 990,
+                "gt_four": 990,
+                "gt_four_confirmed_in_2d": 990,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 989,
+                "unknown_predicted": 93
+              },
+              "hota": 0.9547339404567038,
+              "hota_association_sum": 3694.3779837841184,
+              "hota_fn": 94,
+              "hota_fp": 93,
+              "hota_tp": 3866,
+              "id_map": {
+                "0": "C",
+                "1": "D",
+                "6": "B",
+                "7": "A"
+              },
+              "id_switches": 0,
+              "idf1": 0.9763859073115292,
+              "idfn": 94,
+              "idfp": 93,
+              "idtp": 3866,
+              "max_missing_run_frames": 32,
+              "p95_missing_run_frames": 24.0,
+              "possible_four_coverage": 0.998989898989899,
+              "precision_coverage": {
+                "all": {
+                  "correct": 3866,
+                  "count": 3959,
+                  "coverage": 0.9997474747474747,
+                  "precision": 0.9765092194998737
+                },
+                "unambiguous": {
+                  "correct": 3836,
+                  "count": 3921,
+                  "coverage": 0.9901515151515151,
+                  "precision": 0.978321856669217
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 2,
+                "constraints": 38,
+                "margin_calls": 1,
+                "mip_gap": 0.0,
+                "objective": -1.8985165718468486,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 11
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0019821940077235922,
+                "total_seconds": 0.005140178996953182
+              }
+            ],
+            "new_correct_frames": 223,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "f0dd00d576bf5b041abc99bb1587146192faffbf3267cddf6a51f924aec1273e",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 3.955530670005828,
+            "stage1_sha256": "9718ef53fc33c6f5529d0716f0b38a07256e3879620dc6211b822a20497c3418",
+            "stage2_seconds": 0.04958476600586437,
+            "track_artifact_id": "cca7a76d9703b8e605308ae58776a052dcf446cbce950f657f01233abf1aa435",
+            "track_sha256": "a553f7b310a7a15eefcb2859170d84e9bf5cfe096fa25f5c2ae252a3c1968c25"
+          }
+        }
+      },
+      "totals": {
+        "T0": {
+          "abstain_rate": 0.05988423864648264,
+          "annotation_unknown_rate": 0.035874970400189436,
+          "appearance_cache_load_seconds": 0.0,
+          "ass_a": 0.8899566054253754,
+          "candidate_conditioned_correct_four_coverage": 0.7580645161290323,
+          "candidate_count": 17622,
+          "correct_four_coverage": 0.6487088156723063,
+          "det_a": 0.8715773649736926,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 7,
+          "four_measured": 1708,
+          "fragments": 53,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 1922,
+            "correct_four": 1457,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 1708,
+            "frames": 2246,
+            "gt_four": 2246,
+            "gt_four_confirmed_in_2d": 2246,
+            "mixed_predicted": 26,
+            "possibly_correct_four": 1695,
+            "unknown_predicted": 303
+          },
+          "hota": 0.8807190432241039,
+          "id_switches": 0,
+          "idf1": 0.9313826735513483,
+          "margin_calls": 0,
+          "margin_seconds": 0.0,
+          "milp_calls": 0,
+          "milp_seconds": 0.00031835200206842273,
+          "missing_people_causes": {
+            "no_valid_candidate": 29,
+            "temporal_disconnect": 529,
+            "unresolved": 309
+          },
+          "new_correct_frames": 0,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.7546749777382012,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9401157613535174,
+              "precision": 0.9610466493014445
+            },
+            "unambiguous": {
+              "coverage": 0.928539626001781,
+              "precision": 0.9635578997842245
+            }
+          },
+          "solver_status": {
+            "optimal": 8
+          },
+          "tracking_seconds": {
+            "p50": 1.4338111274992116,
+            "p95": 3.60504506910729
+          },
+          "variables": 32,
+          "wrong_player_rate": 0.0030783802983660904
+        },
+        "T1": {
+          "abstain_rate": 0.05988423864648264,
+          "annotation_unknown_rate": 0.035874970400189436,
+          "appearance_cache_load_seconds": 15.815008632009267,
+          "ass_a": 0.8899566054253754,
+          "candidate_conditioned_correct_four_coverage": 0.7580645161290323,
+          "candidate_count": 17622,
+          "correct_four_coverage": 0.6487088156723063,
+          "det_a": 0.8715773649736926,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 7,
+          "four_measured": 1708,
+          "fragments": 53,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 1922,
+            "correct_four": 1457,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 1708,
+            "frames": 2246,
+            "gt_four": 2246,
+            "gt_four_confirmed_in_2d": 2246,
+            "mixed_predicted": 26,
+            "possibly_correct_four": 1695,
+            "unknown_predicted": 303
+          },
+          "hota": 0.8807190432241039,
+          "id_switches": 0,
+          "idf1": 0.9313826735513483,
+          "margin_calls": 0,
+          "margin_seconds": 0.0,
+          "milp_calls": 0,
+          "milp_seconds": 0.00025785897742025554,
+          "missing_people_causes": {
+            "no_valid_candidate": 29,
+            "temporal_disconnect": 529,
+            "unresolved": 309
+          },
+          "new_correct_frames": 0,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.7546749777382012,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9401157613535174,
+              "precision": 0.9610466493014445
+            },
+            "unambiguous": {
+              "coverage": 0.928539626001781,
+              "precision": 0.9635578997842245
+            }
+          },
+          "solver_status": {
+            "optimal": 8
+          },
+          "tracking_seconds": {
+            "p50": 1.437685895994946,
+            "p95": 3.6225919365017027
+          },
+          "variables": 32,
+          "wrong_player_rate": 0.0030783802983660904
+        },
+        "T2": {
+          "abstain_rate": 0.0007791629563668745,
+          "annotation_unknown_rate": 0.03442129887490253,
+          "appearance_cache_load_seconds": 0.0,
+          "ass_a": 0.9357050966761151,
+          "candidate_conditioned_correct_four_coverage": 0.9984391259105099,
+          "candidate_count": 17622,
+          "correct_four_coverage": 0.8544078361531612,
+          "det_a": 0.9273527202489538,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 33,
+          "four_measured": 2239,
+          "fragments": 55,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 1922,
+            "correct_four": 1919,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 2239,
+            "frames": 2246,
+            "gt_four": 2246,
+            "gt_four_confirmed_in_2d": 2246,
+            "mixed_predicted": 26,
+            "possibly_correct_four": 2215,
+            "unknown_predicted": 309
+          },
+          "hota": 0.9315195471665668,
+          "id_switches": 0,
+          "idf1": 0.9623072212014921,
+          "margin_calls": 3,
+          "margin_seconds": 0.006216160996700637,
+          "milp_calls": 5,
+          "milp_seconds": 0.0181476950092474,
+          "missing_people_causes": {
+            "no_valid_candidate": 29,
+            "temporal_disconnect": 4,
+            "unresolved": 309
+          },
+          "new_correct_frames": 462,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.9861976847729297,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9992208370436332,
+              "precision": 0.9626824106048791
+            },
+            "unambiguous": {
+              "coverage": 0.9843054318788959,
+              "precision": 0.9651701911116137
+            }
+          },
+          "solver_status": {
+            "optimal": 4
+          },
+          "tracking_seconds": {
+            "p50": 1.4540217585017672,
+            "p95": 3.6708020518613913
+          },
+          "variables": 41,
+          "wrong_player_rate": 0.0028962905202183356
+        },
+        "T3": {
+          "abstain_rate": 0.0007791629563668745,
+          "annotation_unknown_rate": 0.03442129887490253,
+          "appearance_cache_load_seconds": 15.815008632009267,
+          "ass_a": 0.9357050966761151,
+          "candidate_conditioned_correct_four_coverage": 0.9984391259105099,
+          "candidate_count": 17622,
+          "correct_four_coverage": 0.8544078361531612,
+          "det_a": 0.9273527202489538,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 33,
+          "four_measured": 2239,
+          "fragments": 55,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 1922,
+            "correct_four": 1919,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 2239,
+            "frames": 2246,
+            "gt_four": 2246,
+            "gt_four_confirmed_in_2d": 2246,
+            "mixed_predicted": 26,
+            "possibly_correct_four": 2215,
+            "unknown_predicted": 309
+          },
+          "hota": 0.9315195471665668,
+          "id_switches": 0,
+          "idf1": 0.9623072212014921,
+          "margin_calls": 3,
+          "margin_seconds": 0.005512262010597624,
+          "milp_calls": 5,
+          "milp_seconds": 0.011121907009510323,
+          "missing_people_causes": {
+            "no_valid_candidate": 29,
+            "temporal_disconnect": 4,
+            "unresolved": 309
+          },
+          "new_correct_frames": 462,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.9861976847729297,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9992208370436332,
+              "precision": 0.9626824106048791
+            },
+            "unambiguous": {
+              "coverage": 0.9843054318788959,
+              "precision": 0.9651701911116137
+            }
+          },
+          "solver_status": {
+            "optimal": 4
+          },
+          "tracking_seconds": {
+            "p50": 1.4555297050101217,
+            "p95": 3.6810326884151428
+          },
+          "variables": 41,
+          "wrong_player_rate": 0.0028962905202183356
+        }
+      },
+      "wall_seconds": 57.00527722599509
+    },
+    "test": {
+      "clips": {
+        "clip_044": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                2
+              ],
+              [
+                1,
+                3
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 4588,
+            "known_missing_people": {
+              "no_valid_candidate": 41,
+              "temporal_disconnect": 1,
+              "unresolved": 57
+            },
+            "metrics": {
+              "abstain_rate": 0.024756493506493508,
+              "annotation_unknown_rate": 0.009987515605493134,
+              "ass_a": 0.9469157372615143,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8457792207792207,
+              "det_a": 0.9452438049560352,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 19,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 521,
+                "correct_four": 521,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 555,
+                "frames": 616,
+                "gt_four": 616,
+                "gt_four_confirmed_in_2d": 583,
+                "mixed_predicted": 14,
+                "possibly_correct_four": 543,
+                "unknown_predicted": 24
+              },
+              "hota": 0.9460794017744087,
+              "hota_association_sum": 2239.4557186234815,
+              "hota_fn": 99,
+              "hota_fp": 38,
+              "hota_tp": 2365,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "2": "B",
+                "3": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9718512430655435,
+              "idfn": 99,
+              "idfp": 38,
+              "idtp": 2365,
+              "max_missing_run_frames": 57,
+              "p95_missing_run_frames": 12.350000000000033,
+              "possible_four_coverage": 0.8814935064935064,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2365,
+                  "count": 2403,
+                  "coverage": 0.9752435064935064,
+                  "precision": 0.9841864336246359
+                },
+                "unambiguous": {
+                  "correct": 2328,
+                  "count": 2361,
+                  "coverage": 0.958198051948052,
+                  "precision": 0.9860228716645489
+                }
+              },
+              "wrong_player_rate": 0.005826050769870994
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 10,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 8.976898971013725e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 3.066699719056487e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 5.4733767330035334,
+            "stage1_sha256": "c31894f67a213cb5e7aa5d247d9d09e0b2b0163c7f4b8e24476a4371bd384158",
+            "stage2_seconds": 0.010057545005111024,
+            "track_artifact_id": "1b7cd8a890481c450022fe3f47a8513993ace2add906342fd5fb1c7d1eaa80c8",
+            "track_sha256": "3c9fa9644c03276e6df5151c0d52bee016eb531df243ee44d8b2101f9e702bab"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 2.130787189991679,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                2
+              ],
+              [
+                1,
+                3
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 4588,
+            "known_missing_people": {
+              "no_valid_candidate": 41,
+              "temporal_disconnect": 1,
+              "unresolved": 57
+            },
+            "metrics": {
+              "abstain_rate": 0.024756493506493508,
+              "annotation_unknown_rate": 0.009987515605493134,
+              "ass_a": 0.9469157372615143,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8457792207792207,
+              "det_a": 0.9452438049560352,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 19,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 521,
+                "correct_four": 521,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 555,
+                "frames": 616,
+                "gt_four": 616,
+                "gt_four_confirmed_in_2d": 583,
+                "mixed_predicted": 14,
+                "possibly_correct_four": 543,
+                "unknown_predicted": 24
+              },
+              "hota": 0.9460794017744087,
+              "hota_association_sum": 2239.4557186234815,
+              "hota_fn": 99,
+              "hota_fp": 38,
+              "hota_tp": 2365,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "2": "B",
+                "3": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9718512430655435,
+              "idfn": 99,
+              "idfp": 38,
+              "idtp": 2365,
+              "max_missing_run_frames": 57,
+              "p95_missing_run_frames": 12.350000000000033,
+              "possible_four_coverage": 0.8814935064935064,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2365,
+                  "count": 2403,
+                  "coverage": 0.9752435064935064,
+                  "precision": 0.9841864336246359
+                },
+                "unambiguous": {
+                  "correct": 2328,
+                  "count": 2361,
+                  "coverage": 0.958198051948052,
+                  "precision": 0.9860228716645489
+                }
+              },
+              "wrong_player_rate": 0.005826050769870994
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 10,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 8.587200136389583e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.5107001420110464e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 5.4733767330035334,
+            "stage1_sha256": "c31894f67a213cb5e7aa5d247d9d09e0b2b0163c7f4b8e24476a4371bd384158",
+            "stage2_seconds": 0.02019725200079847,
+            "track_artifact_id": "c75ce2d775b944c9fb592c71dac0d4e1a4d7cf94ad1889d67545f63be143f84f",
+            "track_sha256": "229ec69cc853de814cb542a13d3274f298ac2e84362395a4252fb2b3ac13c785"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                2
+              ],
+              [
+                1,
+                3
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.027289783000014722,
+            "input_candidates": 4588,
+            "known_missing_people": {
+              "no_valid_candidate": 41,
+              "temporal_disconnect": 1,
+              "unresolved": 57
+            },
+            "metrics": {
+              "abstain_rate": 0.024756493506493508,
+              "annotation_unknown_rate": 0.009987515605493134,
+              "ass_a": 0.9469157372615143,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8457792207792207,
+              "det_a": 0.9452438049560352,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 19,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 521,
+                "correct_four": 521,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 555,
+                "frames": 616,
+                "gt_four": 616,
+                "gt_four_confirmed_in_2d": 583,
+                "mixed_predicted": 14,
+                "possibly_correct_four": 543,
+                "unknown_predicted": 24
+              },
+              "hota": 0.9460794017744087,
+              "hota_association_sum": 2239.4557186234815,
+              "hota_fn": 99,
+              "hota_fp": 38,
+              "hota_tp": 2365,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "2": "B",
+                "3": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9718512430655435,
+              "idfn": 99,
+              "idfp": 38,
+              "idtp": 2365,
+              "max_missing_run_frames": 57,
+              "p95_missing_run_frames": 12.350000000000033,
+              "possible_four_coverage": 0.8814935064935064,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2365,
+                  "count": 2403,
+                  "coverage": 0.9752435064935064,
+                  "precision": 0.9841864336246359
+                },
+                "unambiguous": {
+                  "correct": 2328,
+                  "count": 2361,
+                  "coverage": 0.958198051948052,
+                  "precision": 0.9860228716645489
+                }
+              },
+              "wrong_player_rate": 0.005826050769870994
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 18,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.4472999181598425e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "32a0e5f35c70f3c0d4701e8832a3a01a8b73171a4fd4f57f3695b02fb23ac9c5",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 5.4733767330035334,
+            "stage1_sha256": "c31894f67a213cb5e7aa5d247d9d09e0b2b0163c7f4b8e24476a4371bd384158",
+            "stage2_seconds": 0.01236665400210768,
+            "track_artifact_id": "92693970d4751a329a0855d71c4f4744756eeb1162be928ac42000c7f2c341ee",
+            "track_sha256": "707929c9316aa4b25ea5805f8728941d5019ffec298c1cb834e68435d20ea9f0"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 2.130787189991679,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                2
+              ],
+              [
+                1,
+                3
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.027289783000014722,
+            "input_candidates": 4588,
+            "known_missing_people": {
+              "no_valid_candidate": 41,
+              "temporal_disconnect": 1,
+              "unresolved": 57
+            },
+            "metrics": {
+              "abstain_rate": 0.024756493506493508,
+              "annotation_unknown_rate": 0.009987515605493134,
+              "ass_a": 0.9469157372615143,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.8457792207792207,
+              "det_a": 0.9452438049560352,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 19,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 521,
+                "correct_four": 521,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 555,
+                "frames": 616,
+                "gt_four": 616,
+                "gt_four_confirmed_in_2d": 583,
+                "mixed_predicted": 14,
+                "possibly_correct_four": 543,
+                "unknown_predicted": 24
+              },
+              "hota": 0.9460794017744087,
+              "hota_association_sum": 2239.4557186234815,
+              "hota_fn": 99,
+              "hota_fp": 38,
+              "hota_tp": 2365,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "2": "B",
+                "3": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9718512430655435,
+              "idfn": 99,
+              "idfp": 38,
+              "idtp": 2365,
+              "max_missing_run_frames": 57,
+              "p95_missing_run_frames": 12.350000000000033,
+              "possible_four_coverage": 0.8814935064935064,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2365,
+                  "count": 2403,
+                  "coverage": 0.9752435064935064,
+                  "precision": 0.9841864336246359
+                },
+                "unambiguous": {
+                  "correct": 2328,
+                  "count": 2361,
+                  "coverage": 0.958198051948052,
+                  "precision": 0.9860228716645489
+                }
+              },
+              "wrong_player_rate": 0.005826050769870994
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 18,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.484299617819488e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "32a0e5f35c70f3c0d4701e8832a3a01a8b73171a4fd4f57f3695b02fb23ac9c5",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 5.4733767330035334,
+            "stage1_sha256": "c31894f67a213cb5e7aa5d247d9d09e0b2b0163c7f4b8e24476a4371bd384158",
+            "stage2_seconds": 0.015182563991402276,
+            "track_artifact_id": "c2e829e9af4447ce3dec6e811586e6e9015a9e7574a4c3c05e3e621939de68f6",
+            "track_sha256": "3eb267150e8ba022393fb6818f674ed62478230f4e9c5207dc6f551a646a4371"
+          }
+        },
+        "clip_049": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                1,
+                3
+              ],
+              [
+                4,
+                38
+              ]
+            ],
+            "edge_count": 3,
+            "graph_seconds": 0.0,
+            "input_candidates": 7864,
+            "known_missing_people": {
+              "temporal_disconnect": 265,
+              "unresolved": 109
+            },
+            "metrics": {
+              "abstain_rate": 0.05915178571428571,
+              "annotation_unknown_rate": 0.02586002372479241,
+              "ass_a": 0.904812410899681,
+              "candidate_conditioned_correct_four_coverage": 0.7407045009784736,
+              "correct_four_coverage": 0.6758928571428572,
+              "det_a": 0.8947483111789061,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 1022,
+                "correct_four": 757,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 855,
+                "frames": 1120,
+                "gt_four": 1120,
+                "gt_four_confirmed_in_2d": 1120,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 855,
+                "unknown_predicted": 109
+              },
+              "hota": 0.8997662899810173,
+              "hota_association_sum": 3715.1597591540904,
+              "hota_fn": 374,
+              "hota_fp": 109,
+              "hota_tp": 4106,
+              "id_map": {
+                "1": "A",
+                "3": "B",
+                "38": "C",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9444508338125359,
+              "idfn": 374,
+              "idfp": 109,
+              "idtp": 4106,
+              "max_missing_run_frames": 265,
+              "p95_missing_run_frames": 211.59999999999988,
+              "possible_four_coverage": 0.7633928571428571,
+              "precision_coverage": {
+                "all": {
+                  "correct": 4106,
+                  "count": 4215,
+                  "coverage": 0.9408482142857143,
+                  "precision": 0.9741399762752075
+                },
+                "unambiguous": {
+                  "correct": 4086,
+                  "count": 4190,
+                  "coverage": 0.9352678571428571,
+                  "precision": 0.9751789976133651
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 18,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 8.601299487054348e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 3.824300074484199e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 9.370281126990449,
+            "stage1_sha256": "733f08bbdfba0d8a3aac03b8459f0ce261a0ac7a03def4b9bc3aea8073b9bf05",
+            "stage2_seconds": 0.02939365999191068,
+            "track_artifact_id": "a269c6dd888a33d37c979fa011fcfcc7340d839e361ec4d08c324ecd87763909",
+            "track_sha256": "7abd084a74cf53b54276e2103d6d13c71c1f0ee50afbf853b3b4e0d7e69a3bae"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 5.408702521002851,
+            "appearance_link_counts": [
+              {
+                "applied": 3,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 6,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 6
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                1,
+                3
+              ],
+              [
+                4,
+                38
+              ]
+            ],
+            "edge_count": 3,
+            "graph_seconds": 0.0,
+            "input_candidates": 7864,
+            "known_missing_people": {
+              "temporal_disconnect": 265,
+              "unresolved": 109
+            },
+            "metrics": {
+              "abstain_rate": 0.05915178571428571,
+              "annotation_unknown_rate": 0.02586002372479241,
+              "ass_a": 0.904812410899681,
+              "candidate_conditioned_correct_four_coverage": 0.7407045009784736,
+              "correct_four_coverage": 0.6758928571428572,
+              "det_a": 0.8947483111789061,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 1022,
+                "correct_four": 757,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 855,
+                "frames": 1120,
+                "gt_four": 1120,
+                "gt_four_confirmed_in_2d": 1120,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 855,
+                "unknown_predicted": 109
+              },
+              "hota": 0.8997662899810173,
+              "hota_association_sum": 3715.1597591540904,
+              "hota_fn": 374,
+              "hota_fp": 109,
+              "hota_tp": 4106,
+              "id_map": {
+                "1": "A",
+                "3": "B",
+                "38": "C",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9444508338125359,
+              "idfn": 374,
+              "idfp": 109,
+              "idtp": 4106,
+              "max_missing_run_frames": 265,
+              "p95_missing_run_frames": 211.59999999999988,
+              "possible_four_coverage": 0.7633928571428571,
+              "precision_coverage": {
+                "all": {
+                  "correct": 4106,
+                  "count": 4215,
+                  "coverage": 0.9408482142857143,
+                  "precision": 0.9741399762752075
+                },
+                "unambiguous": {
+                  "correct": 4086,
+                  "count": 4190,
+                  "coverage": 0.9352678571428571,
+                  "precision": 0.9751789976133651
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 18,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 9,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.796899495180696e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 6.260900408960879e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 9.370281126990449,
+            "stage1_sha256": "733f08bbdfba0d8a3aac03b8459f0ce261a0ac7a03def4b9bc3aea8073b9bf05",
+            "stage2_seconds": 0.029080505992169492,
+            "track_artifact_id": "8ce01fe79b35efa35f86bc11dce3cf059eb56d22d8642c52631a38bae864ffa0",
+            "track_sha256": "31d6b391c152727694161a84fb4c5adb376305b5cb2df8f34eb30b45035483ee"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                1,
+                3
+              ],
+              [
+                4,
+                38
+              ]
+            ],
+            "edge_count": 27,
+            "graph_seconds": 0.06067258500843309,
+            "input_candidates": 7864,
+            "known_missing_people": {
+              "unresolved": 109
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.024330357142857143,
+              "ass_a": 0.9562559289989788,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.9125,
+              "det_a": 0.9524950969710176,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 1022,
+                "correct_four": 1022,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 1120,
+                "frames": 1120,
+                "gt_four": 1120,
+                "gt_four_confirmed_in_2d": 1120,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 1120,
+                "unknown_predicted": 109
+              },
+              "hota": 0.954373660481571,
+              "hota_association_sum": 4179.794665654536,
+              "hota_fn": 109,
+              "hota_fp": 109,
+              "hota_tp": 4371,
+              "id_map": {
+                "0": "C",
+                "1": "A",
+                "3": "B",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9756696428571429,
+              "idfn": 109,
+              "idfp": 109,
+              "idtp": 4371,
+              "max_missing_run_frames": 87,
+              "p95_missing_run_frames": 68.0,
+              "possible_four_coverage": 1.0,
+              "precision_coverage": {
+                "all": {
+                  "correct": 4371,
+                  "count": 4480,
+                  "coverage": 1.0,
+                  "precision": 0.9756696428571429
+                },
+                "unambiguous": {
+                  "correct": 4343,
+                  "count": 4447,
+                  "coverage": 0.9926339285714286,
+                  "precision": 0.976613447267821
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 2,
+                "constraints": 41,
+                "margin_calls": 1,
+                "mip_gap": 0.0,
+                "objective": -1.8683039330635107,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 11
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.002671077992999926,
+                "total_seconds": 0.013884486004826613
+              }
+            ],
+            "new_correct_frames": 265,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "40580eff6d2f44ba0380f1a546916c4012099d1676f847150514ae4d4bfe0d9d",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 9.370281126990449,
+            "stage1_sha256": "733f08bbdfba0d8a3aac03b8459f0ce261a0ac7a03def4b9bc3aea8073b9bf05",
+            "stage2_seconds": 0.05445454700384289,
+            "track_artifact_id": "86c7214c3fc5b4cd13260cd2d53c4ce81c4b7ed7bc165cd712029c9cb939abeb",
+            "track_sha256": "8202871040490ee4d1d803a3552c7a06811ffea012aa69fc2fe00ddc3b099aaf"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 5.408702521002851,
+            "appearance_link_counts": [
+              {
+                "applied": 15,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 40,
+                "internal_split": 12,
+                "missing_prototype": 0,
+                "same_camera_pairs": 32
+              }
+            ],
+            "cores": [
+              [
+                1,
+                3
+              ],
+              [
+                4,
+                38
+              ]
+            ],
+            "edge_count": 27,
+            "graph_seconds": 0.06067258500843309,
+            "input_candidates": 7864,
+            "known_missing_people": {
+              "unresolved": 109
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.024330357142857143,
+              "ass_a": 0.9562559289989788,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.9125,
+              "det_a": 0.9524950969710176,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 1022,
+                "correct_four": 1022,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 1120,
+                "frames": 1120,
+                "gt_four": 1120,
+                "gt_four_confirmed_in_2d": 1120,
+                "mixed_predicted": 0,
+                "possibly_correct_four": 1120,
+                "unknown_predicted": 109
+              },
+              "hota": 0.954373660481571,
+              "hota_association_sum": 4179.794665654536,
+              "hota_fn": 109,
+              "hota_fp": 109,
+              "hota_tp": 4371,
+              "id_map": {
+                "0": "C",
+                "1": "A",
+                "3": "B",
+                "4": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9756696428571429,
+              "idfn": 109,
+              "idfp": 109,
+              "idtp": 4371,
+              "max_missing_run_frames": 87,
+              "p95_missing_run_frames": 68.0,
+              "possible_four_coverage": 1.0,
+              "precision_coverage": {
+                "all": {
+                  "correct": 4371,
+                  "count": 4480,
+                  "coverage": 1.0,
+                  "precision": 0.9756696428571429
+                },
+                "unambiguous": {
+                  "correct": 4343,
+                  "count": 4447,
+                  "coverage": 0.9926339285714286,
+                  "precision": 0.976613447267821
+                }
+              },
+              "wrong_player_rate": 0.0
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 2,
+                "constraints": 41,
+                "margin_calls": 1,
+                "mip_gap": 0.0,
+                "objective": -1.96096352325847,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 11
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.004155132992309518,
+                "total_seconds": 0.009933505003573373
+              }
+            ],
+            "new_correct_frames": 265,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "40580eff6d2f44ba0380f1a546916c4012099d1676f847150514ae4d4bfe0d9d",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 9.370281126990449,
+            "stage1_sha256": "733f08bbdfba0d8a3aac03b8459f0ce261a0ac7a03def4b9bc3aea8073b9bf05",
+            "stage2_seconds": 0.06913128698943183,
+            "track_artifact_id": "7d29a0acad035e789eafe3e407aa7de92b9fbcc5b5eb9b531b2c9b43dbb6feed",
+            "track_sha256": "751760214b3a7e93787636975061a5697b9062d5d066024c99ed34e3e2f8988d"
+          }
+        },
+        "clip_056": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                1,
+                2
+              ],
+              [
+                0,
+                15
+              ]
+            ],
+            "edge_count": 1,
+            "graph_seconds": 0.0,
+            "input_candidates": 4968,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 225,
+              "unresolved": 90
+            },
+            "metrics": {
+              "abstain_rate": 0.0779816513761468,
+              "annotation_unknown_rate": 0.028073916133617625,
+              "ass_a": 0.921948036894144,
+              "candidate_conditioned_correct_four_coverage": 0.664179104477612,
+              "correct_four_coverage": 0.583224115334207,
+              "det_a": 0.8729246487867177,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 5,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 670,
+                "correct_four": 445,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 525,
+                "frames": 763,
+                "gt_four": 763,
+                "gt_four_confirmed_in_2d": 763,
+                "mixed_predicted": 1,
+                "possibly_correct_four": 524,
+                "unknown_predicted": 79
+              },
+              "hota": 0.8971015362295532,
+              "hota_association_sum": 2520.6059328685897,
+              "hota_fn": 318,
+              "hota_fp": 80,
+              "hota_tp": 2734,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "15": "B",
+                "2": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9321513808387317,
+              "idfn": 318,
+              "idfp": 80,
+              "idtp": 2734,
+              "max_missing_run_frames": 254,
+              "p95_missing_run_frames": 187.39999999999984,
+              "possible_four_coverage": 0.6867627785058977,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2734,
+                  "count": 2814,
+                  "coverage": 0.9220183486238532,
+                  "precision": 0.9715707178393745
+                },
+                "unambiguous": {
+                  "correct": 2710,
+                  "count": 2777,
+                  "coverage": 0.9098951507208388,
+                  "precision": 0.9758732445084624
+                }
+              },
+              "wrong_player_rate": 0.00035536602700781805
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 11,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 7.227699097711593e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.2954001906327903e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 4.763135068991687,
+            "stage1_sha256": "d77c85b608e03b7dd287df5b124117190d2a4ce5d23b07805530bf0fa0c7d685",
+            "stage2_seconds": 0.10300219900091179,
+            "track_artifact_id": "a115534716e96ff812c0fb54ec2547bee5faacb333ad0a03f9ece88234af75fb",
+            "track_sha256": "bc572690acaab75fc94a95fe6c262890e546941dd80d0dcb1777884c7dffbf74"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 3.2414367830060655,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              },
+              {
+                "applied": 1,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 4,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 2
+              }
+            ],
+            "cores": [
+              [
+                1,
+                2
+              ],
+              [
+                0,
+                15
+              ]
+            ],
+            "edge_count": 1,
+            "graph_seconds": 0.0,
+            "input_candidates": 4968,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 225,
+              "unresolved": 90
+            },
+            "metrics": {
+              "abstain_rate": 0.0779816513761468,
+              "annotation_unknown_rate": 0.028073916133617625,
+              "ass_a": 0.921948036894144,
+              "candidate_conditioned_correct_four_coverage": 0.664179104477612,
+              "correct_four_coverage": 0.583224115334207,
+              "det_a": 0.8729246487867177,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 5,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 670,
+                "correct_four": 445,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 525,
+                "frames": 763,
+                "gt_four": 763,
+                "gt_four_confirmed_in_2d": 763,
+                "mixed_predicted": 1,
+                "possibly_correct_four": 524,
+                "unknown_predicted": 79
+              },
+              "hota": 0.8971015362295532,
+              "hota_association_sum": 2520.6059328685897,
+              "hota_fn": 318,
+              "hota_fp": 80,
+              "hota_tp": 2734,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "15": "B",
+                "2": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9321513808387317,
+              "idfn": 318,
+              "idfp": 80,
+              "idtp": 2734,
+              "max_missing_run_frames": 254,
+              "p95_missing_run_frames": 187.39999999999984,
+              "possible_four_coverage": 0.6867627785058977,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2734,
+                  "count": 2814,
+                  "coverage": 0.9220183486238532,
+                  "precision": 0.9715707178393745
+                },
+                "unambiguous": {
+                  "correct": 2710,
+                  "count": 2777,
+                  "coverage": 0.9098951507208388,
+                  "precision": 0.9758732445084624
+                }
+              },
+              "wrong_player_rate": 0.00035536602700781805
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 11,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.4732998250983655e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.2501990315504372e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 4.763135068991687,
+            "stage1_sha256": "d77c85b608e03b7dd287df5b124117190d2a4ce5d23b07805530bf0fa0c7d685",
+            "stage2_seconds": 0.016635707012028433,
+            "track_artifact_id": "7f08a93b8f9c5a85de3298e99cb82334a681bc082418ec156f985c9435c93423",
+            "track_sha256": "4f8579fe6f290649c51c478713849ec27369d6e4364c8e570e5cfffb328a5a4d"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                1,
+                2
+              ],
+              [
+                0,
+                15
+              ]
+            ],
+            "edge_count": 5,
+            "graph_seconds": 0.03182761700008996,
+            "input_candidates": 4968,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 1,
+              "unresolved": 90
+            },
+            "metrics": {
+              "abstain_rate": 0.002948885976408912,
+              "annotation_unknown_rate": 0.026947091685836345,
+              "ass_a": 0.9517311286768291,
+              "candidate_conditioned_correct_four_coverage": 0.9985074626865672,
+              "correct_four_coverage": 0.8768020969855832,
+              "det_a": 0.9429391138029964,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 670,
+                "correct_four": 669,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 754,
+                "frames": 763,
+                "gt_four": 763,
+                "gt_four_confirmed_in_2d": 763,
+                "mixed_predicted": 3,
+                "possibly_correct_four": 751,
+                "unknown_predicted": 82
+              },
+              "hota": 0.9473249215835372,
+              "hota_association_sum": 2815.2206786260604,
+              "hota_fn": 94,
+              "hota_fp": 85,
+              "hota_tp": 2958,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "2": "D",
+                "4": "B"
+              },
+              "id_switches": 0,
+              "idf1": 0.9706316652994258,
+              "idfn": 94,
+              "idfp": 85,
+              "idtp": 2958,
+              "max_missing_run_frames": 32,
+              "p95_missing_run_frames": 31.4,
+              "possible_four_coverage": 0.9842726081258192,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2958,
+                  "count": 3043,
+                  "coverage": 0.997051114023591,
+                  "precision": 0.9720670391061452
+                },
+                "unambiguous": {
+                  "correct": 2934,
+                  "count": 3003,
+                  "coverage": 0.9839449541284404,
+                  "precision": 0.977022977022977
+                }
+              },
+              "wrong_player_rate": 0.000985869208018403
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 2,
+                "constraints": 23,
+                "margin_calls": 1,
+                "mip_gap": 0.0,
+                "objective": -1.7401293490490435,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 11
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.001386008007102646,
+                "total_seconds": 0.004724045007606037
+              }
+            ],
+            "new_correct_frames": 224,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "d94d3c8128d3a2c0499949a987007e141239113510ee41c5a9c8cb5fce681819",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 4.763135068991687,
+            "stage1_sha256": "d77c85b608e03b7dd287df5b124117190d2a4ce5d23b07805530bf0fa0c7d685",
+            "stage2_seconds": 0.018118318999768235,
+            "track_artifact_id": "e11382219bec09f7160342d8aabbce237d312f5e76e35769fbba559418662a94",
+            "track_sha256": "9f4f0012190a3c72262697f77a892690d32fa525f750fb542f6c431a42704ea3"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 3.2414367830060655,
+            "appearance_link_counts": [
+              {
+                "applied": 3,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 28,
+                "internal_split": 2,
+                "missing_prototype": 0,
+                "same_camera_pairs": 10
+              }
+            ],
+            "cores": [
+              [
+                1,
+                2
+              ],
+              [
+                0,
+                15
+              ]
+            ],
+            "edge_count": 5,
+            "graph_seconds": 0.03182761700008996,
+            "input_candidates": 4968,
+            "known_missing_people": {
+              "no_valid_candidate": 3,
+              "temporal_disconnect": 1,
+              "unresolved": 90
+            },
+            "metrics": {
+              "abstain_rate": 0.002948885976408912,
+              "annotation_unknown_rate": 0.026947091685836345,
+              "ass_a": 0.9517311286768291,
+              "candidate_conditioned_correct_four_coverage": 0.9985074626865672,
+              "correct_four_coverage": 0.8768020969855832,
+              "det_a": 0.9429391138029964,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 6,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 670,
+                "correct_four": 669,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 754,
+                "frames": 763,
+                "gt_four": 763,
+                "gt_four_confirmed_in_2d": 763,
+                "mixed_predicted": 3,
+                "possibly_correct_four": 751,
+                "unknown_predicted": 82
+              },
+              "hota": 0.9473249215835372,
+              "hota_association_sum": 2815.2206786260604,
+              "hota_fn": 94,
+              "hota_fp": 85,
+              "hota_tp": 2958,
+              "id_map": {
+                "0": "A",
+                "1": "C",
+                "2": "D",
+                "4": "B"
+              },
+              "id_switches": 0,
+              "idf1": 0.9706316652994258,
+              "idfn": 94,
+              "idfp": 85,
+              "idtp": 2958,
+              "max_missing_run_frames": 32,
+              "p95_missing_run_frames": 31.4,
+              "possible_four_coverage": 0.9842726081258192,
+              "precision_coverage": {
+                "all": {
+                  "correct": 2958,
+                  "count": 3043,
+                  "coverage": 0.997051114023591,
+                  "precision": 0.9720670391061452
+                },
+                "unambiguous": {
+                  "correct": 2934,
+                  "count": 3003,
+                  "coverage": 0.9839449541284404,
+                  "precision": 0.977022977022977
+                }
+              },
+              "wrong_player_rate": 0.000985869208018403
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 2,
+                "constraints": 23,
+                "margin_calls": 1,
+                "mip_gap": 0.0,
+                "objective": -1.8401293490490436,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 11
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0019184069969924167,
+                "total_seconds": 0.005263480998110026
+              }
+            ],
+            "new_correct_frames": 224,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "d94d3c8128d3a2c0499949a987007e141239113510ee41c5a9c8cb5fce681819",
+            "split_objective_difference": 2.220446049250313e-16,
+            "stage1_seconds": 4.763135068991687,
+            "stage1_sha256": "d77c85b608e03b7dd287df5b124117190d2a4ce5d23b07805530bf0fa0c7d685",
+            "stage2_seconds": 0.027327250005328096,
+            "track_artifact_id": "ed6b00d3024683bab3480d0b9c1475f7b5dbb2ae45c4f35ae4ecbbac69bf422e",
+            "track_sha256": "10580f25bcb83498c71c03fd726647c67868e058065556493740bfa93828aa4d"
+          }
+        },
+        "clip_061": {
+          "T0": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                7
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 3629,
+            "known_missing_people": {
+              "no_valid_candidate": 2,
+              "unresolved": 22
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.011293634496919919,
+              "ass_a": 0.9768780444400178,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.9527720739219713,
+              "det_a": 0.9756592292089249,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 4,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 464,
+                "correct_four": 464,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 487,
+                "frames": 487,
+                "gt_four": 487,
+                "gt_four_confirmed_in_2d": 487,
+                "mixed_predicted": 2,
+                "possibly_correct_four": 486,
+                "unknown_predicted": 22
+              },
+              "hota": 0.9762684466218652,
+              "hota_association_sum": 1879.5133575025943,
+              "hota_fn": 24,
+              "hota_fp": 24,
+              "hota_tp": 1924,
+              "id_map": {
+                "0": "A",
+                "1": "B",
+                "2": "C",
+                "7": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9876796714579056,
+              "idfn": 24,
+              "idfp": 24,
+              "idtp": 1924,
+              "max_missing_run_frames": 21,
+              "p95_missing_run_frames": 17.999999999999993,
+              "possible_four_coverage": 0.997946611909651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1924,
+                  "count": 1948,
+                  "coverage": 1.0,
+                  "precision": 0.9876796714579056
+                },
+                "unambiguous": {
+                  "correct": 1902,
+                  "count": 1924,
+                  "coverage": 0.9876796714579056,
+                  "precision": 0.9885654885654885
+                }
+              },
+              "wrong_player_rate": 0.001026694045174538
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 7.220699626486748e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 2.2572989109903574e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 4.022901621996425,
+            "stage1_sha256": "90cc404449d6ab7a4f7c38d275bc6579223cabb072427ab8ce47a0e767dfe67e",
+            "stage2_seconds": 0.01017402000434231,
+            "track_artifact_id": "662796f922beaca096b004e9f063e9784d313f2538e06cccfa3242a06a36c44d",
+            "track_sha256": "ef9ab3262cd62642e5e7f80d5d56c342ca5cbd4fc5011c593fa587e5545f86ac"
+          },
+          "T1": {
+            "appearance_cache_load_seconds": 3.733793382998556,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              },
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                7
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.0,
+            "input_candidates": 3629,
+            "known_missing_people": {
+              "no_valid_candidate": 2,
+              "unresolved": 22
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.011293634496919919,
+              "ass_a": 0.9768780444400178,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.9527720739219713,
+              "det_a": 0.9756592292089249,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 4,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 464,
+                "correct_four": 464,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 487,
+                "frames": 487,
+                "gt_four": 487,
+                "gt_four_confirmed_in_2d": 487,
+                "mixed_predicted": 2,
+                "possibly_correct_four": 486,
+                "unknown_predicted": 22
+              },
+              "hota": 0.9762684466218652,
+              "hota_association_sum": 1879.5133575025943,
+              "hota_fn": 24,
+              "hota_fp": 24,
+              "hota_tp": 1924,
+              "id_map": {
+                "0": "A",
+                "1": "B",
+                "2": "C",
+                "7": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9876796714579056,
+              "idfn": 24,
+              "idfp": 24,
+              "idtp": 1924,
+              "max_missing_run_frames": 21,
+              "p95_missing_run_frames": 17.999999999999993,
+              "possible_four_coverage": 0.997946611909651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1924,
+                  "count": 1948,
+                  "coverage": 1.0,
+                  "precision": 0.9876796714579056
+                },
+                "unambiguous": {
+                  "correct": 1902,
+                  "count": 1924,
+                  "coverage": 0.9876796714579056,
+                  "precision": 0.9885654885654885
+                }
+              },
+              "wrong_player_rate": 0.001026694045174538
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              },
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 8,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 4
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 4.1719002183526754e-05
+              },
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 1.623999560251832e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": null,
+            "split_objective_difference": null,
+            "stage1_seconds": 4.022901621996425,
+            "stage1_sha256": "90cc404449d6ab7a4f7c38d275bc6579223cabb072427ab8ce47a0e767dfe67e",
+            "stage2_seconds": 0.008415834992774762,
+            "track_artifact_id": "a4f12d2c52d59acb0213968ab3e717414792def42004599a64176021bbd0cd0e",
+            "track_sha256": "98f24177249efa14426d53e98cf2cf46c66647461200935623aed495286e3f3e"
+          },
+          "T2": {
+            "appearance_cache_load_seconds": 0.0,
+            "appearance_link_counts": null,
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                7
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.018688527998165227,
+            "input_candidates": 3629,
+            "known_missing_people": {
+              "no_valid_candidate": 2,
+              "unresolved": 22
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.011293634496919919,
+              "ass_a": 0.9768780444400178,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.9527720739219713,
+              "det_a": 0.9756592292089249,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 4,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 464,
+                "correct_four": 464,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 487,
+                "frames": 487,
+                "gt_four": 487,
+                "gt_four_confirmed_in_2d": 487,
+                "mixed_predicted": 2,
+                "possibly_correct_four": 486,
+                "unknown_predicted": 22
+              },
+              "hota": 0.9762684466218652,
+              "hota_association_sum": 1879.5133575025943,
+              "hota_fn": 24,
+              "hota_fp": 24,
+              "hota_tp": 1924,
+              "id_map": {
+                "0": "A",
+                "1": "B",
+                "2": "C",
+                "7": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9876796714579056,
+              "idfn": 24,
+              "idfp": 24,
+              "idtp": 1924,
+              "max_missing_run_frames": 21,
+              "p95_missing_run_frames": 17.999999999999993,
+              "possible_four_coverage": 0.997946611909651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1924,
+                  "count": 1948,
+                  "coverage": 1.0,
+                  "precision": 0.9876796714579056
+                },
+                "unambiguous": {
+                  "correct": 1902,
+                  "count": 1924,
+                  "coverage": 0.9876796714579056,
+                  "precision": 0.9885654885654885
+                }
+              },
+              "wrong_player_rate": 0.001026694045174538
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 16,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 8.53020028444007e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "0a7a857fb9fb84bac5c422c593e03a35b4aa0ba20a6e3eac044d2408611c7943",
+            "split_objective_difference": 0.0,
+            "stage1_seconds": 4.022901621996425,
+            "stage1_sha256": "90cc404449d6ab7a4f7c38d275bc6579223cabb072427ab8ce47a0e767dfe67e",
+            "stage2_seconds": 0.009268802008591592,
+            "track_artifact_id": "cb9afe5ab3ff789a8c71c7a8c9a2e78b7abdb7db5fe2167f7666cf28a5f23d4a",
+            "track_sha256": "44df2741377eec78159c1dbda4b3dd1543fc4ea91bd5d7f500eca9013598543e"
+          },
+          "T3": {
+            "appearance_cache_load_seconds": 3.733793382998556,
+            "appearance_link_counts": [
+              {
+                "applied": 0,
+                "calibration": {
+                  "different_camera": [
+                    55.77994180633944,
+                    -45.34179136142446
+                  ],
+                  "max_log_likelihood_ratio": 4.0,
+                  "same_camera": [
+                    51.303630156252375,
+                    -44.96655581240347
+                  ],
+                  "weight": 0.1
+                },
+                "different_camera_pairs": 0,
+                "internal_split": 0,
+                "missing_prototype": 0,
+                "same_camera_pairs": 0
+              }
+            ],
+            "cores": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                7
+              ]
+            ],
+            "edge_count": 0,
+            "graph_seconds": 0.018688527998165227,
+            "input_candidates": 3629,
+            "known_missing_people": {
+              "no_valid_candidate": 2,
+              "unresolved": 22
+            },
+            "metrics": {
+              "abstain_rate": 0.0,
+              "annotation_unknown_rate": 0.011293634496919919,
+              "ass_a": 0.9768780444400178,
+              "candidate_conditioned_correct_four_coverage": 1.0,
+              "correct_four_coverage": 0.9527720739219713,
+              "det_a": 0.9756592292089249,
+              "duplicate_person_in_two_slots_rate": 0.0,
+              "fragments": 4,
+              "frames": {
+                "background_predicted": 0,
+                "candidate_complete_four": 464,
+                "correct_four": 464,
+                "duplicate_player_frame": 0,
+                "four_slots_present": 487,
+                "frames": 487,
+                "gt_four": 487,
+                "gt_four_confirmed_in_2d": 487,
+                "mixed_predicted": 2,
+                "possibly_correct_four": 486,
+                "unknown_predicted": 22
+              },
+              "hota": 0.9762684466218652,
+              "hota_association_sum": 1879.5133575025943,
+              "hota_fn": 24,
+              "hota_fp": 24,
+              "hota_tp": 1924,
+              "id_map": {
+                "0": "A",
+                "1": "B",
+                "2": "C",
+                "7": "D"
+              },
+              "id_switches": 0,
+              "idf1": 0.9876796714579056,
+              "idfn": 24,
+              "idfp": 24,
+              "idtp": 1924,
+              "max_missing_run_frames": 21,
+              "p95_missing_run_frames": 17.999999999999993,
+              "possible_four_coverage": 0.997946611909651,
+              "precision_coverage": {
+                "all": {
+                  "correct": 1924,
+                  "count": 1948,
+                  "coverage": 1.0,
+                  "precision": 0.9876796714579056
+                },
+                "unambiguous": {
+                  "correct": 1902,
+                  "count": 1924,
+                  "coverage": 0.9876796714579056,
+                  "precision": 0.9885654885654885
+                }
+              },
+              "wrong_player_rate": 0.001026694045174538
+            },
+            "milp": [
+              {
+                "anchor_conflicts": [],
+                "calls": 0,
+                "constraints": 16,
+                "margin_calls": 0,
+                "mip_gap": 0.0,
+                "objective": 0.0,
+                "status": "optimal",
+                "unresolved_margins": 0,
+                "variables": 8
+              }
+            ],
+            "milp_times": [
+              {
+                "margin_seconds": 0.0,
+                "total_seconds": 5.2539005992002785e-05
+              }
+            ],
+            "new_correct_frames": 0,
+            "new_wrong_frames": 0,
+            "overlap_graph_sha256": "0a7a857fb9fb84bac5c422c593e03a35b4aa0ba20a6e3eac044d2408611c7943",
+            "split_objective_difference": 0.0,
+            "stage1_seconds": 4.022901621996425,
+            "stage1_sha256": "90cc404449d6ab7a4f7c38d275bc6579223cabb072427ab8ce47a0e767dfe67e",
+            "stage2_seconds": 0.013601867991383187,
+            "track_artifact_id": "8a0c5d7942428c4d5be162cae381e6a9725d288a78b15e1428df51010fbcdabd",
+            "track_sha256": "0c714911fd23502cbd32632504174cdd96eaf8801802c5a07d3cf2055799fde2"
+          }
+        }
+      },
+      "totals": {
+        "T0": {
+          "abstain_rate": 0.04722036168787676,
+          "annotation_unknown_rate": 0.020562390158172232,
+          "appearance_cache_load_seconds": 0.0,
+          "ass_a": 0.9304281398282644,
+          "candidate_conditioned_correct_four_coverage": 0.8169592827792305,
+          "candidate_count": 21049,
+          "correct_four_coverage": 0.7324179504353651,
+          "det_a": 0.9125871258712587,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 4,
+          "four_measured": 2422,
+          "fragments": 34,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 2677,
+            "correct_four": 2187,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 2422,
+            "frames": 2986,
+            "gt_four": 2986,
+            "gt_four_confirmed_in_2d": 2953,
+            "mixed_predicted": 17,
+            "possibly_correct_four": 2408,
+            "unknown_predicted": 234
+          },
+          "hota": 0.9214644550690045,
+          "id_switches": 0,
+          "idf1": 0.9542960041159321,
+          "margin_calls": 0,
+          "margin_seconds": 0.0,
+          "milp_calls": 0,
+          "milp_seconds": 0.0004347029607743025,
+          "missing_people_causes": {
+            "no_valid_candidate": 46,
+            "temporal_disconnect": 491,
+            "unresolved": 278
+          },
+          "new_correct_frames": 0,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.8064300066979236,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9527796383121232,
+              "precision": 0.9779437609841828
+            },
+            "unambiguous": {
+              "coverage": 0.9420629604822505,
+              "precision": 0.9799146818343406
+            }
+          },
+          "solver_status": {
+            "optimal": 8
+          },
+          "tracking_seconds": {
+            "p50": 5.174785773000622,
+            "p95": 8.8122387106363
+          },
+          "variables": 32,
+          "wrong_player_rate": 0.0014938488576449911
+        },
+        "T1": {
+          "abstain_rate": 0.04722036168787676,
+          "annotation_unknown_rate": 0.020562390158172232,
+          "appearance_cache_load_seconds": 14.514719876999152,
+          "ass_a": 0.9304281398282644,
+          "candidate_conditioned_correct_four_coverage": 0.8169592827792305,
+          "candidate_count": 21049,
+          "correct_four_coverage": 0.7324179504353651,
+          "det_a": 0.9125871258712587,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 4,
+          "four_measured": 2422,
+          "fragments": 34,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 2677,
+            "correct_four": 2187,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 2422,
+            "frames": 2986,
+            "gt_four": 2986,
+            "gt_four_confirmed_in_2d": 2953,
+            "mixed_predicted": 17,
+            "possibly_correct_four": 2408,
+            "unknown_predicted": 234
+          },
+          "hota": 0.9214644550690045,
+          "id_switches": 0,
+          "idf1": 0.9542960041159321,
+          "margin_calls": 0,
+          "margin_seconds": 0.0,
+          "milp_calls": 0,
+          "milp_seconds": 0.00036675098817795515,
+          "missing_people_causes": {
+            "no_valid_candidate": 46,
+            "temporal_disconnect": 491,
+            "unresolved": 278
+          },
+          "new_correct_frames": 0,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.8064300066979236,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9527796383121232,
+              "precision": 0.9779437609841828
+            },
+            "unambiguous": {
+              "coverage": 0.9420629604822505,
+              "precision": 0.9799146818343406
+            }
+          },
+          "solver_status": {
+            "optimal": 8
+          },
+          "tracking_seconds": {
+            "p50": 5.136672380504024,
+            "p95": 8.813493485785873
+          },
+          "variables": 32,
+          "wrong_player_rate": 0.0014938488576449911
+        },
+        "T2": {
+          "abstain_rate": 0.005860683188211655,
+          "annotation_unknown_rate": 0.01995957554320364,
+          "appearance_cache_load_seconds": 0.0,
+          "ass_a": 0.9566176984340397,
+          "candidate_conditioned_correct_four_coverage": 0.9996264475158759,
+          "candidate_count": 21049,
+          "correct_four_coverage": 0.8961821835231079,
+          "det_a": 0.9522950819672131,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 32,
+          "four_measured": 2916,
+          "fragments": 35,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 2677,
+            "correct_four": 2676,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 2916,
+            "frames": 2986,
+            "gt_four": 2986,
+            "gt_four_confirmed_in_2d": 2953,
+            "mixed_predicted": 19,
+            "possibly_correct_four": 2900,
+            "unknown_predicted": 237
+          },
+          "hota": 0.9544539431222078,
+          "id_switches": 0,
+          "idf1": 0.9755646989671677,
+          "margin_calls": 2,
+          "margin_seconds": 0.004057086000102572,
+          "milp_calls": 4,
+          "milp_seconds": 0.01874830601445865,
+          "missing_people_causes": {
+            "no_valid_candidate": 46,
+            "temporal_disconnect": 2,
+            "unresolved": 278
+          },
+          "new_correct_frames": 489,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.971198928332217,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9941393168117884,
+              "precision": 0.9784402897086071
+            },
+            "unambiguous": {
+              "coverage": 0.982501674480911,
+              "precision": 0.9805709416276097
+            }
+          },
+          "solver_status": {
+            "optimal": 4
+          },
+          "tracking_seconds": {
+            "p50": 5.163057087498601,
+            "p95": 8.889551995653163
+          },
+          "variables": 38,
+          "wrong_player_rate": 0.0016001347481893213
+        },
+        "T3": {
+          "abstain_rate": 0.005860683188211655,
+          "annotation_unknown_rate": 0.01995957554320364,
+          "appearance_cache_load_seconds": 14.514719876999152,
+          "ass_a": 0.9566176984340397,
+          "candidate_conditioned_correct_four_coverage": 0.9996264475158759,
+          "candidate_count": 21049,
+          "correct_four_coverage": 0.8961821835231079,
+          "det_a": 0.9522950819672131,
+          "duplicate_person_in_two_slots_rate": 0.0,
+          "edge_count": 32,
+          "four_measured": 2916,
+          "fragments": 35,
+          "frames": {
+            "background_predicted": 0,
+            "candidate_complete_four": 2677,
+            "correct_four": 2676,
+            "duplicate_player_frame": 0,
+            "four_slots_present": 2916,
+            "frames": 2986,
+            "gt_four": 2986,
+            "gt_four_confirmed_in_2d": 2953,
+            "mixed_predicted": 19,
+            "possibly_correct_four": 2900,
+            "unknown_predicted": 237
+          },
+          "hota": 0.9544539431222078,
+          "id_switches": 0,
+          "idf1": 0.9755646989671677,
+          "margin_calls": 2,
+          "margin_seconds": 0.006073539989301935,
+          "milp_calls": 4,
+          "milp_seconds": 0.015304368003853597,
+          "missing_people_causes": {
+            "no_valid_candidate": 46,
+            "temporal_disconnect": 2,
+            "unresolved": 278
+          },
+          "new_correct_frames": 489,
+          "new_wrong_frames": 0,
+          "possible_four_coverage": 0.971198928332217,
+          "precision_coverage": {
+            "all": {
+              "coverage": 0.9941393168117884,
+              "precision": 0.9784402897086071
+            },
+            "unambiguous": {
+              "coverage": 0.982501674480911,
+              "precision": 0.9805709416276097
+            }
+          },
+          "solver_status": {
+            "optimal": 4
+          },
+          "tracking_seconds": {
+            "p50": 5.169069507996028,
+            "p95": 8.902449611139307
+          },
+          "variables": 38,
+          "wrong_player_rate": 0.0016001347481893213
+        }
+      },
+      "wall_seconds": 74.20151337899733
+    }
+  },
+  "test_leave_one_out": {
+    "overlap_reassignment": {
+      "correct_four_delta": 489,
+      "idf1_delta": 0.021268694851235614,
+      "without": "T0"
+    }
+  },
+  "version": 1
+}

@@ -6,23 +6,30 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.tennis_scene.pipeline.components.association_appearance import (
-    SavedAssociationAppearance,
-)
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     single_ball_observations,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentInput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationInput,
+)
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentInput,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     PlayerBoxObservations,
     PlayerCourtSideInput,
 )
-from src.tennis_scene.pipeline.components.identity import PlayerAssociationInput
-from src.tennis_scene.pipeline.components.triangulation import TriangulationInput
+from src.tennis_scene.pipeline.components.people.association_appearance import (
+    SavedAssociationAppearance,
+)
+from src.tennis_scene.pipeline.components.people.identity import PlayerAssociationInput
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationInput,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext
 from src.tennis_scene.pipeline.input_assembly.observations import (
     gather_balls,
@@ -90,11 +97,11 @@ class PlayerTriangulationInputAssembler:
     human_threshold: float
     version: int = 1
 
-    def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> TriangulationInput:
+    def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> PlayerTriangulationInput:
         calibration: CourtCalibrationOutput = artifacts["calibration"]
         active = tuple(v.source_index for v in calibration.calibration.views)
         grouped = identified_people(gather_people(context.source, artifacts).select_views(active), artifacts["identities"], self.human_threshold)
-        return TriangulationInput(context.source, artifacts["alignment"], grouped)
+        return PlayerTriangulationInput(context.source, artifacts["alignment"], grouped)
 
 
 @dataclass(frozen=True)
@@ -102,8 +109,8 @@ class BallTriangulationInputAssembler:
     ball_threshold: float
     version: int = 2
 
-    def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> TriangulationInput:
+    def assemble(self, context: AssemblyContext, artifacts: Mapping[str, Any]) -> BallTriangulationInput:
         calibration: CourtCalibrationOutput = artifacts["calibration"]
         active = tuple(v.source_index for v in calibration.calibration.views)
         grouped = single_ball_observations(gather_balls(context.source, artifacts).select_views(active), threshold=self.ball_threshold)
-        return TriangulationInput(context.source, artifacts["alignment"], grouped)
+        return BallTriangulationInput(context.source, artifacts["alignment"], grouped)
