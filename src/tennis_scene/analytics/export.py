@@ -13,6 +13,11 @@ from typing import Any, TextIO
 from sqlalchemy import ColumnElement, Connection, Select, Table, select, union_all
 
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.identity.attribution import (
+    SHOT_ATTRIBUTION_FIELDS,
+    derive_shot_attributions,
+)
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.metrics import MetricRecord
 
 Record = dict[str, Any]
@@ -189,7 +194,7 @@ def export_records(
             match_ids
         ),
     }
-    return {
+    records = {
         name: root_rows
         if name == root.name
         else _rows(
@@ -201,6 +206,12 @@ def export_records(
         )
         for name, table in tables.items()
     }
+    if any(
+        row["assignment_version"] == ASSIGNMENT_VERSION
+        for row in records["team_pair_assignments"]
+    ):
+        records["shot_attributions"] = derive_shot_attributions(records)
+    return records
 
 
 def write_csv_export(destination: Path, records: Mapping[str, list[Record]]) -> None:
@@ -212,7 +223,11 @@ def write_csv_export(destination: Path, records: Mapping[str, list[Record]]) -> 
         staging = Path(temporary) / "export"
         staging.mkdir()
         for name, rows in records.items():
-            fields = tuple(DOMAIN_TABLES[name].c.keys())
+            fields = (
+                SHOT_ATTRIBUTION_FIELDS
+                if name == "shot_attributions"
+                else tuple(DOMAIN_TABLES[name].c.keys())
+            )
             with (staging / f"{name}.csv").open(
                 "w", encoding="utf-8", newline=""
             ) as stream:

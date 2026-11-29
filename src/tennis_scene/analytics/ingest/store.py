@@ -30,7 +30,12 @@ def _insert(connection: Connection, table: Table, values: dict[str, Any]) -> int
 
 
 def _store_clip(
-    connection: Connection, owner: int, match_id: int, item: PreparedClip
+    connection: Connection,
+    owner: int,
+    match_id: int,
+    item: PreparedClip,
+    *,
+    scene_schema_version: int,
 ) -> None:
     scored = item.scored
     clip = scored.v4
@@ -88,7 +93,7 @@ def _store_clip(
             "global_end_sec": clip.global_end_sec,
             "fps": clip.clip.fps,
             "num_frames": clip.clip.num_frames,
-            "scene_schema_version": 4,
+            "scene_schema_version": scene_schema_version,
             "scene_npz_sha256": clip.provenance["scene_npz"]["sha256"],
             "annotation_sha256": clip.provenance["annotation_provenance"][
                 "annotation_sha256"
@@ -273,5 +278,11 @@ def persist_ingest(
                 },
             )
             for clip in batch.clips:
-                _store_clip(connection, owner_team_id, match_id, clip)
+                _store_clip(
+                    connection,
+                    owner_team_id,
+                    match_id,
+                    clip,
+                    scene_schema_version=release.scene_schema_version,
+                )
     return {"ingest_run_id": int(run_id), "match_context_id": int(match_id)}

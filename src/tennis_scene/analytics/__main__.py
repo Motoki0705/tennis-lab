@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.export import (
     write_json,
     write_records,
 )
+from src.tennis_scene.analytics.identity.attribution import SHOT_ATTRIBUTION_FIELDS
 from src.tennis_scene.analytics.ingest import cli as ingest_cli
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITION_FIELDS,
@@ -122,12 +123,33 @@ def _parser() -> argparse.ArgumentParser:
     )
     _format_arg(export)
 
+    attributions = commands.add_parser(
+        "attributions", help="read shot attribution for an ingest run or match"
+    )
+    attribution_scope = attributions.add_mutually_exclusive_group(required=True)
+    attribution_scope.add_argument("--ingest-run", type=_positive_int)
+    attribution_scope.add_argument("--match-context", type=_positive_int)
+    attributions.add_argument("--owner-team", type=_positive_int)
+    _format_arg(attributions)
+
     ingest_cli.add_commands(commands, _positive_int)
 
-    hitter = commands.add_parser("hitter", help="store V4 shot hitter estimates")
+    hitter = commands.add_parser("hitter", help="store hitter estimates for a pinned ingest")
     hitter.add_argument("--benchmark", required=True, type=Path)
+    hitter.add_argument(
+        "--manifest-sha256", help="required for an ingested SceneResult v5 release"
+    )
     hitter.add_argument("--ingest-run", required=True, type=_positive_int)
     hitter.add_argument("--owner-team", required=True, type=_positive_int)
+
+    identity = commands.add_parser(
+        "identity", help="store v5 identities, court pairs and confirmed serve attempts"
+    )
+    identity.add_argument("--benchmark", required=True, type=Path)
+    identity.add_argument("--manifest-sha256", required=True)
+    identity.add_argument("--ingest-run", required=True, type=_positive_int)
+    identity.add_argument("--owner-team", required=True, type=_positive_int)
+    _format_arg(identity)
     return parser
 
 
@@ -214,15 +236,38 @@ def _run(args: argparse.Namespace) -> None:
 
     engine = analytics_engine()
     try:
-        if args.command == "hitter":
-            from src.tennis_scene.analytics.db.hitters import store_v4_hitters
+        if args.command == "identity":
+            from src.tennis_scene.analytics.db.identity import store_identity
 
             with engine.begin() as transaction:
-                report = store_v4_hitters(
+                report = store_identity(
+                    transaction, args.benchmark,
+                    manifest_sha256=args.manifest_sha256, ingest_run_id=args.ingest_run,
+                    owner_team_id=args.owner_team,
+                )
+            if args.format == "json":
+                write_json(sys.stdout, report)
+            else:
+                rows = [
+                    {"section": "summary", "key": key, "data": value}
+                    for key, value in report.items() if key != "clips"
+                ]
+                rows.extend(
+                    {"section": "clip", "key": clip["clip_id"], "data": clip}
+                    for clip in report["clips"]
+                )
+                write_records(sys.stdout, ("section", "key", "data"), rows, args.format)
+            return
+        if args.command == "hitter":
+            from src.tennis_scene.analytics.db.hitters import store_hitters
+
+            with engine.begin() as transaction:
+                report = store_hitters(
                     transaction,
                     args.benchmark,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
+                    manifest_sha256=args.manifest_sha256,
                 )
             write_json(sys.stdout, report)
             return
@@ -249,7 +294,11 @@ def _run(args: argparse.Namespace) -> None:
     finally:
         engine.dispose()
 
-    if args.format == "csv":
+    if args.command == "attributions":
+        write_records(
+            sys.stdout, SHOT_ATTRIBUTION_FIELDS, records.get("shot_attributions", []), args.format
+        )
+    elif args.format == "csv":
         write_csv_export(args.output_dir, records)
     else:
         write_json(sys.stdout, records)
