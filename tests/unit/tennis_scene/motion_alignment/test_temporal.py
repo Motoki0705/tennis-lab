@@ -2,12 +2,14 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import get_type_hints
 
 import numpy as np
 import pytest
 from scipy.optimize._numdiff import approx_derivative
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     PlacementUnavailable,
@@ -17,6 +19,14 @@ from src.tennis_scene.motion_alignment.temporal import (
     fit_supported_track,
     fit_temporal_placement,
 )
+
+
+def test_placement_schema_matches_the_runtime_config_fields_and_types() -> None:
+    field_types = get_type_hints(TemporalPlacementConfig)
+    assert tuple(PLACEMENT_SCHEMA.fields) == tuple(field_types)
+    for name, field_type in field_types.items():
+        allowed_types = (int,) if field_type is int else (field_type, int)
+        assert PLACEMENT_SCHEMA.fields[name].expected_types == allowed_types
 
 
 def source_points(count: int) -> np.ndarray:

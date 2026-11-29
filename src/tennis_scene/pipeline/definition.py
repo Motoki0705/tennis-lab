@@ -153,7 +153,7 @@ if TYPE_CHECKING:
         RTMPoseRuntimeConfig,
         ViTPoseRuntimeConfig,
     )
-    from src.tennis_scene.configuration import PipelineRuntimeConfig
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 
 _SCENE_ASSEMBLY = "scene_assembly"
 

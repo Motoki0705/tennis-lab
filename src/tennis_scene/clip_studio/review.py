@@ -6,7 +6,7 @@ The package ``__main__`` owns the command-line interface; see README.md.
 from __future__ import annotations
 
 from src.tennis_scene.clip_studio.project import ClipStudioProject
-from src.tennis_scene.configuration import ClipStudioRuntimeConfig
+from src.tennis_scene.configuration.clip_studio import ClipStudioRuntimeConfig
 
 
 def load_review_project(runtime: ClipStudioRuntimeConfig) -> ClipStudioProject:

@@ -8,7 +8,7 @@ import pytest
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig
 
-from src.tennis_scene.configuration import (
+from src.tennis_scene.configuration.blender import (
     parse_blender_placement_config,
     parse_blender_placement_rank_config,
 )
