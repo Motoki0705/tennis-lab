@@ -167,6 +167,8 @@ def export_records(
         select(crossings.c.court_net_profile_id).where(crossing_scope),
     )
 
+    gt_labels = tables["point_outcome_gt_labels"]
+    gt_label_ids = select(gt_labels.c.id).where(gt_labels.c.point_id.in_(point_ids))
     conditions: dict[str, ColumnElement[bool]] = {
         "court_net_profiles": tables["court_net_profiles"].c.id.in_(profile_ids),
         "ingest_runs": runs.c.id == run_id,
@@ -191,6 +193,12 @@ def export_records(
             clip_ids
         ),
         "serve_attempts": tables["serve_attempts"].c.point_id.in_(point_ids),
+        "point_outcome_gt_releases": tables["point_outcome_gt_releases"].c.ingest_run_id
+        == run_id,
+        "point_outcome_gt_labels": gt_labels.c.point_id.in_(point_ids),
+        "point_outcome_gt_serve_attempts": tables[
+            "point_outcome_gt_serve_attempts"
+        ].c.label_id.in_(gt_label_ids),
         "metric_snapshots": tables["metric_snapshots"].c.match_context_id.in_(
             match_ids
         ),
