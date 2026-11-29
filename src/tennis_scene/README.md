@@ -251,7 +251,7 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 
 `metadata.scene_schema_version=5` は v4 の再構成・有効性 mask・13 クラスイベントに、
 動画スコープでの匿名選手 ID を加えます。P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ内トラック ID です。
-`load_scene_result` は v1〜v5 の全版を扱います。
+`load_scene_result` は v1〜v5 の全版を扱います。v1〜v4 では同一性の配列と予約キー `metadata.player_identities` を拒否します。
 
 | 配列 | shape / dtype | 内容 |
 |---|---|---|
@@ -266,6 +266,9 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 `links_manifest_sha256`、P 軸順の `per_player` を保存します。各行には `local_player_index`、`player_track_id`、
 `status`、`global_player_id`（確定以外は JSON の `null`）、`purity`、`frame_intervals`、`reason` が入ります。
 `purity` は確定トラックが `pure`、混合トラックが `mixed`、その他が `pure` または `unknown` です。
+
+`local_player_index` は 0 始まりの P 軸の行番号です。`player_track_id` は `player_track_ids[local_player_index]` の値で、
+クリップ内の全行で一意です。#2748 の `HitterScene` から推定した打者の `local_player_id` は `player_track_id` に対応します。
 
 `accepted` のトラックは全フレームで同じ ID を持ち、同一クリップの `accepted` 行同士で ID は一意です。
 `mixed_track` の `frame_intervals` は `start_frame`、`end_frame`、`global_player_id` を持つ
@@ -291,8 +294,20 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 `--output` で v4 と同一ファイルシステム上の別ディレクトリにも生成できます。
 
 `manifest.json` の `player_identities` に件数とサイドカーのパス・SHA-256 を記録します。
-`videos/video_000/identity_registry.json` が匿名 ID 順を、`player_identity_links.json` が
-クリップと `local_player_id`（P 軸インデックス）ごとのリンクを保持します。
+公開サイドカーは `schema` と `schema_version=1` で識別します。#2746 の実験用
+[`contract.py`](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/contract.py) の版とは独立に管理します。
+
+| `videos/video_000/` のファイル | `schema` | フィールド |
+|---|---|---|
+| `identity_registry.json` | `tennis_scene.identity_registry.v1` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
+| `player_identity_links.json` | `tennis_scene.player_identity_links.v1` | 同じレジストリの3フィールド、`identity_registry_sha256`、`base_manifest_sha256`、`annotation_sha256`、`source`、`method`、`margin_kind`、`statuses`、`links` |
+
+`links` の各行は `clip_id` と、上記 `per_player` と同じフィールドを持ちます。
+クリップごとに `local_player_index` の順に並び、打者推定の `local_player_id` は `player_track_id` で照合します。
+[`load_player_identity_sidecars`](player_identity/sidecars.py) に manifest の2つの SHA-256 を渡すと、
+ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
+レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
+
 275 件が `accepted` で、`clip_062` の P=0 が `mixed_track`（`[0,271)` は `player_04`、
 `[271,430)` は `player_02`）です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
 

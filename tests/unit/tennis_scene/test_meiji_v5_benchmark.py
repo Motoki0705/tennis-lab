@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from src.tasks.ball_refiner_3d.post_training import dataset
+from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_events import meiji_benchmark as event_benchmark
 from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
@@ -23,9 +24,11 @@ from src.tennis_scene.pipeline.storage.scene_export import (
     verify_scene_archive_extension,
 )
 from src.tennis_scene.player_identity import meiji_benchmark as identity_benchmark
+from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts import build_meiji_event_benchmark as cli
+from src.utils.schema.player import COCO_KP_IDX
 
 CLIP_ID = "video_000/clip_062"
 
@@ -68,6 +71,10 @@ def release(
         "global_start_sec": 20.0, "global_end_sec": 20.1,
     })
     four_player_v4.metadata["dataset_clip_id"] = CLIP_ID
+    assert four_player_v4.ball_3d is not None
+    assert four_player_v4.player_kp_3d is not None
+    four_player_v4.ball_3d[0] = [3.8, -2.0, 1.4]
+    four_player_v4.player_kp_3d[1, 0, COCO_KP_IDX["left_wrist"]] = [3.7, -2.0, 1.4]
     store = ClipStore(clip / "scene", json_value(ClipSource(CLIP_ID, tuple(sources))))
     component = store.publish(
         "event_detection", four_player_v4, ArtifactCodec(SceneResult),
@@ -180,6 +187,91 @@ def test_v5_cli_preserves_original_members_and_verifies_idempotently(
     cli.main(args)
     assert json.loads(capsys.readouterr().out)["status"] == "verified"
     assert sums.read_bytes() == original
+
+
+@pytest.mark.integration
+def test_v5_sidecars_join_hitter_track_to_the_scene_player_index(release: Release) -> None:
+    release.build()
+    manifest = json.loads((release.output / "manifest.json").read_bytes())
+    refs = manifest["player_identities"]
+    registry_ref, links_ref = refs["identity_registry"], refs["player_identity_links"]
+    sidecars = load_player_identity_sidecars(
+        release.output / registry_ref["path"], release.output / links_ref["path"],
+        registry_sha256=registry_ref["sha256"], links_sha256=links_ref["sha256"],
+    )
+    assert sidecars.registry["schema"] == "tennis_scene.identity_registry.v1"
+    assert sidecars.links["schema"] == "tennis_scene.player_identity_links.v1"
+    row = manifest["clips"][0]
+    scene = load_scene_result(release.output / row["scene"]["path"])
+    sidecars.validate_scene(CLIP_ID, scene)
+    with np.load(release.output / row["exports"]["scene/scene"]["path"], allow_pickle=False) as archive:
+        hitter = HitterScene.from_archive(archive)
+    assert scene.ball_event_frame is not None
+    frame = int(scene.ball_event_frame[0])
+    estimate = estimate_hitter(hitter, frame=frame, frame_uncertainty=0, court_side=-1)
+    assert estimate.resolution_status == "resolved"
+    assert estimate.local_player_index == 1 and estimate.local_player_id == 7
+    p = estimate.local_player_index
+    link = sidecars.per_clip[CLIP_ID][p]
+    identity = scene.metadata["player_identities"]
+    assert link == identity["per_player"][p]
+    assert link["local_player_index"] == p
+    assert link["player_track_id"] == estimate.local_player_id
+    assert scene.player_frame_global_id_index is not None
+    registry_index = scene.player_frame_global_id_index[p, frame]
+    assert sidecars.registry["registry_ids"][registry_index] == link["global_player_id"] == "player_02"
+
+    identity["links_manifest_sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="links_manifest_sha256"):
+        sidecars.validate_scene(CLIP_ID, scene)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("schema", "player_identity_links.v1", "tennis_scene.player_identity_links.v1"),
+        ("schema_version", True, "schema_version 1"),
+        ("identity_registry_sha256", "f" * 64, "disagree with their pinned registry"),
+        ("registry_ids", ["player_04", "player_03", "player_02", "player_01"], "disagree with their pinned registry"),
+        ("annotation_sha256", None, "annotation_sha256 must be a SHA-256 digest"),
+    ],
+)
+def test_v5_sidecar_reader_rejects_invalid_links_documents(
+    release: Release, field: str, value: object, message: str,
+) -> None:
+    release.build()
+    links_path = release.output / identity_benchmark.LINKS_PATH
+    registry_path = release.output / identity_benchmark.REGISTRY_PATH
+    links = json.loads(links_path.read_bytes())
+    links[field] = value
+    write_json_atomic(links_path, links)
+    with pytest.raises(ValueError, match=message):
+        load_player_identity_sidecars(
+            registry_path, links_path, registry_sha256=_sha(registry_path), links_sha256=_sha(links_path),
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("local_player_index", 7, "match the P axis"),
+        ("local_player_id", 1, "uses local_player_index and player_track_id"),
+        ("player_track_id", 21, "duplicate player_track_id"),
+    ],
+)
+def test_v5_sidecar_reader_rejects_ambiguous_local_keys(
+    release: Release, field: str, value: int, message: str,
+) -> None:
+    release.build()
+    links_path = release.output / identity_benchmark.LINKS_PATH
+    registry_path = release.output / identity_benchmark.REGISTRY_PATH
+    links = json.loads(links_path.read_bytes())
+    links["links"][1][field] = value
+    write_json_atomic(links_path, links)
+    with pytest.raises(ValueError, match=message):
+        load_player_identity_sidecars(
+            registry_path, links_path, registry_sha256=_sha(registry_path), links_sha256=_sha(links_path),
+        )
 
 
 @pytest.mark.parametrize("filename", ["manifest.json", "SHA256SUMS", "gt.json", "near.mp4"])

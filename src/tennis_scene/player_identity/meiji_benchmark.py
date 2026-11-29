@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 from collections import Counter
@@ -29,6 +28,12 @@ from src.tennis_scene.pipeline.storage.scene_export import (
 )
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+)
+from src.tennis_scene.player_identity.sidecars import (
+    IDENTITY_REGISTRY_SCHEMA,
+    PLAYER_IDENTITY_LINKS_SCHEMA,
+    PlayerIdentitySidecars,
+    load_player_identity_sidecars,
 )
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_FIELDS,
@@ -117,39 +122,40 @@ def _ground_truth(
 
 def _sidecar(root: Path, path: Path, document: dict[str, Any], *, create: bool) -> dict[str, str]:
     if create:
-        (root / path).parent.mkdir(parents=True, exist_ok=True)
         write_json_atomic(root / path, document)
-    raw = (root / path).read_bytes()
-    if json.loads(raw) != document:
-        raise ValueError(f"Benchmark player identity sidecar disagrees with pinned GT: {path}")
-    return {"path": path.as_posix(), "sha256": _sha256(root / path)}
+    return {"path": path.as_posix(), "sha256": _sha256(root / path), "schema": document["schema"]}
 
 
 def _identity_summary(
     root: Path, links: dict[str, list[dict[str, Any]]], *, create: bool,
-) -> dict[str, Any]:
-    registry = {
+) -> tuple[dict[str, Any], PlayerIdentitySidecars]:
+    registry_fields = {
         "schema_version": 1, "identity_scope": IDENTITY_SCOPE,
         "registry_version": 1, "registry_ids": list(REGISTRY_IDS),
     }
+    registry = {"schema": IDENTITY_REGISTRY_SCHEMA, **registry_fields}
     registry_ref = _sidecar(root, REGISTRY_PATH, registry, create=create)
-    entries = [
-        {"clip_id": clip, "local_player_id": p["local_player_index"],
-         **{key: value for key, value in p.items() if key != "local_player_index"}}
-        for clip, players in links.items() for p in players
-    ]
-    links_ref = _sidecar(root, LINKS_PATH, {
-        **registry, "source": "annotation", "method": METHOD, "margin_kind": "none",
+    entries = [{"clip_id": clip, **p} for clip, players in links.items() for p in players]
+    document = {
+        "schema": PLAYER_IDENTITY_LINKS_SCHEMA, **registry_fields,
+        "source": "annotation", "method": METHOD, "margin_kind": "none",
         "statuses": list(PLAYER_IDENTITY_STATUSES), "identity_registry_sha256": registry_ref["sha256"],
         "base_manifest_sha256": V4_MANIFEST_SHA256, "annotation_sha256": GROUND_TRUTH_SHA256,
         "links": entries,
-    }, create=create)
+    }
+    links_ref = _sidecar(root, LINKS_PATH, document, create=create)
+    sidecars = load_player_identity_sidecars(
+        root / REGISTRY_PATH, root / LINKS_PATH,
+        registry_sha256=registry_ref["sha256"], links_sha256=links_ref["sha256"],
+    )
+    if sidecars.registry != registry or sidecars.links != document:
+        raise ValueError("Benchmark player identity sidecars disagree with pinned GT")
     counts = Counter(p["status"] for p in entries)
     return {
-        **registry, "source": "annotation", "method": METHOD, "margin_kind": "none",
+        **registry_fields, "source": "annotation", "method": METHOD, "margin_kind": "none",
         "nodes": len(entries), "by_status": {status: counts[status] for status in PLAYER_IDENTITY_STATUSES},
         "identity_registry": registry_ref, "player_identity_links": links_ref,
-    }
+    }, sidecars
 
 
 def _identity_arrays(
@@ -260,6 +266,7 @@ def _write_scene(root: Path, promotion: _ScenePromotion, digests: dict[Path, str
 
 def _verify_scenes(
     root: Path, promotions: list[_ScenePromotion], digests: dict[Path, str],
+    sidecars: PlayerIdentitySidecars,
 ) -> None:
     for promotion in promotions:
         index_path = root / promotion.index_path
@@ -270,6 +277,7 @@ def _verify_scenes(
         archive = root / promotion.archive
         verify_scene_archive_extension(root / promotion.base_archive, archive, added_fields=PLAYER_IDENTITY_FIELDS)
         scene = load_scene_result(archive)
+        sidecars.validate_scene(promotion.row["clip_id"], scene)
         if scene.metadata != promotion.metadata or any(
             not np.array_equal(getattr(scene, name), expected) for name, expected in promotion.arrays.items()
         ):
@@ -348,7 +356,7 @@ def _release(
     if create:
         inputs.stage(root, index_paths, exclude=excluded)
 
-    identities = _identity_summary(root, links, create=create)
+    identities, sidecars = _identity_summary(root, links, create=create)
     links_sha = identities["player_identity_links"]["sha256"]
     promotions = _promotions(inputs, indexes, links, links_sha)
     expected_files = set(shared) | index_paths | {REGISTRY_PATH, LINKS_PATH, _README, _MANIFEST}
@@ -381,7 +389,7 @@ def _release(
                 raise ValueError(f"V5 benchmark changed a shared v4 file: {path}")
         _verify_sums(root, digests)
 
-    _verify_scenes(root, promotions, digests)
+    _verify_scenes(root, promotions, digests, sidecars)
     manifest = _manifest(root, inputs, promotions, digests, identities, len(shared))
     if create:
         write_json_atomic(root / _MANIFEST, manifest)

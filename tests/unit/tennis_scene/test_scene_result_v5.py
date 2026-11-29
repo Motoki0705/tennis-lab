@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,20 @@ def test_legacy_versions_cannot_carry_player_identity_fields(
         validate_scene_player_identities(v2_scene, version=version)
 
 
+@pytest.mark.parametrize("identities", [None, {"version": 1}])
+def test_v4_save_and_load_reject_reserved_identity_metadata(
+    tmp_path: Path, v4_scene: SceneResult, identities: object,
+) -> None:
+    path = tmp_path / "v4.npz"
+    save_scene_result(v4_scene, path)
+    v4_scene.metadata["player_identities"] = identities
+    with pytest.raises(ValueError, match="Player identity metadata .* require SceneResult v5"):
+        save_scene_result(v4_scene, tmp_path / "invalid.npz")
+    path.with_suffix(".metadata.json").write_text(json.dumps(v4_scene.metadata), encoding="utf-8")
+    with pytest.raises(ValueError, match="Player identity metadata .* require SceneResult v5"):
+        load_scene_result(path)
+
+
 @pytest.mark.parametrize("field", PLAYER_IDENTITY_FIELDS)
 def test_v5_requires_every_identity_array_on_save(v5_scene: SceneResult, field: str) -> None:
     setattr(v5_scene, field, None)
@@ -191,10 +206,10 @@ def test_v5_rejects_invalid_metadata(
     [
         ("local_player_index", 7, "P axis"),
         ("player_track_id", 0, "player_track_ids"),
-        ("status", "unresolved", "matching status"),
+        ("status", "invalid", "valid status"),
         ("reason", "", "non-empty reason"),
-        ("purity", "unknown", "accepted ID, purity and index"),
-        ("global_player_id", "player_01", "accepted ID, purity and index"),
+        ("purity", "unknown", "accepted ID .* pure purity"),
+        ("global_player_id", "player_01", "accepted ID and index"),
     ],
 )
 def test_v5_requires_per_player_metadata_to_match_the_arrays(
@@ -202,6 +217,12 @@ def test_v5_requires_per_player_metadata_to_match_the_arrays(
 ) -> None:
     v5_scene.metadata["player_identities"]["per_player"][0][key] = value
     with pytest.raises(ValueError, match=message):
+        validate_scene_result_arrays(v5_scene)
+
+
+def test_v5_rejects_metadata_status_disagreeing_with_the_array(v5_scene: SceneResult) -> None:
+    v5_scene.metadata["player_identities"]["per_player"][2]["status"] = "new_identity"
+    with pytest.raises(ValueError, match="requires a matching status"):
         validate_scene_result_arrays(v5_scene)
 
 
@@ -220,6 +241,25 @@ def test_v5_rejects_duplicate_accepted_id_even_with_unobserved_frames(v5_scene: 
         status="accepted", global_player_id="player_02", purity="pure", frame_intervals=[],
     )
     with pytest.raises(ValueError, match="duplicate accepted global player ID"):
+        validate_scene_result_arrays(v5_scene)
+
+
+def test_v5_rejects_reused_track_id_with_distinct_accepted_ids(v5_scene: SceneResult) -> None:
+    assert v5_scene.player_track_ids is not None
+    assert v5_scene.player_global_id_index is not None
+    assert v5_scene.player_identity_status is not None
+    assert v5_scene.player_frame_global_id_index is not None
+    v5_scene.player_track_ids[:2] = 3
+    v5_scene.player_global_id_index[1] = 0
+    v5_scene.player_identity_status[1] = 0
+    v5_scene.player_frame_global_id_index[1] = 0
+    players = v5_scene.metadata["player_identities"]["per_player"]
+    players[0]["player_track_id"] = 3
+    players[1].update(
+        player_track_id=3, status="accepted", global_player_id="player_01",
+        purity="pure", frame_intervals=[],
+    )
+    with pytest.raises(ValueError, match="player_track_ids must be unique"):
         validate_scene_result_arrays(v5_scene)
 
 
