@@ -82,7 +82,7 @@ from src.tasks.player_association.geometry.footpoints import (
     ground_distance,
     ground_footpoints,
 )
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     load_dataset_manifest,

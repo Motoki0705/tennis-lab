@@ -15,9 +15,7 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.tennis_scene.clip_studio.review import load_review_project
 from src.tennis_scene.clip_studio.web.app import create_app
-from src.tennis_scene.configuration import (
-    parse_clip_studio_config,
-)
+from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,

@@ -14,7 +14,7 @@ from hydra import compose, initialize_config_dir
 from numpy.typing import NDArray
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.components.ball_detection import (
     BallDetectionModule,
     BallDetectionOutput,

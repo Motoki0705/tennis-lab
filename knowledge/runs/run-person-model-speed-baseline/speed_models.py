@@ -26,7 +26,7 @@ from src.submodules.models.dino.person_detector import PersonDetectionResult
 from src.submodules.vendor.gvhmr.vitpose.flip_utils import flip_heatmap_coco17
 from src.submodules.vendor.gvhmr.vitpose.kp2d_utils import keypoints_from_heatmaps
 from src.tasks.person_tracking.features import FeatureConfig, pose_boxes
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.runtime.model_resources import (
     dino_tensorrt,
     gvhmr_tensorrt,

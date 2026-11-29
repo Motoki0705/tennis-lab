@@ -1958,6 +1958,30 @@ def test_static_src_import_modules_exist(
     assert not missing, "unresolved repository imports:\n" + "\n".join(missing)
 
 
+def test_tennis_scene_configuration_consumers_import_from_domain_modules(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    package = "src.tennis_scene.configuration"
+    former_file = REPOSITORY_ROOT.joinpath(*package.split(".")).with_suffix(".py")
+    assert not former_file.exists(), "the monolithic configuration module still exists"
+
+    package_imports: list[str] = []
+    for path in repository_snapshot.reference_python_files:
+        module = _source_module_name(path)
+        for node in ast.walk(repository_snapshot.trees[path]):
+            if isinstance(node, ast.ImportFrom) and _absolute_import_module(
+                current_module=module,
+                current_path=path,
+                imported_module=node.module,
+                level=node.level,
+            ) == package:
+                package_imports.append(_source_reference(path, node))
+    assert not package_imports, (
+        "import tennis-scene configuration symbols from their owning modules:\n"
+        + "\n".join(package_imports)
+    )
+
+
 def test_repository_cli_and_dynamic_target_modules_exist(
     repository_snapshot: _RepositorySnapshot,
 ) -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from hydra import compose, initialize_config_dir
 
-from src.tennis_scene.configuration import parse_video_batch_config
+from src.tennis_scene.configuration.pipeline import parse_video_batch_config
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.scripts.generate_dataset import _compose_pipeline_config
 from src.utils.paths import PROJECT_ROOT

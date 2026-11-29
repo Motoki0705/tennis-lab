@@ -17,7 +17,7 @@ from omegaconf import DictConfig, OmegaConf
 from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
 from src.tasks.player_association.association.config import DEFAULT_CONFIG
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.definition import enabled_model_assets
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256

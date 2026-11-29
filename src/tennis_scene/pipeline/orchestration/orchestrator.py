@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
     from src.tasks.annotation.local_controller import LocalAnnotationController
     from src.tasks.base.annotation.paths import AnnotationLayout
-    from src.tennis_scene.configuration import PipelineRuntimeConfig
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.runtime.batching import SourceMemory
     from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
     from src.tennis_scene.pipeline.video_court_side import VideoCourtSideArtifact
@@ -101,7 +101,7 @@ class TennisSceneOrchestrator:
 
     @classmethod
     def from_config(cls, cfg: DictConfig, *, model_event: ModelEventHook | None = None) -> TennisSceneOrchestrator:
-        from src.tennis_scene.configuration import PipelineRuntimeConfig
+        from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
         return cls.from_runtime_config(PipelineRuntimeConfig.from_config(cfg), model_event=model_event)
 
     def publication_identity(self) -> dict[str, Any]:
