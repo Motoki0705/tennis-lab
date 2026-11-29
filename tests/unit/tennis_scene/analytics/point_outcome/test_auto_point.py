@@ -24,7 +24,7 @@ from src.tennis_scene.analytics.point_outcome.inputs import (
     detect_events,
     digest_json,
 )
-from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.profiles import resolve_profile
 from tests.support.tennis_scene.auto_scene import (
     FPS,
@@ -119,20 +119,37 @@ def test_both_boundary_sources_decide_the_observed_ace(
     assert inference.input_sha256 == digest_json(provenance)
 
 
-def _contact(frame: int) -> StreamEvent:
+def _contact(frame: int, x: float) -> StreamEvent:
     return StreamEvent(
         GeometryEvent(f"rule:{frame}:shot", frame, "shot", status="probable"),
         True,
         confidence=0.5,
-        evidence={"features": {}, "flags": []},
+        evidence={"features": {"ball_position_m": [x, 11.5, 2.4]}, "flags": []},
     )
 
 
 @pytest.mark.parametrize(
-    ("next_side", "merged"), [(1, True), (-1, False)], ids=["same", "other"]
+    ("next_side", "next_x", "winner", "served", "merged"),
+    [
+        # A second serve after a fault and a dead-ball return.
+        (1, -2.5, None, True, True),
+        # The next point is served from the other service court.
+        (1, 2.5, None, True, False),
+        (-1, -2.5, None, True, False),
+        # A decided point has ended whatever follows.
+        (1, -2.5, -1, True, False),
+        # A segment whose serve went undetected is not a point by itself.
+        (1, 2.5, None, False, True),
+    ],
+    ids=["same-court", "other-court", "other-end", "decided", "no-serve"],
 )
-def test_observed_segments_merge_a_continued_service_from_the_same_side(
-    monkeypatch: pytest.MonkeyPatch, next_side: int, merged: bool
+def test_observed_segments_continue_an_undecided_point_served_again_from_its_court(
+    monkeypatch: pytest.MonkeyPatch,
+    next_side: int,
+    next_x: float,
+    winner: Any,
+    served: bool,
+    merged: bool,
 ) -> None:
     segments = (
         PointSegment(0, 200, "clip_start", 30, 1),
@@ -144,9 +161,13 @@ def test_observed_segments_merge_a_continued_service_from_the_same_side(
     def infer(*args: Any) -> AutoPointInference:
         segment, key = args[3], args[4]
         calls.append((segment, key))
-        # The first serve faults without a second serve before the pause.
-        hold = "first_fault_without_second_serve" if segment.end == 200 else None
-        outcome = PointOutcome(server_side=1, hold_reason=hold)
+        attempt = ServeAttempt(1, 0, "fault", "long", "rule:30:shot", None)
+        first = segment.end == 200
+        outcome = PointOutcome(
+            server_side=1 if served or not first else None,
+            winner_side=winner if first else None,
+            serve_attempts=(attempt,) if served or not first else (),
+        )
         return AutoPointInference(key, segment, outcome, (), frozenset(), "b" * 64, {})
 
     monkeypatch.setattr(auto_point, "segment_points", lambda *_: segments)
@@ -156,7 +177,7 @@ def test_observed_segments_merge_a_continued_service_from_the_same_side(
         rule_stream(_clip()),
         frames=600,
         coverage=((0, 600),),
-        events=tuple(_contact(frame) for frame in (30, 200, 400)),
+        events=(_contact(30, -2.0), _contact(200, next_x), _contact(400, 2.0)),
     )
     result = infer_points(
         _clip().hitter_scene(),
@@ -168,7 +189,8 @@ def test_observed_segments_merge_a_continued_service_from_the_same_side(
     )
     keys = [item.point_key for item in result]
     if merged:
-        # The fault and the later same-side serve are re-inferred as one point.
+        # Both segments are re-inferred as one point; the next point starts
+        # from the other end and stays separate.
         whole = PointSegment(0, 400, "clip_start", 30, 1, merged_segments=2)
         assert [item.segment for item in result] == [whole, segments[2]]
         assert calls[1] == (whole, "segment:0")

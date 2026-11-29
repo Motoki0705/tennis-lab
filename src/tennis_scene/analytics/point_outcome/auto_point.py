@@ -45,16 +45,16 @@ from src.tennis_scene.analytics.point_outcome.rules import (
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS, BallEvent
 
-POINT_INFERENCE_VERSION = "analytics.point_rule.v1"
+POINT_INFERENCE_VERSION = "analytics.point_rule.v2"
 # A serve candidate opens a new segment after this long without any shot.
 # Rally contacts follow each other within a few seconds; a new service
 # requires the ball to be retrieved and the server to set up.
 POINT_OPENING_GAP_S = 4.0
-# These holds mean that the service continues with a later attempt. When the
-# next segment opens with a serve from the same side, the two are one point.
-CONTINUED_SERVICE_HOLDS = frozenset(
-    {"first_fault_without_second_serve", "service_let_without_replay"}
-)
+# A second serve or a let replay comes from the server's previous position,
+# while the next point is served from the other service court or the other
+# end. An undecided point therefore continues into a segment whose serve
+# repeats the end and service court of its last serve attempt.
+CONTINUATION_RULE = "undecided_point_same_end_and_service_court"
 
 BoundaryKind = Literal["oracle_clip", "observed"]
 BOUNDARY_KINDS: tuple[BoundaryKind, ...] = ("oracle_clip", "observed")
@@ -96,9 +96,7 @@ def point_inference_settings(boundaries: BoundaryKind) -> dict[str, Any]:
         "estimator_version": RULE_VERSION,
         "boundaries": boundaries,
         "opening_gap_s": POINT_OPENING_GAP_S if boundaries == "observed" else None,
-        "continued_service_holds": sorted(CONTINUED_SERVICE_HOLDS)
-        if boundaries == "observed"
-        else None,
+        "continuation": CONTINUATION_RULE if boundaries == "observed" else None,
         "point_event_settings": auto_point_settings(),
         "line_guard_m": LINE_GUARD_M,
         "contact_time_guard_frames": CONTACT_TIME_GUARD_FRAMES,
@@ -220,6 +218,35 @@ def segment_points(
     )
 
 
+def _service_court(contact: BallEvent) -> int:
+    """Sign of the contact's court x: the service court for a serve."""
+    x = float(contact.features["ball_position_m"][0])
+    return (x > 0) - (x < 0)
+
+
+def _continues(
+    current: AutoPointInference,
+    following: PointSegment,
+    contacts: dict[str, BallEvent],
+) -> bool:
+    """Whether the next segment's serve repeats the undecided current point's."""
+    outcome = current.outcome
+    if outcome.winner_side is not None:
+        return False
+    if not outcome.serve_attempts:
+        # Nothing places a service in this segment, so it cannot be a point
+        # by itself: its serve went undetected or it holds dead-ball play.
+        return True
+    last = contacts[outcome.serve_attempts[-1].source_event_id]
+    opening = contacts[f"rule:{following.opening_frame}:shot"]
+    court = _service_court(last)
+    return (
+        following.opening_side == outcome.server_side
+        and court != 0
+        and _service_court(opening) == court
+    )
+
+
 def _infer_segment(
     scene: HitterScene,
     trajectory: BallTrajectory,
@@ -304,15 +331,14 @@ def infer_points(
         serve_candidates(scene, contacts, profile),
         scene.fps,
     )
+    by_id = {f"rule:{event.frame}:{event.kind}": event for event in contacts}
     inferred: list[AutoPointInference] = []
     index = 0
     while index < len(segments):
         segment = segments[index]
         current = infer(segment, f"segment:{len(inferred)}")
-        while (
-            current.outcome.hold_reason in CONTINUED_SERVICE_HOLDS
-            and index + 1 < len(segments)
-            and segments[index + 1].opening_side == current.outcome.server_side
+        while index + 1 < len(segments) and _continues(
+            current, segments[index + 1], by_id
         ):
             index += 1
             segment = PointSegment(
