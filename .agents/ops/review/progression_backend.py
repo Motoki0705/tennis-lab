@@ -35,6 +35,7 @@ from parent.github import GitHub, GitHubWriteError
 from parent.policy import child_stopped, closing_issues, digest, number, object_value
 from parent.session import ParentSession
 from parent.state import Store
+from parent.work_targets import stopped_self_work
 
 
 class ProgressionGitHub(GitHub):
@@ -72,6 +73,14 @@ class ProgressionGitHub(GitHub):
         if response.rate_limit is not None:
             raise RateWait(response.rate_limit.resume_at, response.rate_limit.reason)
         return response.body
+
+    def has_sub_issues(self, parent: int) -> bool:
+        rows = self.get(
+            f"repos/{self.repo}/issues/{parent}/sub_issues?per_page=1&page=1"
+        )
+        if not isinstance(rows, list) or len(rows) > 1:
+            raise ValueError("sub_issues response must be a page of at most one issue")
+        return bool(rows and self.identity(rows[0]) != parent)
 
     def rerun_workflow(self, run_id: int) -> None:
         endpoint = f"repos/{self.repo}/actions/runs/{number(run_id)}/rerun"
@@ -271,16 +280,29 @@ class LiveBackend:
             check_task_adoptions(self.gh, body)
         with self.store.consistent_snapshot():
             row = self.store.parents.get(self.key, {})
+            tasks = row.get("tasks", {})
             stopped_targets = set(issues)
-            if state["request"].get("kind") == KNOWLEDGE_MERGE:
+            add_parent_stop = (
+                state["request"].get("kind") == KNOWLEDGE_MERGE
+                and self.parent not in stopped_targets
+            )
+            if add_parent_stop:
                 stopped_targets.add(self.parent)
             for n in sorted(stopped_targets):
-                task = row.get("tasks", {}).get(str(n), {})
-                if child_stopped(bodies[n], task.get("stopped", False)):
-                    return f"target_stopped: #{n}"
+                task = tasks.get(str(n), {})
+                if not child_stopped(bodies[n], task.get("stopped", False)):
+                    continue
+                if (
+                    add_parent_stop
+                    and n == self.parent
+                    and stopped_self_work(task)
+                    and self.gh.has_sub_issues(n)
+                ):
+                    continue
+                return f"target_stopped: #{n}"
             worker = target.get("worker")
             if worker:
-                task = row.get("tasks", {}).get(str(worker["child"]), {})
+                task = tasks.get(str(worker["child"]), {})
                 if task.get("delegation_id") != worker["delegation_id"]:
                     return "creating_worker_changed"
         self.authorize()
