@@ -8,7 +8,6 @@ import json
 import os
 import re
 import shutil
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -254,16 +253,16 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
     log = p.root / "metrics.jsonl"
     p.cli(
         "register",
-        extra={
-            "PARENT_METRICS_FILE": str(log),
-            "TL_RUNTIME_LAUNCH_NS": str(time.monotonic_ns()),
-        },
+        # A checkout start has no launcher environment (runtime.context
+        # rejects a partial one), so T0 comes from /proc/self/stat; the
+        # launcher's TL_RUNTIME_LAUNCH_NS is covered by the metrics unit tests.
+        extra={"PARENT_METRICS_FILE": str(log)},
     )
     text = log.read_text()
     row = json.loads(text)
     assert row["schema_version"] == 2 and row["entry"] is True
     # T0-T3: launcher to entry, the checkout guard, imports, parse, command.
-    assert row["launch_source"] == "tl_runtime" and row["launch_seconds"] > 0
+    assert row["launch_source"] == "proc_stat" and row["launch_seconds"] >= 0
     # The metrics module itself is imported only after the guard.
     assert set(row["phases"]) == {
         "entry_import",

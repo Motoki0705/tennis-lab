@@ -334,6 +334,32 @@ def test_invalid_launch_time_fails_before_measuring(
             metrics.begin((time.monotonic_ns(), time.thread_time()), ())
 
 
+def test_launch_time_comes_from_the_launcher_or_the_process_start(
+    metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PARENT_METRICS_FILE", str(tmp_path / "metrics.jsonl"))
+    started = time.monotonic_ns(), time.thread_time()
+    # The launcher exports its CLOCK_MONOTONIC start in TL_RUNTIME_LAUNCH_NS.
+    monkeypatch.setenv(metrics.LAUNCH_ENV, str(started[0] - 250_000_000))
+    try:
+        metrics.begin(started, ())
+        launch = metrics._process.launch_seconds, metrics._process.launch_source
+    finally:
+        metrics._disable()
+    assert launch == (pytest.approx(0.25), "tl_runtime")
+    # Without it (a checkout start), T0 is the kernel's process start time.
+    monkeypatch.delenv(metrics.LAUNCH_ENV)
+    try:
+        metrics.begin((time.monotonic_ns(), time.thread_time()), ())
+        seconds, source = (
+            metrics._process.launch_seconds,
+            metrics._process.launch_source,
+        )
+    finally:
+        metrics._disable()
+    assert source == "proc_stat" and 0 <= seconds < time.monotonic()
+
+
 def test_section_overhead_is_small_against_a_registry_parse(
     metrics: Any, tmp_path: Path
 ) -> None:
