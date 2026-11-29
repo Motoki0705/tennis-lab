@@ -312,13 +312,11 @@ def test_load_rejects_pre_separation_body_parameter_version(tmp_path: Path, monk
 def test_standard_body_declarations_with_person_precision_cache_and_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precision: str, dtype: str,
 ) -> None:
-    from src.tennis_scene.pipeline.definition import (
-        enabled_model_assets,
-        standard_definition,
-    )
     from src.tennis_scene.pipeline.orchestration.orchestrator import (
         TennisSceneOrchestrator,
     )
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
         materialize_assets,
         runtime,

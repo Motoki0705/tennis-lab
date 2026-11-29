@@ -12,7 +12,9 @@
 | `components/events/` | `ball_events/` を使うボールイベントcomponentの実装とIO契約 |
 | `components/scene/` | シーン組立・単眼PLCSの実装とIO契約 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
-| `definition.py` | 実装の選択、入力portとproducerの明示的な接続、モデル資産・設定の束縛 |
+| [`recipes/registry.py`](recipes/registry.py) | recipe名の検証と出力パスの解決 |
+| [`recipes/assets.py`](recipes/assets.py) | モデルcomponentの選択と、計画・公開・preflightが使う資産の束縛 |
+| [`recipes/standard.py`](recipes/standard.py) | standard系のDAG、入力portとproducerの接続、component overrideの検証 |
 | `runtime/execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
 | `runtime/runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの入口 |
 | `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
@@ -93,7 +95,7 @@ dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manif
 
 ## 経路の選択
 
-`recipe` は `definition.py` のノード・依存bindingを選ぶ。省略時と `recipe=standard` は従来の宣言を使う。component override は選択した経路にあるノードへ適用する。
+`recipe` は [`recipes/standard.py`](recipes/standard.py) のノードと依存bindingを選ぶ。省略時は `recipe=standard` を使う。FastHMRは身体復元の接続を、ECPoseは人物検出とpose特徴の接続を差し替え、他のノードは共通の宣言を使う。component overrideは選択した経路にあるノードへ適用する。
 
 別経路では、component store、dataset publication、単体実行の出力がそれぞれ従来の保存先の `recipes/<recipe>` に入る。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
 

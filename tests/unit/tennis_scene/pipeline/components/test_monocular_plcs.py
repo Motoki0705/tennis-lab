@@ -929,10 +929,8 @@ class TestMonocularPLCSPipelineComponent:
             PoseEstimationModule,
         )
         from src.tennis_scene.pipeline.contracts import ComponentIO
-        from src.tennis_scene.pipeline.definition import (
-            enabled_model_assets,
-            standard_definition,
-        )
+        from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+        from src.tennis_scene.pipeline.recipes.standard import standard_definition
         from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
         from src.tennis_scene.pipeline.storage.clip_store import ClipStore
         from src.utils.io import json_value

@@ -28,12 +28,10 @@ from src.tennis_scene.pipeline.components.people.player_selection import (
 from src.tennis_scene.pipeline.components.people.pose_estimation import (
     PoseEstimationModule,
 )
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.checksum import dual_sha256

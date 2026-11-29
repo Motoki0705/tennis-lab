@@ -13,7 +13,7 @@ from src.submodules.configuration import BodyRuntimeConfig, SmplAssetPaths
 from src.tasks.person_tracking.features import FeatureConfig
 from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.recipes import STANDARD_RECIPE
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE
 from src.tennis_scene.pipeline.runtime.model_assets import BodyModelConfig
 from src.utils.configuration import (
     ConfigField,

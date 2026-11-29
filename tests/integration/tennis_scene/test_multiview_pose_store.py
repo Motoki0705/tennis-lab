@@ -39,11 +39,11 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     PersonPoseFeaturesOutput,
 )
-from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.people_artifacts import (
     require_current_people_artifacts,
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import publish_document
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value

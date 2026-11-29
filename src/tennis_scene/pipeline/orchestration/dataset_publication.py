@@ -23,7 +23,7 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     require_appearance_media,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,

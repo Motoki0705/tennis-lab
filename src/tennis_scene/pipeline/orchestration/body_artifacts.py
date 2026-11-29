@@ -17,7 +17,7 @@ from src.tennis_scene.pipeline.components.body.fasthmr import (
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRInput
 from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.registry import (
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
     RecipeName,

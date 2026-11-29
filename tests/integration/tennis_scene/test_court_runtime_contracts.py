@@ -17,14 +17,12 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPResult,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     CourtDetectionInputAssembler,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
