@@ -30,6 +30,10 @@ def compatible_source_digests(
     standard_recipe: bool = False, standard_people: bool = False, alternative_people: bool = False,
 ) -> dict[str, str]:
     """Keep the baseline identity for exact, compatible source changes."""
+    # Restore the current tracking patch before checking older baselines.
+    sources = _compatible_patch(
+        sources, "multiview_tracking_cache_compatibility.json", files_key="reassignment_files",
+    )
     if not alternative_people:
         sources = compatible_people_model_source_digests(sources)
     sources = _compatible_patch(sources, "multiview_scene_cache_compatibility.json")
@@ -49,10 +53,12 @@ def compatible_source_digests(
     return _compatible_patch(sources, "fp32_cache_compatibility.json")
 
 
-def _compatible_patch(sources: dict[str, str], filename: str, *, prefix: str = "") -> dict[str, str]:
+def _compatible_patch(
+    sources: dict[str, str], filename: str, *, prefix: str = "", files_key: str = "files",
+) -> dict[str, str]:
     manifest = Path(__file__).with_name(filename)
     files = {path.removeprefix(prefix): versions
-             for path, versions in json.loads(manifest.read_text(encoding="utf-8"))["files"].items()
+             for path, versions in json.loads(manifest.read_text(encoding="utf-8"))[files_key].items()
              if path.startswith(prefix)}
     if any(sources.get(path) != versions["after"] for path, versions in files.items()):
         return sources
