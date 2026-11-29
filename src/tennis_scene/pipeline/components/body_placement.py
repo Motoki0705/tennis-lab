@@ -13,7 +13,9 @@ from src.submodules.models import SmplCoco17Reconstructor, SmplVertexReconstruct
 from src.submodules.models.fasthmr.assets import FastHMRConfig
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
 from src.tennis_scene.pipeline.components.fasthmr import (
     FastHMROutput,
     native_smpl_spec,
@@ -26,15 +28,18 @@ from src.tennis_scene.pipeline.components.player_reconstruction import (
 )
 from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.observation_types import (
+    GroupedObservations,
+    ObjectObservations,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.model_assets import BodyModelConfig, PeopleModelConfig
-from src.tennis_scene.pipeline.observation_types import (
-    GroupedObservations,
-    ObjectObservations,
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    BodyModelConfig,
+    PeopleModelConfig,
 )
 from src.utils.inference_recording import model_event
 

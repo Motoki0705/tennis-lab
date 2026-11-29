@@ -33,33 +33,37 @@ from src.tennis_scene.ground_truth import (
     ReferencePosition,
     UserReference,
 )
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_evidence import BallHeatmapEvidence
-from src.tennis_scene.pipeline.components.ball_points import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_evidence import BallHeatmapEvidence
+from src.tennis_scene.pipeline.components.ball.ball_points import (
     BallPointsInput,
     BallPointsModule,
 )
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CalibrationSet,
     CameraGeometryResult,
     LocalCourtCalibration,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
-from src.tennis_scene.pipeline.components.triangulation import BallTriangulationOutput
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.geometry.triangulation import PinholeCamera, TriangulatedPoints
+from src.utils.io import json_value
 
 
 def make_scoring_bundle(inputs, digest="x"):

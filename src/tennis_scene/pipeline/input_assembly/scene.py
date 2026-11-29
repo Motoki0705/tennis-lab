@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyInput

@@ -10,7 +10,9 @@ import numpy as np
 import torch
 
 from src.tasks.blcs.physics.rollout import reconstruct_segments
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
 from src.utils.geometry.triangulation import PinholeCamera

@@ -19,7 +19,8 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot i
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import ArtifactRef, PublicationReceipt
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline import TennisSceneOrchestrator, source_identity
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance import source_identity
 from src.utils.configuration import PathRole
 from src.utils.paths import PROJECT_ROOT
 from tests.support.module_process import isolated_module_command
@@ -44,7 +45,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     rules_source.parent.mkdir(parents=True)
     original_rules = (PROJECT_ROOT / rules).read_bytes()
     rules_source.write_bytes(original_rules)
-    monkeypatch.setattr("src.tennis_scene.pipeline.orchestrator.PROJECT_ROOT", checkout)
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.orchestrator.PROJECT_ROOT", checkout)
 
     fixture = direct_fixture(tmp_path, publish=publish)
     # Use valid CUDA settings without constructing a model for empty pose inputs.
@@ -121,7 +122,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     checkout_commit = "b" * 40
     orchestrator = application(resumed)
     monkeypatch.setattr(
-        "src.tennis_scene.pipeline.orchestrator.standard_definition",
+        "src.tennis_scene.pipeline.orchestration.orchestrator.standard_definition",
         Mock(side_effect=AssertionError("Publication recovery rebuilt scene")),
     )
     if publish:

@@ -14,26 +14,26 @@ from src.tasks.court_side.hypothesis import PlayerCourtSideConfig
 from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.player_association.appearance.encoders import build_encoder
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
-from src.tennis_scene.pipeline.appearance_media import (
-    APPEARANCE_MEDIA,
-    appearance_media_identity,
-)
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.components.ball_annotations import (
+from src.tennis_scene.pipeline.components.ball.ball_annotations import (
     ImportedBallAnnotationModule,
 )
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
-from src.tennis_scene.pipeline.components.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationModule,
+)
 from src.tennis_scene.pipeline.components.body_placement import BodyPlacementModule
 from src.tennis_scene.pipeline.components.body_view_selection import (
     BodyViewSelectionModule,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentModule
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentModule,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationModule,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideModule,
     PlayerCourtSideModule,
 )
@@ -75,16 +75,12 @@ from src.tennis_scene.pipeline.components.person_tracking import (
 from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
 from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
 from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
-from src.tennis_scene.pipeline.components.triangulation import (
-    BallTriangulationModule,
-    PlayerTriangulationModule,
-)
+from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationModule
 from src.tennis_scene.pipeline.contracts import (
     STANDARD_COMPONENTS,
     AssemblyContext,
     ClipSource,
 )
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent
 from src.tennis_scene.pipeline.input_assembly.ball_points import (
     BallPointsInputAssembler,
 )
@@ -119,16 +115,22 @@ from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     PlayerTriangulationInputAssembler,
 )
 from src.tennis_scene.pipeline.input_assembly.scene import SceneAssemblyInputAssembler
-from src.tennis_scene.pipeline.model_assets import asset_identities as asset_identities
-from src.tennis_scene.pipeline.model_assets import file_identity as file_identity
-from src.tennis_scene.pipeline.model_resources import appearance_model, model_identities
+from src.tennis_scene.pipeline.provenance.appearance_media import (
+    APPEARANCE_MEDIA,
+    appearance_media_identity,
+)
 from src.tennis_scene.pipeline.recipes import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
     RecipeName,
 )
-from src.tennis_scene.pipeline.runner import ComponentNode
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_resources import appearance_model
 from src.tennis_scene.pipeline.video_court.component import (
     SharedCourtAssembler,
     SharedCourtModule,
@@ -140,6 +142,7 @@ from src.tennis_scene.pipeline.video_court_side.component import SharedCourtSide
 from src.tennis_scene.pipeline.video_court_side.prepare import (
     verify_prepared_court_side,
 )
+from src.utils.io import json_value
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -151,6 +154,8 @@ if TYPE_CHECKING:
         ViTPoseRuntimeConfig,
     )
     from src.tennis_scene.configuration import PipelineRuntimeConfig
+
+_SCENE_ASSEMBLY = "scene_assembly"
 
 
 def standard_model_components(cfg: PipelineRuntimeConfig, ids: tuple[str, ...]) -> dict[str, Any]:
@@ -330,6 +335,11 @@ def check_shared_side_execution(cfg: PipelineRuntimeConfig, overrides: Mapping[s
         raise ValueError("court_side.mode=video_shared is incompatible with direct_annotation and publication-only resume")
     if overrides is not None and "court_side" in overrides:
         raise ValueError("A court_side override is incompatible with court_side.mode=video_shared")
+
+
+def standard_scene_node(cfg: PipelineRuntimeConfig) -> str:
+    """Declare the scene output of the selected standard-family graph."""
+    return EVENT_DETECTION if cfg.event_detection is not None else _SCENE_ASSEMBLY
 
 
 def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_identity: str,
@@ -610,14 +620,14 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         placement_assembler = BodyPlacementInputAssembler(cfg.human_vis_threshold)
         placement_bindings = {**reconstructed, "skeleton": "player_triangulation", "recovered": recovery}
     add("body_placement", components["body_placement"], placement_assembler, placement_bindings, placement_settings)
-    add("scene_assembly", SceneAssemblyModule(ids, require_people=cfg.enabled["player_reconstruction"],
+    add(_SCENE_ASSEMBLY, SceneAssemblyModule(ids, require_people=cfg.enabled["player_reconstruction"],
         require_ball=cfg.enabled["ball_reconstruction"], require_body=body_enabled, include_ball=include_ball),
         SceneAssemblyInputAssembler(cfg.human_vis_threshold, include_ball=include_ball),
         {**reconstructed, "skeleton": "player_triangulation", "placement": "body_placement",
          **({"ball": "ball_triangulation"} if include_ball else {})}, lambda: {"enabled": cfg.enabled})
     if cfg.event_detection is not None:
         events = EventDetectionModule(cfg.event_detection, source.clip_id)
-        add(EVENT_DETECTION, events, EventDetectionInputAssembler(), {"scene": "scene_assembly"},
+        add(EVENT_DETECTION, events, EventDetectionInputAssembler(), {"scene": _SCENE_ASSEMBLY},
             events.cache_identity, require_component=None if EVENT_DETECTION in overrides else events.require_inputs,
             component_origin_only=True)
     unknown = set(overrides) - {node.name for node in nodes}

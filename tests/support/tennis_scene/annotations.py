@@ -30,10 +30,10 @@ def publish_scene_to_clip_store(clip_dir: Path, clip_id: str, scene: SceneResult
     ``generate_pseudo_annotations`` publishes the completion marker.
     """
     store = ClipStore(clip_dir / ANNOTATION_RELATIVE_DIR, {"clip_id": clip_id})
-    name = "event_detection" if scene.schema_version == 3 else "scene_assembly"
+    name = "event_detection" if scene.schema_version in (3, 4) else "scene_assembly"
     reference = store.publish(name, scene, ArtifactCodec(SceneResult), schema="scene_result", version=scene.schema_version,
         identity={"fixture": clip_id}, dependencies={}, provenance={"origin": "test_fixture"})
-    path: Path = export_scene(store, scene, reference)
+    path: Path = export_scene(store, scene, reference, node=name)
     return path
 
 

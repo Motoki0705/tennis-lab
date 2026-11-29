@@ -16,12 +16,21 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import measured, temporary_directory
+from src.utils.io import json_value
+
+
+def validate_scene_reference(scene: SceneResult, reference: ArtifactRef) -> None:
+    """Require the scene payload to match its published artifact contract."""
+    version = scene.schema_version
+    if reference.schema != "scene_result" or type(reference.version) is not int or reference.version != version:
+        raise ValueError(
+            f"SceneResult v{version} requires a scene_result v{version} artifact, "
+            f"got {reference.schema} version {reference.version!r}"
+        )
 
 
 def write_scene_archive_extension(
@@ -71,14 +80,6 @@ def verify_scene_archive_extension(
     return len(original)
 
 
-def scene_export_node(version: int) -> str:
-    """Return the producer for a SceneResult emitted by the live pipeline."""
-    if type(version) is not int or version not in (1, 2, 3, 4):
-        raise ValueError(f"Unsupported SceneResult version: {version}")
-    node: str = EVENT_DETECTION if version in (3, 4) else "scene_assembly"
-    return node
-
-
 def validate_scene_export(scene: SceneResult, path: Path) -> None:
     """An immutable export must still contain the scene being published."""
     saved = load_scene_result(path)
@@ -119,18 +120,19 @@ def write_scene_export(
 
 @measured("save")
 def export_scene(
-    store: ClipStore, scene: SceneResult, reference: ArtifactRef, *,
+    store: ClipStore, scene: SceneResult, reference: ArtifactRef, *, node: str,
     save: Callable[[SceneResult, Path], None] | None = None,
 ) -> Path:
     """Write ``exports/<artifact ID>/scene.npz`` once and adopt it in ``scene.json``.
 
-    ``reference`` identifies the component that produced ``scene``.
+    ``node`` and ``reference`` identify the producer and the artifact for ``scene``.
     An existing export directory for the same artifact is immutable
     and validated before adoption. Creation and adoption share the clip lock.
     """
+    validate_scene_reference(scene, reference)
     destination = store.root / "exports" / reference.artifact_id
     scene_path: Path = destination / "scene.npz"
-    inputs = {scene_export_node(scene.schema_version): reference}
+    inputs = {node: reference}
 
     def prepare() -> None:
         if destination.exists():

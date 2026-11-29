@@ -32,7 +32,7 @@ from src.tennis_scene.pipeline.components.person_features import (
 )
 from src.tennis_scene.pipeline.components.tracking_identity import TrackletLink
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import ModelSpec
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 
 
 class _FrameProgress:

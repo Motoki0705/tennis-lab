@@ -15,12 +15,7 @@ import pytest
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256, FastHMRConfig
 from src.submodules.models.fasthmr.inference import FastHMRPrediction, SelectionRows
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.body_types import NativeSMPLParameters
-from src.tennis_scene.pipeline.clip_inputs import (
-    resolve_dataset_clip,
-    select_dataset_clips,
-)
 from src.tennis_scene.pipeline.components.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
@@ -34,7 +29,6 @@ from src.tennis_scene.pipeline.components.player_reconstruction import (
     reconstruct_player_bodies,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.dataset_publication import publish_annotation
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     publication_model_identities,
@@ -45,14 +39,25 @@ from src.tennis_scene.pipeline.imports.publish import (
     bind_import,
     publish_import,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentNode, ComponentRunner
-from src.tennis_scene.pipeline.source_identity import compatible_source_digests
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    resolve_dataset_clip,
+    select_dataset_clips,
+)
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    publish_annotation,
+)
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+from src.tennis_scene.pipeline.provenance.source_identity import (
+    compatible_source_digests,
+)
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.pipeline.video_batch import run_video_batch
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
@@ -151,7 +156,7 @@ def test_fast_recipe_rejects_changed_weights_even_without_requests(
 
 
 def test_only_the_exact_standard_recipe_patch_preserves_previous_source_identity() -> None:
-    manifest = PROJECT_ROOT / "src/tennis_scene/pipeline/standard_recipe_cache_compatibility.json"
+    manifest = PROJECT_ROOT / "src/tennis_scene/pipeline/provenance/standard_recipe_cache_compatibility.json"
     records = json.loads(manifest.read_text())["files"]
     people = json.loads(manifest.with_name("ecpose_recipe_cache_compatibility.json").read_text())["files"]
     pose = json.loads(manifest.with_name("multiview_pose_cache_compatibility.json").read_text())["files"]
@@ -184,7 +189,8 @@ def test_only_the_exact_standard_recipe_patch_preserves_previous_source_identity
     people_edit = {"submodules/models/ecpose/runtime.py": "b" * 64}
     assert compatible_source_digests(reviewed | people_edit, standard_recipe=True, tensorrt=True) == before_pose | people_edit
     publication_path = "tennis_scene/pipeline/dataset_publication.py"
-    publication_edit = {publication_path: dual_sha256(PROJECT_ROOT / "src" / publication_path)}
+    live_publication = PROJECT_ROOT / "src/tennis_scene/pipeline/orchestration/dataset_publication.py"
+    publication_edit = {publication_path: dual_sha256(live_publication)}
     assert compatible_source_digests(reviewed | publication_edit, standard_recipe=True, tensorrt=True) == before_pose | publication_edit
 
 

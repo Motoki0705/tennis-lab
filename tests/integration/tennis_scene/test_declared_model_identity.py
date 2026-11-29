@@ -12,18 +12,25 @@ import numpy as np
 import pytest
 
 from src.tasks.player_association.appearance import encoders
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
 )
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent, ModelSpec
-from src.tennis_scene.pipeline.model_assets import asset_hashes
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelSpec,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
+from src.utils.io import json_value
 from src.utils.video.reader import OpenCVDecodeIdentity
 from tests.integration.tennis_scene.test_court_runtime_contracts import (
     CachedCourtStore,
@@ -110,7 +117,7 @@ def decision(cfg: Any, root: Path, store: CachedCourtStore, target: str) -> Any:
 
 
 def test_association_reuse_policy_separates_cache_and_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.appearance_media.probe_video_decoder',
+    monkeypatch.setattr('src.tennis_scene.pipeline.provenance.appearance_media.probe_video_decoder',
                        lambda _: OpenCVDecodeIdentity('fixture', {}, {}))
     cfg = configured(tmp_path)
     target = 'player_association'

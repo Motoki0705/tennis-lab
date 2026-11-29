@@ -21,15 +21,18 @@ from src.submodules.vendor.gvhmr.vitpose.heatmap_head import ViTPoseHeadConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
 from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionConfig
-from src.tennis_scene.pipeline.components.court_kp import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
+from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
     CourtKPModule,
     CourtKPPostprocessConfig,
 )
-from src.tennis_scene.pipeline.execution_plan import ComponentNode
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent, ModelSpec
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelSpec,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
 
 ComponentT = TypeVar("ComponentT", bound=InferenceComponent[Any, Any])

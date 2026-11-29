@@ -17,8 +17,8 @@ from src.tasks.player_association.geometry.footpoints import (
     FootpointConfig,
     ground_footpoints,
 )
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 from src.utils.schema.court import HALF_DOUBLES_WIDTH, HALF_LENGTH, HALF_SINGLES_WIDTH
 
 

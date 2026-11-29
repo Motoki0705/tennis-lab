@@ -62,7 +62,7 @@ bytes都与原数组checksum一致才接受。否则失败，不自动fallback�
 
 ```python
 from src.tennis_scene.pipeline.imports import BallAnnotationImporter, FixedGeometryImporter
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 
 # source/store/nodes由调用方的clip recipe构建。
 # 几何与ball_detection node必须预先声明load。

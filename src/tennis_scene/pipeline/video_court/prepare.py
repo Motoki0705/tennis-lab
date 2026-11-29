@@ -9,13 +9,13 @@ from typing import Any
 from src.tennis_scene.generate_dataset.manifest import (
     load_dataset_manifest,
 )
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     InputSnapshot,
     prepare_clip_source,
     resolve_dataset_clip,
     select_dataset_clips,
 )
-from src.tennis_scene.pipeline.video_artifact import (
+from src.tennis_scene.pipeline.provenance.video_artifact import (
     VideoArtifactConfig as VideoCourtConfig,
 )
 from src.utils.checksum import dual_sha256

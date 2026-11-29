@@ -11,7 +11,10 @@ import numpy as np
 import pytest
 
 from src.tasks.court_detection.geometry.quality import CourtQuality
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule, CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import (
+    CourtKPModule,
+    CourtKPResult,
+)
 from tests.unit.tennis_scene.pipeline.config_factories import (
     make_court_kp_config,
     materialize_model_weights,
@@ -112,12 +115,12 @@ def test_non_camera_view_checkpoint_schema_is_rejected(tmp_path) -> None:
 
 def _run_frame_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prediction: Any, *, region_search: bool = False,
                     size: tuple[int, int] = (30, 20), acceptance_method: str = "legacy") -> tuple[CourtKPResult, list[Any], CourtKPModule]:
-    import src.tennis_scene.pipeline.components.court_kp as component
+    import src.tennis_scene.pipeline.components.court.court_kp as component
     from src.tasks.court_detection.inference.regions import (
         CourtRegionSearchConfig,
         CourtRegionSelection,
     )
-    from src.tennis_scene.pipeline.components.court_kp import CourtDetectionInput
+    from src.tennis_scene.pipeline.components.court.court_kp import CourtDetectionInput
     from src.tennis_scene.pipeline.contracts import SourceVideo
 
     calls: list[Any] = []
@@ -159,7 +162,7 @@ def test_component_infers_only_frame_zero_and_normalizes_by_last_pixel(tmp_path:
     assert result.diagnostics["observed_frame_indices"] == [0]
     assert result.diagnostics["source_frame_count"] == 1010
     assert result.diagnostics["temporal_policy"] == "static_first_frame"
-    from src.tennis_scene.pipeline.model_assets import file_identity
+    from src.tennis_scene.pipeline.runtime.model_assets import file_identity
     assert result.diagnostics["checkpoint"]["checkpoint_path"] == str(module.config.checkpoint)
     assert result.diagnostics["checkpoint"]["checkpoint_sha256"] == file_identity(module.config.checkpoint)["sha256"]
     assert result.diagnostics["cameras"][0]["frames"][0]["frame_index"] == 0

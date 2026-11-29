@@ -17,14 +17,17 @@ from src.submodules.models import (
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.observation_types import ObjectObservations
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
-from src.tennis_scene.pipeline.model_resources import rtmpose_model, vitpose_model
-from src.tennis_scene.pipeline.observation_types import ObjectObservations
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
+from src.tennis_scene.pipeline.runtime.model_resources import (
+    rtmpose_model,
+    vitpose_model,
+)
 
 
 @dataclass(frozen=True)

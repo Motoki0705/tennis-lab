@@ -239,7 +239,7 @@ def render_record(base: dict[str, Any], head: dict[str, Any], comparison: dict[s
         f"- Production code identities: `{base['production_code_identity']}` / `{head['production_code_identity']}`.",
         f"- Runtime: `{json.dumps(base['runtime'], sort_keys=True)}`; same runtime: {base['runtime'] == head['runtime']}.",
         "", "| Role | Loaded code | Git blob | SHA-256 |", "|---|---|---|---|"]
-    modules = ("src.tennis_scene.pipeline.runner", "src.tennis_scene.pipeline.orchestrator",
+    modules = ("src.tennis_scene.pipeline.runtime.runner", "src.tennis_scene.pipeline.orchestration.orchestrator",
                "src.tennis_scene.pipeline.definition", "src.tennis_scene.generate_dataset.pseudo_annotation", FIXTURE_MODULE)
     for role, snapshot in (("base", base), ("head", head)):
         for module in modules:

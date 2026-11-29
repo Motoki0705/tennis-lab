@@ -36,7 +36,7 @@ artifacts. Real model/GPU acceptance is separate from this CPU contract.
 固定ハッシュを合成して当時のバッチ化パッチを再現する。パッチ内の設定台帳などに追加の編集があれば、
 その編集を反映した識別子を採用することも検査する。
 
-過去fixtureを再生成する場合は、このテストを含むworktreeから実行する。
+過去fixtureを再生成する場合は、元のfixtureと同じ版の生成スクリプトを使う。
 
 ```bash
 worktree=$(pwd)
@@ -44,8 +44,11 @@ baseline=$(mktemp -d)
 scratch=$(mktemp -d)
 git archive dcd6534594f73cca12a45c2d9afaa8ac09d48bc7 src tests/unit/tennis_scene/pipeline/test_auto_pipeline.py |
     tar -x -C "$baseline"
+git show \
+    3f47e1bc7176318477f58279aade1db1d1deba39:tests/integration/tennis_scene/test_fp32_cache_compatibility.py \
+    > "$scratch/generate_fp32_fixture.py"
 cd "$baseline"
 PYTHONPATH="$baseline" "$worktree/.venv/bin/python" \
-    "$worktree/tests/integration/tennis_scene/test_fp32_cache_compatibility.py" \
+    "$scratch/generate_fp32_fixture.py" \
     "$scratch" "$worktree/tests/integration/tennis_scene/fixtures/main_fp32_cache.tar.gz"
 ```

@@ -8,7 +8,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -23,7 +23,12 @@ from src.tennis_scene.pipeline.components.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CameraGeometryResult,
+)
 from src.tennis_scene.pipeline.components.gvhmr import GVHMRInput, GVHMRModule
 from src.tennis_scene.pipeline.components.hmr2_features import (
     HMR2FeaturesInput,
@@ -32,18 +37,22 @@ from src.tennis_scene.pipeline.components.hmr2_features import (
 )
 from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.inference_runtime import (
-    InferenceComponent,
-    InferenceRuntime,
-    model_identities,
-)
 from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
     HMR2FeaturesInputAssembler,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
-from src.tennis_scene.pipeline.runner import ComponentNode, PlanExecutor
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ComponentNode,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    InferenceRuntime,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from tests.unit.tennis_scene.pipeline.components.test_gvhmr import selected
@@ -193,7 +202,7 @@ def test_body_target_does_not_run_unselected_clips(tmp_path: Path, monkeypatch: 
 
 def test_current_gvhmr_output_can_be_opened_by_pose_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.submodules.visualization.review.store import PoseReviewStore
-    from src.tennis_scene.pipeline.artifacts import json_value
+    from src.utils.io import json_value
 
     monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
     monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
@@ -240,6 +249,10 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
     monkeypatch.setattr('src.tennis_scene.pipeline.components.body_placement.SmplGeometry', geometry)
     cfg = make_people_config(tmp_path)
     case = _build_case()
+    # Supply the camera matrices used by the placement step in this fixture.
+    alignment = CameraAlignmentOutput(
+        cast(CameraGeometryResult, SimpleNamespace(cameras=case.cameras)),
+    )
     image = materialize_model_weights(HMR2FeaturesModule(cfg))
     mesh = materialize_model_weights(GVHMRModule(cfg))
     placement = materialize_model_weights(BodyPlacementModule(('cam0', 'cam1'), cfg, case.config, reprojection_px=20))
@@ -272,7 +285,7 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
         for i, value in inputs.items():
             with runtime.node((str(i), 'body_placement')) as borrower:
                 result = placement.process_with_models(BodyPlacementInput(value.source,
-                    CameraAlignmentOutput(SimpleNamespace(cameras=case.cameras)), case.raw, case.grouped,
+                    alignment, case.raw, case.grouped,
                     PlayerTriangulationOutput(case.skeleton), recovered[i]), borrower).players
             assert result is not None
             np.testing.assert_array_equal(np.flatnonzero(result.smpl_valid[0]), [0, 1, 2, 4, 5])
@@ -303,7 +316,9 @@ def test_standard_body_declarations_with_person_precision_cache_and_publication(
         enabled_model_assets,
         standard_definition,
     )
-    from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
         materialize_assets,
         runtime,

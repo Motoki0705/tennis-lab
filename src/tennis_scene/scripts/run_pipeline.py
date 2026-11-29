@@ -44,7 +44,9 @@ def main(cfg: DictConfig) -> int:
     """Run the tennis scene reconstruction pipeline."""
     from src.tennis_scene.archive import save_scene_result
     from src.tennis_scene.configuration import PipelineRuntimeConfig
-    from src.tennis_scene.pipeline import TennisSceneOrchestrator
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
 
     runtime = PipelineRuntimeConfig.from_config(cfg)
     missing_paths = [path for path in runtime.video_paths if not path.is_file()]

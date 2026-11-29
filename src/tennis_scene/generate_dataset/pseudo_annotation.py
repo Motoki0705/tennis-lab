@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
 )
-from src.tennis_scene.pipeline.dataset_publication import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_RELATIVE_DIR,
     ANNOTATION_SCHEMA_VERSION,
     completed_annotation,

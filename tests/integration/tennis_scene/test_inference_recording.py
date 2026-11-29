@@ -23,12 +23,12 @@ from src.tennis_scene.pipeline.contracts import (
     ComponentIO,
     SourceVideo,
 )
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.runner import (
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
     ComponentNode,
-    ComponentRunner,
-    PlanExecutor,
+    ExecutionPlan,
 )
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner, PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.inference_recording import InferenceRecorder, span
 from tests.unit.tasks.ball_detection.inference.test_x3d_dpt import (
@@ -208,8 +208,8 @@ def test_ball_records_the_mdd_forward_shape_instead_of_rgb_shape(tmp_path: Path)
 
 
 def test_x3d_predict_records_full_and_tail_batches_in_video_progress(tmp_path: Path, artifact: Path) -> None:
-    from src.tennis_scene.pipeline.batching import BatchConfig
-    from src.tennis_scene.pipeline.video_batch import VideoBatchProgress
+    from src.tennis_scene.pipeline.orchestration.video_batch import VideoBatchProgress
+    from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 
     predictor = load_x3d(artifact)
     images = torch.arange(3 * 2 * 3 * 24 * 40).remainder(251).to(torch.uint8).reshape(3, 2, 3, 24, 40)

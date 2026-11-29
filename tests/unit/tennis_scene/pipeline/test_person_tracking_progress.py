@@ -56,13 +56,13 @@ class _TrackingHarness:
         monkeypatch.setattr(sequence.StrongSort, 'update', update)
 
     def run(self, *, show_progress: bool = True) -> module.PersonTrackingOutput:
-        from src.tennis_scene.pipeline.artifacts import document_digest
         from src.tennis_scene.pipeline.components.person_features import (
             PersonAppearanceFeaturesOutput,
             PersonPoseFeaturesOutput,
             appearance_feature_settings,
             pose_feature_settings,
         )
+        from src.tennis_scene.pipeline.provenance.artifacts import document_digest
         from tests.unit.tennis_scene.pipeline.config_factories import (
             fake_encoder_spec,
             fake_pose_spec,

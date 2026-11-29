@@ -9,8 +9,7 @@ from typing import Any, TypeVar
 
 import numpy as np
 
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
@@ -19,8 +18,11 @@ from src.tennis_scene.pipeline.components.person_features import (
     require_alignment,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.model_assets import DetectorName, PoseName
-from src.tennis_scene.pipeline.people_artifacts import stored_people_models
+from src.tennis_scene.pipeline.orchestration.people_artifacts import (
+    stored_people_models,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.model_assets import DetectorName, PoseName
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor

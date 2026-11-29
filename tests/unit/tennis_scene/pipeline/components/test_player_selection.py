@@ -14,8 +14,7 @@ from src.tasks.player_association.appearance.sampling import (
     TrackAppearance,
 )
 from src.tasks.player_association.geometry.footpoints import FootpointConfig
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
@@ -24,7 +23,9 @@ from src.tennis_scene.pipeline.components.player_selection import (
     PlayerSelectionModule,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import ModelSpec
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
+from src.utils.io import json_value
 from tests.unit.tasks.person_tracking.test_court_candidates import camera_tracks
 
 

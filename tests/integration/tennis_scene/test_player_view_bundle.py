@@ -215,7 +215,7 @@ def _store(inputs: Inputs, root: Path) -> ClipStore:
         dependencies={"body": body},
         provenance={},
     )
-    export_scene(store, scene, assembled)
+    export_scene(store, scene, assembled, node="scene_assembly")
     return store
 
 

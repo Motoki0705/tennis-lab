@@ -24,7 +24,7 @@ namespace = types.ModuleType('tests')
 namespace.__path__ = [str(checkout / 'tests')]
 sys.modules['tests'] = namespace
 import pytest
-from src.tennis_scene.pipeline import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from tests.support.tennis_scene.entrypoint_comparison import prepare_fixture
 
 root, entry = Path(sys.argv[1]), sys.argv[2]

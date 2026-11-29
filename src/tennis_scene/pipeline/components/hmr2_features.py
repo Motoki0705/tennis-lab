@@ -16,13 +16,6 @@ from src.submodules.models import (
     ImageFeatureRequest,
     iter_frame_person_crops,
 )
-from src.tennis_scene.pipeline.batching import (
-    BatchAdapter,
-    BatchAddress,
-    BatchSource,
-    BatchUnit,
-    SourceMemory,
-)
 from src.tennis_scene.pipeline.components.body_view_selection import (
     BodyViewSelectionOutput,
 )
@@ -32,14 +25,24 @@ from src.tennis_scene.pipeline.contracts import (
     InputPort,
     SourceVideo,
 )
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.batching import (
+    BatchAdapter,
+    BatchAddress,
+    BatchSource,
+    BatchUnit,
+    SourceMemory,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.model_assets import BodyModelConfig, PeopleModelConfig
-from src.tennis_scene.pipeline.model_resources import hmr2_tensorrt
-from src.tennis_scene.pipeline.tensorrt_assets import tensorrt_identity
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    BodyModelConfig,
+    PeopleModelConfig,
+)
+from src.tennis_scene.pipeline.runtime.model_resources import hmr2_tensorrt
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import tensorrt_identity
 from src.utils.video import OpenCVVideoFrameReader
 
 

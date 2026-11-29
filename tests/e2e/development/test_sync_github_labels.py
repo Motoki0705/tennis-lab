@@ -45,6 +45,9 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
         "enhancement",
         "research",
         "ablation",
+        "light",
+        "heavy",
+        "super_heavy",
         "documentation",
         "followup",
         "ai-proposed",
@@ -79,6 +82,11 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
     assert all(
         spec.axis == "status" for spec in specs if spec.name.startswith("supplement:")
     )
+    assert {spec.name for spec in specs if spec.axis == "gpu-load"} == {
+        "light",
+        "heavy",
+        "super_heavy",
+    }
     for name, color in (
         ("issue:parent", "F97316"),
         ("issue:child", "FED7AA"),

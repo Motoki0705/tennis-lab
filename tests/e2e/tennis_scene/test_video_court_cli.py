@@ -22,7 +22,7 @@ import runpy
 import sys
 from unittest.mock import patch
 import pytest
-from src.tennis_scene.pipeline import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 
 fixture_path = Path.cwd() / 'tests/unit/tennis_scene/pipeline/test_auto_pipeline.py'
 spec = importlib.util.spec_from_file_location('shared_cli_fixture', fixture_path)

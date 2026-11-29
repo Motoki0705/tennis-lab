@@ -37,19 +37,14 @@ from src.tasks.player_association.association.associate import (
     CameraTracks,
     associate,
 )
-from src.tennis_scene.pipeline.appearance_media import (
-    APPEARANCE_MEDIA,
-    require_appearance_media,
-    require_current_appearance_crop,
-)
 from src.tennis_scene.pipeline.components.association_appearance import (
     SavedAssociationAppearance,
     camera_track_appearances,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     SIDE_PORT,
     CourtSideOutput,
 )
@@ -59,8 +54,13 @@ from src.tennis_scene.pipeline.components.person_features import (
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.provenance.appearance_media import (
+    APPEARANCE_MEDIA,
+    require_appearance_media,
+    require_current_appearance_crop,
+)
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,

@@ -16,7 +16,7 @@ import src.tennis_scene.player_identity.meiji_benchmark as identity_benchmark
 from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_events import meiji_benchmark as event_benchmark
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
+from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -29,6 +29,7 @@ from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts import build_meiji_event_benchmark as cli
 from src.utils.configuration import PathContractError
+from src.utils.io import json_value, write_json_atomic
 from src.utils.schema.player import COCO_KP_IDX
 
 CLIP_ID = "video_000/clip_062"
@@ -78,11 +79,11 @@ def release(
     four_player_v4.player_kp_3d[1, 0, COCO_KP_IDX["left_wrist"]] = [3.7, -2.0, 1.4]
     store = ClipStore(clip / "scene", json_value(ClipSource(CLIP_ID, tuple(sources))))
     component = store.publish(
-        "event_detection", four_player_v4, ArtifactCodec(SceneResult),
+        EVENT_DETECTION, four_player_v4, ArtifactCodec(SceneResult),
         schema="scene_result", version=4, identity={"fixture": "events"},
         dependencies={}, provenance={"origin": "component"},
     )
-    archive = export_scene(store, four_player_v4, component)
+    archive = export_scene(store, four_player_v4, component, node=EVENT_DETECTION)
     index = json.loads(store.index_path.read_bytes())
 
     def asset(path: Path) -> dict[str, str]:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import gzip
 import json
 import runpy
-import sys
 import tarfile
 from dataclasses import replace
 from itertools import product
@@ -14,10 +13,8 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.clip_inputs import prepare_clip_source
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.identity import PlayerAssociationModule
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingModule
@@ -25,11 +22,11 @@ from src.tennis_scene.pipeline.components.player_selection import PlayerSelectio
 from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
-    file_identity,
     standard_definition,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
@@ -48,70 +45,16 @@ _CAMERA_STAGES = (CourtKPModule, BallDetectionModule, PersonDetectionModule,
                   PersonTrackingModule, PlayerSelectionModule, PoseEstimationModule)
 
 
-def _portable_inputs(root: Path, patch: pytest.MonkeyPatch, fixture: dict[str, Any]) -> tuple[Path, ...]:
-    # Keep the old store relocatable while hashing real fixture bytes.
-    def relative_asset(path: Path) -> dict[str, Any]:
-        identity: dict[str, Any] = file_identity(path)
-        identity["path"] = path.relative_to(root).as_posix()
-        return identity
-
-    def relative_source(*args: Any, **kwargs: Any) -> Any:
-        inputs = prepare_clip_source(*args, **kwargs)
-        videos = tuple(replace(video, path=video.path.relative_to(root)) for video in inputs.source.videos)
-        return replace(inputs, source=replace(inputs.source, videos=videos))
-
-    patch.setattr("src.tennis_scene.pipeline.definition.file_identity", relative_asset)
-    patch.setattr("src.tennis_scene.pipeline.orchestrator.file_identity", relative_asset)
-    patch.setattr("src.tennis_scene.pipeline.orchestrator.prepare_clip_source", relative_source)
-    paths: tuple[Path, ...] = fixture["patch_video_probe"](root, patch)
-    return paths
-
-
-def _write_baseline(root: Path, destination: Path) -> None:
-    assert Path.cwd() == PROJECT_ROOT
-    root = root.resolve()
-    fixture = runpy.run_path(str(PROJECT_ROOT / _FIXTURE_HELPERS))
-    cfg = fixture["runtime"](root, overrides=("device=cuda",))
-    fixture["materialize_assets"](enabled_model_assets(cfg).values(), root)
-    results = fixture["camera_stages"](*fixture["inputs"]())
-    association = fixture["TrackIdentities"](_CAMERAS)
-
-    def process(component: Any, request: Any) -> Any:
-        return results[f"{component.io.name}/{request.video.camera_id}"].result
-
-    with pytest.MonkeyPatch.context() as patch:
-        for stage in _CAMERA_STAGES:
-            patch.setattr(stage, "process", process)
-        patch.setattr(PlayerAssociationModule, "process", lambda _, request: association.process(request))
-        paths = _portable_inputs(root, patch, fixture)
-        pipeline = TennisSceneOrchestrator(cfg)
-        pipeline.run(paths, video_role=PathRole.DATA, camera_ids=_CAMERAS, store_root=root / "store")
-        assert pipeline.last_runner is not None
-        assert set(pipeline.last_runner.statuses.values()) == {"executed"}
-        publication = pipeline.publication_identity()
-    source = PROJECT_ROOT / "src"
-    source_hashes = {str(path.relative_to(source)): dual_sha256(path) for path in sorted(source.rglob("*.py"))}
-    assert document_digest(source_hashes) == publication["code_sha256"]
-    (root / "baseline.json").write_text(json.dumps({
-        "commit": _BASELINE, "publication": publication, "source_digests": source_hashes,
-    }), encoding="utf-8")
-    with tarfile.open(destination, "w:gz") as bundle:
-        bundle.add(root / "baseline.json", arcname="baseline.json")
-        bundle.add(root / "store/scene.json", arcname="store/scene.json")
-        for directory in ("components", "exports"):
-            bundle.add(root / "store" / directory, arcname=f"store/{directory}")
-
-
 def _assert_cache_compatibility(root: Path, patch: pytest.MonkeyPatch) -> None:
-    from src.tennis_scene.pipeline.clip_inputs import (
-        resolve_dataset_clip,
-        select_dataset_clips,
-    )
     from src.tennis_scene.pipeline.components.person_features import (
         PersonAppearanceFeaturesModule,
         PersonPoseFeaturesModule,
     )
-    from src.tennis_scene.pipeline.dataset_publication import (
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+        resolve_dataset_clip,
+        select_dataset_clips,
+    )
+    from src.tennis_scene.pipeline.orchestration.dataset_publication import (
         ANNOTATION_RELATIVE_DIR,
         completed_annotation,
         publish_annotation,
@@ -163,8 +106,8 @@ def _assert_cache_compatibility(root: Path, patch: pytest.MonkeyPatch) -> None:
     def no_prediction(*args: Any, **kwargs: Any) -> None:
         pytest.fail("FP32 is expected to adopt the main artifact from disk")
 
-    for stage in (*camera_stages, PlayerAssociationModule):
-        patch.setattr(stage, "process" if stage is PersonTrackingModule else "process_with_models", no_prediction)
+    for loaded_stage in (*camera_stages, PlayerAssociationModule):
+        patch.setattr(loaded_stage, "process" if loaded_stage is PersonTrackingModule else "process_with_models", no_prediction)
 
     for explicit in ((), _precision("fp32")):
         cfg = fixture["runtime"](root, overrides=("device=cuda", *explicit))
@@ -216,12 +159,12 @@ def phase2_sources() -> dict[str, str]:
 def test_current_fp32_cache_is_adopted_in_execute_and_load_modes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase2_sources: dict[str, str],
 ) -> None:
-    monkeypatch.setattr("src.tennis_scene.pipeline.orchestrator.source_digests", lambda _: phase2_sources)
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.orchestrator.source_digests", lambda _: phase2_sources)
     _assert_cache_compatibility(tmp_path, monkeypatch)
 
 
 def test_batched_tensorrt_fp32_compatibility_requires_the_exact_sources(phase2_sources: dict[str, str]) -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     compatible = source_identity.compatible_source_digests(phase2_sources, standard_recipe=True)
     assert document_digest(compatible) == _PHASE2_MAIN_FP32_CODE_SHA256
@@ -239,7 +182,7 @@ def test_batched_tensorrt_fp32_compatibility_requires_the_exact_sources(phase2_s
 
 
 def test_exact_precision_patch_compatibility_does_not_hide_later_changes(tmp_path: Path) -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     with tarfile.open(_BASELINE_STORE) as bundle:
         bundle.extractall(tmp_path, filter="data")
@@ -259,15 +202,18 @@ def test_exact_precision_patch_compatibility_does_not_hide_later_changes(tmp_pat
 
 @pytest.fixture(scope="module")
 def pose_comparison_sources() -> tuple[dict[str, str], dict[str, str]]:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("pose_comparison_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
     event_manifest = manifest.with_name("event_detection_cache_compatibility.json")
     events = json.loads(event_manifest.read_text(encoding="utf-8"))["files"]
+    tracking_manifest = manifest.with_name("multiview_tracking_cache_compatibility.json")
+    tracking = json.loads(tracking_manifest.read_text(encoding="utf-8"))["files"]
     live = source_identity.source_digests(PROJECT_ROOT / "src")
-    # Reproduce the reviewed main revisions while retaining the other checkout sources.
-    reviewed = live | {path: pair["after"] for path, pair in files.items()}
+    # Reproduce the reviewed chain, including tracking files the newer patches left alone.
+    reviewed = live | {path: pair["after"] for path, pair in tracking.items()}
+    reviewed.update({path: pair["after"] for path, pair in files.items()})
     reviewed.update({path: pair["after"] for path, pair in events.items()})
     current = source_identity._compatible_patch(reviewed, event_manifest.name)
     assert {path: current.get(path) for path in files} == {path: pair["after"] for path, pair in files.items()}
@@ -275,17 +221,18 @@ def pose_comparison_sources() -> tuple[dict[str, str], dict[str, str]]:
         current, tensorrt=True,
     )
     publisher = "tennis_scene/pipeline/dataset_publication.py"
-    edited = reviewed | {publisher: live[publisher]}
+    moved_publisher = "tennis_scene/pipeline/orchestration/dataset_publication.py"
+    edited = reviewed | {publisher: live[moved_publisher]}
     assert source_identity.compatible_source_digests(edited, tensorrt=True) == edited
-    tracking = {path: digest for path, digest in current.items() if path not in files}
-    tracking.update({path: pair["before"] for path, pair in files.items() if pair["before"] is not None})
-    return current, tracking
+    before_pose_comparison = {path: digest for path, digest in current.items() if path not in files}
+    before_pose_comparison.update({path: pair["before"] for path, pair in files.items() if pair["before"] is not None})
+    return current, before_pose_comparison
 
 
 def test_exact_pose_comparison_patch_preserves_the_standard_recipe_identity(
     pose_comparison_sources: tuple[dict[str, str], dict[str, str]],
 ) -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     current, tracking = pose_comparison_sources
     baseline = source_identity.compatible_source_digests(tracking, tensorrt=True)
@@ -303,7 +250,7 @@ def test_exact_pose_comparison_patch_preserves_the_standard_recipe_identity(
 
 
 def test_exact_multiview_pose_patch_preserves_the_standard_recipe_identity() -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("multiview_pose_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -323,7 +270,7 @@ def test_exact_multiview_pose_patch_preserves_the_standard_recipe_identity() -> 
 
 
 def test_event_detection_compatibility_preserves_only_the_exact_patch() -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("event_detection_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -334,6 +281,9 @@ def test_event_detection_compatibility_preserves_only_the_exact_patch() -> None:
     for path in files:
         edited = reviewed | {path: "0" * 64}
         assert source_identity.compatible_source_digests(edited, standard_recipe=True) == edited
+    relocated = dict(reviewed)
+    relocated["tennis_scene/pipeline/provenance/source_identity.py"] = relocated.pop("tennis_scene/pipeline/source_identity.py")
+    assert source_identity.compatible_source_digests(relocated, standard_recipe=True) == relocated
     changed_schema = {"tennis_scene/ball_event_schema.py": "b" * 64}
     assert source_identity.compatible_source_digests(
         reviewed | changed_schema, standard_recipe=True,
@@ -343,7 +293,7 @@ def test_event_detection_compatibility_preserves_only_the_exact_patch() -> None:
 def test_exact_multiview_tracking_patch_preserves_the_standard_recipe_identity(
     pose_comparison_sources: tuple[dict[str, str], dict[str, str]],
 ) -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("multiview_tracking_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -365,7 +315,7 @@ def test_exact_multiview_tracking_patch_preserves_the_standard_recipe_identity(
 
 
 def test_multiview_integration_preserves_main_source_identity() -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("multiview_scene_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -394,7 +344,7 @@ def test_multiview_integration_preserves_main_source_identity() -> None:
 
 
 def test_exact_people_model_patch_preserves_legacy_source_identity() -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("people_models_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -414,7 +364,7 @@ def test_exact_people_model_patch_preserves_legacy_source_identity() -> None:
             assert source_identity.compatible_source_digests(live, **flags) != legacy
 
 def test_exact_tensorrt_patch_preserves_the_previous_fp32_source_identity() -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("tensorrt_fp32_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -428,7 +378,7 @@ def test_exact_tensorrt_patch_preserves_the_previous_fp32_source_identity() -> N
 
 
 def test_ball_side_preserves_the_exact_pre_player_source_identity() -> None:
-    from src.tennis_scene.pipeline import source_identity
+    from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("ball_court_side_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
@@ -476,7 +426,3 @@ def test_pre_runtime_cache_requires_schema_regeneration(
     load.references.update(plan.references)
     with pytest.raises(ValueError, match="contract mismatch"):
         load.decide((source.clip_id, name))
-
-
-if __name__ == "__main__":
-    _write_baseline(Path(sys.argv[1]), Path(sys.argv[2]))

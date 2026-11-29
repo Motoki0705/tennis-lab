@@ -23,7 +23,7 @@ from src.tasks.player_association.appearance.encoders import (
     encoder_weights,
 )
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.model_resources import (
+from src.tennis_scene.pipeline.runtime.model_resources import (
     clip_tensorrt,
     dino_tensorrt,
     gvhmr_tensorrt,
@@ -32,7 +32,7 @@ from src.tennis_scene.pipeline.model_resources import (
     rtmpose_tensorrt,
     vitpose_tensorrt,
 )
-from src.tennis_scene.pipeline.tensorrt_assets import TensorRTModel
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import TensorRTModel
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,

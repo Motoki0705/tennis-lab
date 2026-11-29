@@ -11,15 +11,17 @@ from src.tennis_scene.generate_dataset.manifest import (
     load_dataset_manifest,
     validate_id_component,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
-from src.tennis_scene.pipeline.clip_inputs import select_dataset_clips
-from src.tennis_scene.pipeline.dataset_publication import ANNOTATION_RELATIVE_DIR
 from src.tennis_scene.pipeline.imports.external_ball_geometry import PinnedBallCourt
 from src.tennis_scene.pipeline.imports.external_ball_publication import (
     restore_publication,
 )
 from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
-from src.tennis_scene.pipeline.source_identity import source_digests
+from src.tennis_scene.pipeline.orchestration.clip_inputs import select_dataset_clips
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,
@@ -31,6 +33,7 @@ from src.utils.configuration import (
     PathRole,
     RuntimePathRoots,
 )
+from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 PATH_BOUNDARY = NonHydraPathBoundary(

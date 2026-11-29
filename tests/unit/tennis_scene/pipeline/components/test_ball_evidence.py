@@ -9,16 +9,17 @@ import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     BallDetectionInputAssembler,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
-from src.tennis_scene.pipeline.model_resources import model_identities
-from src.tennis_scene.pipeline.runner import ComponentNode, ComponentRunner
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import model_identities
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.utils.io import json_value
 from tests.unit.tennis_scene.pipeline.components.test_ball_detection import (
     _process,
     _TypedBallPredictor,
@@ -99,19 +100,23 @@ def test_annotation_or_disabled_outputs_cannot_claim_model_evidence(
         with pytest.raises(ValueError, match="Only model"):
             replace(output, score_semantics=semantics)
     disabled = BallDetectionModule(make_ball_config(tmp_path), enabled=False)
-    from src.tennis_scene.pipeline.components.ball_detection import BallDetectionInput
+    from src.tennis_scene.pipeline.components.ball.ball_detection import (
+        BallDetectionInput,
+    )
 
     result = disabled.process(BallDetectionInput(SourceVideo("near", tmp_path / "unused.mp4", "hash", 2, 30., 6, 4)))
     assert result.evidence is None and not result.observed.any()
 
 
 def test_trajectory_gate_does_not_erase_raw_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.tennis_scene.pipeline.components.ball_detection as component
+    import src.tennis_scene.pipeline.components.ball.ball_detection as component
     from src.tasks.ball_detection.model_io.contracts import (
         BallCandidateConfig,
         BallPrediction,
     )
-    from src.tennis_scene.pipeline.components.ball_detection import BallDetectionInput
+    from src.tennis_scene.pipeline.components.ball.ball_detection import (
+        BallDetectionInput,
+    )
     from src.utils.video import FramePacket
     from tests.unit.tennis_scene.pipeline.components.test_ball_detection import (
         _prediction,

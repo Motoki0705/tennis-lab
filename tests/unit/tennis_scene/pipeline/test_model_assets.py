@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from src.tennis_scene.pipeline.model_assets import asset_hashes, file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes, file_identity
 
 
 @pytest.mark.parametrize("conflict", [False, True])

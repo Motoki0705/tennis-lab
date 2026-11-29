@@ -10,7 +10,7 @@ import numpy as np
 
 from src.tasks.court_detection.geometry.homography import court_template_xy
 from src.tasks.court_detection.geometry.hybrid_homography import project_candidate
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ComponentIO,

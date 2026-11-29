@@ -16,39 +16,39 @@ from src.tennis_scene.generate_dataset.manifest import register_exported_clip
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
     generate_pseudo_annotations,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.clip_inputs import (
-    resolve_dataset_clip,
-    select_dataset_clips,
-)
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
 from src.tennis_scene.pipeline.components.person_features import (
     PersonPoseFeaturesModule,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ComponentIO
-from src.tennis_scene.pipeline.dataset_publication import (
-    completed_annotation,
-    publish_annotation,
-)
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
     standard_model_components,
 )
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    resolve_dataset_clip,
+    select_dataset_clips,
+)
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    completed_annotation,
+    publish_annotation,
+)
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
-from src.tennis_scene.pipeline.video_batch import run_video_batch
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
 from src.utils.inference_recording import InferenceRecorder
-from src.utils.io import save_json_atomic
+from src.utils.io import json_value, save_json_atomic
 from src.utils.video.reader import OpenCVVideoFrameReader, probe_video_decoder
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
@@ -101,7 +101,7 @@ def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: P
     fail_node = ComponentNode("scene_assembly", failing, ComponentIO("scene_assembly", dict, SceneResult, {}, "scene_result", 2),
                               EmptyInput(), {}, AssemblyContext(source_b), {}, "test")
     failed_store = ClipStore(tmp_path / "failed", json_value(source_b))
-    plan = ExecutionPlan([spec, ClipExecution("b", [fail_node], failed_store)])
+    plan = ExecutionPlan([spec, ClipExecution("b", [fail_node], failed_store, scene_node=fail_node.name)])
     executor = PlanExecutor(plan)
     completed: list[str] = []
     def publish_completed(ready_clip: str) -> None:
@@ -162,7 +162,7 @@ def test_alternative_people_publication_preserves_legacy_scene(
     alternate_config = runtime(tmp_path, overrides=("people_models.detector=rfdetr-l", "people_models.pose=rtmpose-x"))
     for config in (fixture.config, alternate_config):
         materialize_assets(enabled_model_assets(config).values(), tmp_path, court=config.court_kp)
-    monkeypatch.setattr("src.tennis_scene.pipeline.model_resources.require_people_checkpoint", lambda *_: None)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.model_resources.require_people_checkpoint", lambda *_: None)
     monkeypatch.setattr("src.submodules.models.rfdetr.person_detector.require_rf_detr_version", lambda: None)
 
     def detect(component: PersonDetectionModule, request: Any, models: Any) -> Any:

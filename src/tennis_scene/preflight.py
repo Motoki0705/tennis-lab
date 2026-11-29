@@ -26,13 +26,13 @@ from src.tennis_scene.configuration import (
 )
 from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
 from src.tennis_scene.pipeline.definition import enabled_model_assets
-from src.tennis_scene.pipeline.model_assets import people_model_names
 from src.tennis_scene.pipeline.recipes import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
     parse_recipe,
 )
+from src.tennis_scene.pipeline.runtime.model_assets import people_model_names
 from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.configuration import PathContractError, PathRole
 from src.utils.models.tensorrt_artifacts import (
