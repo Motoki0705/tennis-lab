@@ -1,0 +1,176 @@
+{
+  "auto": {
+    "availability": {
+      "points.terminal_cause": {
+        "available": 0,
+        "clips_available": 0,
+        "total": 0
+      },
+      "points.winner_team": {
+        "available": 0,
+        "clips_available": 0,
+        "total": 0
+      },
+      "serve_attempts.result": {
+        "available": 0,
+        "clips_available": 0,
+        "total": 0
+      },
+      "shots.pair": {
+        "available": 338,
+        "clips_available": 69,
+        "total": 425
+      },
+      "shots.player": {
+        "available": 361,
+        "clips_available": 69,
+        "total": 425
+      },
+      "shots.team": {
+        "available": 338,
+        "clips_available": 69,
+        "total": 425
+      }
+    },
+    "cell_status_counts": {
+      "partial": 8,
+      "unavailable": 1252
+    },
+    "clip_count": 69,
+    "clips_by_split": {
+      "test": 11,
+      "train": 47,
+      "val": 11
+    },
+    "estimate_kind_counts": {
+      "reference": 8,
+      "unavailable": 1252
+    },
+    "input_policy": {
+      "mode": "auto",
+      "oracle_clip_boundaries": true,
+      "sources": {
+        "events": [
+          "rule"
+        ],
+        "hitter": [
+          "model",
+          "rule"
+        ],
+        "line_call": [
+          "geometry"
+        ],
+        "player_id": [
+          "auto_link"
+        ],
+        "score": [],
+        "serve_attempt": [],
+        "terminal_cause": []
+      }
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "net_crossing_status_counts": {
+      "crossed": 338,
+      "no_crossing_confirmed": 390,
+      "not_applicable": 72,
+      "unknown_gap": 99
+    }
+  },
+  "auto_link": {
+    "anchor_clip_id": "video_000/clip_002",
+    "counts_by_status": {
+      "accepted": 276
+    },
+    "links_sha256": "960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8",
+    "method": "player_identity_linking/clip_reid_cached/clip_hungarian",
+    "tracking_inputs_sha256": "261144f0d576b0e22b6dcaa8f86996b5b9cbcba1a984bcf8819a431bd08e5576"
+  },
+  "gt": {
+    "availability": {
+      "points.terminal_cause": {
+        "available": 17,
+        "clips_available": 17,
+        "total": 69
+      },
+      "points.winner_team": {
+        "available": 69,
+        "clips_available": 69,
+        "total": 69
+      },
+      "serve_attempts.result": {
+        "available": 70,
+        "clips_available": 62,
+        "total": 94
+      },
+      "shots.pair": {
+        "available": 302,
+        "clips_available": 69,
+        "total": 330
+      },
+      "shots.player": {
+        "available": 321,
+        "clips_available": 69,
+        "total": 330
+      },
+      "shots.team": {
+        "available": 302,
+        "clips_available": 69,
+        "total": 330
+      }
+    },
+    "cell_status_counts": {
+      "complete": 43,
+      "partial": 313,
+      "unavailable": 1002
+    },
+    "clip_count": 69,
+    "clips_by_split": {
+      "test": 11,
+      "train": 47,
+      "val": 11
+    },
+    "estimate_kind_counts": {
+      "bounds": 454,
+      "exact": 356,
+      "unavailable": 548
+    },
+    "input_policy": {
+      "mode": "gt",
+      "oracle_clip_boundaries": true,
+      "sources": {
+        "events": [
+          "annotation"
+        ],
+        "hitter": [
+          "rule"
+        ],
+        "line_call": [
+          "derived_v4_score",
+          "geometry",
+          "manual_confirmed"
+        ],
+        "player_id": [
+          "annotation"
+        ],
+        "score": [
+          "projects_json"
+        ],
+        "serve_attempt": [
+          "derived_v4_score",
+          "manual_confirmed"
+        ],
+        "terminal_cause": [
+          "derived_v4_score",
+          "manual_confirmed"
+        ]
+      }
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "net_crossing_status_counts": {
+      "crossed": 274,
+      "no_crossing_confirmed": 211,
+      "not_applicable": 397,
+      "unknown_gap": 100
+    }
+  }
+}
