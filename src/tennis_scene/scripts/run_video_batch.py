@@ -6,7 +6,7 @@ import logging
 
 from omegaconf import DictConfig, OmegaConf
 
-from src.tennis_scene.configuration import validate_video_batch_boundary
+from src.tennis_scene.configuration.pipeline import validate_video_batch_boundary
 from src.utils.hydra import hydra_main, register_boundary_validator
 
 LOGGER = logging.getLogger(__name__)
@@ -16,7 +16,7 @@ register_boundary_validator(_BOUNDARY, validate_video_batch_boundary)
 
 @hydra_main(version_base="1.3", config_path="../configs", config_name="run_video_batch", validation_boundary=_BOUNDARY)
 def main(cfg: DictConfig) -> int:
-    from src.tennis_scene.configuration import parse_video_batch_config
+    from src.tennis_scene.configuration.pipeline import parse_video_batch_config
     from src.tennis_scene.pipeline.orchestration.orchestrator import (
         TennisSceneOrchestrator,
     )

@@ -1,12 +1,12 @@
-"""Strict typed runtime configuration for every tennis-scene entrypoint."""
+"""Runtime configuration for reconstruction and video batch execution."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Literal, cast, get_type_hints
+from typing import Any, cast, get_type_hints
 
 from omegaconf import DictConfig, OmegaConf
 
@@ -20,8 +20,6 @@ from src.submodules.models.ecpose.runtime import ECPoseConfig
 from src.submodules.models.fasthmr.assets import FastHMRConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
-from src.tasks.base.visualization import parse_view_3d
-from src.tasks.base.visualization.orchestrator import parse_hw
 from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
 from src.tasks.court_side.hypothesis import (
     CourtSideConfig,
@@ -39,6 +37,22 @@ from src.tasks.player_association.association.config import (
 )
 from src.tasks.player_association.association.config import load_association_config
 from src.tennis_scene.ball_event_schema import EventSource
+from src.tennis_scene.configuration.common import (
+    PATHS_SCHEMA,
+    _mapping,
+    _plain,
+    _positive,
+    _roots,
+    _sequence,
+    _single_component,
+    _unit_interval,
+)
+from src.tennis_scene.configuration.dataset import (
+    _GENERATE_SCHEMA,
+    GenerateDatasetRuntimeConfig,
+    _generate_dataset_runtime,
+)
+from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConfig
@@ -83,13 +97,6 @@ from src.tennis_scene.pipeline.runtime.model_assets import (
 from src.tennis_scene.pipeline.video_court.diagnostics import DriftReference
 from src.tennis_scene.pipeline.video_court.policy import validate_unobservable_policy
 from src.tennis_scene.pipeline.video_court.prepare import VideoCourtConfig
-from src.tennis_scene.visualization.blender.export.bundle import BlenderBundleConfig
-from src.tennis_scene.visualization.blender.export.placement import (
-    PlacementExportConfig,
-)
-from src.tennis_scene.visualization.blender.export.placement_ranking import (
-    PlacementRankConfig,
-)
 from src.utils.configuration import (
     ConfigField,
     MissingConfigurationKeyError,
@@ -99,92 +106,9 @@ from src.utils.configuration import (
     SemanticConfigurationError,
     StrictConfigSchema,
 )
+from src.utils.configuration.sequences import parse_hw
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.paths import PROJECT_ROOT
-from src.utils.rendering.camera_view import CameraController
-
-_PATH_FIELDS = {
-    f"{role.value}_root": ConfigField.of(str)
-    for role in (
-        PathRole.PROJECT,
-        PathRole.DATA,
-        PathRole.CHECKPOINT,
-        PathRole.ARTIFACT,
-        PathRole.OUTPUT,
-        PathRole.CACHE,
-        PathRole.EXTERNAL_ASSET,
-    )
-}
-PATHS_SCHEMA = StrictConfigSchema(name="tennis_scene.paths", fields=_PATH_FIELDS)
-
-
-def _mapping(value: object, *, name: str) -> Mapping[str, object]:
-    if not isinstance(value, Mapping):
-        raise TypeError(f"{name} must be a mapping, got {type(value).__name__}.")
-    return value
-
-
-def _plain(cfg: DictConfig) -> Mapping[str, object]:
-    value = OmegaConf.to_container(cfg, resolve=True)
-    return _mapping(value, name="tennis_scene configuration")
-
-
-def _roots(value: object) -> tuple[RuntimePathRoots, PathResolver]:
-    mapping = _mapping(value, name="tennis_scene.paths")
-    PATHS_SCHEMA.validate(mapping)
-    roots = RuntimePathRoots.from_mapping(mapping, repository_root=PROJECT_ROOT)
-    return roots, PathResolver(roots)
-
-
-def _sequence(value: object, *, name: str) -> tuple[object, ...]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        raise TypeError(f"{name} must be a sequence.")
-    return tuple(value)
-
-
-def _nullable_sequence(value: object, *, name: str) -> tuple[object, ...] | None:
-    if value is None:
-        return None
-    return _sequence(value, name=name)
-
-
-def _nullable_string_sequence(value: object, *, name: str) -> tuple[str, ...] | None:
-    values = _nullable_sequence(value, name=name)
-    if values is None:
-        return None
-    if any(type(item) is not str for item in values):
-        raise TypeError(f"{name} must contain exactly str values.")
-    return tuple(cast(str, item) for item in values)
-
-
-def _numeric_pair(value: object, *, name: str) -> tuple[float, float]:
-    values = _sequence(value, name=name)
-    if len(values) != 2:
-        raise SemanticConfigurationError(f"{name} must contain exactly two values.")
-    if any(type(item) not in (float, int) for item in values):
-        raise TypeError(f"{name} must contain exactly two numeric values.")
-    return float(cast(float | int, values[0])), float(cast(float | int, values[1]))
-
-
-def _positive(value: int | float, *, name: str) -> None:
-    if value <= 0:
-        raise SemanticConfigurationError(f"{name} must be positive, got {value}.")
-
-
-def _unit_interval(value: float, *, name: str) -> None:
-    if not math.isfinite(value) or value < 0.0 or value > 1.0:
-        raise SemanticConfigurationError(f"{name} must be in [0, 1], got {value}.")
-
-
-def _non_negative(value: float, *, name: str) -> None:
-    if value < 0.0:
-        raise SemanticConfigurationError(f"{name} must be non-negative, got {value}.")
-
-
-def _single_component(value: str, *, name: str) -> str:
-    if not value or Path(value).name != value or value in {".", ".."}:
-        raise SemanticConfigurationError(f"{name} must be one path component.")
-    return value
 
 
 def _check_court_side_mode_fields(side: Mapping[str, object]) -> None:
@@ -202,11 +126,13 @@ _POSTPROCESS_SCHEMA = StrictConfigSchema(
         for field in fields(CourtKPPostprocessConfig)
     },
 )
+
 _PAINT_SCHEMA = StrictConfigSchema(
     name="tennis_scene.court_kp.region_search.paint",
     fields={field.name: ConfigField.of(type(getattr(CourtRegionSearchConfig().paint, field.name)))
             for field in fields(type(CourtRegionSearchConfig().paint))},
 )
+
 _COURT_REGION_SCHEMA = StrictConfigSchema(
     name="tennis_scene.court_kp.region_search",
     fields={
@@ -215,8 +141,11 @@ _COURT_REGION_SCHEMA = StrictConfigSchema(
         for field in fields(CourtRegionSearchConfig)
     },
 )
+
 _ACQUISITION_FIELDS = {name: ConfigField.of(str, type(None)) for name in ("action", "directory", "request", "request_sha256", "artifact_digest")}
+
 _SHARED_FIELDS = {**_ACQUISITION_FIELDS, "rebuild": ConfigField.of(bool), "unobservable_policy": ConfigField.of(str)}
+
 _COURT_SCHEMA = StrictConfigSchema(
     name="tennis_scene.court_kp",
     fields={"checkpoint": ConfigField.of(str), "subpixel_refine": ConfigField.of(bool), "mode": ConfigField.of(str),
@@ -226,6 +155,7 @@ _COURT_SCHEMA = StrictConfigSchema(
             "postprocess": ConfigField.mapping(_POSTPROCESS_SCHEMA),
             "region_search": ConfigField.mapping(_COURT_REGION_SCHEMA)},
 )
+
 _PEOPLE_MODELS_SCHEMA = StrictConfigSchema(
     name="tennis_scene.people_models",
     fields={
@@ -236,6 +166,7 @@ _PEOPLE_MODELS_SCHEMA = StrictConfigSchema(
         "merge_duplicate_person_boxes": ConfigField.of(bool),
     },
 )
+
 _TRAJECTORY_SCHEMA = StrictConfigSchema(
     name="tennis_scene.ball_detection.trajectory_gate",
     fields={
@@ -246,10 +177,12 @@ _TRAJECTORY_SCHEMA = StrictConfigSchema(
         "max_passes": ConfigField.of(int),
     },
 )
+
 _BALL_CANDIDATE_SCHEMA = StrictConfigSchema(
     name="tennis_scene.ball_detection.candidates",
     fields={name: ConfigField.of(int) for name in ("max_candidates", "nms_kernel", "patch_size")},
 )
+
 _BALL_SCHEMA = StrictConfigSchema(
     name="tennis_scene.ball_detection",
     fields={
@@ -277,7 +210,9 @@ _BALL_SCHEMA = StrictConfigSchema(
         "candidates": ConfigField.mapping(_BALL_CANDIDATE_SCHEMA),
     },
 )
+
 _FLAG_SCHEMA = StrictConfigSchema(name="tennis_scene.stage", fields={"enabled": ConfigField.of(bool)})
+
 _BALL_POINTS_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_points", fields={
     "method": ConfigField.of(str),
     "max_candidates": ConfigField.of(int),
@@ -290,25 +225,31 @@ _BALL_POINTS_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_points", fields
         for name, kind in get_type_hints(TrackletDPConfig).items()
     })),
 })
+
 _BALL_SMOOTHING_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_smoothing", fields={
     field.name: ConfigField.of(type(getattr(TemporalSmoothingConfig(), field.name)))
     for field in fields(TemporalSmoothingConfig)
 })
+
 _PERSON_OBSERVATION_SCHEMA = StrictConfigSchema(name="tennis_scene.person_observations", fields={
     "enabled": ConfigField.of(bool), "visibility_threshold": ConfigField.of(float, int),
     "sideline_margin_m": ConfigField.of(float, int), "baseline_margin_m": ConfigField.of(float, int),
     "max_tracks_per_camera": ConfigField.of(int),
 })
+
 _FRAME_SAMPLING_SCHEMA = StrictConfigSchema(name="tennis_scene.frame_sampling", fields={"max_frames": ConfigField.of(int)})
+
 _GEOMETRY_SCHEMA = StrictConfigSchema(name="tennis_scene.camera_geometry", fields={
     "reference_camera": ConfigField.of(str, type(None)), "calibration_error_ratio": ConfigField.of(float, int),
     "side_min_frames": ConfigField.of(int), "side_max_cost": ConfigField.of(float, int),
     "side_min_support": ConfigField.of(float, int),
 })
+
 _PLAYER_COURT_SIDE_SCHEMA = StrictConfigSchema(name="tennis_scene.court_side.player", fields={
     field.name: ConfigField.of(int) if field.name == "min_frames" else ConfigField.of(float, int)
     for field in fields(PlayerCourtSideConfig)
 })
+
 _COURT_SIDE_SCHEMA = StrictConfigSchema(name="tennis_scene.court_side", semantic_checks=(_check_court_side_mode_fields,), fields={
     "mode": ConfigField.of(str, required=False),
     "evidence": ConfigField.of(str, required=False),
@@ -318,21 +259,21 @@ _COURT_SIDE_SCHEMA = StrictConfigSchema(name="tennis_scene.court_side", semantic
     "max_cost": ConfigField.of(float, int),
     "min_support": ConfigField.of(float, int), "min_margin": ConfigField.of(float, int),
 })
+
 _PLAYER_ASSOCIATION_SCHEMA = StrictConfigSchema(name="tennis_scene.player_association", fields={
     "players_per_side": ConfigField.of(int),
     "reuse_clip_embeddings": ConfigField.of(bool),
 })
-_PLACEMENT_SCHEMA = StrictConfigSchema(name="tennis_scene.player_reconstruction.placement", fields={
-    name: ConfigField.of(int) if name in {"min_joints", "min_scale_pairs", "max_nfev"} else ConfigField.of(float, int)
-    for name in TemporalPlacementConfig.__dataclass_fields__
-})
+
 _PLAYER_RECONSTRUCTION_SCHEMA = StrictConfigSchema(name="tennis_scene.player_reconstruction", fields={
     "enabled": ConfigField.of(bool), "reprojection_px": ConfigField.of(float, int), "joint_confidence": ConfigField.of(float, int),
-    "placement": ConfigField.mapping(_PLACEMENT_SCHEMA),
+    "placement": ConfigField.mapping(PLACEMENT_SCHEMA),
 })
+
 _BALL_RECONSTRUCTION_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_reconstruction", fields={
     "enabled": ConfigField.of(bool), "reprojection_px": ConfigField.of(float, int), "min_frames": ConfigField.of(int),
 })
+
 _EVENT_DETECTION_SCHEMA = StrictConfigSchema(name="tennis_scene.event_detection", fields={
     "method": ConfigField.of(str, type(None)),
     "annotation_directory": ConfigField.of(str, type(None), required=False),
@@ -341,16 +282,20 @@ _EVENT_DETECTION_SCHEMA = StrictConfigSchema(name="tennis_scene.event_detection"
     "checkpoint_sha256": ConfigField.of(str, type(None), required=False),
     "fps_tolerance": ConfigField.of(float, int, type(None), required=False),
 })
+
 _CACHE_SCHEMA = StrictConfigSchema(name="tennis_scene.cache", fields={"directory": ConfigField.of(str), "source": ConfigField.of(str), "overwrite": ConfigField.of(bool)})
+
 _EXECUTION_SCHEMA = StrictConfigSchema(name="tennis_scene.execution", fields={
     **{name: ConfigField.of(str, required=name != EVENT_DETECTION) for name in STANDARD_COMPONENTS},
     FASTHMR_RECIPE: ConfigField.of(str, required=False),
     ECPOSE_RECIPE: ConfigField.of(str, required=False),
 })
+
 _FASTHMR_SCHEMA = StrictConfigSchema(name="tennis_scene.fasthmr", fields={
     "repository": ConfigField.of(str), "assets": ConfigField.of(str), "backend": ConfigField.of(str),
     "feature_batch_size": ConfigField.of(int), "seed": ConfigField.of(int),
 })
+
 _ECPOSE_SCHEMA = StrictConfigSchema(name="tennis_scene.ecpose", fields={
     "repository": ConfigField.of(str), "checkpoint": ConfigField.of(str),
     "model": ConfigField.of(str), "backend": ConfigField.of(str),
@@ -358,11 +303,13 @@ _ECPOSE_SCHEMA = StrictConfigSchema(name="tennis_scene.ecpose", fields={
     "batch_size": ConfigField.of(int), "confidence": ConfigField.of(float, int),
     "box_margin": ConfigField.of(float, int),
 })
+
 _DIRECT_ANNOTATION_SCHEMA = StrictConfigSchema(name="tennis_scene.direct_annotation", fields={
     "request": ConfigField.of(str, type(None)), "request_sha256": ConfigField.of(str, type(None)),
     "bundle": ConfigField.of(str, type(None)), "bundle_sha256": ConfigField.of(str, type(None)),
     "court_detection": ConfigField.of(str), "publish_dataset": ConfigField.of(bool), "resume": ConfigField.of(str),
 })
+
 _PIPELINE_SCHEMA = StrictConfigSchema(name="tennis_scene.pipeline", fields={
     "recipe": ConfigField.of(str, required=False),
     "fasthmr": ConfigField.mapping(_FASTHMR_SCHEMA, required=False),
@@ -800,531 +747,6 @@ class PipelineRuntimeConfig:
             video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection)
 
 
-_EXPORT_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.export",
-    fields={
-        "fps": ConfigField.of(float, int, type(None)),
-        "width": ConfigField.of(int, type(None)),
-        "height": ConfigField.of(int, type(None)),
-        "crf": ConfigField.of(int),
-        "overwrite": ConfigField.of(bool),
-    },
-)
-
-
-@dataclass(frozen=True, slots=True)
-class ClipExportRuntimeConfig:
-    """Resolved export configuration for one dataset video."""
-
-    roots: RuntimePathRoots
-    resolver: PathResolver
-    source_directory: Path
-    projects_path: Path
-    dataset_id: str
-    video_id: str
-    video_paths: tuple[Path, ...]
-    camera_ids: tuple[str, ...]
-    output_dir: Path
-    fps: float | None
-    width: int | None
-    height: int | None
-    crf: int
-    overwrite: bool
-
-    @classmethod
-    def _from_validated(cls, value: Mapping[str, object]) -> ClipExportRuntimeConfig:
-        roots, resolver = _roots(value["paths"])
-        from src.tennis_scene.clip_studio.layout import discover_clip_studio_layout
-
-        layout = discover_clip_studio_layout(
-            resolver, cast(str, value["source_directory"])
-        )
-        export = _mapping(value["export"], name="export")
-        width = cast(int | None, export["width"])
-        height = cast(int | None, export["height"])
-        if (width is None) != (height is None):
-            raise SemanticConfigurationError(
-                "export.width and export.height must be specified together."
-            )
-        fps_raw = cast(float | int | None, export["fps"])
-        if fps_raw is not None:
-            _positive(fps_raw, name="export.fps")
-        if width is not None:
-            _positive(width, name="export.width")
-        if height is not None:
-            _positive(height, name="export.height")
-        crf = cast(int, export["crf"])
-        if crf < 0 or crf > 51:
-            raise SemanticConfigurationError("export.crf must be in [0, 51].")
-        return cls(
-            roots=roots,
-            resolver=resolver,
-            source_directory=layout.source_directory,
-            projects_path=layout.projects_path,
-            dataset_id=layout.dataset_id,
-            video_id=layout.video_id,
-            video_paths=layout.video_paths,
-            camera_ids=layout.camera_ids,
-            output_dir=layout.dataset_directory,
-            fps=None if fps_raw is None else float(fps_raw),
-            width=width,
-            height=height,
-            crf=crf,
-            overwrite=cast(bool, export["overwrite"]),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class ClipStudioGUIRuntimeConfig:
-    """Validated GUI settings for one clip-studio process."""
-
-    canvas_width: int
-    tile_width: int
-    cache_frames: int
-    seek_grab_threshold: int
-    window_name: str
-    zoom_step: float
-    port: int
-
-
-@dataclass(frozen=True, slots=True)
-class AudioSyncRuntimeConfig:
-    """Validated audio synchronization settings."""
-
-    sample_rate: int
-    envelope_rate: float
-    max_seconds: float | None
-
-
-@dataclass(frozen=True, slots=True)
-class ClipStudioRuntimeConfig:
-    """Validated GUI and project creation boundary."""
-
-    export: ClipExportRuntimeConfig
-    dataset_id: str
-    video_id: str
-    video_paths: tuple[Path, ...]
-    camera_ids: tuple[str, ...]
-    gui: ClipStudioGUIRuntimeConfig
-    audio_sync: AudioSyncRuntimeConfig
-
-
-_GUI_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.clip_studio.gui",
-    fields={
-        "canvas_width": ConfigField.of(int),
-        "tile_width": ConfigField.of(int),
-        "cache_frames": ConfigField.of(int),
-        "seek_grab_threshold": ConfigField.of(int),
-        "window_name": ConfigField.of(str),
-        "zoom_step": ConfigField.of(float),
-        "port": ConfigField.of(int),
-    },
-)
-_AUDIO_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.clip_studio.audio_sync",
-    fields={
-        "sample_rate": ConfigField.of(int),
-        "envelope_rate": ConfigField.of(float),
-        "max_seconds": ConfigField.of(float, int, type(None)),
-    },
-)
-_CLIP_STUDIO_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.clip_studio",
-    fields={
-        "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "source_directory": ConfigField.of(str),
-        "gui": ConfigField.mapping(_GUI_SCHEMA),
-        "audio_sync": ConfigField.mapping(_AUDIO_SCHEMA),
-        "export": ConfigField.mapping(_EXPORT_SCHEMA),
-    },
-)
-
-
-def parse_clip_studio_config(cfg: DictConfig) -> ClipStudioRuntimeConfig:
-    """Discover and validate one canonical raw dataset video."""
-    value = _CLIP_STUDIO_SCHEMA.validate(_plain(cfg))
-    export = ClipExportRuntimeConfig._from_validated(value)
-    gui = _mapping(value["gui"], name="gui")
-    canvas_width = cast(int, gui["canvas_width"])
-    tile_width = cast(int, gui["tile_width"])
-    cache_frames = cast(int, gui["cache_frames"])
-    seek_grab_threshold = cast(int, gui["seek_grab_threshold"])
-    port = cast(int, gui["port"])
-    if not 1 <= port <= 65535:
-        raise SemanticConfigurationError("gui.port must be between 1 and 65535.")
-    zoom_step = cast(float, gui["zoom_step"])
-    for field_name, number in (
-        ("canvas_width", canvas_width),
-        ("tile_width", tile_width),
-        ("cache_frames", cache_frames),
-        ("seek_grab_threshold", seek_grab_threshold),
-    ):
-        _positive(number, name=f"gui.{field_name}")
-    if zoom_step <= 1.0:
-        raise SemanticConfigurationError("gui.zoom_step must be greater than 1.")
-    window_name = cast(str, gui["window_name"])
-    if not window_name:
-        raise SemanticConfigurationError("gui.window_name must be non-empty.")
-    audio = _mapping(value["audio_sync"], name="audio_sync")
-    sample_rate = cast(int, audio["sample_rate"])
-    envelope_rate = cast(float, audio["envelope_rate"])
-    max_seconds_raw = cast(float | int | None, audio["max_seconds"])
-    _positive(sample_rate, name="audio_sync.sample_rate")
-    _positive(envelope_rate, name="audio_sync.envelope_rate")
-    if max_seconds_raw is not None:
-        _positive(max_seconds_raw, name="audio_sync.max_seconds")
-    return ClipStudioRuntimeConfig(
-        export=export,
-        dataset_id=export.dataset_id,
-        video_id=export.video_id,
-        video_paths=export.video_paths,
-        camera_ids=export.camera_ids,
-        gui=ClipStudioGUIRuntimeConfig(
-            canvas_width=canvas_width,
-            tile_width=tile_width,
-            cache_frames=cache_frames,
-            seek_grab_threshold=seek_grab_threshold,
-            window_name=window_name,
-            zoom_step=zoom_step,
-            port=port,
-        ),
-        audio_sync=AudioSyncRuntimeConfig(
-            sample_rate=sample_rate,
-            envelope_rate=envelope_rate,
-            max_seconds=None if max_seconds_raw is None else float(max_seconds_raw),
-        ),
-    )
-
-
-_STYLE_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.visualization.style",
-    fields={
-        "trail_length": ConfigField.of(int),
-        "show_trail": ConfigField.of(bool),
-        "figsize": ConfigField.sequence(ConfigField.of(int, float)),
-        "player_representation": ConfigField.of(str),
-        "mesh_alpha": ConfigField.of(float),
-        "theme": ConfigField.of(str),
-        "show_ball_shadow": ConfigField.of(bool),
-        "show_player_shadow": ConfigField.of(bool),
-        "show_player_trail": ConfigField.of(bool),
-        "player_trail_length": ConfigField.of(int),
-        "show_bounces": ConfigField.of(bool),
-        "show_hud": ConfigField.of(bool),
-        "show_minimap": ConfigField.of(bool),
-    },
-)
-_CAMERA_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.visualization.camera",
-    fields={
-        "preset": ConfigField.of(str, type(None)),
-        "elev": ConfigField.of(float, int, type(None)),
-        "azim": ConfigField.of(float, int, type(None)),
-        "zoom": ConfigField.of(float, int, type(None)),
-        "mode": ConfigField.of(str),
-        "orbit_period_s": ConfigField.of(float),
-        "keyframes": ConfigField.of(list, tuple, type(None)),
-    },
-)
-_VISUALIZATION_ASSETS_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.visualization.assets",
-    fields={
-        "smpl_faces": ConfigField.of(str),
-        "smpl_joint_regressor": ConfigField.of(str),
-    },
-)
-_VISUALIZATION_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.visualization",
-    fields={
-        "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "assets": ConfigField.mapping(_VISUALIZATION_ASSETS_SCHEMA),
-        "input": ConfigField.of(str),
-        "output": ConfigField.of(str, type(None)),
-        "preview_output": ConfigField.of(str),
-        "display": ConfigField.of(bool),
-        "start_frame": ConfigField.of(int),
-        "end_frame": ConfigField.of(int, type(None)),
-        "fps": ConfigField.of(float, int, type(None)),
-        "dpi": ConfigField.of(int),
-        "writer": ConfigField.of(str),
-        "style": ConfigField.mapping(_STYLE_SCHEMA),
-        "camera": ConfigField.mapping(_CAMERA_SCHEMA),
-    },
-)
-
-
-@dataclass(frozen=True, slots=True)
-class TennisSceneVisualizationStyleConfig:
-    """Exact typed style settings specific to the integrated scene renderer."""
-
-    trail_length: int
-    show_trail: bool
-    figsize: tuple[float, float]
-    player_representation: Literal["smpl", "skeleton"]
-    mesh_alpha: float
-    theme: Literal["light", "dark"]
-    show_ball_shadow: bool
-    show_player_shadow: bool
-    show_player_trail: bool
-    player_trail_length: int
-    show_bounces: bool
-    show_hud: bool
-    show_minimap: bool
-
-
-@dataclass(frozen=True, slots=True)
-class VisualizationRuntimeConfig:
-    roots: RuntimePathRoots
-    smpl_faces_path: Path
-    smpl_joint_regressor_path: Path
-    input_path: Path
-    output_path: Path | None
-    preview_output: Path
-    display: bool
-    start_frame: int
-    end_frame: int | None
-    fps: float | None
-    dpi: int
-    writer: str
-    style: TennisSceneVisualizationStyleConfig
-    camera: CameraController
-
-
-def parse_visualization_config(cfg: DictConfig) -> VisualizationRuntimeConfig:
-    """Validate visualization paths, style, and complete camera fields."""
-    value = _VISUALIZATION_SCHEMA.validate(_plain(cfg))
-    roots, resolver = _roots(value["paths"])
-    assets = _mapping(value["assets"], name="assets")
-    camera = parse_view_3d(_mapping(value["camera"], name="camera"))
-    style = _mapping(value["style"], name="style")
-    player_representation = cast(str, style["player_representation"])
-    if player_representation not in {"smpl", "skeleton"}:
-        raise SemanticConfigurationError(
-            "style.player_representation must be 'smpl' or 'skeleton'."
-        )
-    theme = cast(str, style["theme"])
-    if theme not in {"light", "dark"}:
-        raise SemanticConfigurationError("style.theme must be 'light' or 'dark'.")
-    trail_length = cast(int, style["trail_length"])
-    player_trail_length = cast(int, style["player_trail_length"])
-    _positive(trail_length, name="style.trail_length")
-    _positive(player_trail_length, name="style.player_trail_length")
-    mesh_alpha = cast(float, style["mesh_alpha"])
-    _unit_interval(mesh_alpha, name="style.mesh_alpha")
-    figsize = _numeric_pair(style["figsize"], name="style.figsize")
-    _positive(figsize[0], name="style.figsize[0]")
-    _positive(figsize[1], name="style.figsize[1]")
-    raw_output = value["output"]
-    fps_raw = cast(float | int | None, value["fps"])
-    if fps_raw is not None:
-        _positive(fps_raw, name="fps")
-    start_frame = cast(int, value["start_frame"])
-    end_frame = cast(int | None, value["end_frame"])
-    if start_frame < 0:
-        raise SemanticConfigurationError("start_frame must be >= 0.")
-    if end_frame is not None and end_frame <= start_frame:
-        raise SemanticConfigurationError("end_frame must be greater than start_frame.")
-    dpi = cast(int, value["dpi"])
-    _positive(dpi, name="dpi")
-    writer = cast(str, value["writer"])
-    if not writer:
-        raise SemanticConfigurationError("writer must be non-empty.")
-    return VisualizationRuntimeConfig(
-        roots=roots,
-        smpl_faces_path=resolver.resolve(
-            PathRole.CHECKPOINT, cast(str, assets["smpl_faces"])
-        ),
-        smpl_joint_regressor_path=resolver.resolve(
-            PathRole.CHECKPOINT, cast(str, assets["smpl_joint_regressor"])
-        ),
-        input_path=resolver.resolve(PathRole.ARTIFACT, cast(str, value["input"])),
-        output_path=None
-        if raw_output is None
-        else resolver.resolve(PathRole.OUTPUT, cast(str, raw_output)),
-        preview_output=resolver.resolve(
-            PathRole.OUTPUT, cast(str, value["preview_output"])
-        ),
-        display=cast(bool, value["display"]),
-        start_frame=start_frame,
-        end_frame=end_frame,
-        fps=None if fps_raw is None else float(fps_raw),
-        dpi=dpi,
-        writer=writer,
-        style=TennisSceneVisualizationStyleConfig(
-            trail_length=trail_length,
-            show_trail=cast(bool, style["show_trail"]),
-            figsize=figsize,
-            player_representation=cast(
-                Literal["smpl", "skeleton"], player_representation
-            ),
-            mesh_alpha=mesh_alpha,
-            theme=cast(Literal["light", "dark"], theme),
-            show_ball_shadow=cast(bool, style["show_ball_shadow"]),
-            show_player_shadow=cast(bool, style["show_player_shadow"]),
-            show_player_trail=cast(bool, style["show_player_trail"]),
-            player_trail_length=player_trail_length,
-            show_bounces=cast(bool, style["show_bounces"]),
-            show_hud=cast(bool, style["show_hud"]),
-            show_minimap=cast(bool, style["show_minimap"]),
-        ),
-        camera=camera,
-    )
-
-
-_VISUALIZE_TASKS_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.visualize_tasks",
-    fields={
-        "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "scene_path": ConfigField.of(str),
-        "video_paths": ConfigField.sequence(ConfigField.of(str)),
-        "tasks": ConfigField.sequence(ConfigField.of(str)),
-        "start_frame": ConfigField.of(int),
-        "end_frame": ConfigField.of(int, type(None)),
-        "fps": ConfigField.of(float, int, type(None)),
-        "kp_conf_threshold": ConfigField.of(float),
-        "trail_length": ConfigField.of(int),
-        "dpi": ConfigField.of(int),
-        "output_directory": ConfigField.of(str),
-    },
-)
-_VISUALIZATION_TASK_NAMES = frozenset(
-    {"ball_detection", "court_kp", "gvhmr", "plcs", "blcs", "gvhmr_alignment", "person_observations", "player_reconstruction", "ball_reconstruction"}
-)
-
-
-@dataclass(frozen=True, slots=True)
-class VisualizeTasksRuntimeConfig:
-    scene_path: Path
-    video_paths: tuple[Path, ...]
-    tasks: tuple[str, ...]
-    start_frame: int
-    end_frame: int | None
-    fps: float | None
-    kp_conf_threshold: float
-    trail_length: int
-    dpi: int
-    output_directory: Path
-
-
-def parse_visualize_tasks_config(cfg: DictConfig) -> VisualizeTasksRuntimeConfig:
-    """Validate per-task visualization without metadata or pickle fallback."""
-    value = _VISUALIZE_TASKS_SCHEMA.validate(_plain(cfg))
-    _, resolver = _roots(value["paths"])
-    raw_fps = cast(float | int | None, value["fps"])
-    if raw_fps is not None:
-        _positive(raw_fps, name="fps")
-    videos = tuple(
-        resolver.resolve(PathRole.DATA, cast(str, item))
-        for item in _sequence(value["video_paths"], name="video_paths")
-    )
-    if not videos:
-        raise SemanticConfigurationError("video_paths must not be empty.")
-    tasks = tuple(cast(str, item) for item in _sequence(value["tasks"], name="tasks"))
-    if not tasks:
-        raise SemanticConfigurationError("tasks must not be empty.")
-    unknown_tasks = set(tasks) - _VISUALIZATION_TASK_NAMES
-    if unknown_tasks:
-        raise SemanticConfigurationError(
-            f"Unknown visualization tasks: {sorted(unknown_tasks)}."
-        )
-    if len(set(tasks)) != len(tasks):
-        raise SemanticConfigurationError("tasks must be unique.")
-    start_frame = cast(int, value["start_frame"])
-    end_frame = cast(int | None, value["end_frame"])
-    if start_frame < 0:
-        raise SemanticConfigurationError("start_frame must be >= 0.")
-    if end_frame is not None and end_frame <= start_frame:
-        raise SemanticConfigurationError("end_frame must be greater than start_frame.")
-    kp_conf_threshold = cast(float, value["kp_conf_threshold"])
-    _unit_interval(kp_conf_threshold, name="kp_conf_threshold")
-    trail_length = cast(int, value["trail_length"])
-    dpi = cast(int, value["dpi"])
-    _positive(trail_length, name="trail_length")
-    _positive(dpi, name="dpi")
-    return VisualizeTasksRuntimeConfig(
-        scene_path=resolver.resolve(PathRole.ARTIFACT, cast(str, value["scene_path"])),
-        video_paths=videos,
-        tasks=tasks,
-        start_frame=start_frame,
-        end_frame=end_frame,
-        fps=None if raw_fps is None else float(raw_fps),
-        kp_conf_threshold=kp_conf_threshold,
-        trail_length=trail_length,
-        dpi=dpi,
-        output_directory=resolver.resolve(
-            PathRole.OUTPUT, cast(str, value["output_directory"])
-        ),
-    )
-
-
-_GENERATE_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.generate_dataset",
-    fields={
-        "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "dataset_directory": ConfigField.of(str),
-        "clip_ids": ConfigField.of(list, tuple, type(None)),
-        "overwrite": ConfigField.of(bool),
-        "continue_on_error": ConfigField.of(bool),
-        "pipeline_overrides": ConfigField.sequence(ConfigField.of(str)),
-    },
-)
-
-
-@dataclass(frozen=True, slots=True)
-class GenerateDatasetRuntimeConfig:
-    roots: RuntimePathRoots
-    dataset_directory: Path
-    clip_ids: tuple[str, ...] | None
-    overwrite: bool
-    continue_on_error: bool
-    pipeline_overrides: tuple[str, ...]
-
-
-def parse_generate_dataset_config(cfg: DictConfig) -> GenerateDatasetRuntimeConfig:
-    """Validate dataset generation before reading manifests or composing stages."""
-    return _generate_dataset_runtime(_GENERATE_SCHEMA.validate(_plain(cfg)))
-
-
-def _generate_dataset_runtime(value: Mapping[str, object]) -> GenerateDatasetRuntimeConfig:
-    roots, resolver = _roots(value["paths"])
-    ids = _nullable_string_sequence(value["clip_ids"], name="clip_ids")
-    parsed_ids = None
-    if ids is not None:
-        from src.tennis_scene.generate_dataset.manifest import split_clip_id
-
-        parsed_ids = tuple("/".join(split_clip_id(clip_id)) for clip_id in ids)
-        if len(set(parsed_ids)) != len(parsed_ids):
-            raise SemanticConfigurationError("clip_ids must be unique.")
-    overrides = tuple(
-        cast(str, item)
-        for item in _sequence(value["pipeline_overrides"], name="pipeline_overrides")
-    )
-    if any(not override.strip() or "=" not in override for override in overrides):
-        raise SemanticConfigurationError(
-            "pipeline_overrides must contain non-empty Hydra key=value overrides."
-        )
-    override_keys = tuple(override.split("=", maxsplit=1)[0] for override in overrides)
-    forbidden_keys = tuple(
-        key for key in override_keys if key == "paths" or key.startswith("paths.")
-    )
-    if forbidden_keys:
-        raise SemanticConfigurationError(
-            "pipeline_overrides may not replace the generation boundary's path "
-            f"authority: {forbidden_keys}."
-        )
-    return GenerateDatasetRuntimeConfig(
-        roots=roots,
-        dataset_directory=resolver.resolve(
-            PathRole.DATA, cast(str, value["dataset_directory"])
-        ),
-        clip_ids=parsed_ids,
-        overwrite=cast(bool, value["overwrite"]),
-        continue_on_error=cast(bool, value["continue_on_error"]),
-        pipeline_overrides=overrides,
-    )
-
-
 _VIDEO_BATCH_SCHEMA = StrictConfigSchema(
     name="tennis_scene.run_video_batch",
     fields={**_GENERATE_SCHEMA.fields, "video_id": ConfigField.of(str),
@@ -1457,373 +879,3 @@ def build_ball_detection_config(
 def validate_pipeline_boundary(cfg: DictConfig) -> None:
     """Validate the complete reconstruction pipeline boundary."""
     PipelineRuntimeConfig.from_config(cfg)
-
-
-def validate_clip_studio_boundary(cfg: DictConfig) -> None:
-    """Validate the complete clip-studio GUI boundary."""
-    parse_clip_studio_config(cfg)
-
-
-def validate_generate_dataset_boundary(cfg: DictConfig) -> None:
-    """Validate the complete pseudo-annotation generation boundary."""
-    parse_generate_dataset_config(cfg)
-
-
-def validate_visualization_boundary(cfg: DictConfig) -> None:
-    """Validate the complete integrated-scene visualization boundary."""
-    parse_visualization_config(cfg)
-
-
-def validate_visualize_tasks_boundary(cfg: DictConfig) -> None:
-    """Validate the complete per-task visualization boundary."""
-    parse_visualize_tasks_config(cfg)
-
-
-_BLENDER_EXPORT_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.blender_export",
-    fields={
-        "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "assets": ConfigField.mapping(_VISUALIZATION_ASSETS_SCHEMA),
-        "input": ConfigField.of(str),
-        "output": ConfigField.of(str),
-        "camera_id": ConfigField.of(str),
-        "player_max_gap_frames": ConfigField.of(int),
-        "ball_max_gap_frames": ConfigField.of(int),
-        "max_ball_reprojection_median_px": ConfigField.of(float, int),
-        "sensor_width_mm": ConfigField.of(float, int),
-        "plate_jpeg_quality": ConfigField.of(int),
-    },
-)
-
-
-@dataclass(frozen=True, slots=True)
-class BlenderExportRuntimeConfig:
-    roots: RuntimePathRoots
-    smpl_faces_path: Path
-    smpl_joint_regressor_path: Path
-    input_path: Path
-    output_path: Path
-    bundle: BlenderBundleConfig
-
-
-def parse_blender_export_config(cfg: DictConfig) -> BlenderExportRuntimeConfig:
-    """Validate Blender bundle export paths and explicit synthesis limits."""
-    value = _BLENDER_EXPORT_SCHEMA.validate(_plain(cfg))
-    roots, resolver = _roots(value["paths"])
-    assets = _mapping(value["assets"], name="assets")
-    camera_id = cast(str, value["camera_id"])
-    if not camera_id.strip():
-        raise SemanticConfigurationError("camera_id must be non-empty.")
-    sensor_width_mm = float(cast(float, value["sensor_width_mm"]))
-    _positive(sensor_width_mm, name="sensor_width_mm")
-    try:
-        bundle = BlenderBundleConfig(
-            camera_id=camera_id,
-            player_max_gap_frames=cast(int, value["player_max_gap_frames"]),
-            ball_max_gap_frames=cast(int, value["ball_max_gap_frames"]),
-            max_ball_reprojection_median_px=float(
-                cast(float, value["max_ball_reprojection_median_px"])
-            ),
-            sensor_width_mm=sensor_width_mm,
-            plate_jpeg_quality=cast(int, value["plate_jpeg_quality"]),
-        )
-    except ValueError as error:
-        raise SemanticConfigurationError(str(error)) from error
-    return BlenderExportRuntimeConfig(
-        roots=roots,
-        smpl_faces_path=resolver.resolve(
-            PathRole.CHECKPOINT, cast(str, assets["smpl_faces"])
-        ),
-        smpl_joint_regressor_path=resolver.resolve(
-            PathRole.CHECKPOINT, cast(str, assets["smpl_joint_regressor"])
-        ),
-        input_path=resolver.resolve(PathRole.ARTIFACT, cast(str, value["input"])),
-        output_path=resolver.resolve(PathRole.OUTPUT, cast(str, value["output"])),
-        bundle=bundle,
-    )
-
-
-def validate_blender_export_boundary(cfg: DictConfig) -> None:
-    """Validate the complete Blender bundle export boundary."""
-    parse_blender_export_config(cfg)
-
-
-_BLENDER_PLACEMENT_ASSETS_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.blender_placement.assets",
-    fields={
-        "smpl_faces": ConfigField.of(str),
-    },
-)
-
-_BLENDER_PLACEMENT_RANK_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.blender_placement.rank",
-    fields={
-        "window_seconds": ConfigField.of(float, int),
-        "stride_seconds": ConfigField.of(float, int),
-        "min_valid_ratio": ConfigField.of(float, int),
-        "top_k": ConfigField.of(int),
-    },
-)
-
-_BLENDER_PLACEMENT_SCHEMA = StrictConfigSchema(
-    name="tennis_scene.blender_placement",
-    fields={
-        "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "assets": ConfigField.mapping(_BLENDER_PLACEMENT_ASSETS_SCHEMA),
-        "mode": ConfigField.of(str),
-        "store": ConfigField.of(str),
-        "output": ConfigField.of(str, required=False),
-        "rank_output": ConfigField.of(str, required=False),
-        # rank does not consume identity/frames/t0.  They stay optional here and
-        # are rejected when absent in export mode.
-        "identity": ConfigField.of(int, type(None), required=False),
-        "frames": ConfigField.of(str, type(None), required=False),
-        "t0": ConfigField.of(int, type(None), required=False),
-        "plate_camera_id": ConfigField.of(str),
-        "plate_video_path": ConfigField.of(str),
-        "human_vis_threshold": ConfigField.of(float, int),
-        "plate_jpeg_quality": ConfigField.of(int),
-        "rank": ConfigField.mapping(_BLENDER_PLACEMENT_RANK_SCHEMA, required=False),
-    },
-)
-
-
-@dataclass(frozen=True, slots=True)
-class BlenderPlacementRuntimeConfig:
-    roots: RuntimePathRoots
-    store_path: Path
-    output_path: Path
-    smpl_faces_path: Path
-    export: PlacementExportConfig
-
-
-@dataclass(frozen=True, slots=True)
-class BlenderPlacementRankRuntimeConfig:
-    roots: RuntimePathRoots
-    store_path: Path
-    rank_output_path: Path
-    plate_camera_id: str
-    plate_video_path: Path
-    human_vis_threshold: float
-    rank: PlacementRankConfig
-
-
-def _frame_range(value: str, *, name: str) -> tuple[int, int]:
-    parts = value.split(":")
-    if len(parts) != 2 or any(not part.strip() for part in parts):
-        raise SemanticConfigurationError(f"{name} must be <start>:<stop>, got {value!r}.")
-    try:
-        start, stop = (int(part) for part in parts)
-    except ValueError as error:
-        raise SemanticConfigurationError(
-            f"{name} must contain integer start/stop, got {value!r}."
-        ) from error
-    if start < 0 or stop <= start:
-        raise SemanticConfigurationError(
-            f"{name} must satisfy 0 <= start < stop, got {value!r}."
-        )
-    return start, stop
-
-
-def _blender_placement_mode_value(value: object) -> str:
-    if type(value) is not str or value not in ("export", "rank"):
-        raise SemanticConfigurationError(
-            f"blender_placement.mode must be 'export' or 'rank', got {value!r}."
-        )
-    return value
-
-
-def blender_placement_mode(cfg: DictConfig) -> str:
-    """Read the mode without resolving values that only one mode consumes."""
-    if OmegaConf.is_missing(cfg, "mode"):
-        raise SemanticConfigurationError("blender_placement.mode is required.")
-    return _blender_placement_mode_value(OmegaConf.select(cfg, "mode"))
-
-
-def _require_blender_placement_keys(
-    cfg: DictConfig, keys: tuple[str, ...]
-) -> None:
-    for key in keys:
-        if OmegaConf.is_missing(cfg, key):
-            raise SemanticConfigurationError(
-                f"blender_placement.{key} is required."
-            )
-
-
-def parse_blender_placement_config(cfg: DictConfig) -> BlenderPlacementRuntimeConfig:
-    """Validate the placement export boundary and explicit input choices."""
-    _require_blender_placement_keys(
-        cfg,
-        (
-            "paths",
-            "assets",
-            "mode",
-            "store",
-            "output",
-            "identity",
-            "frames",
-            "t0",
-            "plate_camera_id",
-            "plate_video_path",
-            "human_vis_threshold",
-            "plate_jpeg_quality",
-        ),
-    )
-    value = _BLENDER_PLACEMENT_SCHEMA.validate(_plain(cfg))
-    roots, resolver = _roots(value["paths"])
-    assets = _mapping(value["assets"], name="assets")
-    mode = _blender_placement_mode_value(value["mode"])
-    if mode != "export":
-        raise SemanticConfigurationError(
-            "blender_placement.mode must be 'export' for the bundle boundary, "
-            f"got {mode!r}."
-        )
-    identity_value = value.get("identity")
-    if identity_value is None:
-        raise SemanticConfigurationError(
-            "blender_placement.identity is required for mode=export."
-        )
-    identity = cast(int, identity_value)
-    if type(identity) is not int or identity < 0:
-        raise SemanticConfigurationError("identity must be a non-negative integer.")
-    frames_value = value.get("frames")
-    if frames_value is None:
-        raise SemanticConfigurationError(
-            "blender_placement.frames is required for mode=export."
-        )
-    frames = _frame_range(cast(str, frames_value), name="frames")
-    t0_value = value.get("t0")
-    if t0_value is None:
-        raise SemanticConfigurationError(
-            "blender_placement.t0 is required for mode=export."
-        )
-    t0 = cast(int, t0_value)
-    if type(t0) is not int:
-        raise SemanticConfigurationError("t0 must be an integer.")
-    plate_camera_id = cast(str, value["plate_camera_id"])
-    if not plate_camera_id.strip():
-        raise SemanticConfigurationError("plate_camera_id must be non-empty.")
-    human_vis_threshold = float(cast(float, value["human_vis_threshold"]))
-    _unit_interval(human_vis_threshold, name="human_vis_threshold")
-    store_path = resolver.resolve(PathRole.ARTIFACT, cast(str, value["store"]))
-    if not store_path.is_dir():
-        raise SemanticConfigurationError(
-            f"blender_placement.store is not a directory: {store_path}"
-        )
-    plate_video_path = resolver.resolve(PathRole.DATA, cast(str, value["plate_video_path"]))
-    if not plate_video_path.is_file():
-        raise SemanticConfigurationError(
-            f"blender_placement.plate_video_path is not a file: {plate_video_path}"
-        )
-    smpl_faces_path = resolver.resolve(
-        PathRole.CHECKPOINT, cast(str, assets["smpl_faces"])
-    )
-    if not smpl_faces_path.is_file():
-        raise SemanticConfigurationError(
-            f"blender_placement.assets.smpl_faces is not a file: {smpl_faces_path}"
-        )
-    try:
-        export = PlacementExportConfig(
-            identity=identity,
-            frames=frames,
-            t0=t0,
-            plate_camera_id=plate_camera_id,
-            plate_video_path=plate_video_path,
-            human_vis_threshold=human_vis_threshold,
-            plate_jpeg_quality=cast(int, value["plate_jpeg_quality"]),
-        )
-    except (TypeError, ValueError) as error:
-        raise SemanticConfigurationError(str(error)) from error
-    output_value = value.get("output")
-    if output_value is None:
-        raise SemanticConfigurationError(
-            "blender_placement.output is required for mode=export."
-        )
-    return BlenderPlacementRuntimeConfig(
-        roots=roots,
-        store_path=store_path,
-        output_path=resolver.resolve(PathRole.OUTPUT, cast(str, output_value)),
-        smpl_faces_path=smpl_faces_path,
-        export=export,
-    )
-
-
-def parse_blender_placement_rank_config(
-    cfg: DictConfig,
-) -> BlenderPlacementRankRuntimeConfig:
-    """Validate the rank boundary; identity/frames/t0 are not consumed."""
-    _require_blender_placement_keys(
-        cfg,
-        (
-            "paths",
-            "assets",
-            "mode",
-            "store",
-            "rank_output",
-            "plate_camera_id",
-            "plate_video_path",
-            "human_vis_threshold",
-            "rank",
-        ),
-    )
-    value = _BLENDER_PLACEMENT_SCHEMA.validate(_plain(cfg))
-    roots, resolver = _roots(value["paths"])
-    mode = _blender_placement_mode_value(value["mode"])
-    if mode != "rank":
-        raise SemanticConfigurationError(
-            "blender_placement.mode must be 'rank' for the ranking boundary, "
-            f"got {mode!r}."
-        )
-    rank_value = value.get("rank")
-    if not isinstance(rank_value, Mapping):
-        raise SemanticConfigurationError(
-            "blender_placement.rank is required for mode=rank."
-        )
-    try:
-        rank = PlacementRankConfig(
-            window_seconds=float(cast(float, rank_value["window_seconds"])),
-            stride_seconds=float(cast(float, rank_value["stride_seconds"])),
-            min_valid_ratio=float(cast(float, rank_value["min_valid_ratio"])),
-            top_k=cast(int, rank_value["top_k"]),
-        )
-    except (TypeError, ValueError) as error:
-        raise SemanticConfigurationError(str(error)) from error
-    plate_camera_id = cast(str, value["plate_camera_id"])
-    if not plate_camera_id.strip():
-        raise SemanticConfigurationError("plate_camera_id must be non-empty.")
-    human_vis_threshold = float(cast(float, value["human_vis_threshold"]))
-    _unit_interval(human_vis_threshold, name="human_vis_threshold")
-    store_path = resolver.resolve(PathRole.ARTIFACT, cast(str, value["store"]))
-    if not store_path.is_dir():
-        raise SemanticConfigurationError(
-            f"blender_placement.store is not a directory: {store_path}"
-        )
-    plate_video_path = resolver.resolve(PathRole.DATA, cast(str, value["plate_video_path"]))
-    if not plate_video_path.is_file():
-        raise SemanticConfigurationError(
-            f"blender_placement.plate_video_path is not a file: {plate_video_path}"
-        )
-    rank_output_value = value.get("rank_output")
-    if rank_output_value is None:
-        raise SemanticConfigurationError(
-            "blender_placement.rank_output is required for mode=rank."
-        )
-    return BlenderPlacementRankRuntimeConfig(
-        roots=roots,
-        store_path=store_path,
-        rank_output_path=resolver.resolve(
-            PathRole.OUTPUT, cast(str, rank_output_value)
-        ),
-        plate_camera_id=plate_camera_id,
-        plate_video_path=plate_video_path,
-        human_vis_threshold=human_vis_threshold,
-        rank=rank,
-    )
-
-
-def validate_blender_placement_boundary(cfg: DictConfig) -> None:
-    """Validate the mode-specific Blender placement boundary."""
-    if blender_placement_mode(cfg) == "rank":
-        parse_blender_placement_rank_config(cfg)
-    else:
-        parse_blender_placement_config(cfg)

@@ -14,7 +14,7 @@ import pytest
 
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256, FastHMRConfig
 from src.submodules.models.fasthmr.inference import FastHMRPrediction, SelectionRows
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.body_types import NativeSMPLParameters
 from src.tennis_scene.pipeline.components.body_view_selection import (
     BodySelection,

@@ -43,7 +43,7 @@ from src.tasks.player_association.association.associate import (
     CameraTracks,
     associate,
 )
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     calibrate_local_courts,

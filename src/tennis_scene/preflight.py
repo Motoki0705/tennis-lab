@@ -20,7 +20,7 @@ from src.tasks.player_association.association.config import (
     load_association_config,
 )
 from src.tennis_scene.ball_events.annotation import MEIJI_V2_MANIFEST_SHA256
-from src.tennis_scene.configuration import (
+from src.tennis_scene.configuration.pipeline import (
     PipelineRuntimeConfig,
     pipeline_asset_configuration,
 )

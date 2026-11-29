@@ -38,7 +38,7 @@ from src.tasks.player_association.evaluation import (
     evaluate,
 )
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     register_exported_clip,

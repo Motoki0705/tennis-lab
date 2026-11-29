@@ -407,7 +407,7 @@ def test_every_strict_schema_field_rejects_an_invalid_exact_type() -> None:
         "src.tasks.court_detection.configuration.CourtTrainingConfig",
         "src.tasks.plcs.configuration.PLCSTrainingConfig",
         "src.tasks.slcs.configuration.SLCSTrainingRuntimeConfig",
-        "src.tennis_scene.configuration.PipelineRuntimeConfig",
+        "src.tennis_scene.configuration.pipeline.PipelineRuntimeConfig",
         "src.synthetic_data_generation.configuration.ScenePipelineConfiguration",
         "src.submodules.configuration.SubmoduleRuntimeConfig",
     ],
