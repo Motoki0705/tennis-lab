@@ -39,6 +39,7 @@ PUBLIC_REASONS = {
     "PR is no longer open",
     "recovery_required",
     "repair_capacity_deferred",
+    "repair_failed",
     "repair_limit",
     "review result is saved; display publication failed",
     "review_capacity_deferred",

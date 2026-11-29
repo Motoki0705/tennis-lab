@@ -45,6 +45,12 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 - コンフリクトがある場合は作成ワーカーの修正へ進み、push後は新HEADのCIを待ち直す。GitHubはコンフリクト中のPRで `pull_request` のCIを起動しないため、現HEADの `Python` チェックが無く `mergeable` がfalseなら、CIのタイムアウトを待たずに同じ修正へ進む。
 - マージ後は `main` のCIを待たない。merge commitと対象Issueの `closed/completed` を確認して完了にする。`main` のCIの失敗は [ci_watch](../ci_watch/README.md) と運用レポートが観測する。
 
+## 自動修正の入力と失敗
+
+- CI失敗の修正指示には、失敗したjob・step・テスト名、job URL、上限付きのログ抜粋を渡す。抜粋はpytestの要約と失敗の詳細を優先し、全jobの合計を12万文字に収める。ログ全文は親stateの `progressions/<run ID>/ci-logs/` に保存し、そのパスを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
+- 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `ci_wait` から現HEADのCIを読み直す。親がpushした修正のCIが成功していればマージへ進む。
+- `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。
+
 ## GitHub の再観測
 
 - 通常 PR と記録専用 PR は、`mergeability_unknown` を 5、10、15、30、30、60 秒の間隔で最大6回再観測する。記録専用 PR の最終照合にも同じ上限を使う。再観測後も判定不能なら `mergeability_unknown` で親待ちに入り、`ci_wait` から再開できる。

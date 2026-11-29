@@ -13,10 +13,16 @@ from pathlib import Path
 from typing import Any
 
 from issues.cli import GitHubHTTPError
+from issues.polling import JobLog
 from lib import knowledge_ci
+from lib.ci_log import MIN_EXCERPT_CHARS, failure_excerpt
 from lib.d_capacity import CapacityError
 from lib.ops_review import knowledge_evidence, knowledge_records
-from lib.ops_review.merge_gate_policy import auto_merge, python_ci_errors
+from lib.ops_review.merge_gate_policy import (
+    REQUIRED_CHECK,
+    auto_merge,
+    python_ci_errors,
+)
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     MERGEABILITY_UNKNOWN,
@@ -32,6 +38,26 @@ from parent.policy import child_stopped, closing_issues, digest, number, object_
 from parent.session import ParentSession
 from parent.state import Store
 from parent.work_targets import stopped_self_work
+from parent.worker_instruction import InstructionTooLarge
+
+# Every failed job's excerpt shares one budget so the repair prompt stays far
+# below the Codex input limit; the worker reads full logs from ``log_file``.
+REPAIR_EXCERPT_CHARS = 120_000
+JOB_EXCERPT_CHARS = 12_000
+UNFAILED_CONCLUSIONS = {None, "success", "skipped", "neutral"}
+NOT_RESERVED = "repair launch failed before its reservation; no runtime started"
+ERROR_CHARS = 300
+
+
+def failed(reason: str) -> dict[str, Any]:
+    return {"outcome": "failed", "reason": reason}
+
+
+def write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 class ProgressionGitHub(GitHub):
@@ -321,44 +347,96 @@ class LiveBackend:
             f"repos/{self.repo}/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"
         )
 
-    def failure(self, target: dict[str, Any], ci: dict[str, Any]) -> dict[str, Any]:
+    def run_directory(self, state: dict[str, Any]) -> Path:
+        return self.store.directory / "progressions" / state["id"]
+
+    def failed_job_logs(
+        self, ci: dict[str, Any]
+    ) -> list[tuple[dict[str, Any], dict[str, Any], JobLog]]:
+        """``(run, job, log)`` for each failed job of the observed CI.
+
+        Records-only CI names its workflow run; otherwise the runs are those
+        of the HEAD's ``Python`` check suites.
+        """
         if ci.get("run"):
             runs = [ci["run"]]
         else:
             suites = {
                 c["check_suite"]["id"]
                 for c in ci["checks"]
-                if c.get("name") == "Python"
+                if c.get("name") == REQUIRED_CHECK
             }
             runs = [
                 r for r in self.runs(ci["head"]) if r.get("check_suite_id") in suites
             ]
-        jobs = []
+        found = []
         for run in runs:
             for job in self.jobs(run):
-                if job.get("conclusion") in {None, "success", "skipped", "neutral"}:
+                if job.get("conclusion") in UNFAILED_CONCLUSIONS:
                     continue
                 log = self.gh.job_log(job["id"], clock=self.clock)
                 if log.rate_limit:
                     raise RateWait(log.rate_limit.resume_at, log.rate_limit.reason)
-                jobs.append(
-                    {
-                        "id": job["id"],
-                        "name": job["name"],
-                        "run_id": run["id"],
-                        "attempt": run["run_attempt"],
-                        "url": job["html_url"],
-                        "steps": job.get("steps", []),
-                        "log": log.body,
-                        "log_unavailable_reason": log.reason,
-                    }
+                found.append((run, job, log))
+        return found
+
+    @staticmethod
+    def missing_failure_details(ci: dict[str, Any], jobs: list[Any]) -> str | None:
+        if jobs:
+            return None
+        workflow = ci.get("workflow", REQUIRED_CHECK)
+        return f"No failed jobs found for the observed {workflow} CI"
+
+    def failure(self, target: dict[str, Any], ci: dict[str, Any]) -> dict[str, Any]:
+        """Bounded failure evidence for the repair prompt; full logs stay in files."""
+        failing = self.failed_job_logs(ci)
+        limit = max(
+            MIN_EXCERPT_CHARS,
+            min(JOB_EXCERPT_CHARS, REPAIR_EXCERPT_CHARS // max(1, len(failing))),
+        )
+        logs = self.run_directory(self.state) / "ci-logs"
+        jobs = []
+        for run, job, log in failing:
+            entry: dict[str, Any] = {
+                "id": job["id"],
+                "name": job["name"],
+                "run_id": run["id"],
+                "attempt": run["run_attempt"],
+                "url": job["html_url"],
+                "failed_steps": [
+                    step["name"]
+                    for step in job.get("steps", [])
+                    if step.get("conclusion") not in UNFAILED_CONCLUSIONS
+                ],
+                "log_file": None,
+                "log_unavailable_reason": log.reason,
+            }
+            if log.body is not None:
+                path = logs / f"{run['id']}-{run['run_attempt']}-{job['id']}.log"
+                write_private(path, log.body)
+                excerpt = failure_excerpt(log.body, limit)
+                entry.update(
+                    log_file=str(path),
+                    log_chars=len(log.body),
+                    failed_tests=excerpt.failed_tests,
+                    failed_tests_total=excerpt.failed_tests_total,
+                    excerpt_kind=excerpt.kind,
+                    excerpt_truncated=excerpt.truncated,
+                    excerpt=excerpt.text,
                 )
+            jobs.append(entry)
         return {
-            "ci": ci,
+            "ci": {
+                "status": ci["status"],
+                "head": ci["head"],
+                "reasons": ci["reasons"],
+                "checks": [
+                    {k: c.get(k) for k in ("name", "status", "conclusion", "html_url")}
+                    for c in ci["checks"]
+                ],
+            },
             "failed_jobs": jobs,
-            "missing_details": None
-            if jobs
-            else f"No failed jobs found for the observed {ci.get('workflow', 'Python')} CI",
+            "missing_details": self.missing_failure_details(ci, jobs),
         }
 
     def dispatcher(self) -> Any:
@@ -381,33 +459,32 @@ class LiveBackend:
                 "parent_request": "PR has no registered creating Codex worker",
             }
         details = json.dumps(attempt["details"], ensure_ascii=False, indent=2)
-        if worker["kind"] == "dispatcher":
-            self.dispatcher().start_repair(
-                self.parent, worker["progression_id"], attempt["id"], details
-            )
-            return {"outcome": "running"}
-        from parent.manual_workers import run_worker
+        try:
+            if worker["kind"] == "dispatcher":
+                self.dispatcher().start_repair(
+                    self.parent, worker["progression_id"], attempt["id"], details
+                )
+                return {"outcome": "running"}
+            from parent.manual_workers import run_worker
 
-        prompt = (
-            self.store.directory
-            / "progressions"
-            / state["id"]
-            / ("repair-" + attempt["id"] + ".txt")
-        )
-        prompt.write_text(details, encoding="utf-8")
-        gh = ProgressionGitHub(self.repo, store=self.store, clock=self.clock)
-        code, receipt = run_worker(
-            gh,
-            self.store,
-            self.parent,
-            state["owner"],
-            child=worker["child"],
-            worker="primary",
-            prompt=prompt,
-            resume=True,
-            restart_evidence=None,
-            repair=repair_request(attempt["id"], target["number"]),
-        )
+            prompt = self.run_directory(state) / ("repair-" + attempt["id"] + ".txt")
+            prompt.write_text(details, encoding="utf-8")
+            gh = ProgressionGitHub(self.repo, store=self.store, clock=self.clock)
+            code, receipt = run_worker(
+                gh,
+                self.store,
+                self.parent,
+                state["owner"],
+                child=worker["child"],
+                worker="primary",
+                prompt=prompt,
+                resume=True,
+                restart_evidence=None,
+                repair=repair_request(attempt["id"], target["number"]),
+            )
+        except InstructionTooLarge as exc:
+            # Raised before the turn is reserved; no runtime started.
+            return failed(f"repair prompt rejected before launch: {exc}")
         if code:
             if receipt.get("launch_state") == "capacity_deferred":
                 raise CapacityError(receipt["reason"])
@@ -417,7 +494,9 @@ class LiveBackend:
                     "parent_request": receipt.get("reason")
                     or "Repair launch was rejected before starting; inspect the admission result",
                 }
-            raise ValueError(f"repair worker failed: {receipt}")
+            if receipt.get("runner_summary") is None:
+                raise ValueError(f"repair worker failed: {receipt}")
+            # The runtime ended unsuccessfully; its record concludes the attempt.
         report = self.recover_repair(state, target, attempt)
         if report is None:
             raise ValueError("repair launch/termination is unconfirmed")
@@ -426,6 +505,13 @@ class LiveBackend:
     def recover_repair(
         self, state: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
     ) -> dict[str, Any] | None:
+        """Conclude the attempt from durable launch evidence.
+
+        ``None`` means the evidence cannot decide. An attempt that was never
+        reserved, whose runtime ended without completing, or whose final report
+        is unusable is ``failed``; it counts toward the repair limit and returns
+        to the parent instead of being recovered again.
+        """
         from dispatcher.runtime import Runtime
 
         worker = target["worker"]
@@ -438,6 +524,9 @@ class LiveBackend:
                     for j in row.get("dispatch", {}).get("jobs", {}).values()
                     if j.get("repair", {}).get("repair_id") == attempt["id"]
                 ]
+                if not matches:
+                    # reserve() saves the job before anything can launch it.
+                    return failed(NOT_RESERVED)
                 if len(matches) != 1:
                     return None
                 # The dispatcher owns launching its durable job reservation.
@@ -453,7 +542,8 @@ class LiveBackend:
 
                 saved = task.get("repair_attempts", {}).get(attempt["id"])
                 if not saved:
-                    return None
+                    # run_worker saves the reservation before the runtime starts.
+                    return failed(NOT_RESERVED)
                 if saved["launch_state"] in {
                     "reserved",
                     "cancelled_unstarted",
@@ -473,18 +563,27 @@ class LiveBackend:
                 and proof["summary"]["runner_alive"]
                 else None
             )
-        if proof["record"].get("result") != "completed":
-            raise ValueError("repair runtime did not complete")
-        report = parse_report(
-            (directory / "final.md").read_text(encoding="utf-8"),
-            repair_id=attempt["id"],
-            pr=target["number"],
-        )
-        if (
-            report["outcome"] == "repaired"
-            and self.pr(target["number"])["head"]["sha"] != report["head_sha"]
-        ):
-            raise ValueError("repair report head differs from pushed PR head")
+        record = proof["record"]
+        if record.get("result") != "completed":
+            error = record.get("error")
+            return failed(
+                f"repair runtime ended with {record.get('turn_end_reason')}"
+                + (f": {error[:ERROR_CHARS]}" if isinstance(error, str) else "")
+            )
+        try:
+            report = parse_report(
+                (directory / "final.md").read_text(encoding="utf-8"),
+                repair_id=attempt["id"],
+                pr=target["number"],
+            )
+        except (OSError, ValueError) as exc:
+            return failed(f"repair final report is unusable: {exc}")
+        if report["outcome"] == "repaired":
+            head = self.pr(target["number"])["head"]["sha"]
+            if head != report["head_sha"]:
+                return failed(
+                    f"repair report head {report['head_sha']} differs from PR head {head}"
+                )
         return report
 
     @contextmanager

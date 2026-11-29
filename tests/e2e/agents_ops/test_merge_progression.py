@@ -64,6 +64,7 @@ class Backend:
         self.lose_merge = False
         self.merge_took_effect = True
         self.lose_repair = False
+        self.recovered: dict[str, Any] | None = None
         self.unrelated_issues = 0
         self.review_count = 0
         self.repair_count: dict[int, int] = dict.fromkeys(numbers, 0)
@@ -137,13 +138,17 @@ class Backend:
         self.repair_count[target["number"]] += 1
         if self.lose_repair:
             raise OSError("worker launch response lost")
+        outcome = self.next(self.reports)
+        if outcome == "failed":
+            # The turn ended without a report and pushed nothing.
+            return {"outcome": "failed", "reason": "repair runtime ended with cli_error"}
         self.heads[target["number"]] = format(
             self.repair_count[target["number"]] + 10, "040x"
         )
         # The repair push resolves a conflict with main.
         self.mergeable[target["number"]] = True
         return {
-            "outcome": self.next(self.reports),
+            "outcome": outcome,
             "head_sha": self.heads[target["number"]],
             "parent_request": "inspect requirements",
         }
@@ -152,7 +157,7 @@ class Backend:
         self, state: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
     ) -> dict[str, Any] | None:
         self.calls.append(("recover_repair", target["number"]))
-        return None
+        return self.recovered
 
     def merge(self, target: dict[str, Any], head: str) -> None:
         self.calls.append(("merge", target["number"], head))
@@ -338,6 +343,75 @@ def test_gate_short_circuits_and_dependency_wait_does_not_start_agent(
     assert ordered[:5] == ["local", "ci", "shape", "human", "dependencies"]
     assert backend.repair_count[11] == 0
     assert clock.sleeps == [60, 60]
+
+
+def continue_run(path: Path, backend: Backend, clock: Clock) -> dict[str, Any]:
+    engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+    engine.continue_run("Continue after inspecting the repair attempt")
+    return cast(dict[str, Any], engine.run())
+
+
+def test_failed_repair_turn_returns_to_parent_then_reads_the_current_head(
+    tmp_path: Path,
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    backend.checks[11] = ["failure", "success"]
+    backend.reports = ["failed"]
+    result = run(path, backend, clock)
+    target = result["targets"]["11"]
+    assert result["status"] == "parent_wait"
+    assert target["reason"] == "repair_failed: repair runtime ended with cli_error"
+    assert target["resume_stage"] == "ci_wait"
+    assert target["attempts"][-1]["report"]["outcome"] == "failed"
+    # The parent pushes a fix; continuing observes that HEAD's CI and merges.
+    fixed = "f" * 40
+    backend.heads[11] = fixed
+    result = continue_run(path, backend, clock)
+    assert result["status"] == "completed"
+    assert backend.repair_count[11] == 1
+    assert [c for c in backend.calls if c[0] == "merge"] == [("merge", 11, fixed)]
+
+
+def test_failed_repair_turns_count_toward_the_repair_limit(tmp_path: Path) -> None:
+    path, backend, clock = setup(tmp_path)
+    backend.checks[11] = ["failure"]
+    backend.reports = ["failed"]
+    reasons = []
+    result = run(path, backend, clock)
+    for _ in range(3):
+        reasons.append(result["targets"]["11"]["reason"])
+        result = continue_run(path, backend, clock)
+    assert reasons == ["repair_failed: repair runtime ended with cli_error"] * 3
+    assert result["targets"]["11"]["reason"] == "repair_limit"
+    assert backend.repair_count[11] == 3
+    assert len(result["targets"]["11"]["attempts"]) == 3
+
+
+def test_parked_repair_whose_runtime_failed_leaves_recovery_for_the_parent(
+    tmp_path: Path,
+) -> None:
+    # #2875: a repair attempt that failed after its launch used to re-enter
+    # recovery_required on every continuation, even after a manual fix.
+    path, backend, clock = setup(tmp_path)
+    backend.checks[11] = ["failure", "success"]
+    backend.lose_repair = True
+    result = run(path, backend, clock)
+    target = result["targets"]["11"]
+    assert (target["reason"], target["resume_stage"]) == (
+        "recovery_required",
+        "repair_pending",
+    )
+    backend.recovered = {"outcome": "failed", "reason": "repair runtime ended with x"}
+    fixed = "f" * 40
+    backend.heads[11] = fixed
+    result = continue_run(path, backend, clock)
+    target = result["targets"]["11"]
+    assert target["reason"] == "repair_failed: repair runtime ended with x"
+    assert target["attempts"][-1]["report"] == backend.recovered
+    result = continue_run(path, backend, clock)
+    assert result["status"] == "completed"
+    assert backend.repair_count[11] == 1
+    assert [c for c in backend.calls if c[0] == "merge"] == [("merge", 11, fixed)]
 
 
 def test_worker_can_return_parent_request(tmp_path: Path) -> None:

@@ -184,7 +184,10 @@ class Engine:
                     "merge_pending",
                     "post_merge_wait",
                 }
-                or (stage == "transferred" and not self.knowledge)
+                or (
+                    stage == "transferred"
+                    and not (self.knowledge or target.get("transferred_to"))
+                )
             ):
                 raise ValueError("unknown progression target or stage")
         confirmation = self.state["request"].get("kind") == "post_merge_confirmation"
@@ -767,6 +770,9 @@ class Engine:
         elif report["outcome"] == "repaired":
             target.update(stage="ci_wait", next_poll=0, ci_since=None)
             self.save()
+        elif report["outcome"] == "failed":
+            # The attempt stays counted. Continuing re-reads the current HEAD's CI.
+            self.pause(target, f"repair_failed: {report['reason']}", resume="ci_wait")
         else:
             raise ValueError("unknown repair outcome")
 

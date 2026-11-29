@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
 from lib.ops_review.progression import new_state, read, save
+from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
 from parent.policy import closing_issues, object_value
 from parent.session import ParentSession
@@ -71,6 +74,10 @@ def register(session: ParentSession, numbers: list[int]) -> dict[str, Any]:
                 for t in targets
             ):
                 raise ValueError("previously confirmed merge commit changed")
+            # A confirmation saved before its PRs were handed over continues
+            # with merge-continue once the paused progressions release them.
+            with parked_claims(session, numbers, identifier) as retire:
+                retire()
             return {
                 "review_run_id": identifier,
                 "reused": True,
@@ -94,12 +101,92 @@ def register(session: ParentSession, numbers: list[int]) -> dict[str, Any]:
         # the historical merge date. An interrupted run keeps that deadline.
         target.update(stage="post_merge_wait", merged_at=None)
     path = state_path(session.store, identifier)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=False)
-    save(path, state)
-    row.setdefault("post_merge_confirmations", []).append(identifier)
-    row["latest_progression_id"] = identifier
-    session.store.save()
+    with parked_claims(session, numbers, identifier) as retire:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=False)
+        save(path, state)
+        row.setdefault("post_merge_confirmations", []).append(identifier)
+        row["latest_progression_id"] = identifier
+        session.store.save()
+        retire()
     from decision_logs.review_capture import bind_request
 
     bind_request(identifier)
     return {"review_run_id": identifier, "reused": False, "status": "requested"}
+
+
+@contextmanager
+def parked_claims(
+    session: ParentSession, numbers: list[int], identifier: str
+) -> Iterator[Callable[[], None]]:
+    """Hand merged PRs from paused progressions over to this confirmation.
+
+    A progression that stopped in ``parent_wait`` keeps each PR's lease, so its
+    manual merge could not be confirmed while it was unrecoverable. With its
+    controller and the PR leases held, the yielded callback marks those
+    targets ``transferred`` to ``identifier``. A running progression refuses.
+    """
+    from lib.ops_review.merge_gate_impl import (
+        ControllerRunning,
+        controller_lock,
+        state_path,
+    )
+
+    repo = session.gh.repo
+    claims: dict[str, tuple[Path, dict[str, Any], list[str]]] = {}
+    with ExitStack() as locks:
+        for n in numbers:
+            receipt = locks.enter_context(pr_lease(session.store.directory, repo, n))
+            if not receipt.exists():
+                continue
+            previous = read(receipt)["progression"]
+            if previous == identifier:
+                continue
+            if previous not in claims:
+                path = state_path(session.store, previous)
+                try:
+                    locks.enter_context(controller_lock(path))
+                except ControllerRunning:
+                    raise ValueError(
+                        f"PR #{n}: progression {previous} is running; "
+                        "confirm after it pauses"
+                    ) from None
+                claims[previous] = (path, read(path), [])
+            _, prior, retired = claims[previous]
+            target = prior["targets"][str(n)]
+            if target["stage"] == "completed" or (
+                target["stage"] == "transferred"
+                and target.get("transferred_to") == identifier
+            ):
+                continue
+            if (
+                prior["status"] != "parent_wait"
+                or target["stage"] == "transferred"
+                or prior["request"]["parent_issue"] != session.parent
+                or prior["request"]["repo"].casefold() != repo.casefold()
+            ):
+                raise ValueError(
+                    f"PR #{n}: progression {previous} is not paused for this parent; "
+                    "continue that request"
+                )
+            retired.append(str(n))
+
+        def retire() -> None:
+            for path, prior, retired in claims.values():
+                if not retired:
+                    continue
+                for n in retired:
+                    target = prior["targets"][n]
+                    target.pop("resume_stage", None)
+                    target.update(
+                        stage="transferred",
+                        reason="transferred_to_post_merge_confirmation",
+                        transferred_to=identifier,
+                    )
+                if all(
+                    t["stage"] in {"completed", "transferred"}
+                    for t in prior["targets"].values()
+                ):
+                    prior["status"] = "completed"
+                save(path, prior)
+
+        yield retire
