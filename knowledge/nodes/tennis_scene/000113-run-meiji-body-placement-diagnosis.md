@@ -2,7 +2,7 @@
 id: run-meiji-body-placement-diagnosis
 type: run
 task: tennis_scene
-sequence: 112
+sequence: 113
 recorded_at: '2026-11-29'
 title: Meiji 4カメラの固定入力で身体配置の欠測と回転を診断
 issue: 2742
