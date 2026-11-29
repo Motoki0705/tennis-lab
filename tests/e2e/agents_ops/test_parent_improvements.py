@@ -1095,6 +1095,7 @@ def test_removed_extraction_marker_before_first_agreement_cannot_unbind_approval
     source_finished(p)
     p.cli("register", parent="11")
     inputs = json.loads(p.cli("basis-input", parent="11").stdout)
+    assert inputs.pop("runtime") == {"mode": "checkout"}
     state = p.state()
     state["issues"]["11"]["body"] = state["issues"]["11"]["body"].split("\n", 1)[1]
     p.save(state)

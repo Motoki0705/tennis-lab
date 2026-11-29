@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import stat
 import subprocess
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+from lib.git_environment import git_environment
 
 
 class Skip(RuntimeError):
@@ -38,7 +39,7 @@ class Repository:
             errors="surrogateescape",
             check=True,
             timeout=120,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            env={**git_environment(), "GIT_TERMINAL_PROMPT": "0"},
         )
         return result.stdout
 

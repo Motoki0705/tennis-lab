@@ -22,6 +22,7 @@ from lib.checkout_lock import (
 )
 from lib.windows_toast import ToastError, ToastNotSent, send_windows_toast
 from ops_control.systemd import ControlError
+from runtime.context import git_cwd
 
 from .git import Repository, Skip
 from .runtime import Maintenance
@@ -293,7 +294,7 @@ def run(root: Path, directory: Path) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--repo", type=Path, default=git_cwd())
     parser.add_argument("--state-dir", type=Path)
     args = parser.parse_args(argv)
     os.umask(0o077)

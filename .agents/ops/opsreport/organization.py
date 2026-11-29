@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import tempfile
 from copy import deepcopy
 from pathlib import Path
+
+from runtime.context import ops_root, runner_command
 from typing import Any, cast
 
 from dispatcher import collect as inputs
@@ -44,7 +45,7 @@ from parent.state import Store, unique_object
 
 from .proposals import ParsedProposal, parse_report
 
-RUNNER = Path(__file__).resolve().parents[2] / "lib/agent_exec.sh"
+RUNNER = ops_root() / "lib/agent_exec.sh"
 
 
 def read_json(text: str) -> Any:
@@ -189,7 +190,7 @@ def validate_existing_family(snapshot: dict[str, Any], n: int) -> None:
 
 
 def execute(root: Path, run_dir: Path) -> Any:
-    prompt = Path(__file__).parents[1] / "organize_prompt.md"
+    prompt = ops_root() / "ops-report/organize_prompt.md"
     prompt_path = run_dir / "organize-prompt.md"
     prompt_path.write_text(
         prompt.read_text(encoding="utf-8")
@@ -198,22 +199,22 @@ def execute(root: Path, run_dir: Path) -> Any:
     )
     runtime_dir = run_dir / "organization-runtime"
     runner = Path(os.environ.get("OPS_REPORT_ORGANIZER_EXEC") or RUNNER).resolve()
-    process = subprocess.run(
-        [
-            str(runner),
-            "--role",
-            "implementation",
-            "--mode",
-            "read-only",
-            "--cwd",
-            str(root),
-            "--task-id",
-            "adopted-proposal-organization",
-            "--prompt-file",
-            str(prompt_path),
-            "--run-dir",
-            str(runtime_dir),
-        ],
+    launch = runner_command(
+        runner,
+        "--role",
+        "implementation",
+        "--mode",
+        "read-only",
+        "--cwd",
+        str(root),
+        "--task-id",
+        "adopted-proposal-organization",
+        "--prompt-file",
+        str(prompt_path),
+        "--run-dir",
+        str(runtime_dir),
+    )
+    process = launch.run(
         text=True,
         capture_output=True,
         check=False,

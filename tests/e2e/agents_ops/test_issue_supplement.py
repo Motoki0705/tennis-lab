@@ -312,6 +312,11 @@ def supplement_env(
     repo = tmp_path / "repo"
     controller_seed.restore(repo)
     package = repo / ".agents/ops/issue_supplement"
+    context = importlib.import_module("runtime.context")
+    workspace = importlib.import_module("issue_supplement.workspace")
+    monkeypatch.setattr(
+        workspace, "current", lambda: context.RuntimeContext("dev", repo, repo, tmp_path / "runtime")
+    )
     monkeypatch.setattr(pipeline, "PACKAGE", package)
     monkeypatch.setattr(cli, "PACKAGE", package)
     for name, source in (

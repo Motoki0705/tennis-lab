@@ -40,6 +40,17 @@ def next_slot(now: datetime) -> datetime:
     return latest_slot(now) + timedelta(hours=12)
 
 
+def _controller_identity(value: object) -> bool:
+    return value is None or (
+        isinstance(value, dict)
+        and type(value.get("pid")) is int
+        and value["pid"] > 0
+        and isinstance(value.get("start_ticks"), str)
+        and value["start_ticks"].isdigit()
+        and ("boot_id" not in value or isinstance(value["boot_id"], str))
+    )
+
+
 class Schedule:
     """Schedule/run journal only; ownership is exclusively Store.parents.
 
@@ -125,7 +136,13 @@ class Schedule:
                     "candidates",
                 }
                 or run["phase"] not in {"running", "recovery_required", *RESULTS}
+                or not isinstance(run["id"], str)
+                or not run["id"]
                 or run["id"] in seen
+                or type(run["explicit"]) is not bool
+                or not _controller_identity(run["controller"])
+                or not isinstance(run["directory"], str)
+                or not Path(run["directory"]).is_absolute()
                 or not isinstance(run["candidates"], dict)
                 or any(
                     not isinstance(candidate, dict)

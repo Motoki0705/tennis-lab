@@ -15,10 +15,11 @@ from lib.checkout_lock import checkout_subprocess_options
 from lib.d_capacity import REFUSED
 from lib.state_files import open_state_lock
 from parent.policy import object_value
+from runtime.context import child_command, ops_root, runner_command
 
 from .records import read_json
 
-OPS = Path(__file__).resolve().parents[1]
+OPS = ops_root()
 sys.path.insert(0, str(OPS / "lib"))
 from opsproc import process_identity  # noqa: E402
 
@@ -92,13 +93,10 @@ class Runtime:
         timeout: float | None = INSPECT_TIMEOUT,
     ) -> dict[str, Any]:
         before = load(directory / "result.json")
-        proc = subprocess.run(
-            [
-                str(self.runner),
-                "stop" if stop else "status",
-                "--run-dir",
-                str(directory),
-            ],
+        command = runner_command(
+            self.runner, "stop" if stop else "status", "--run-dir", str(directory)
+        )
+        proc = command.run(
             capture_output=True,
             text=True,
             check=False,
@@ -149,19 +147,19 @@ class Runtime:
         # after a crash; only one can transition a reservation to starting.
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (directory / "worker.log").open("ab") as log:
-            subprocess.Popen(
-                [
-                    sys.executable,
-                    str(OPS / "dispatcher/worker.py"),
-                    "--store",
-                    str(store_dir),
-                    "--state-dir",
-                    str(schedule_dir),
-                    "--key",
-                    key,
-                    "--job",
-                    job_id,
-                ],
+            command = child_command(
+                "dispatcher-worker",
+                "--store",
+                str(store_dir),
+                "--state-dir",
+                str(schedule_dir),
+                "--key",
+                key,
+                "--job",
+                job_id,
+                checkout=[sys.executable, str(OPS / "dispatcher/worker.py")],
+            )
+            command.popen(
                 stdout=log,
                 stderr=log,
                 stdin=subprocess.DEVNULL,
@@ -172,10 +170,10 @@ class Runtime:
         if self.stop_requested():
             return 143
         directory = Path(job["directory"])
-        cmd = [str(self.runner)]
+        args = []
         if job["resume_from"] is not None:
-            cmd += ["resume", "--resume-from", job["resume_from"]]
-        cmd += [
+            args += ["resume", "--resume-from", job["resume_from"]]
+        args += [
             "--role",
             job["role"],
             "--mode",
@@ -190,14 +188,14 @@ class Runtime:
             str(directory / "runtime"),
         ]
         if job.get("branch"):
-            cmd += ["--branch", job["branch"]]
+            args += ["--branch", job["branch"]]
         if job.get("model"):
-            cmd += ["--model", job["model"]]
+            args += ["--model", job["model"]]
         if "repair" in job:
             from lib.repair_turn import validate_request
 
             validate_request(job["repair"])
-            cmd += [
+            args += [
                 "--repair-id",
                 job["repair"]["repair_id"],
                 "--repair-pr",
@@ -207,6 +205,7 @@ class Runtime:
             ]
         from decision_logs.observations import job_environment
 
+        command = runner_command(self.runner, *args)
         with self.launch_context():
             if self.stop_requested():
                 return 143
@@ -214,8 +213,7 @@ class Runtime:
                 (directory / "runner.stdout").open("wb") as out,
                 (directory / "runner.stderr").open("wb") as err,
             ):
-                proc = subprocess.Popen(
-                    cmd,
+                proc = command.popen(
                     stdout=out,
                     stderr=err,
                     pass_fds=(gate_fd,),

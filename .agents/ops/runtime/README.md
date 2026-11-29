@@ -1,0 +1,18 @@
+# Python 運用 runtime
+
+[契約 v1](https://github.com/Motoki0705/tennis-lab/issues/2903#issuecomment-7257738991) に従い、`runtime.context` は `TL_RUNTIME_ROOT` を実行コード、`TL_REPO_ROOT` を Git 操作の基点に使う。移行期間中の直接起動は従来の checkout を使う。呼出元 cwd は相対入力ファイルの解決に使える。
+
+Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が必須。世代 ID と source SHA の両方があるときは世代、両方がないときは明示開発モードになる。必須項目が欠けている場合や `runtime` が `TL_RUNTIME_ROOT` の外から読み込まれた場合は `runtime_environment_invalid` を返す。
+
+- [entries.json](entries.json) に `tl` の入口と Python module を登録する。`<source_root>/.agents/ops` または `<source_root>` から実体の `.py` か package の `__main__.py` を解決できるようにする。`--help` は外部操作の前に完了する。
+- [generation.json](generation.json) に archive の対象を列挙する。prompt、schema、設定などの実行資産は世代のパスから読む。
+- `child_command(entry, *args)` は同じ世代 ID または `--dev` ソースを指定する。直接起動は `run()`・`popen()` を使い、既存の `pass_fds` に `TL_RUNTIME_GENERATION_FD` を加える。変数がない世代では、指定した ID の共有 flock を子の Launcher が取得する。変数が不正なら `runtime_environment_invalid` で起動を拒否する。
+- systemd の transient unit にはコマンドの `argv` を渡し、`UnsetEnvironment` に `TL_RUNTIME_GENERATION_FD` を指定する。その世代が回収済みなら Launcher が終了78を返す。常駐処理は処理の区切りで `active_changed()` を呼べる。
+- worker や任意のローカルコマンドには `checkout_environment()` で Launcher の変数を取り除いた環境を渡す。worker の Python は割り当てられた worktree から動く。
+- 親CLIの `runtime` は実行モードを返す。世代起動では世代 ID、source SHA、操作開始時の `status.json` の `pending` も返す。初回更新前などでファイルが無いときの `pending` は `null`。読み取り不能や不正な JSON は `runtime_status_invalid` で報告する。
+
+`python -P -m runtime.verify --json` は候補の起動環境で実行する。終了値は合格が 0、入口・コード・検査自体の異常が 1、運用 state の非互換が 3、共有 Python 環境と依存の不一致が 4。
+
+依存検査は Python の版と、`dependencies.py` に列挙した運用依存および現在の環境で有効な推移依存の版を、候補の `uv.lock` と照合する。運用モジュールが依存を追加したときはこの列挙も見直す。
+
+State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。SQLite は一時コピーを使う。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。

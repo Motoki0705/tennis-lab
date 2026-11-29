@@ -12,20 +12,21 @@ import json
 import logging
 import os
 import re
-import sys
 import tempfile
 from datetime import date
 from pathlib import Path
+
+from lib.git_environment import git_environment
+
+from runtime.context import ops_root
 from typing import Any
 
 from . import memory, schedule, shell
 
-REVIEW_DIR = Path(__file__).resolve().parents[2] / "review"
-sys.path.insert(0, str(REVIEW_DIR))
-from review_policy import CheckState, normalize_rollup  # noqa: E402
+from lib.ops_review.review_policy import CheckState, normalize_rollup
 
 LOG = logging.getLogger("ops_report.memory")
-REQUIRED_CHECKS_FILE = Path(__file__).resolve().parents[1] / "required_checks.txt"
+REQUIRED_CHECKS_FILE = ops_root() / "ops-report/required_checks.txt"
 PR_FIELDS = (
     "number,url,state,body,headRefName,headRefOid,baseRefName,baseRefOid,"
     "isDraft,isCrossRepository,mergeable,statusCheckRollup"
@@ -364,6 +365,7 @@ class Store:
         shell.git(["add", "--", memory.DIRECTORY], cwd=worktree)
         shell.run_process_group(
             ["git", "commit", "-m", f"Update ops report memory for {slot}"],
+            env=git_environment(),
             cwd=worktree,
             timeout=600,
         )

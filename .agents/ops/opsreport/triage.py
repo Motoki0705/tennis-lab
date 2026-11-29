@@ -19,6 +19,7 @@ from parent.github import GitHub
 from parent.proposals import deliver, matching, record
 from parent.session import ParentSession
 from parent.state import RegistryConflict, Store, state_directory
+from runtime.context import code_root
 
 from . import organization_apply, shell
 from .collect import REPORT_LABEL
@@ -30,7 +31,7 @@ from .proposals import (
 )
 
 LOG = logging.getLogger("ops_report.triage")
-LABEL_MANIFEST = Path(__file__).resolve().parents[4] / ".github/labels.yml"
+LABEL_MANIFEST = code_root() / ".github/labels.yml"
 
 
 def ensure_labels(names: list[str], *, repo_root: Path, dry_run: bool) -> None:

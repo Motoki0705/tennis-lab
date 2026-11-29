@@ -42,6 +42,7 @@ def test_owner_note_is_idempotent_and_preserves_state(
     assert json.loads(result.stdout) == {
         "parent": 1,
         "body_sha256": policy.digest(text),
+        "runtime": {"mode": "checkout"},
         "url": f"https://github.com/o/r/issues/{evidence_number(p.state())}#issuecomment-{evidence_comments(p.state())[-1]['id']}",
     }
     comment = evidence_comments(p.state())[-1]
