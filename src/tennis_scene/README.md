@@ -153,6 +153,71 @@ stage・node・モデル別の集計、横断バッチの充填率、モデルlo
 再開時は新しい進捗記録を作り、component storeから状態を照合します。
 datasetの完成判定にはclipごとの`annotation.json`と採用中scene exportを使います。
 
+### 動画内の匿名選手ID連結
+
+`run_video_batch` の `pipeline_overrides` に `player_identity_linking.enabled=true` を足すと、
+全クリップの再構成と特徴が揃った後に、動画内で一貫した匿名 ID を CPU で割り当てます。
+連結の既定は無効です。v3 の `rule`・`refiner` 予測イベントと v4 の詳細注釈イベントを
+それぞれ元の形式のまま SceneResult v5 に引き継ぎます。meiji_4cam では、
+`event_detection.method=rule` と `player_association.players_per_side=2` を指定する上の例の
+`pipeline_overrides` に以下の設定を追加します。
+
+```text
+player_identity_linking.enabled=true
+player_identity_linking.preset=match_default
+```
+
+| プリセット | 特徴と照合 | ギャラリー | 最小スコア / 最小マージン |
+| --- | --- | --- | --- |
+| `match_default` | `clip_reid_cached`、閉集合 | 高確信の照合で因果更新 | 0.70 / 0.00 |
+| `match_high_occlusion` | `kpr_2d_prompted`、閉集合 | 固定 | −0.20 / 0.02 |
+| `open_set_safe` | `clip_reid_cached`、厳格開集合 | 固定 | 0.84 / 0.02 |
+
+各プリセットは `swap_margin`、`auto_warmup_quality`、`clip_hungarian` から始まります。
+以下の各キーに値を指定すると、その軸のプリセット選択を上書きします。
+
+| `player_identity_linking` 配下のキー | 選択肢 |
+| --- | --- |
+| `appearance.encoder` | `clip_reid_cached`、`kpr_2d_prompted` |
+| `matching.regime` | `closed_set`、`open_set_strict`。厳格ゲートは CLIP コサインスコア専用 |
+| `matching.margin_mode` | `swap_margin` は選んだ辺を禁じたときの割当全体の得点差。`row_margin` は同じ選手の候補間の得点差 |
+| `gallery.update_mode` | `causal_high_confidence` は照合後にギャラリーへ追加し、登録時のサンプルを含めて ID・カメラごとに最大8件。`fixed_anchor` は登録時の特徴を使い続ける |
+| `gallery.init_mode` | `auto_warmup_quality` は時系列先頭5本から、選手・カメラの観測と品質でアンカーを選ぶ。`explicit_clip` は `gallery.clip_id=<video_id>/<clip_name>` を指定する。`external_registry` は保存済みギャラリーを読み込む |
+| `solver.scope_mode` | `clip_hungarian` は未割当枠を持つクリップ内1対1照合。`window_clustering_greedy` は6クリップ、重複1クリップの窓で同時出現を排除し、アンカーを含むクラスタで ID を決める。固定 CLIP 閉集合専用。窓は登録選手を含めて最大32ノード。重複では確定済みの ID を保持し、後の窓で未確定行を照合する |
+
+窓の照合スコアは、#2746 の dev で採用した中心値 0.8166 の対数尤度比に基づきます。
+`matching.margin_mode` と最小スコア・マージンはクリップ内の Hungarian 照合に適用し、
+窓では `margin_kind=none` を記録します。
+
+CLIP は `person_appearance_features` の1280次元特徴を使います。上流の選手対応・選手選別を通じて
+シーンの各 P 行を検出行に照合し、各カメラの実観測から最大4フレームを等間隔で抽出します。
+検出箱の高さ、画面端、他の検出との IoU、COCO17 の可視関節数の割合で重み付けします。
+保存済み特徴は検出箱から生成されるため、キーポイント由来の枠とぼけ量を使った
+[#2746 の実験用 CLIP キャッシュ](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/README.md)とは抽出条件が異なります。
+この連結段は動画のデコードや GPU 推論を追加しません。KPR は専用 component がフレームを読み、
+キーポイント由来の crop と対象・他者の COCO17 プロンプトでパート特徴を抽出します。
+負プロンプトは同じフレームで実観測された選別済みの他選手から、選手トラック ID 順に最大3人を採ります。
+`ckpt/player_association/kpr/kpr_market_SOLIDER_93.25_96.59_41453430.pth.tar` を使用します。
+
+連結や、公開済みの連結を無効に戻すときは対象動画の全登録クリップを要求します。
+連結は `clip.json` の `global_start_sec` 順に照合します。
+入力が欠けた場合は理由を `progress.json` に記録して、動画の連結結果の公開を止めます。
+完了時は各クリップで [SceneResult v5](#sceneresult-v5) を採用し、`source=auto_link` を記録します。
+動画の `annotations/tennis_scene/player_identity/<links SHA-256>/` に
+`player_identity_links.json`、`identity_registry.json`、`identity_gallery.json` を置きます。
+recipe や人物モデルを選んだ場合は対応するサブディレクトリ内に保存します。
+`progress.json` の `player_identity_linking` には出力パス、ハッシュ、各クリップの結果が入ります。
+閾値を通過した行は `accepted`、照合を保留した行は `unresolved` です。
+公開の切替が中断された場合は、同じ動画の全クリップを指定して `run_video_batch` を再実行します。
+[動画の公開と復旧](pipeline/README.md#動画の選手-id-連結の公開と復旧)を参照してください。
+
+`identity_gallery.json` のスキーマは `tennis_scene.player_identity_gallery.v1` です。
+`identity_scope`、`registry_version`、順序付き `registry_ids`、`encoder`、`feature_identity`、
+`shape`（part 数、特徴次元）、`samples`（ID 順のカメラ別サンプル列）を持ちます。
+各サンプルは単位ベクトルの `values` と `visible` を保存し、不可視パートはゼロです。
+`external_registry` では ARTIFACT root からのパスを `gallery.external_registry`、
+SHA-256 を `gallery.external_registry_sha256` に指定します。動画スコープと特徴の互換性を検証します。
+
 ## 座標・対応
 
 観測の正本はpixel座標、sceneの2D座標はpixel/(width,height)です。
@@ -249,9 +314,19 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 
 ## SceneResult v5
 
-`metadata.scene_schema_version=5` は v4 の再構成・有効性 mask・13 クラスイベントに、
-動画スコープでの匿名選手 ID を加えます。P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ内トラック ID です。
+`metadata.scene_schema_version=5` は再構成・有効性 mask・ボールイベントに、動画スコープでの匿名選手 ID を加えます。
+P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ内トラック ID です。
 `load_scene_result` は v1〜v5 の全版を扱います。v1〜v4 では同一性の配列と予約キー `metadata.player_identities` を拒否します。
+
+イベントの形式は `metadata.ball_events` の `version` と `source` で決まります。
+選手同一性の出所は別の `metadata.player_identities.source` に記録します。
+
+| `ball_events.version` | `ball_events.source` | イベント形式 |
+| --- | --- | --- |
+| 1 | `rule`、`refiner` | v3 の予測イベント。列挙順は `shot`、`bounce`、`net`。`ball_event_frame`、`ball_event_kind`、`ball_event_coverage`、`ball_event_score` を持つ |
+| 2 | `annotation` | v4 の詳細注釈。13 クラスのサブタイプと注釈列を持つ |
+
+各形式の列、dtype、列挙順を検証します。利用側は `ball_events.classes` と `ball_events.subtypes` の順で読み出します。
 
 | 配列 | shape / dtype | 内容 |
 |---|---|---|
