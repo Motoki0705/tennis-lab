@@ -13,12 +13,12 @@ from typing import Any, cast
 
 from hydra import compose, initialize_config_dir
 
-from src.tennis_scene.configuration import (
+from src.tennis_scene.configuration.pipeline import (
     build_ball_detection_config,
     pipeline_asset_configuration,
 )
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
-from src.tennis_scene.pipeline.components.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource
 from src.tennis_scene.pipeline.input_assembly.ball_points import (
     BallPointsInputAssembler,

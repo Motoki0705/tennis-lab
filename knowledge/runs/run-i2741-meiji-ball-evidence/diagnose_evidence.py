@@ -16,9 +16,9 @@ from select_audit_subset import decode_raw
 
 from src.tennis_scene.evaluation.ball3d.scoring import distribution
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_evidence import BallHeatmapEvidence
-from src.tennis_scene.pipeline.components.ball_points import BallPointsOutput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_evidence import BallHeatmapEvidence
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
 from src.tennis_scene.pipeline.imports.external_ball_positions import (
     REPORTED_VISIBILITY,
     STATUSES,

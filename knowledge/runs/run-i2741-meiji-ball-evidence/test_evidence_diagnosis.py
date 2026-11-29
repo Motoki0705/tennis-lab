@@ -9,7 +9,7 @@ from diagnose_evidence import candidate_hits, nms_audit, summarize_val
 from publish_audit_reference import resolve_answer
 from render_audit_sheets import Image, tile_groups, tile_sheet
 
-from src.tennis_scene.pipeline.components.ball_evidence import BallHeatmapEvidence
+from src.tennis_scene.pipeline.components.ball.ball_evidence import BallHeatmapEvidence
 
 
 def test_val_matching_uses_strict_source_pixels_and_gross_limits() -> None:

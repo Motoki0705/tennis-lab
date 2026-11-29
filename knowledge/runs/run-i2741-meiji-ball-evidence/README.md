@@ -10,7 +10,7 @@
 
 最後の計測JSON保存で設定内の `MappingProxyType` の直列化に失敗し、jobは終了値1だった。`progress.json` に552 nodeの実行済み参照が残った。計測用設定をJSON値に変換し、実入力preflightで固定済み設定と同一であることを確認した。
 
-再計測job `0-8204071119700321657_2026-11-29T05-08-00-299678342Z_3203458_i2832-meiji4-ball-resources.job` はcommit `eacae821aa1e6c0ea85b1ea2884fb7cf46d88e6e` で別のstoreに全69クリップを出力した。計測JSONと発行記録は `complete`、`replay-inputs.json` と552件のartifact参照は初回と同一だった。候補診断とsubsetは検証済みの初回storeを参照する。
+再計測job `0-8204071119700321657_2026-11-29T05-08-00-299678342Z_3203458_i2832-meiji4-ball-resources.job` はcommit `eacae821aa1e6c0ea85b1ea2884fb7cf46d88e6e` で別のstoreに全69クリップを出力した。計測JSONと発行記録は `complete`、入力設定と552件のartifact参照は初回と同一だった。候補診断とsubsetは検証済みの初回storeを参照する。 [固定入力と設定](replay-inputs.json)
 
 | GPU再計測 | 実測 |
 | --- | ---: |
@@ -40,13 +40,13 @@ inference区間は追加CUDA同期なしのホスト時間で計測した。生�
 
 位置一致は元画素距離が厳密に4 px未満。gross errorはFHD対角長比で換算した10・20・40 pxを厳密に超える距離。`observed` は画像内かつ外部参照のvisibleフラグあり。`approved_all` は既存importと同じ画像内位置。`raw誤検出` は位置参照があり、raw scoreが0.5以上で、距離が4 px以上の例を指す。 [評価規約 #2831](https://github.com/Motoki0705/tennis-lab/pull/2828)
 
-| 外部参照の層 | 件数 | 閾値前 recall@1 / @8 件数 | 閾値後 recall@1 / @8 件数 | 閾値後の正解候補なし | raw誤検出でtop-8に正解あり 閾値前 → 後 |
+| 外部参照の層 | 件数 | 閾値前 recall@1 / @8 件数 | 閾値後 recall@1 / @8 件数 | 正解候補なし 閾値前 → 後 | raw誤検出でtop-8に正解あり 閾値前 → 後 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| observed | 22,747 | 4,213 / 5,278 | 3,521 / 3,538 | 19,209 | 273 → 17 / 10,132 |
-| candidate_supported | 1,598 | 99 / 194 | 77 / 77 | 1,521 | 27 → 0 / 529 |
-| estimated | 10,224 | 95 / 364 | 35 / 35 | 10,189 | 101 → 0 / 3,042 |
-| interpolated | 1,006 | 66 / 121 | 36 / 38 | 968 | 11 → 2 / 276 |
-| approved_all | 35,575 | 4,473 / 5,957 | 3,669 / 3,688 | 31,887 | 412 → 19 / 13,979 |
+| observed | 22,747 | 4,213 / 5,278 | 3,521 / 3,538 | 17,469 → 19,209 | 273 → 17 / 10,132 |
+| candidate_supported | 1,598 | 99 / 194 | 77 / 77 | 1,404 → 1,521 | 27 → 0 / 529 |
+| estimated | 10,224 | 95 / 364 | 35 / 35 | 9,860 → 10,189 | 101 → 0 / 3,042 |
+| interpolated | 1,006 | 66 / 121 | 36 / 38 | 885 → 968 | 11 → 2 / 276 |
+| approved_all | 35,575 | 4,473 / 5,957 | 3,669 / 3,688 | 29,618 → 31,887 | 412 → 19 / 13,979 |
 
 `observed` のrecall@1/@8は閾値前18.52% / 23.20%、閾値後15.48% / 15.55%。位置が一致する候補は閾値前で76.80%、閾値後で84.45%の例に残らなかった。raw誤検出10,132件のうちtop-8に一致候補が残ったのは閾値前273件（2.69%）、閾値後17件（0.17%）。FHD相当20 px超のraw誤検出2,136件でも、閾値後に一致候補があったのは17件だった。
 
@@ -80,11 +80,31 @@ valとtestを独立に処理し、1件を `(clip_id, camera, 0始まりの元fra
 - t=0の全体縮小画像に拡大範囲を示す。印の和集合に48元画素の余白を加えて画像内で切り出す。最大320×240元画素の範囲に収まる印は同じタイルにまとめ、離れた印は追加タイルで覆う。2倍の最近傍拡大で中心の細部を示し、同じ切り出しの無印t=0も添える。−2、−1、+1、+2 frameは同じ範囲と全体縮小を無印で添える。clip端で取得できない文脈は欠けたframeとして明示する。
 - 回答はケースごとに「球の印（文字）」「別の位置（元画像の x, y）」「見えない」「画面外」「判断不能」のいずれかを記録する。拡大画像の原点・倍率を残し、別座標を元画像へ戻せるようにする。見えない・画面外・判断不能を個別に保持し、元動画に基づく根拠を短く添える。回答を固定した後に印のprivate keyと照合する。
 
-生成は790.33秒、ピークRSS 189,216 KiB、終了値0。600件の全体シートと各3〜8枚の拡大タイルについて、ファイルSHA-256、原点と倍率、取得できなかった時間オフセットを `sheets/sheets.json` に記録した。
+生成は790.33秒、ピークRSS 189,216 KiB、終了値0。全体シート600枚と拡大タイル2,796枚について、ファイルSHA-256、原点と倍率、取得できなかった時間オフセットを `sheets/sheets.json` に記録した。
+
+### AI目視の結果
+
+Codexが匿名ID順に、全体縮小と印の周囲を切り出した前後各2フレームを確認した。球の区別が難しい場合は、元の拡大タイルを開いてネットや人物との位置関係を確認した。判定の全600行と映像上の根拠を commit `4300d94af69edbb0a18073adbebd673e01f8c755` で固定してから、印と元画像の座標を照合した。 [匿名判定の記録](audit-decisions.jsonl)
+
+| split | 固定件数 | 印で位置を確定 | 座標を記入 | 遮蔽 | 画面外 | 判断不能 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| val | 300 | 156 | 21 | 4 | 0 | 119 |
+| test | 300 | 146 | 20 | 3 | 0 | 131 |
+
+無作為層75件で位置を確認できたのはval 45件、test 40件。外部参照の不確実層ではval 24件、test 19件だった。判定はCodexによる1巡で、候補印を選んだ行の中心座標にはその印の位置を使った。今回のラベルで2D採点の位置があるのはval 177件、test 166件。評価で使う確定負例は0件。 [監査ラベルと層別件数](audit-reference/audit-reference-manifest.json)
+
+参照変換はシート3,396枚のSHA-256を照合し、22クリップの `ball_2d_visual_audit.v1` を出力した。変換は17.56秒、ピークRSS 46,848 KiB、終了値0。 [評価形式](../../../src/tennis_scene/evaluation/ball3d/README.md)
+
+| 判定と参照のファイル | SHA-256 |
+| --- | --- |
+| [匿名判定600行](audit-decisions.jsonl) | `d89a7d05eaca7753756d149f979e4bf06472f39459e3ccbaa87f6f49f2a283b8` |
+| [監査ラベルmanifest](audit-reference/audit-reference-manifest.json) | `f5b09fd18637d36271af4724737faffbe7affae998556e2da2702a0e652955f8` |
 
 ## 実装時の検証
 
-既存pytestで保存した窓の整合、閾値の境界、棄却・補完の観測マスク、独立したclip storeへの書き込みを検証する。同梱のCPUテストでは抽出順と不足の再現性、イベント窓のclip端、FHD閾値の換算、無効候補とargmax重複の除外を確認する。実動画の検出と全件hash監査は別に記録する。
+同梱のpytest 9件で抽出の再現性、clip端のイベント窓、候補・argmaxの境界、NMS同点、閾値とFHD換算、拡大シート、判定の変換を検証した。#2831の既存参照テスト2件も実行した。評価側のローダーで公開ラベル22ファイルを開き、媒体SHA-256とフレーム軸、600件の一意性と座標を確認した。
+
+本体のモジュール移動に合わせ、同梱スクリプトのimportを更新した。GPUの実行と同じ実装を再生する場合は上記jobのcommitを使う。現行checkoutのpreflightでは、固定したcheckpoint、設定、clip_000の4視点×2 nodeの組み立てを照合した。
 
 ## 入力と来歴の照合
 
@@ -106,9 +126,17 @@ i935の学習時SHA-256に一致する `ball-mix-v1` の保存メタデータを
 
 4cam全276映像と学習store全429行の媒体SHA-256の一致は0件。3camの9元動画と4camの4元動画をffprobeし、元ファイル・収録時期・尺の違いを確認した。4camの最も早いコンテナ作成時刻もi935混合FTの終了から39日以上後だった。保存来歴上、学習・checkpoint選定にこの4cam収録のどの区間も含まれない。素材の再エンコードを探索する画像照合は対象外で、判定の根拠は保存メタデータ、実ファイルのhash、収録来歴である。
 
-### CPUの再現
+### 成果物の場所と再現
 
-`OUT` は専用の再生出力先、`TRAINING_METADATA` は `ball-mix-v2/provenance/ball-mix-v1-metadata.json` の保存場所、`DATA_ROOT` は元のDATA rootの絶対パス。
+初回のstore、全artifactのhash、匿名シートは次の `OUT` にある。再計測の記録は `RESOURCE_OUT/attempts/<job-id>/recording.json` にある。GPU再生のコマンドと環境は共有キューの `.training_queue/repro/<job-id>/` の `run.json` と `repro.sh` に保持する。
+
+```bash
+OUT='/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2741-issue-2741-data/tennis_scene/precompute/meiji-ball-evidence/i2741-v1'
+RESOURCE_OUT='/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2741-issue-2832-primary/tennis_scene/precompute/meiji-ball-evidence/i2832-resource-replay'
+REPLAY_JOB=0-8204076044662224748_2026-11-29T03-45-55-337775251Z_2160341_i2741-meiji4-ball-evidence
+```
+
+`TRAINING_METADATA` は `ball-mix-v2/provenance/ball-mix-v1-metadata.json` の保存場所、`DATA_ROOT` は元のDATA rootの絶対パス。CPUの再現では成果物を照合用の新しい出力先に書き、下の `OUT` の出力ファイルを読み替える。
 
 ```bash
 run=knowledge/runs/run-i2741-meiji-ball-evidence
@@ -125,11 +153,15 @@ PYTHONPATH=. .venv/bin/python -B "$run/select_audit_subset.py" \
 PYTHONPATH=. .venv/bin/python -B "$run/render_audit_sheets.py" \
   --input-manifest "$OUT/input-manifest.json" --render-input "$OUT/visual-subset/render-input.json" \
   --output "$OUT/visual-subset/sheets"
+PYTHONPATH=. .venv/bin/python -B "$run/publish_audit_reference.py" \
+  --input-manifest "$OUT/input-manifest.json" --selection "$OUT/visual-subset" \
+  --sheets "$OUT/visual-subset/sheets" --decisions "$run/audit-decisions.jsonl" \
+  --output "$OUT/visual-subset/audit-reference"
 ```
 
 `REPLAY_JOB` は `.job` を除いたID。目視回答をJSONLに固定してから、[参照変換](publish_audit_reference.py) に `--input-manifest`、`--selection`、`--sheets`、`--decisions`、`--output` を渡す。各行は `case_id`、`answer`、`reason` を持ち、座標回答（`coordinate`）には `center_px` を加える。印の文字、`occluded`、`out_of_frame`、`unknown` を受け付ける。変換後は #2831 の `ball_2d_visual_audit.v1` で保存する。
 
 初回の入力監査は62.34秒・ピークRSS 1,041,136 KiB、来歴照合は38.86秒・1,042,456 KiBで終了値0。保存したCPU成果物のSHA-256を次に示す。
 
-- `input-manifest.json` `fcbe86a3718b3622b5d25d44837f5ec0f470b2509f4e414ea28223cd90fd95c8`
-- `training-annotation-lineage.json` `39d1769a4e067d94945ff5bee48f16c27c92d1920d93242e281a430b600b990a`
+- `fcbe86a3718b3622b5d25d44837f5ec0f470b2509f4e414ea28223cd90fd95c8` [入力manifest](input-manifest.json)
+- `39d1769a4e067d94945ff5bee48f16c27c92d1920d93242e281a430b600b990a` [学習・外部注釈の来歴](training-annotation-lineage.json)
