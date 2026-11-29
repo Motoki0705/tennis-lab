@@ -176,7 +176,7 @@ class Bench:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         # Only as many bench parents as the largest batch starts at once.
-        self.parents: int = max([*args.concurrency, args.profile_concurrency, 1])
+        self.parents: int = args.largest
         self.root: Path = args.output
         self.repo = self.root / "repo"
         self.state = self.root / "state"
@@ -824,15 +824,31 @@ class Bench:
         return rows
 
 
+def condition(value: str) -> tuple[int, int, str, int]:
+    """CONCURRENCY:LATENCY_MS:CACHE:REPEATS, e.g. 5:50:warm:3."""
+    concurrency, latency, cache, repeats = value.split(":")
+    if cache not in {"cold", "warm"}:
+        raise argparse.ArgumentTypeError(f"unknown cache mode {cache!r}")
+    return int(concurrency), int(latency), cache, int(repeats)
+
+
+def conditions(args: argparse.Namespace) -> list[tuple[int, int, str, int]]:
+    """Explicit --condition entries, else the full cross product."""
+    if args.condition:
+        return list(args.condition)
+    return [
+        (concurrency, latency, cache, 1 if cache == "cold" else args.repeats)
+        for latency in args.latency_ms
+        for concurrency in args.concurrency
+        for cache in args.cache
+    ]
+
+
 def batches(args: argparse.Namespace) -> Iterable[Batch]:
-    for latency in args.latency_ms:
-        for concurrency in args.concurrency:
-            for command in args.commands:
-                if "cold" in args.cache:
-                    yield Batch(command, concurrency, latency, "cold", 0)
-                if "warm" in args.cache:
-                    for repeat in range(args.repeats):
-                        yield Batch(command, concurrency, latency, "warm", repeat)
+    for concurrency, latency, cache, repeats in conditions(args):
+        for command in args.commands:
+            for repeat in range(repeats):
+                yield Batch(command, concurrency, latency, cache, repeat)
     if args.no_metrics_repeats:
         for command in args.commands:
             for repeat in range(args.no_metrics_repeats):
@@ -1155,13 +1171,20 @@ def main() -> None:
         default=0,
         help="overhead check: concurrency 1, latency 0, with and without PARENT_METRICS_FILE",
     )
+    parser.add_argument(
+        "--condition",
+        action="append",
+        type=condition,
+        help="CONCURRENCY:LATENCY_MS:cold|warm:REPEATS; replaces the cross product",
+    )
     parser.add_argument("--profile-concurrency", type=int, default=0)
     parser.add_argument("--profile-latency-ms", type=int, default=50)
     args = parser.parse_args()
     unknown = set(args.commands) - set(COMMANDS)
     if unknown or not set(args.cache) <= {"cold", "warm"}:
         parser.error(f"unknown commands or cache modes: {sorted(unknown)} {args.cache}")
-    if max([*args.concurrency, args.profile_concurrency]) > BENCH_PARENTS:
+    args.largest = max([c[0] for c in conditions(args)] + [args.profile_concurrency, 1])
+    if args.largest > BENCH_PARENTS:
         parser.error(f"concurrency is at most {BENCH_PARENTS}")
     args.checkout = args.checkout.resolve()
     args.output = args.output.resolve()
