@@ -36,6 +36,8 @@ knowledge/
 
 ## ID・連番・ファイル名
 
+**1 run = 1ノード**。同じ実行の結果は、1つのrunノードにまとめる。
+
 - 不変ID: runは `run-<slug>`、groupは `group-<slug>`。slugは小文字英数字をハイフンで繋ぐ。新規は `run-i<issue>-<短い施策名>-s<seed>` など、差分がわかる名前にする。issueやseedが無い場合は省略し、架空の値を付けない。
 - ファイル名: **`<6桁連番>-<id>.md`**。タスク内でrun/group共通の連番を1から付ける。IDと連番は別物で、関係参照は連番やファイル名ではなくIDを使う。
 - `sequence` は登録順。新規登録は `.sequence` に記録された予約済み最大値+1、既存の番号は変更・再利用しない。`--force`も番号とタスクを維持する。削除や登録中断で欠番が生じても詰めない。`.sequence` はノード削除後・タスク廃止後もgitに残し、削除・縮小しない。欠落や現存ノードより小さい値は検証エラーにする。
@@ -87,8 +89,8 @@ frontmatterはYAML mappingとして記述し、重複キー・alias/mergeを使�
 runに `members` は指定しない。groupには1件以上のmemberが必要。関係の種類を増やすときは `registry/relations.yaml` を改訂する。比較関係同士の循環は許可する。
 
 `artifacts.run_dir` を記録した場合は、そのノード自身の `knowledge/runs/<id>/` ディレクトリが必須。通常はrepo相対パスを使う。
-ローカルの場所はcheckout相対（メインcheckoutの `.training_queue/` や `.claude/worktrees/` も含む）、それ以外のホーム配下は `~/` で記録し、Drive上の場所はDrive root相対の `drive_record`（Colabの運用記録）・`drive_outputs`（出力ディレクトリ）で記録する。新規ノードのartifactsにホームディレクトリの絶対パスを書くとエラーにする。登録スクリプトはこの形へ変換する。`KNOWLEDGE_DIR` で隔離したライブラリを使う場合はそのライブラリの `runs/<id>` を指す。`log` / `output_dir` / checkpoint等のローカルパスはCIでの存在を要求しない。
-run bundleの容量・種別は [run成果物の保存基準](artifacts-and-maintenance.md#run成果物の保存基準) を参照する。
+ローカルの場所はcheckout相対（メインcheckoutの `.training_queue/` や `.claude/worktrees/` も含む）、それ以外のホーム配下は `~/` で記録し、Drive上の場所はDrive root相対の `drive_record`（Colabの運用記録）・`drive_outputs`（出力ディレクトリ）で記録する。新規ノードのartifactsにホームディレクトリの絶対パスを書くとエラーにする。登録スクリプトはこの形へ変換する。`KNOWLEDGE_DIR` で隔離したライブラリを使う場合はそのライブラリの `runs/<id>` を指す。
+run bundleの容量・種別は [run成果物の保存基準](artifacts-and-maintenance.md#run成果物の保存基準)、パスの実在を確認する範囲は [成果物参照の検査](artifacts-and-maintenance.md#成果物参照の検査) を参照する。
 
 ## レジストリ
 

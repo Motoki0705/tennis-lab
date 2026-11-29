@@ -53,7 +53,6 @@ artifacts:
 
 全内容を削除したディレクトリへの参照は、`status: deleted` とmanifest全体の `record` に、元のrun相対ディレクトリを示す `path_prefix: predictions/` を加える。対応する削除記録が1件以上あり、そのディレクトリが残っていないことを検査する。
 
-検査器はrun配下へのartifact・本文リンク・本文の `knowledge/runs/...` 参照と、記録のJSON Pointerを検査する。ローカルの `output_dir`・checkpoint・ログ等は従来通りCIでの存在を要求しない。歴史的bundle内部の入出力参照は変更せず、実行scriptの可用性は `kg_repro_paths.py` が検査する。
 `--base-ref` では、新しい削除と記録の1対1対応、削除前のGit blobと記録のサイズ・SHA-256、変更前commitにそのblobがあること、既存記録の不変性も検査する。履歴書き換え後も、既存記録の検査に旧commitの取得を要求しない。
 
 履歴から除くためのHEAD削除パス一覧は、検証した記録から機械的に取り出せる（標準出力はソート済みのrepo相対パスだけ）。
@@ -64,6 +63,11 @@ mkdir -p tmp
 ```
 
 この一覧は記録済みのHEAD削除分だけを表す。過去の履歴にだけ存在した対象パスは、履歴整理の実施時に別途調査する。履歴書き換えとforce pushはHEAD整理とは別工程で行う。
+
+### 成果物参照の検査
+
+検査器はrun配下へのartifact・本文リンク・本文の `knowledge/runs/...` 参照と、削除記録のJSON Pointerを検査する。ローカルの `log`・`output_dir`・checkpoint等はCIでの存在を要求しない。
+歴史的bundle内部の入出力参照は変更せず、実行scriptの可用性は `kg_repro_paths.py` が検査する。
 
 ### 履歴書き換え後のcommit参照
 

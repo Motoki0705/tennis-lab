@@ -79,4 +79,6 @@ KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
 ![WASB 比較対象のランキング](assets/wasb-citation-ranking.png)
 
 一覧のDOMはページ単位、グラフは可視範囲だけを描画する。
-サーバがMarkdownを読み、検索用本文もclientへ渡す。保存済みMarkdownを正本とする。
+サーバがMarkdownを読み、検索用本文もclientへ渡す。
+ライブラリが大規模になった際は本文取得と検索をサーバ側に分離する必要がある。
+検索用にindexを生成する場合は、保存済みMarkdownを正本とする。
