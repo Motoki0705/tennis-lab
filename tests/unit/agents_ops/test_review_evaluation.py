@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import importlib
-import importlib.util
 import json
 import sys
 import threading
@@ -32,20 +31,9 @@ def modules(monkeypatch: pytest.MonkeyPatch) -> Any:
         foreign = ModuleType("review")
         foreign.__dict__["__path__"] = []
         monkeypatch.setitem(sys.modules, "review", foreign)
-    alias = "_tennis_lab_review_evaluation"
-    if alias not in sys.modules:
-        spec = importlib.util.spec_from_file_location(
-            alias,
-            OPS / "review/evaluation/__init__.py",
-            submodule_search_locations=[str(OPS / "review/evaluation")],
-        )
-        assert spec is not None and spec.loader is not None
-        package = importlib.util.module_from_spec(spec)
-        sys.modules[alias] = package
-        spec.loader.exec_module(package)
     return SimpleNamespace(
         **{
-            name: importlib.import_module(alias + "." + name)
+            name: importlib.import_module("lib.ops_review.evaluation." + name)
             for name in (
                 "catalog",
                 "transport",
@@ -676,10 +664,11 @@ def test_private_execution_builds_the_shared_runner_contract_without_a_live_agen
     seen = []
 
     def fake_runner(
-        argv: list[str], *, cwd: Path, timeout: int, env: dict[str, str]
+        argv: list[str], *, cwd: Path, timeout: int, env: dict[str, str], pass_fds: tuple[int, ...]
     ) -> None:
         seen.append(argv)
         assert timeout == 1860 and "DECISION_LOG_CAPTURE" not in env
+        assert pass_fds == ()
         directory = cwd.parent
         assert sorted(path.name for path in cwd.iterdir()) == [".git"]
         assert "--task-id" not in argv and "--session" not in argv
@@ -712,7 +701,7 @@ def test_private_execution_builds_the_shared_runner_contract_without_a_live_agen
             directory / "agent_output.md",
             None,
             [],
-            OPS / "review/result_schema.json",
+            OPS / "lib/ops_review/result_schema.json",
             connection,
         )
         guarded = modules.restrictions.restricted_arguments(raw[1:], ["live_github"])

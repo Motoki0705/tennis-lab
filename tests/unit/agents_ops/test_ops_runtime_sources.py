@@ -91,6 +91,7 @@ def _asset_expression(
                 "bind",
                 "read_pins",
                 "resolve",
+                "runner_command",
                 "shutil.copyfile",
                 "sys.path.insert",
             }:
@@ -224,13 +225,7 @@ def test_all_run_cli_wrappers_have_a_runtime_entry() -> None:
         ):
             continue
         relative = path.relative_to(OPS).with_suffix("").as_posix()
-        module = (
-            relative.replace("/", ".")
-            .removesuffix(".__main__")
-            .removeprefix("ops-report.")
-        )
-        if module.startswith("review."):
-            module = f"lib.ops_{module}"
+        module = relative.replace("/", ".").removesuffix(".__main__")
         assert module in modules, str(path.relative_to(ROOT))
 
 
@@ -239,7 +234,7 @@ def test_runtime_lock_covers_external_imports(monkeypatch: pytest.MonkeyPatch) -
     dependencies = importlib.import_module("runtime.dependencies")
     locked = dependencies.locked_versions(ROOT)
     local = {"src"}
-    for root in (OPS, OPS / "lib", OPS / "ops-report"):
+    for root in (OPS, OPS / "lib"):
         local.update(path.stem for path in root.glob("*.py"))
         local.update(
             path.name

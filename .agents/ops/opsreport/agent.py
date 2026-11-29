@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from runtime.context import runner_command
+
 from . import memory, shell
 from .retrieval import strict_json
 
@@ -60,8 +62,8 @@ def execute(run: AgentRun) -> str:
 
     Model and effort come from ``.agents/ops/lib/agents.conf`` (no override here).
     """
-    cmd = [
-        "bash", str(run.agent_exec),
+    command = runner_command(
+        run.agent_exec,
         "--agent", run.agent,
         "--cwd", str(run.repo_root),
         "--prompt-file", str(run.prompt_file),
@@ -71,11 +73,13 @@ def execute(run: AgentRun) -> str:
         "--mcp-config", str(run.mcp_config),
         "--log-dir", str(run.log_dir),
         "--run-dir", str(run.log_dir / "agent-runtime"),
-    ]  # fmt: skip
+        bash=True,
+    )  # fmt: skip
     shell.run_process_group(
-        cmd,
+        command.argv,
         cwd=run.repo_root,
         timeout=None,
+        **command.subprocess_options(),
     )
     return run.out_file.read_text(encoding="utf-8")
 

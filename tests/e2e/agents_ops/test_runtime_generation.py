@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import importlib
 import json
 import os
 import shutil
@@ -25,6 +26,7 @@ from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 ROOT = Path(__file__).resolve().parents[3]
 TABLE = ".agents/ops/runtime/entries.json"
 MANIFEST = ".agents/ops/runtime/generation.json"
+GENERATION_FD_ENV = "TL_RUNTIME_GENERATION_FD"
 
 
 def _git(root: Path, *args: str, data: bytes | None = None) -> bytes:
@@ -125,7 +127,7 @@ def archived(tmp_path_factory: pytest.TempPathFactory) -> Archive:
 
 
 def _run(
-    module: str, *args: str, cwd: Path, env: dict[str, str]
+    module: str, *args: str, cwd: Path, env: dict[str, str], pass_fds: tuple[int, ...] = ()
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-P", "-m", module, *args],
@@ -135,6 +137,7 @@ def _run(
         capture_output=True,
         text=True,
         check=False,
+        pass_fds=pass_fds,
         timeout=35,
     )
 
@@ -149,6 +152,132 @@ def _memory(repo: Path) -> Path:
     summary = memory / "SUMMARY.md"
     summary.write_text("original summary\n")
     return summary
+
+
+def test_all_entry_sources_are_resolvable_by_launcher(
+    archived: Archive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    entries = importlib.import_module("runtime.entries")
+    assert len(archived.entries) == 48
+    for entry, row in archived.entries.items():
+        source = entries.runnable_source(archived.root, row["module"])
+        assert source.is_file(), (entry, source)
+        assert source.is_relative_to(archived.root), (entry, source)
+
+
+@pytest.mark.parametrize("has_guard", [True, False], ids=["inherited", "legacy"])
+def test_generation_child_passes_guard_and_another_fd(
+    tmp_path: Path, archived: Archive, has_guard: bool
+) -> None:
+    candidate = archived.stage(tmp_path)
+    env = candidate.environment(tmp_path, tmp_path)
+    launcher = Path(env["TL_RUNTIME_HOME"]) / "bin/tl"
+    launcher.parent.mkdir()
+    launcher.write_text(
+        f"#!{sys.executable}\n"
+        """import os, sys
+from pathlib import Path
+
+flag, generation, entry, ready = sys.argv[1:]
+assert flag == '--generation' and entry == 'parent'
+directory = Path(os.environ['TL_RUNTIME_HOME']) / 'generations' / generation
+fd = os.environ.get('TL_RUNTIME_GENERATION_FD')
+if fd is not None:
+    assert os.path.samestat(os.fstat(int(fd)), directory.stat())
+os.write(int(ready), f'{generation} {fd}'.encode())
+"""
+    )
+    launcher.chmod(0o700)
+    source = """
+import sys
+from runtime.context import child_command
+ready = int(sys.argv[1])
+launch = child_command('parent', str(ready))
+with launch.popen(env={'TEST_ONLY': '1'}, pass_fds=(ready,), start_new_session=True) as child:
+    raise SystemExit(child.wait(timeout=5))
+"""
+    dir_fd = os.open(candidate.root, os.O_RDONLY | os.O_DIRECTORY)
+    read_fd, write_fd = os.pipe()
+    try:
+        try:
+            if has_guard:
+                fcntl.flock(dir_fd, fcntl.LOCK_SH)
+                env[GENERATION_FD_ENV] = str(dir_fd)
+            result = subprocess.run(
+                [sys.executable, "-P", "-c", source, str(write_fd)],
+                cwd=tmp_path,
+                env=env,
+                pass_fds=(write_fd, dir_fd) if has_guard else (write_fd,),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+        finally:
+            os.close(write_fd)
+            os.close(dir_fd)
+        assert result.returncode == 0, result.stderr
+        assert os.read(read_fd, 128).decode() == (
+            f"{candidate.generation} {dir_fd if has_guard else None}"
+        )
+    finally:
+        os.close(read_fd)
+
+
+def test_detached_runtime_launches_remove_generation_fd(
+    tmp_path: Path, archived: Archive
+) -> None:
+    candidate = archived.stage(tmp_path)
+    _git(tmp_path, "init", "-q")
+    env = candidate.environment(tmp_path, tmp_path)
+    commands = tmp_path / "systemd.jsonl"
+    systemd = tmp_path / "bin/systemd-run"
+    systemd.parent.mkdir()
+    systemd.write_text(
+        f"#!{sys.executable}\n"
+        f"""import json, os, sys
+assert 'TL_RUNTIME_GENERATION_FD' not in os.environ
+flags = sys.argv[1:sys.argv.index('--')]
+unsets = next(flag.split('=', 2)[2].split() for flag in flags
+             if flag.startswith('--property=UnsetEnvironment='))
+assert 'TL_RUNTIME_GENERATION_FD' in unsets
+assert not any(flag.startswith('--setenv=TL_RUNTIME_GENERATION_FD') for flag in flags)
+with open({str(commands)!r}, 'a') as stream:
+    stream.write(json.dumps(sys.argv[sys.argv.index('--') + 1:]) + '\\n')
+"""
+    )
+    systemd.chmod(0o700)
+    env["PATH"] = str(systemd.parent) + os.pathsep + env["PATH"]
+    source = """
+from pathlib import Path
+from lib.ops_review.controller_service import launch
+from parent.local_jobs import start_job
+from parent.state import Store
+from parent.worker_monitor import start
+
+root = Path.cwd()
+store = Store(root / 'registry')
+launch(store.directory / 'progressions/run/state.json', root)
+start(store, 'o/r', 1, 2, 'primary', 'a' * 32)
+start_job(name='probe', positional=['true'], root=root / 'local-jobs')
+"""
+    fd = os.open(candidate.root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        env[GENERATION_FD_ENV] = str(fd)
+        result = subprocess.run(
+            [sys.executable, "-P", "-c", source],
+            cwd=tmp_path, env=env, pass_fds=(fd,), capture_output=True, text=True,
+            check=False, timeout=10,
+        )
+    finally:
+        os.close(fd)
+    assert result.returncode == 0, result.stderr
+    assert [json.loads(line)[:4] for line in commands.read_text().splitlines()] == [
+        [str(Path(env["TL_RUNTIME_HOME"]) / "bin/tl"), "--generation", candidate.generation, entry]
+        for entry in ("merge-gate", "parent-worker-monitor", "parent-local-jobs")
+    ]
 
 
 def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) -> None:
@@ -322,7 +451,15 @@ def test_generation_agent_runs_checkout_tools_in_worker_worktree(
         del env["TL_RUNTIME_CALLER_PYTHONPATH"]
     else:
         env["TL_RUNTIME_CALLER_PYTHONPATH"] = caller_pythonpath
-    result = _run("lib.agent_runtime", *harness.cmd()[2:], cwd=tmp_path, env=env)
+    fd = os.open(candidate.root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        env[GENERATION_FD_ENV] = str(fd)
+        result = _run(
+            "lib.agent_runtime", *harness.cmd()[2:], cwd=tmp_path, env=env, pass_fds=(fd,)
+        )
+    finally:
+        os.close(fd)
     assert result.returncode == 0, result.stderr
     assert json.loads(record.read_text()) == {
         "runtime": [],
@@ -483,7 +620,7 @@ def test_verifier_and_merge_controller_share_progression_contract(
     assert result["reason"] == "state_incompatible"
     assert diagnostic in result["detail"]
     controller = _run(
-        "lib.ops_review.merge_gate", "--state", str(path), cwd=tmp_path, env=env
+        archived.entries["merge-gate"]["module"], "--state", str(path), cwd=tmp_path, env=env
     )
     assert controller.returncode == 2, controller.stderr
     assert diagnostic in controller.stderr

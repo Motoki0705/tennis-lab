@@ -23,7 +23,7 @@ from tests.support.agents_ops.model_pins import WORKER_DEFAULT_MODEL
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
 sys.path.insert(0, str(OPS))
-sys.path.insert(0, str(OPS / "ops-report"))
+sys.path.insert(0, str(OPS))
 fmt: Any = importlib.import_module("issues")
 org: Any = importlib.import_module("opsreport.organization")
 apply: Any = importlib.import_module("opsreport.organization_apply")

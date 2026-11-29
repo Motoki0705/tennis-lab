@@ -1,1 +1,1 @@
-"""Explicit broad review and automatic merge progression."""
+"""Merge controller entrypoint. Review implementations live in lib.ops_review."""

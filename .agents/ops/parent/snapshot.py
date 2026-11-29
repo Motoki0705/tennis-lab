@@ -83,25 +83,25 @@ def prepare_worker_tree(
         raise ValueError("worker setup checkout differs from its reserved base")
     ops = ops_root()
     main = tree.parents[2]
-    prepared = subprocess.run(
-        child_command(
-            "storage-tier",
+    command = child_command(
+        "storage-tier",
+        "--repo",
+        str(main),
+        "prepare-worktree",
+        str(tree),
+        checkout=[
+            sys.executable,
+            str(ops / "checkout_job.py"),
             "--repo",
             str(main),
-            "prepare-worktree",
-            str(tree),
-            checkout=[
-                sys.executable,
-                str(ops / "checkout_job.py"),
-                "--repo",
-                str(main),
-                "--",
-                sys.executable,
-                "-m",
-                "storage_tier",
-            ],
-        ),
-        env={**os.environ, "PYTHONPATH": str(ops)},
+            "--",
+            sys.executable,
+            "-m",
+            "storage_tier",
+        ],
+    )
+    prepared = command.run(
+        env=None if launcher_active() else {**os.environ, "PYTHONPATH": str(ops)},
         check=False,
         stdout=subprocess.DEVNULL,
     )

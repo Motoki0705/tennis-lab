@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-PACKAGE = ROOT / ".agents/ops/ops-report"
+PACKAGE = ROOT / ".agents/ops"
 sys.path.insert(0, str(PACKAGE))
 retrieval: Any = importlib.import_module("opsreport.retrieval")
 server: Any = importlib.import_module("opsreport.mcp_server_impl")

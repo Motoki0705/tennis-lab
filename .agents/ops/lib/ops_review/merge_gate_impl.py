@@ -16,7 +16,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from runtime.context import git_cwd
+from runtime.context import git_cwd, ops_root
 
 from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.ops_review.progression import (
@@ -573,7 +573,7 @@ def main() -> int:
             subprocess.run(
                 [
                     sys.executable,
-                    str(Path(__file__).with_name("merge_gate.py")),
+                    str(ops_root() / "review/merge_gate.py"),
                     "--state",
                     str(path),
                     "--deliver-checkout-interruption",

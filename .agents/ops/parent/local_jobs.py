@@ -25,7 +25,15 @@ from lib.state_files import (
     create_state_directory,
     open_state_directory,
 )
-from runtime.context import HOME_ENV, checkout_environment, child_command, current, ops_root
+from runtime.context import (
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    checkout_environment,
+    child_command,
+    current,
+    detached_environment,
+    ops_root,
+)
 
 from .state import state_directory, unique_object
 from .worker_result import is_valid_local_job_id
@@ -415,6 +423,7 @@ def start_job(
         "--service-type=notify",
         "--property=TimeoutStartSec=30s",
         "--property=UMask=0077",
+        f"--property=UnsetEnvironment={GENERATION_FD_ENV}",
         f"--property=WorkingDirectory={work_dir}",
         f"--setenv=PYTHONPATH={runner_pythonpath}",
         *env_options,
@@ -425,7 +434,7 @@ def start_job(
             str(storage_root),
             job_id,
             checkout=[sys.executable, "-m", "parent.local_jobs"],
-        ),
+        ).argv,
     ]
     try:
         result = subprocess.run(
@@ -434,6 +443,7 @@ def start_job(
             text=True,
             timeout=40,
             check=False,
+            env=detached_environment(),
         )
     except FileNotFoundError as exc:
         message = f"systemd-run is unavailable: {exc}"

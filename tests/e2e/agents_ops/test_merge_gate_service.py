@@ -117,7 +117,7 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / source, target)
     (p.repo / ".venv").symlink_to(Path(sys.prefix).resolve(), target_is_directory=True)
-    impl = p.repo / ".agents/ops/review/merge_gate_impl.py"
+    impl = p.repo / ".agents/ops/lib/ops_review/merge_gate_impl.py"
     with impl.open("a") as stream:
         stream.write(POLL_PROBES)
     run_git(p.repo, "add", "-f", "--", *OPS_PATHS)
@@ -178,7 +178,7 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
     run_git(p.repo, "clone", "--bare", ".", str(origin))
     run_git(p.repo, "remote", "add", "origin", str(origin))
     run_git(p.repo, "clone", str(origin), str(producer))
-    prompt = ".agents/ops/review/prompt_template.md"
+    prompt = ".agents/ops/lib/ops_review/prompt_template.md"
     with (producer / prompt).open("a") as template:
         template.write("\nNew controller source on main.\n")
     run_git(producer, "add", "--", prompt)

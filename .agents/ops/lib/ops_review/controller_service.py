@@ -14,7 +14,15 @@ from lib.git_environment import GIT_REPOSITORY_ENV
 from lib.worktree_service import OPS_SOURCE_PATHS, worktree_properties
 from parent.local_jobs import LOCAL_JOB_ENV_VAR
 from parent.snapshot import git
-from runtime.context import HOME_ENV, child_command, code_root, current, launcher_active
+from runtime.context import (
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    child_command,
+    code_root,
+    current,
+    detached_environment,
+    launcher_active,
+)
 
 FORWARDED_ENV = (
     "AGENT_AUTO_MERGE",
@@ -82,7 +90,7 @@ def launch(state_path: Path, repository: Path) -> None:
     args = ["--state", str(state_path), "--launch-id", launch_id]
     if launcher_active():
         setup = [f"--setenv={HOME_ENV}={context.runtime_home}"]
-        command = child_command("merge-gate", *args)
+        command = child_command("merge-gate", *args).argv
     else:
         setup, command = _checkout_command(_checkout(state_path, launch_id), common, args)
     log = state_path.with_name("controller.log")
@@ -94,6 +102,7 @@ def launch(state_path: Path, repository: Path) -> None:
         *(name for name in FORWARDED_ENV if name not in os.environ),
         *sorted(GIT_REPOSITORY_ENV),
         "PYTHONHOME",
+        GENERATION_FD_ENV,
         "TENNIS_LAB_CHECKOUT_ROOT",
         "TENNIS_LAB_CHECKOUT_FD",
         "TENNIS_LAB_CHECKOUT_PARENT_FD",
@@ -130,6 +139,7 @@ def launch(state_path: Path, repository: Path) -> None:
         text=True,
         timeout=40,
         check=False,
+        env=detached_environment(),
     )
     if result.returncode:
         raise ValueError(

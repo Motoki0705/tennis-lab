@@ -737,7 +737,7 @@ class ParentEnv:
 @pytest.fixture
 def parent_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ParentEnv:
     monkeypatch.syspath_prepend(str(OPS))
-    monkeypatch.syspath_prepend(str(OPS / "ops-report"))
+    monkeypatch.syspath_prepend(str(OPS))
     formats = importlib.import_module("issues")
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -2469,6 +2469,5 @@ def independent_pair_review_env(
 
 
 def review_policy_module(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.syspath_prepend(str(OPS / "review"))
     monkeypatch.syspath_prepend(str(OPS))
     return importlib.import_module("lib.ops_review.parent_review_policy")

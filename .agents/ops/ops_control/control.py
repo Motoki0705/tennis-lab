@@ -16,7 +16,7 @@ from lib.checkout_lock import (
     state_root,
 )
 from lib.git_environment import git_environment
-from runtime.context import child_command, ops_root
+from runtime.context import child_command, launcher_active, ops_root
 
 from .systemd import ControlError, ManagerUnavailable, Systemd
 from .targets import Step, Target, failure_notify_instance
@@ -42,11 +42,12 @@ class Controller:
             )
         environment = dict(os.environ)
         environment.update(inherited.pop("env", {}))
-        environment["PYTHONPATH"] = str(self.repo_root / ".agents/ops")
-        result = subprocess.run(
-            child_command(
-                "dispatcher", command, checkout=[sys.executable, "-m", "dispatcher"]
-            ),
+        if not launcher_active():
+            environment["PYTHONPATH"] = str(self.repo_root / ".agents/ops")
+        launch = child_command(
+            "dispatcher", command, checkout=[sys.executable, "-m", "dispatcher"]
+        )
+        result = launch.run(
             cwd=self.repo_root,
             env=environment,
             capture_output=True,

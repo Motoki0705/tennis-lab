@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from dispatcher.runtime import Runtime, capacity_refusal, load, process_identity, runner_command
+from dispatcher.runtime import Runtime, capacity_refusal, load, process_identity
 from lib.agent_settings import (
     DEFAULT_CONFIG,
     check_saved_implementation_model,
@@ -28,7 +28,7 @@ from lib.d_capacity import REFUSED
 from lib.repair_turn import instruction as repair_instruction
 from lib.repair_turn import validate_contract as validate_repair_contract
 from lib.repair_turn import validate_request as validate_repair_request
-from runtime.context import code_root, current, ops_root
+from runtime.context import ChildCommand, code_root, current, ops_root, runner_command
 from worker_logs import service as worker_logs
 from worker_logs.ownership import publication_owner
 from worker_logs.sources import original as original_text
@@ -502,7 +502,7 @@ def replacement_evidence(
 
 @dataclass(frozen=True)
 class PreparedRun:
-    command: list[str]
+    launch: ChildCommand
     delegation: str
     instruction: str
     log: tuple[str, PreparedInstruction] | None = None
@@ -594,7 +594,9 @@ def prepare_run(
                 "capacity_deferred",
             }:
                 return PreparedRun(
-                    list(saved["command"]), task["delegation_id"], saved["instruction"]
+                    ChildCommand(list(saved["command"])),
+                    task["delegation_id"],
+                    saved["instruction"],
                 )
             command = saved["command"]
             if (
@@ -760,10 +762,10 @@ def prepare_run(
         / task["delegation_id"]
         / uuid.uuid4().hex
     )
-    command = runner_command(RUNNER)
+    args = []
     if previous is not None:
-        command += ["resume", "--resume-from", str(previous)]
-    command += [
+        args += ["resume", "--resume-from", str(previous)]
+    args += [
         "--role",
         "implementation",
         "--mode",
@@ -781,11 +783,11 @@ def prepare_run(
         str(directory),
     ]
     if runner_model is not None:
-        command += ["--model", runner_model]
+        args += ["--model", runner_model]
     if repair is not None:
         if previous is None:
             raise ValueError("repair requires the creating worker's existing runtime")
-        command += [
+        args += [
             "--repair-id",
             repair["repair_id"],
             "--repair-pr",
@@ -796,6 +798,7 @@ def prepare_run(
             str(MANUAL_REPAIR_TIMEOUT),
         ]
         instruction = repair_instruction(repair, original_text(instruction))
+    launch = runner_command(RUNNER, *args)
     if model_reason is not None:
         model_reason = nonempty(model_reason, "model selection reason")
     if replacement is not None:
@@ -847,7 +850,7 @@ def prepare_run(
         task.setdefault("repair_attempts", {})[repair["repair_id"]] = {
             "request": dict(repair),
             "delegation_id": task["delegation_id"],
-            "command": command,
+            "command": launch.argv,
             "instruction": text,
             "details_sha256": instruction_digest,
             "launch_state": "reserved",
@@ -869,7 +872,7 @@ def prepare_run(
         persist=persist,
     )
     return PreparedRun(
-        command,
+        launch,
         task["delegation_id"],
         text,
         (items[child].body, prepared_instruction) if not persist else None,
@@ -1169,7 +1172,7 @@ def run_worker(
             persist=False,
         )
         command, delegation, instruction = (
-            prepared.command,
+            prepared.launch.argv,
             prepared.delegation,
             prepared.instruction,
         )
@@ -1262,7 +1265,7 @@ def run_worker(
         parent,
         identity,
         child,
-        command,
+        prepared.launch,
         instruction,
         delegation,
         generation=reserved_owner["generation"],

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import sqlite3
 import sys
 from contextlib import closing
@@ -126,7 +127,7 @@ def test_child_command_uses_current_generation_after_active_changes(
     new_active.symlink_to("generations/000015-b123456789ab")
     new_active.replace(active)
     assert context.active_changed() is True
-    assert context.child_command("parent", "--parent", "7", "status") == [
+    assert context.child_command("parent", "--parent", "7", "status").argv == [
         str(home / "bin/tl"),
         "--generation",
         ID,
@@ -146,7 +147,7 @@ def test_child_command_uses_current_generation_after_active_changes(
 
     monkeypatch.delenv("TL_RUNTIME_GENERATION")
     monkeypatch.delenv("TL_RUNTIME_SOURCE_SHA")
-    assert context.child_command("parent", "--help") == [
+    assert context.child_command("parent", "--help").argv == [
         str(home / "bin/tl"),
         "--dev",
         generation["TL_RUNTIME_ROOT"],
@@ -156,12 +157,46 @@ def test_child_command_uses_current_generation_after_active_changes(
     assert context.active_changed() is False
     for key in generation:
         monkeypatch.delenv(key, raising=False)
-    assert context.child_command("parent", "--help") == [
+    assert context.child_command("parent", "--help").argv == [
         sys.executable,
         "-m",
         "parent",
         "--help",
     ]
+
+
+@pytest.mark.parametrize("invalid_fd", ["invalid", "1", "2147483647", "other_directory"])
+def test_child_command_rejects_invalid_generation_fd(
+    context: ModuleType, generation: dict[str, str], monkeypatch: pytest.MonkeyPatch,
+    invalid_fd: str,
+) -> None:
+    fd = os.open(generation["TL_REPO_ROOT"], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        monkeypatch.setenv(
+            "TL_RUNTIME_GENERATION_FD", str(fd) if invalid_fd == "other_directory" else invalid_fd
+        )
+        command = context.child_command("parent", "--help")
+        with pytest.raises(context.RuntimeContextError, match="TL_RUNTIME_GENERATION_FD"):
+            command.subprocess_options()
+    finally:
+        os.close(fd)
+
+
+def test_launcher_source_follows_package_precedence(
+    tmp_path: Path, context: ModuleType
+) -> None:
+    entries = importlib.import_module("runtime.entries")
+    first = tmp_path / ".agents/ops/example"
+    second = tmp_path / "example"
+    first.mkdir(parents=True)
+    second.mkdir()
+    (first / "__main__.py").touch()
+    assert entries.runnable_source(tmp_path, "example") == first / "__main__.py"
+    (second / "__init__.py").touch()
+    with pytest.raises(ValueError, match="has no runnable source"):
+        entries.runnable_source(tmp_path, "example")
+    (second / "tool.py").touch()
+    assert entries.runnable_source(tmp_path, "example.tool") == second / "tool.py"
 
 
 def test_native_binary_is_specific_to_the_source(

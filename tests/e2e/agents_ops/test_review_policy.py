@@ -2,32 +2,18 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-REVIEW_DIR = ROOT / ".agents/ops/review"
-
-
-def _load_policy() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "review_policy", REVIEW_DIR / "review_policy.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["review_policy"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-P = _load_policy()
+sys.path.insert(0, str(ROOT / ".agents/ops"))
+P = importlib.import_module("lib.ops_review.review_policy")
 SHA = "a" * 40
 
 

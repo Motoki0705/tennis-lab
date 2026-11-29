@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import tempfile
 from copy import deepcopy
 from pathlib import Path
 
-from runtime.context import ops_root
+from runtime.context import ops_root, runner_command
 from typing import Any, cast
 
 from dispatcher import collect as inputs
@@ -200,22 +199,22 @@ def execute(root: Path, run_dir: Path) -> Any:
     )
     runtime_dir = run_dir / "organization-runtime"
     runner = Path(os.environ.get("OPS_REPORT_ORGANIZER_EXEC") or RUNNER).resolve()
-    process = subprocess.run(
-        [
-            str(runner),
-            "--role",
-            "implementation",
-            "--mode",
-            "read-only",
-            "--cwd",
-            str(root),
-            "--task-id",
-            "adopted-proposal-organization",
-            "--prompt-file",
-            str(prompt_path),
-            "--run-dir",
-            str(runtime_dir),
-        ],
+    launch = runner_command(
+        runner,
+        "--role",
+        "implementation",
+        "--mode",
+        "read-only",
+        "--cwd",
+        str(root),
+        "--task-id",
+        "adopted-proposal-organization",
+        "--prompt-file",
+        str(prompt_path),
+        "--run-dir",
+        str(runtime_dir),
+    )
+    process = launch.run(
         text=True,
         capture_output=True,
         check=False,

@@ -13,7 +13,6 @@ import pytest
 def ops(monkeypatch: pytest.MonkeyPatch) -> None:
     root = Path(__file__).resolve().parents[3] / ".agents/ops"
     monkeypatch.syspath_prepend(str(root))
-    monkeypatch.syspath_prepend(str(root / "ops-report"))
 
 
 @pytest.mark.parametrize(
@@ -119,7 +118,7 @@ def test_organization_collection_excludes_proposals_before_loading_work_issues(
 
     h = Harness(tmp_path, monkeypatch)
     monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[3] / ".agents/ops/ops-report")
+        str(Path(__file__).resolve().parents[3] / ".agents/ops")
     )
     h.gh.issues[2] = issue(2)
     h.gh.issues[2]["labels"] = [{"name": "issue:proposal"}]

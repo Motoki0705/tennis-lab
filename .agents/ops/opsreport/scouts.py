@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from lib.agent_events import runtime_errors_failed
+from runtime.context import runner_command
 
 from .memory_pr import _atomic_json
 from .retrieval import strict_json
@@ -183,23 +184,23 @@ class ScoutPool:
             # Inherit the MCP process group. The parent runner's subreaper also
             # owns the child's CLI session if the parent is interrupted.
             try:
-                self.processes[agent_id] = subprocess.Popen(
-                    [
-                        str(self.runner),
-                        "--agent", "codex",
-                        "--profile", "ops_scout",
-                        "--mode", "read-only",
-                        "--cwd", str(self.cwd),
-                        "--task-id", agent_id,
-                        "--prompt-file", str(prompt),
-                        "--run-dir", str(path / "runtime"),
-                        "--mcp-config", str(self.root / "retrieval.json"),
-                    ],
+                command = runner_command(
+                    self.runner,
+                    "--agent", "codex",
+                    "--profile", "ops_scout",
+                    "--mode", "read-only",
+                    "--cwd", str(self.cwd),
+                    "--task-id", agent_id,
+                    "--prompt-file", str(prompt),
+                    "--run-dir", str(path / "runtime"),
+                    "--mcp-config", str(self.root / "retrieval.json"),
+                )  # fmt: skip
+                self.processes[agent_id] = command.popen(
                     cwd=self.cwd,
                     stdin=subprocess.DEVNULL,
                     stdout=log,
                     stderr=subprocess.STDOUT,
-                )  # fmt: skip
+                )
             except OSError:
                 self._startup_failed(path)
                 raise

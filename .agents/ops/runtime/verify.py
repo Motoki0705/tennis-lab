@@ -12,11 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from .context import RuntimeContext, current
-from .entries import read
+from .entries import read, runnable_source
 
 
 def _entry_help(context: RuntimeContext) -> int:
     modules = read(context.code_root)
+    for module in modules.values():
+        runnable_source(context.code_root, module)
     for entry, module in modules.items():
         result = subprocess.run(
             [sys.executable, "-P", "-B", "-m", module, "--help"],

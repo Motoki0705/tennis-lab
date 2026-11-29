@@ -39,7 +39,7 @@ class Entry:
 ENTRIES = (
     Entry("parent", "parent/__main__.py", "parent/cli_impl.py", "parent"),
     Entry("parent-cli", "parent/cli.py", "parent/cli_impl.py", "parent.cli"),
-    Entry("merge-gate", "review/merge_gate.py", "review/merge_gate_impl.py"),
+    Entry("merge-gate", "review/merge_gate.py", "lib/ops_review/merge_gate_impl.py"),
     Entry("agent-exec", "lib/agent_exec.sh", "lib/agent_runtime_impl.py"),
     Entry("agent-runtime", "lib/agent_runtime.py", "lib/agent_runtime_impl.py"),
     Entry(
@@ -51,9 +51,9 @@ ENTRIES = (
     Entry("ci-watch", "ci_watch/__main__.py", "ci_watch/cli.py", "ci_watch"),
     Entry(
         "review-evaluation",
-        "review/evaluation/__main__.py",
-        "review/evaluation/cli_impl.py",
-        "review.evaluation",
+        "lib/ops_review/evaluation/__main__.py",
+        "lib/ops_review/evaluation/cli_impl.py",
+        "lib.ops_review.evaluation",
     ),
     Entry(
         "issue-supplement",
@@ -93,14 +93,14 @@ ENTRIES = (
     ),
     Entry(
         "report-server",
-        "ops-report/opsreport/mcp_server.py",
-        "ops-report/opsreport/mcp_server_impl.py",
+        "opsreport/mcp_server.py",
+        "opsreport/mcp_server_impl.py",
         "opsreport.mcp_server",
     ),
     Entry(
         "reproduction-server",
-        "ops-report/opsreport/reproduction_server.py",
-        "ops-report/opsreport/reproduction_server_impl.py",
+        "opsreport/reproduction_server.py",
+        "opsreport/reproduction_server_impl.py",
         "opsreport.reproduction_server",
     ),
     Entry("dispatch-worker", "dispatcher/worker.py", "dispatcher/worker_impl.py"),
@@ -118,8 +118,6 @@ def install_cli(repo: Path, entry: Entry = PARENT, project: str = PROJECT_WAIT) 
         "runtime/context.py",
         entry.source,
     ]
-    if entry.dependency.startswith("review/"):
-        sources.append("lib/ops_review/__init__.py")
     if entry.source.endswith(".sh"):
         sources.append("lib/agent_runtime.py")
     for relative in [*sources, entry.dependency]:
@@ -147,9 +145,7 @@ def environment(repo: Path) -> dict[str, str]:
             for key, value in os.environ.items()
             if not key.startswith("TENNIS_LAB_CHECKOUT_")
         },
-        "PYTHONPATH": os.pathsep.join(
-            str(repo / path) for path in (".agents/ops", ".agents/ops/ops-report")
-        ),
+        "PYTHONPATH": str(repo / ".agents/ops"),
         "PYTHONDONTWRITEBYTECODE": "1",
     }
 

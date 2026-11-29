@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
+import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -12,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 GENERATION_ENV = "TL_RUNTIME_GENERATION"
+GENERATION_FD_ENV = "TL_RUNTIME_GENERATION_FD"
 ROOT_ENV = "TL_RUNTIME_ROOT"
 REPO_ENV = "TL_REPO_ROOT"
 SHA_ENV = "TL_RUNTIME_SOURCE_SHA"
@@ -40,6 +43,79 @@ class RuntimeContext:
     runtime_home: Path
     generation: str | None = None
     source_sha: str | None = None
+
+
+@dataclass(frozen=True)
+class ChildCommand:
+    """A command whose direct launches carry their runtime environment and FDs."""
+
+    argv: list[str]
+
+    def subprocess_options(
+        self,
+        *,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
+    ) -> dict[str, Any]:
+        context = current()
+        parent_env = os.environ if env is None else env
+        uses_launcher = (
+            context.mode != "checkout"
+            and self.argv[0] == str(context.runtime_home / "bin/tl")
+        )
+        if uses_launcher or GENERATION_FD_ENV in parent_env:
+            child_env = detached_environment(parent_env)
+            if uses_launcher:
+                child_env[HOME_ENV] = str(context.runtime_home)
+                if context.generation and self.argv[1:3] == ["--generation", context.generation]:
+                    fd = _generation_fd(context.code_root)
+                    if fd is not None:
+                        child_env[GENERATION_FD_ENV] = str(fd)
+                        if fd not in pass_fds:
+                            pass_fds += (fd,)
+            env = child_env
+        return {"env": env, "pass_fds": pass_fds}
+
+    def run(
+        self, *, env: Mapping[str, str] | None = None, pass_fds: tuple[int, ...] = (), **kwargs: Any
+    ) -> subprocess.CompletedProcess[Any]:
+        return subprocess.run(
+            self.argv, **self.subprocess_options(env=env, pass_fds=pass_fds), **kwargs
+        )
+
+    def popen(
+        self, *, env: Mapping[str, str] | None = None, pass_fds: tuple[int, ...] = (), **kwargs: Any
+    ) -> subprocess.Popen[Any]:
+        return subprocess.Popen(
+            self.argv, **self.subprocess_options(env=env, pass_fds=pass_fds), **kwargs
+        )
+
+
+def _generation_fd(root: Path) -> int | None:
+    raw = os.environ.get(GENERATION_FD_ENV)
+    if raw is None:
+        # The explicitly selected generation will be locked by the child launcher.
+        return None
+    try:
+        if re.fullmatch(r"[0-9]+", raw) is None or (fd := int(raw)) < 3:
+            raise ValueError("expected a non-stdio file descriptor")
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode) or not os.path.samestat(info, root.stat()):
+            raise ValueError("descriptor refers to another directory")
+    except (OSError, ValueError, OverflowError) as exc:
+        raise RuntimeContextError(
+            "runtime_environment_invalid", f"{GENERATION_FD_ENV}: {exc}"
+        ) from exc
+    return fd
+
+
+def detached_environment(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Drop the process-local generation descriptor across a launch boundary."""
+    return {
+        key: value
+        for key, value in (os.environ if env is None else env).items()
+        if key != GENERATION_FD_ENV
+    }
 
 
 def _absolute(value: str | None, name: str) -> Path:
@@ -141,22 +217,35 @@ def native_binary(name: str) -> Path:
 
 def child_command(
     entry: str, *args: str, checkout: Sequence[str] | None = None
-) -> list[str]:
+) -> ChildCommand:
     """Assemble an ops command pinned to the current code when launched by tl."""
     from .entries import read
 
     context = current()
     if context.mode == "checkout" and checkout is not None:
-        return [*checkout, *args]
+        return ChildCommand([*checkout, *args])
     entries = read(context.code_root)
     if entry not in entries:
         raise RuntimeContextError("runtime_entry_missing", entry)
     if context.mode == "checkout":
-        return [sys.executable, "-m", entries[entry], *args]
+        return ChildCommand([sys.executable, "-m", entries[entry], *args])
     launcher = str(context.runtime_home / "bin/tl")
     if context.generation is not None:
-        return [launcher, "--generation", context.generation, entry, *args]
-    return [launcher, "--dev", str(context.code_root), entry, *args]
+        return ChildCommand([launcher, "--generation", context.generation, entry, *args])
+    return ChildCommand([launcher, "--dev", str(context.code_root), entry, *args])
+
+
+def runner_command(runner: Path, *args: str, bash: bool = False) -> ChildCommand:
+    """Use the selected generation for the repository's common agent runner."""
+    context = current()
+    relative = Path(".agents/ops/lib/agent_exec.sh")
+    if context.mode != "checkout" and runner.resolve() in {
+        (context.repo_root / relative).resolve(),
+        (context.code_root / relative).resolve(),
+    }:
+        return child_command("agent-runtime", *args)
+    prefix = ["bash"] if bash else []
+    return ChildCommand([*prefix, str(runner), *args])
 
 
 def active_changed() -> bool:

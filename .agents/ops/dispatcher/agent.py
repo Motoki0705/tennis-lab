@@ -12,9 +12,9 @@ from lib.agent_events import runtime_errors_failed
 from parent.policy import object_value
 
 from .records import read_json
-from runtime.context import repo_root
+from runtime.context import ChildCommand, repo_root, runner_command
 
-from .runtime import Runtime, load, runner_command
+from .runtime import Runtime, load
 
 RUNNER = repo_root() / ".agents/ops/lib/agent_exec.sh"
 OUTPUT_SCHEMA = Path(__file__).with_name("judgement.schema.json").resolve()
@@ -31,12 +31,12 @@ class StopRequest:
 
 
 def _execute(
-    command: list[str], runtime_dir: Path, stop: StopRequest | None, runner: Path
+    command: ChildCommand, runtime_dir: Path, stop: StopRequest | None, runner: Path
 ) -> subprocess.CompletedProcess[str]:
     if stop is not None:
         stop.check()
-    with subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    with command.popen(
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     ) as process:
         if stop is not None:
             stop.started = True
@@ -45,7 +45,7 @@ def _execute(
             try:
                 stdout, stderr = process.communicate(timeout=0.1 if stop else None)
                 return subprocess.CompletedProcess(
-                    command, process.returncode, stdout, stderr
+                    command.argv, process.returncode, stdout, stderr
                 )
             except subprocess.TimeoutExpired:
                 if stop is None or not stop.requested or sent_stop:
@@ -81,8 +81,8 @@ def judge(
     runtime_dir = run_dir / "agent-runtime"
     schema_sha256 = hashlib.sha256(OUTPUT_SCHEMA.read_bytes()).hexdigest()
     result = _execute(
-        [
-            *runner_command(runner),
+        runner_command(
+            runner,
             "--agent",
             "codex",
             "--profile",
@@ -103,7 +103,7 @@ def judge(
             str(runtime_dir),
             "--timeout",
             str(timeout),
-        ],
+        ),
         runtime_dir,
         stop,
         runner,

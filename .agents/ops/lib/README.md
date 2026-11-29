@@ -153,7 +153,7 @@ Gitメタデータの読取とlock操作に留めるための判断である。
 | `python -m project_progress` | `project_progress.cli_impl` | 同上 |
 | `python -m shared_memory` / `python -m shared_memory.cli` | `shared_memory.cli_impl` | 共有memoryの検査・公開・マージが終わるまで |
 | `python -m issue_supplement` | `issue_supplement.cli` | 生成・検証・取得serverを含む全体 |
-| `python -m review.evaluation` | `lib.ops_review.evaluation.cli_impl` | 比較・検証の全体 |
+| `python -m lib.ops_review.evaluation` | `lib.ops_review.evaluation.cli_impl` | 比較・検証の全体 |
 | `python -m lib.review_tools.mcp_server` / `python -m lib.review_tools.review_server` | `lib.review_tools.mcp_server_impl` / `lib.review_tools.review_server_impl` | stdio取得serverは同じツール契約でセッションを提供する間保持。stdinの終了または呼出元runnerの回収で解放 |
 | `python -m opsreport.mcp_server` / `python -m opsreport.reproduction_server` | `opsreport.mcp_server_impl` / `opsreport.reproduction_server_impl` | stdio取得・CPU検証serverは同じツール契約でセッションを提供する間保持。stdinの終了または呼出元runnerの回収で解放 |
 | `dispatcher/worker.py` | `dispatcher.worker_impl` | 予約と活動中のrunnerの契約を終了記録まで照合するため、runnerの実行・回収の間保持 |
@@ -190,7 +190,7 @@ boardの投稿/status、worker_status、herdr_labels、issuesの短い管理CLI�
 
 ### registryと保守呼出のlock順
 
-reviewの本体・親の内部APIは `lib.ops_review` の固有import名から既存のreviewソースを読む。
+レビューの本体と親CLIの内部APIは `.agents/ops/lib/ops_review/` に置く。固有パッケージ名 `lib.ops_review` を使い、他の `review` パッケージとの衝突を避ける。
 他モデルの同名 `review` package/namespaceが先に読み込まれていても、それを置換しない。
 
 parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復は、必ず

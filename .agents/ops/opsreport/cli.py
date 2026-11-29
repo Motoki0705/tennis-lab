@@ -556,13 +556,13 @@ def _generate_report(
                 "--ops-memory-sha",
                 collected["ops_memory"].get("base_sha", base.sha),
                 checkout=[sys.executable, "-B", "-m", "opsreport.mcp_server"],
-            )
+            ).argv
             context = current()
             connection: dict[str, Any] = {
                 "command": mcp_command[0],
                 "args": mcp_command[1:],
                 "env": {
-                    "PYTHONPATH": str(PROMPT_FILE.parent),
+                    "PYTHONPATH": str(OPS_DIR),
                     **({HOME_ENV: str(context.runtime_home)} if context.mode != "checkout" else {}),
                 },
             }

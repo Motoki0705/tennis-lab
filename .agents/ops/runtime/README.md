@@ -4,9 +4,10 @@
 
 Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が必須。世代 ID と source SHA の両方があるときは世代、両方がないときは明示開発モードになる。必須項目が欠けている場合や `runtime` が `TL_RUNTIME_ROOT` の外から読み込まれた場合は `runtime_environment_invalid` を返す。
 
-- [entries.json](entries.json) に `tl` の入口と Python module を登録する。入口を追加したら `--help` が外部操作を行う前に完了するようにする。
+- [entries.json](entries.json) に `tl` の入口と Python module を登録する。`<source_root>/.agents/ops` または `<source_root>` から実体の `.py` か package の `__main__.py` を解決できるようにする。`--help` は外部操作の前に完了する。
 - [generation.json](generation.json) に archive の対象を列挙する。prompt、schema、設定などの実行資産は世代のパスから読む。
-- `child_command(entry, *args)` は同じ世代 ID を指定する。明示開発モードでは同じ `--dev` ソースを指定する。常駐処理は処理の区切りで `active_changed()` を呼べる。
+- `child_command(entry, *args)` は同じ世代 ID または `--dev` ソースを指定する。直接起動は `run()`・`popen()` を使い、既存の `pass_fds` に `TL_RUNTIME_GENERATION_FD` を加える。変数がない世代では、指定した ID の共有 flock を子の Launcher が取得する。変数が不正なら `runtime_environment_invalid` で起動を拒否する。
+- systemd の transient unit にはコマンドの `argv` を渡し、`UnsetEnvironment` に `TL_RUNTIME_GENERATION_FD` を指定する。その世代が回収済みなら Launcher が終了78を返す。常駐処理は処理の区切りで `active_changed()` を呼べる。
 - worker や任意のローカルコマンドには `checkout_environment()` で Launcher の変数を取り除いた環境を渡す。worker の Python は割り当てられた worktree から動く。
 - 親CLIの `runtime` は実行モードを返す。世代起動では世代 ID、source SHA、操作開始時の `status.json` の `pending` も返す。初回更新前などでファイルが無いときの `pending` は `null`。読み取り不能や不正な JSON は `runtime_status_invalid` で報告する。
 

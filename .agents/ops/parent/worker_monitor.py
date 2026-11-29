@@ -22,7 +22,15 @@ from lib.ops_review.progression import CI_TIMEOUT, RateWait
 from lib.ops_review.progression_backend import LiveBackend
 from lib.ops_review.review_locks import pr_lease
 from lib.worktree_service import OPS_SOURCE_PATHS, worktree_properties
-from runtime.context import HOME_ENV, child_command, code_root, current, launcher_active
+from runtime.context import (
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    child_command,
+    code_root,
+    current,
+    detached_environment,
+    launcher_active,
+)
 
 from . import worker_followup, worker_slots
 from .github import GitHub
@@ -98,17 +106,19 @@ def start(
             "--service-type=notify",
             "--property=TimeoutStartSec=30s",
             "--property=UMask=0077",
+            f"--property=UnsetEnvironment={GENERATION_FD_ENV}",
             # ExecStartPre creates this directory before the monitor imports.
             f"--property=WorkingDirectory=-{working_directory}",
             *setup,
             *options,
             "--",
-            *command,
+            *command.argv,
         ],
         capture_output=True,
         text=True,
         timeout=40,
         check=False,
+        env=detached_environment(),
     )
     if result.returncode:
         raise ValueError(
