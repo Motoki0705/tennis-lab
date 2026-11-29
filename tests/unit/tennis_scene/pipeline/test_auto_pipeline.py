@@ -515,7 +515,7 @@ def test_missing_detector_frames_remain_missing_through_triangulation_and_reload
         points = runner.store.load(runner.references[f"ball_points/{camera}"], ArtifactCodec(BallPointsOutput))
         assert not points.observed[8:11].any()
         assert (points.uv_px[8:11] == 0).all()
-        assert runner.references[f"ball_points/{camera}"].version == 4
+        assert runner.references[f"ball_points/{camera}"].version == 5
     pipeline.config = replace(pipeline.config, cache_source="load")
     loaded = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=tmp_path / "store")
     np.testing.assert_array_equal(loaded.ball_3d_valid, scene.ball_3d_valid)
@@ -537,3 +537,70 @@ def test_load_rejects_historical_filtered_ball_points(tmp_path: Path, monkeypatc
     pipeline.config = replace(pipeline.config, cache_source="load")
     with pytest.raises(ValueError, match="Loaded component contract mismatch: ball_points/cam0"):
         pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=store_root)
+
+
+def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tennis_scene.pipeline.components.ball.selection.contracts import (
+        SelectionReason,
+    )
+    from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
+    from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
+    from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
+    from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+    from src.utils.io import json_value
+    from tests.support.tennis_scene.ball_selection import synthetic_evidence
+
+    pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
+    source = build_clip_source(paths, ("cam0", "cam1", "cam2"))
+    frames: NDArray[np.int64] = np.arange(source.num_frames, dtype=np.int64)
+    timestamps = frames.astype(np.float64) / source.fps
+    monkeypatch.setattr("src.tennis_scene.pipeline.input_assembly.ball_points.read_video_timestamps",
+                        lambda path, **kwargs: timestamps.copy())
+    maps: NDArray[np.float32] = np.zeros((len(frames), 36, 64), np.float32)
+    maps[frames, 6, 5 + frames] = .91
+    maps[8, 30, 55], maps[8, 6, 13] = .99, .72
+    maps[10] = 0
+    evidence = synthetic_evidence(maps, source.size)
+    observed = ~np.isin(frames, [8, 10])
+    uv = np.column_stack(((5 + frames) * 1279 / 63, np.full(len(frames), 6 * 719 / 35))).astype(np.float32)
+    detections = BallDetectionOutput(
+        "cam0", frames, np.where(observed[:, None], uv, 0), np.where(observed, .91, 0).astype(np.float32),
+        observed, observed.astype(np.uint8), "model_score", evidence,
+    )
+    stages["ball_detection/cam0"].result = detections
+    store = ClipStore(tmp_path / "selector-store", json_value(source))
+    current = ComponentRunner(standard_definition(pipeline.config, source, code_identity="test", overrides=stages), store)
+    node, detector = "ball_points/cam0", "ball_detection/cam0"
+    current.run([node])
+    baseline = current.output(node)
+    assert baseline.selection.reason[8] == SelectionReason.LINEAR_GATE
+    assert not baseline.observed[8] and baseline.selection.candidates.eligible[8, 0]
+
+    wasb = runtime(tmp_path, overrides=("ball_points.method=wasb", "ball_points.max_candidates=8", "execution.ball_detection=load"))
+    selected = ComponentRunner(standard_definition(wasb, source, code_identity="test", overrides=stages), store)
+    selected.run([node])
+    assert selected.references[detector] == current.references[detector]
+    assert selected.references[node].execution_key != current.references[node].execution_key
+    assert selected.statuses == {detector: "loaded", node: "executed"}
+    assert stages[detector].calls == 1
+    points = selected.output(node)
+    assert points.selection.selected_index[8] == 1 and points.selection.selected_rank[8] == 2
+    assert points.selection.reselected[8] and points.confidence[8] == np.float32(.72)
+    np.testing.assert_allclose(points.selection.before_loess_uv_px[8], uv[8], atol=1e-4)
+    np.testing.assert_array_equal(points.selection.timestamps_s, timestamps)
+    assert not points.smoothing.consensus_supported.any()
+    assert points.smoothing.interpolated[10] and not points.observed[10]
+    assert (points.uv_px[10] == 0).all() and points.confidence[10] == 0
+    one_camera = replace(source, videos=source.videos[:1])
+    assert not gather_balls(one_camera, {"ball_cam0": points}).observed[0, 10, 0]
+
+    tracklet_args = ("ball_points.method=tracklet_dp", "ball_points.max_candidates=8")
+    unmodified = runtime(tmp_path, overrides=tracklet_args)
+    no_turns = runtime(tmp_path, overrides=(*tracklet_args, "ball_points.tracklet_dp.enable_turns=false"))
+    before, after = ({n.name: n.settings for n in standard_definition(cfg, source, code_identity="test", overrides=stages)}
+                     for cfg in (unmodified, no_turns))
+    assert before[detector] == after[detector]
+    assert before[node]["tracklet_dp"]["enable_turns"] and not after[node]["tracklet_dp"]["enable_turns"]

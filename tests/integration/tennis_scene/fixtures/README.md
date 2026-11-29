@@ -32,9 +32,10 @@ The placement comparison regenerated the affected settings digests from the
 same nine `_snapshot` cases. Standard `player_triangulation` records only its
 own settings, including the assembler's visibility threshold. `body_placement`
 in the standard family and multiview run records the orientation and window
-solver settings. To regenerate, collect each test's `_snapshot` output before
-`_assert_baseline` and compare every row against the previous fixture before
-replacing it.
+solver settings. The ball points v5 snapshot includes the assembler, settings
+digest, output schema, and consumer input ports. To regenerate, collect each
+test's `_snapshot` output before `_assert_baseline` and compare every row against
+the previous expectations before replacing the fixture.
 
 # FP32キャッシュ互換テスト
 

@@ -1,4 +1,4 @@
-"""Compare complete recipe declarations with plans from the pre-split checkout."""
+"""Compare complete recipe declarations with checked-in plan snapshots."""
 
 from __future__ import annotations
 
