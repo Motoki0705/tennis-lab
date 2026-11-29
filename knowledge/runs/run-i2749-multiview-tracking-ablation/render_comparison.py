@@ -134,6 +134,7 @@ def main() -> None:
     parser.add_argument("--regressor", type=Path, required=True)
     parser.add_argument("--clip", default="clip_014")
     parser.add_argument("--poster-frame", type=int, default=255)
+    parser.add_argument("--per-clip-output", action="store_true")
     parser.add_argument("--still-only", action="store_true")
     args = parser.parse_args()
     (clip,) = inputs_from_args(args).clips(names=(args.clip,))
@@ -141,6 +142,8 @@ def main() -> None:
         parser.error("--poster-frame must be in the original source timeline")
     if not args.still_only and args.poster_frame % 3 != 0:
         parser.error("--poster-frame must be included in the three-frame video stride")
+    if args.per_clip_output:
+        args.output /= clip.name
     cfg = read_json(args.scenes / "downstream.json")["clips"][clip.name]
     cases = []
     for variant in ("T0", "T2"):

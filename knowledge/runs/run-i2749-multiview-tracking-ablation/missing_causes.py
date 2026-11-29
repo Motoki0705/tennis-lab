@@ -27,6 +27,7 @@ def classify(
     tracks: PoseTracks,
     mapping: dict[int, str],
     candidate_tracks: dict[int, int],
+    verified_track_ids: dict[str, set[int]],
 ) -> dict[str, str]:
     assigned = _predictions(tracks, frame)
     covered = {
@@ -61,7 +62,15 @@ def classify(
             cause = "unresolved"
         elif current is not None and duplicate[current.person] > 1:
             cause = "duplicate_skeleton"
-        elif current is not None and current.person in frame.present:
+        elif any(
+            prediction.person in frame.present
+            and prediction.person != person
+            and prediction.track_id in verified_track_ids.get(person, ())
+            for prediction in assigned
+        ):
+            # A single clip-wide mapping can favour the identity in a longer
+            # segment. Preserve directly observed identity mixtures elsewhere
+            # in the same selected track as evidence of the original failure.
             cause = "intra_track_id_mix"
         elif slot is not None:
             cause = "temporal_disconnect"
@@ -100,6 +109,11 @@ def report_clip(
         )
     )
     available = {item.frame: item for item in gt}
+    identities: defaultdict[str, set[int]] = defaultdict(set)
+    for sample in gt:
+        for prediction in _predictions(tracks, sample):
+            if prediction.person in sample.present:
+                identities[prediction.person].add(prediction.track_id)
     primary: Counter[str] = Counter()
     persons: Counter[str] = Counter()
     by_frame = []
@@ -107,7 +121,7 @@ def report_clip(
         if frame not in available:
             primary["unreviewed"] += 1
             continue
-        cause_by_player = classify(available[frame], tracks, mapping, lookup)
+        cause_by_player = classify(available[frame], tracks, mapping, lookup, identities)
         # Multiple players may be missing at the same timestamp. Attribute a
         # verified frame to the earliest demonstrated stage in the pipeline.
         possible = set(cause_by_player.values())
@@ -128,7 +142,12 @@ def main() -> None:
     input_options(parser)
     parser.add_argument("--ground-truth", required=True, type=Path)
     parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument("--anchor-labels", action="append", type=Path, default=[])
+    parser.add_argument("--review", type=Path, required=True)
     args = parser.parse_args()
+    anchors = {read_json(p)["clip_id"]: p for p in args.anchor_labels}
+    if len(anchors) != len(args.anchor_labels):
+        raise ValueError("Matching anchors must be supplied per clip")
     baseline = read_json(args.baseline)["clips"]
     names = tuple(name for name, data in baseline.items() if data["missing_frames"])
     all_counts: Counter[str] = Counter()
@@ -152,6 +171,22 @@ def main() -> None:
                 clip.source.clip_id,
                 clip.pins["candidates"]["sha256"],
             )
+            anchor = anchors.get(clip.source.clip_id)
+            if anchor is not None:
+                identities, extra = load_labels(
+                    anchor,
+                    candidates,
+                    clip.source.clip_id,
+                    clip.pins["candidates"]["sha256"],
+                    review_root=args.review / clip.name,
+                )
+                if identities != players or {f.frame for f in extra} & {
+                    f.frame for f in frames
+                }:
+                    raise ValueError(
+                        "Matching anchors must add independently labelled frames to this clip"
+                    )
+                frames = sorted([*frames, *extra], key=lambda f: f.frame)
             result = report_clip(clip.archived_tracks(), players, frames, target)
         all_counts.update(result["primary"])
         results[clip.name] = result

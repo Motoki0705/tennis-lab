@@ -52,7 +52,7 @@ case "$mode" in
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/render_comparison.py "${common[@]}" --output "$output/diagnostic/comparison" --replay "$output/diagnostic/replay" --scenes "$output/diagnostic/downstream" --faces ckpt/body_models/smplh/neutral/model.npz --regressor ckpt/body_models/gvhmr/smpl_neutral_J_regressor.pt "$@"
         ;;
     render-dev)
-        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/render_comparison.py "${common[@]}" --output "$output/dev/comparison" --replay "$output/dev" --scenes "$output/dev/downstream" --faces ckpt/body_models/smplh/neutral/model.npz --regressor ckpt/body_models/gvhmr/smpl_neutral_J_regressor.pt "$@"
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/render_comparison.py "${common[@]}" --output "$output/dev/comparison" --per-clip-output --replay "$output/dev" --scenes "$output/dev/downstream" --faces ckpt/body_models/smplh/neutral/model.npz --regressor ckpt/body_models/gvhmr/smpl_neutral_J_regressor.pt "$@"
         ;;
     replay-structural)
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/replay.py "${common[@]}" --output "$output/structural" --nonholdout-structural "$@"
@@ -64,7 +64,7 @@ case "$mode" in
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/candidate_labels.py "${common[@]}" --output "$output/ground_truth" --packets "$output/annotation" --atlases "$output/atlas" --visual-reviews knowledge/runs/run-i2749-multiview-tracking-ablation/visual_reviews.json "$@"
         ;;
     missing-causes)
-        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/missing_causes.py "${common[@]}" --output "$output" --ground-truth "$output/ground_truth" --baseline "$output/baseline/baseline.json" "$@"
+        CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/missing_causes.py "${common[@]}" --output "$output" --ground-truth "$output/ground_truth" --baseline "$output/baseline/baseline.json" --review "$output/review" --anchor-labels knowledge/runs/run-i2749-multiview-tracking-ablation/clip_022_anchor_labels.json --anchor-labels knowledge/runs/run-i2749-multiview-tracking-ablation/clip_062_anchor_labels.json "$@"
         ;;
     ablation-dev)
         CUDA_VISIBLE_DEVICES='' .venv/bin/python -B knowledge/runs/run-i2749-multiview-tracking-ablation/ablation.py "${common[@]}" --output "$output/dev" --ground-truth "$output/ground_truth" --appearance-audit "$output/appearance.json" "$@"
