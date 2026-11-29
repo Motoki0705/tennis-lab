@@ -171,6 +171,21 @@ class Batch:
     repeat: int
     metrics: bool = True
     profile: bool = False
+    # The metrics on/off check has its own labels: an explicit c1/l0/warm
+    # condition would otherwise reuse its batch directories.
+    overhead: bool = False
+
+    @property
+    def label(self) -> str:
+        return "".join(
+            (
+                f"{self.command}-c{self.concurrency}-l{self.latency_ms}",
+                f"-{self.cache}-{self.repeat}",
+                "-prof" if self.profile else "",
+                "-overhead" if self.overhead else "",
+                "" if self.metrics else "-nometrics",
+            )
+        )
 
 
 class Bench:
@@ -739,8 +754,7 @@ class Bench:
             self.clear_bytecode()
         self.github.latency = spec.latency_ms / 1000
         self.github.take_counts()
-        label = f"{spec.command}-c{spec.concurrency}-l{spec.latency_ms}-{spec.cache}-{spec.repeat}{'-prof' if spec.profile else ''}{'' if spec.metrics else '-nometrics'}"
-        directory = self.root / "batches" / label
+        directory = self.root / "batches" / spec.label
         directory.mkdir(parents=True)
         profile = directory / "prof" if spec.profile else None
         if profile:
@@ -871,7 +885,9 @@ def batches(args: argparse.Namespace) -> Iterable[Batch]:
         for command in args.commands:
             for repeat in range(args.no_metrics_repeats):
                 for metrics in (True, False):
-                    yield Batch(command, 1, 0, "warm", repeat, metrics=metrics)
+                    yield Batch(
+                        command, 1, 0, "warm", repeat, metrics=metrics, overhead=True
+                    )
     if args.profile_concurrency:
         for command in args.commands:
             yield Batch(
