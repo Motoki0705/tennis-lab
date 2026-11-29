@@ -774,3 +774,122 @@ test("the map enlarges on request and Escape closes the detail before the enlarg
     .click();
   await expect(frame).not.toHaveClass(/expanded/);
 });
+
+test("each open from the results becomes the place focus returns to", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?citationSearch=${mixed}`);
+  const panel = detail(page);
+  const heading = panel.locator("h3").first();
+  const nodeD = page.getByRole("button", {
+    name: "Fixture D の引用詳細",
+    exact: true,
+  });
+  await nodeD.click();
+  await expect(
+    panel.getByRole("heading", { name: "Fixture D", exact: true }),
+  ).toBeFocused();
+  // With the detail still open beside the results, open another paper from
+  // the issue list. The event alone, without focusing the button, as browsers
+  // that do not focus a pressed button deliver it.
+  const issueLink = page
+    .getByRole("region", { name: "探索の問題箇所" })
+    .locator(".related-link")
+    .filter({ hasNotText: /^Fixture D( \/|$)/ })
+    .last();
+  const issueTitle = (await issueLink.textContent())!.split(" / ")[0];
+  await issueLink.scrollIntoViewIfNeeded();
+  const top = (await issueLink.boundingBox())!.y;
+  await issueLink.dispatchEvent("click");
+  await expect(heading).toHaveText(issueTitle);
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(issueLink).toBeFocused();
+  expect(
+    Math.abs((await issueLink.boundingBox())!.y - top),
+  ).toBeLessThanOrEqual(2);
+  // Moving to another paper inside the detail keeps the opener in the results.
+  await nodeD.scrollIntoViewIfNeeded();
+  await nodeD.click();
+  await expect(heading).toHaveText("Fixture D");
+  const citing = panel.locator(".citation-incoming .related-link").first();
+  const citingTitle = (await citing.textContent())!.split(" → ")[0];
+  await citing.click();
+  await expect(heading).toHaveText(citingTitle);
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(nodeD).toBeFocused();
+});
+
+test("the enlarged map keeps the keyboard inside and Escape leaves it even with an out-of-scope selection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/?citationSearch=${mixed}`);
+  const frame = page.locator(".citation-map-frame");
+  const roleSelect = page.getByLabel("引用の役割", { exact: true });
+  const behind = () => roleSelect.evaluate((el) => !!el.closest("[inert]"));
+  // Where focus is: inside the map frame or the detail over it, nowhere
+  // (between the last and first element), or behind the enlarged map.
+  const focusPlace = () =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body) return "none";
+      return active.closest(".citation-map-frame, .citation-detail")
+        ? "inside"
+        : "behind";
+    });
+  const walk = async (key: string, presses: number) => {
+    let inside = 0;
+    for (let i = 0; i < presses; i++) {
+      await page.keyboard.press(key);
+      const place = await focusPlace();
+      expect(place).not.toBe("behind");
+      if (place === "inside") inside++;
+    }
+    expect(inside).toBeGreaterThan(0);
+  };
+  expect(await behind()).toBeFalsy();
+  await page.getByRole("button", { name: "拡大表示", exact: true }).click();
+  await expect(frame).toHaveClass(/expanded/);
+  expect(await behind()).toBeTruthy();
+  // More presses than the frame has controls, so both ends are crossed.
+  const controls = await frame
+    .locator("button:not([disabled]), a[href]")
+    .count();
+  await walk("Tab", controls + 4);
+  await walk("Shift+Tab", controls + 4);
+  // A detail over the enlarged map stays usable and keeps the keyboard too.
+  await page
+    .getByRole("button", { name: "Fixture D の引用詳細", exact: true })
+    .click();
+  const panel = detail(page);
+  await expect(panel).toBeVisible();
+  await walk("Tab", 12);
+  await panel.getByRole("button", { name: "閉じる (Esc)" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Fixture D の引用詳細", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(frame).not.toHaveClass(/expanded/);
+  await expect(page.locator("[inert]")).toHaveCount(0);
+
+  // A selection outside the search shows an error and no detail, so Escape
+  // goes to the enlarged map.
+  await page.goto(
+    `/?citationSearch=${mixed}&citationPaper=cite-0000000000000000`,
+  );
+  await expect(
+    page.getByText("この探索の範囲に選択論文がありません"),
+  ).toBeVisible();
+  await expect(detail(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "拡大表示", exact: true }).click();
+  await expect(frame).toHaveClass(/expanded/);
+  await page.keyboard.press("Escape");
+  await expect(frame).not.toHaveClass(/expanded/);
+  await expect(page.locator("[inert]")).toHaveCount(0);
+});

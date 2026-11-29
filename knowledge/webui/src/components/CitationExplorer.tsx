@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   CITATION_ROLES,
   ROLE_LABELS,
@@ -33,6 +34,7 @@ import {
   roleRelationCounts,
 } from "@/lib/citation-view";
 import { CitationDetail } from "./CitationDetail";
+import { inertOutside } from "./inertOutside";
 import { Evidence } from "./CitationEvidence";
 import { CitationIssues } from "./CitationIssues";
 import { CitationMap } from "./CitationMap";
@@ -169,7 +171,7 @@ function RelationList({
 }: {
   relations: CitationRelation[];
   listRef: RefObject<HTMLDetailsElement>;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, from: HTMLElement) => void;
 }) {
   const [shown, setShown] = useState(RELATION_PAGE_SIZE);
   const rest = relations.length - shown;
@@ -185,11 +187,17 @@ function RelationList({
       </summary>
       {relations.slice(0, shown).map((rel) => (
         <article key={rel.id}>
-          <button onClick={() => onSelect(rel.source.id)}>
+          <button
+            onClick={(event) => onSelect(rel.source.id, event.currentTarget)}
+          >
             {rel.source.title}
           </button>
           <span> → </span>
-          <button onClick={() => onSelect(rel.target?.id ?? rel.source.id)}>
+          <button
+            onClick={(event) =>
+              onSelect(rel.target?.id ?? rel.source.id, event.currentTarget)
+            }
+          >
             {rel.target?.title ?? "未同定"}
           </button>
           <p>
@@ -242,49 +250,70 @@ export function CitationExplorer({
   const opener = useRef<HTMLElement | null>(null);
   const anchor = useRef<{ el: HTMLElement; top: number } | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const enlarged = mapExpanded && mode === "map";
   const remember = (el: HTMLElement | null) => {
     anchor.current =
       el && el.isConnected ? { el, top: el.getBoundingClientRect().top } : null;
   };
-  // Whether the open detail was opened by the user (click or Enter) rather
-  // than by loading a link. Only then does focus move into the detail, and
-  // closing it return focus and screen position to the element that opened it.
-  const [userOpened, setUserOpened] = useState(false);
-  // Opening or closing the detail may reflow the results; keep the element
-  // that opened it at the same screen position.
+  // User opens of the current detail (click or Enter); 0 while a loaded link
+  // opened it. Each one moves focus into the detail. Closing returns focus and
+  // screen position to the last control in the results that opened a paper.
+  const [userOpens, setUserOpens] = useState(0);
+  // Open a paper from the results. Every open records the control that was
+  // pressed (not the focused element: some browsers do not focus a pressed
+  // button), and its position when the detail appears, since opening may
+  // reflow the results.
   const select = useCallback(
-    (id: string) => {
-      const active = document.activeElement;
-      if (
-        id &&
-        !opener.current &&
-        active instanceof HTMLElement &&
-        active !== document.body &&
-        !active.closest(".citation-detail")
-      ) {
-        opener.current = active;
-        if (!selected) remember(active);
-      }
-      setUserOpened(Boolean(id));
+    (id: string, from: HTMLElement) => {
+      opener.current = from;
+      if (!selected) remember(from);
+      setUserOpens((n) => n + 1);
       onSelect(id);
     },
     [selected, onSelect],
   );
+  // Move to another paper from inside the detail; the opener stays.
+  const navigate = useCallback(
+    (id: string) => {
+      setUserOpens((n) => n + 1);
+      onSelect(id);
+    },
+    [onSelect],
+  );
   const close = useCallback(() => {
-    const back = userOpened ? opener.current : null;
+    const back = userOpens ? opener.current : null;
     opener.current = null;
     remember(back);
-    setUserOpened(false);
+    setUserOpens(0);
     onSelect("");
-    if (back?.isConnected) back.focus({ preventScroll: true });
-  }, [userOpened, onSelect]);
+    // An opener behind the enlarged map (opened before enlarging) cannot
+    // take focus; the next Tab then starts inside the map.
+    if (back?.isConnected && !back.closest("[inert]"))
+      back.focus({ preventScroll: true });
+  }, [userOpens, onSelect]);
   const detailOpen = Boolean(selected);
   // A selection cleared elsewhere (history navigation) forgets its opener.
   useEffect(() => {
     if (detailOpen) return;
     opener.current = null;
-    setUserOpened(false);
+    setUserOpens(0);
   }, [detailOpen]);
+  // The enlarged map is modal: everything behind it leaves the tab order and
+  // the accessibility tree, except a paper detail drawn over it. Rerun when
+  // the selection, search or role may have added or removed that detail.
+  // A layout effect, so that leaving the enlarged map under flushSync makes
+  // the page focusable again before the caller moves focus.
+  useLayoutEffect(() => {
+    if (!enlarged) return;
+    const box = explorer.current;
+    const frame = box?.querySelector(".citation-map-frame.expanded");
+    // An invalid search or role renders an error instead of the map.
+    if (!box || !frame) return;
+    return inertOutside([
+      frame,
+      ...box.querySelectorAll(".citation-detail, .citation-detail-backdrop"),
+    ]);
+  }, [enlarged, selected, searchId, roleValue]);
   useLayoutEffect(() => {
     const mark = anchor.current;
     anchor.current = null;
@@ -376,8 +405,11 @@ export function CitationExplorer({
     (p) => reached.has(p.id) && !expanded.has(p.id) && identificationPending(p),
   );
   const maxRoleCount = Math.max(1, ...roleCounts.map((c) => c.relations));
+  // Leave the enlarged map now, so the page behind it is laid out and no
+  // longer inert when focus moves there.
+  const leaveEnlarged = () => flushSync(() => setMapExpanded(false));
   const jump = (heading: RefObject<HTMLHeadingElement>) => {
-    setMapExpanded(false);
+    leaveEnlarged();
     heading.current?.scrollIntoView({
       behavior: scrollBehavior(),
       block: "start",
@@ -385,7 +417,7 @@ export function CitationExplorer({
     heading.current?.focus({ preventScroll: true });
   };
   const showList = () => {
-    setMapExpanded(false);
+    leaveEnlarged();
     const list = relationList.current;
     if (!list) return;
     list.open = true;
@@ -528,7 +560,7 @@ export function CitationExplorer({
         </p>
       </section>
       <div
-        className={`citation-layout ${paper ? "with-detail" : ""} ${mapExpanded ? "map-expanded" : ""}`}
+        className={`citation-layout ${paper ? "with-detail" : ""} ${enlarged ? "map-expanded" : ""}`}
       >
         <div className="citation-results">
           {mode === "map" ? (
@@ -540,8 +572,9 @@ export function CitationExplorer({
                 relations={relations}
                 role={role}
                 selected={selected}
+                detailOpen={Boolean(paper)}
                 onSelect={select}
-                expanded={mapExpanded}
+                expanded={enlarged}
                 onExpanded={setMapExpanded}
                 onShowList={showList}
               />
@@ -583,7 +616,11 @@ export function CitationExplorer({
                         {ranks.map((rank) => (
                           <tr key={rank.paper.id}>
                             <td>
-                              <button onClick={() => select(rank.paper.id)}>
+                              <button
+                                onClick={(event) =>
+                                  select(rank.paper.id, event.currentTarget)
+                                }
+                              >
                                 {rank.paper.title}
                               </button>
                             </td>
@@ -591,9 +628,9 @@ export function CitationExplorer({
                               <button
                                 className="citation-count"
                                 aria-label={`${rank.paper.title} の${ROLE_LABELS[r]} ${rank.count}件の根拠`}
-                                onClick={() => {
+                                onClick={(event) => {
                                   onRole(r);
-                                  select(rank.paper.id);
+                                  select(rank.paper.id, event.currentTarget);
                                 }}
                               >
                                 {rank.count} 件 →
@@ -619,7 +656,10 @@ export function CitationExplorer({
               </p>
               {waitingPapers.map((p) => (
                 <article key={p.id}>
-                  <button className="related-link" onClick={() => select(p.id)}>
+                  <button
+                    className="related-link"
+                    onClick={(event) => select(p.id, event.currentTarget)}
+                  >
                     {p.title}
                   </button>
                   <span className="citation-badges">
@@ -664,8 +704,8 @@ export function CitationExplorer({
               library={library}
               search={search}
               role={role}
-              userOpened={userOpened}
-              onSelect={select}
+              userOpens={userOpens}
+              onSelect={navigate}
               onClose={close}
               onPaper={onPaper}
             />

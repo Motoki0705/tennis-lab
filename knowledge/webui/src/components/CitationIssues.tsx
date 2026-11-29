@@ -19,14 +19,14 @@ function IssueItem({
   onSelect,
 }: {
   row: CitationIssueRow;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, from: HTMLElement) => void;
 }) {
   return (
     <article className="citation-issue">
       <div className="citation-issue-head">
         <button
           className="related-link"
-          onClick={() => onSelect(row.source.id)}
+          onClick={(event) => onSelect(row.source.id, event.currentTarget)}
         >
           {row.source.title}
           {row.reference ? ` / ${row.reference.ref_id}` : ""}
@@ -58,7 +58,7 @@ function IssueGroup({
 }: {
   group: CitationIssueGroup;
   open: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, from: HTMLElement) => void;
 }) {
   const [shown, setShown] = useState(ISSUE_PAGE_SIZE);
   const rest = group.rows.length - shown;
@@ -103,7 +103,7 @@ export const CitationIssues = forwardRef<
   {
     library: CitationLibrary;
     search: CitationSearch;
-    onSelect: (id: string) => void;
+    onSelect: (id: string, from: HTMLElement) => void;
   }
 >(function CitationIssues({ library, search, onSelect }, heading) {
   const rows = useMemo(

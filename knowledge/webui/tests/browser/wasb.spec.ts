@@ -69,25 +69,34 @@ const sizes = [
 ];
 type Page = import("@playwright/test").Page;
 
-/** Drawn/total relations and papers from the map's scope status. */
+/**
+ * Drawn/total relations, identified papers and unidentified references from
+ * the map's scope status.
+ */
 async function mapScope(page: Page) {
   const text = (await page
     .getByRole("status", { name: "地図の表示範囲" })
     .textContent())!;
   const rel = text.match(/関係\s*(\d+)\s*\/\s*(\d+)/)!;
   const pap = text.match(/論文\s*(\d+)\s*\/\s*(\d+)/)!;
+  const unr = text.match(/未同定の参考文献\s*(\d+)\s*\/\s*(\d+)/);
   const omitted = text.match(/省略\s*(\d+)\s*関係/);
   return {
     shown: Number(rel[1]),
     total: Number(rel[2]),
     papers: Number(pap[1]),
+    paperTotal: Number(pap[2]),
+    unresolved: unr ? Number(unr[1]) : 0,
+    unresolvedTotal: unr ? Number(unr[2]) : 0,
     omitted: omitted ? Number(omitted[1]) : 0,
   };
 }
 async function drawn(page: Page) {
+  const nodes = ".citation-canvas .react-flow__node";
   return {
     edges: await page.locator(".citation-canvas .react-flow__edge").count(),
-    nodes: await page.locator(".citation-canvas .react-flow__node").count(),
+    papers: await page.locator(`${nodes}:not(.unresolved)`).count(),
+    unresolved: await page.locator(`${nodes}.unresolved`).count(),
   };
 }
 /** The node is drawn completely inside the map canvas. */
@@ -171,7 +180,11 @@ test("a large all-role search goes from the skeleton to every relation", async (
   expect(initial.omitted).toBe(initial.total - initial.shown);
   await expect
     .poll(() => drawn(page))
-    .toEqual({ edges: initial.shown, nodes: initial.papers });
+    .toEqual({
+      edges: initial.shown,
+      papers: initial.papers,
+      unresolved: initial.unresolved,
+    });
   await page.screenshot({ path: "assets/wasb-citation-overview.png" });
   // Map, overview and relation list count the same relations.
   await expect(page.locator(".citation-relations summary")).toContainText(
@@ -206,13 +219,35 @@ test("a large all-role search goes from the skeleton to every relation", async (
     page.getByRole("status", { name: "地図の表示範囲" }),
   ).toContainText("全関係を表示中");
   const all = await mapScope(page);
-  expect(all).toMatchObject({ shown: initial.total, omitted: 0 });
-  await expect.poll(async () => (await drawn(page)).edges).toBe(initial.total);
+  // Identified papers and unidentified references are counted apart, and
+  // every one of them is drawn.
+  expect(all).toMatchObject({
+    shown: initial.total,
+    omitted: 0,
+    papers: initial.paperTotal,
+    unresolved: initial.unresolvedTotal,
+  });
+  await expect
+    .poll(() => drawn(page))
+    .toEqual({
+      edges: initial.total,
+      papers: initial.paperTotal,
+      unresolved: initial.unresolvedTotal,
+    });
+  await expect(
+    page.getByRole("button", { name: `全${initial.total}関係を地図に表示` }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "探索の骨格に戻す" }).click();
   await expect.poll(() => mapScope(page)).toEqual(initial);
 
-  // The relation list holds every relation, paged.
+  // The relation list holds every relation, paged; reaching it from the
+  // enlarged map leaves the enlarged map first.
+  const frame = page.locator(".citation-map-frame");
+  await page.getByRole("button", { name: "拡大表示", exact: true }).click();
+  await expect(frame).toHaveClass(/expanded/);
   await page.getByRole("button", { name: "関係一覧で全件を読む" }).click();
+  await expect(frame).not.toHaveClass(/expanded/);
+  await expect(page.locator("[inert]")).toHaveCount(0);
   const list = page.locator("details#citation-relations");
   await expect(list).toHaveAttribute("open", "");
   await expect(list.locator("summary")).toBeFocused();

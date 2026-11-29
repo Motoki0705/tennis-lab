@@ -85,15 +85,28 @@ export interface CitationMapSource {
   drawn: boolean;
 }
 
+/** Map nodes split into identified papers and unidentified references. */
+export interface CitationMapNodeCounts {
+  /** Identified papers, the root included. */
+  papers: number;
+  /** Unidentified references; each is its own node. */
+  unresolved: number;
+}
+
 export interface CitationMapView {
   /** The role filter has more nodes than MAP_FULL_NODE_LIMIT. */
   large: boolean;
-  /** Every relation of the role filter is drawn. */
+  /**
+   * Every relation of the role filter is drawn, whether by "show all", by
+   * revealing step by step, or because the filter is small.
+   */
   full: boolean;
   /** Drawn relations, in input order. */
   relations: CitationRelation[];
   /** Drawn node ids: root first, then by first appearance in `relations`. */
   nodeIds: string[];
+  /** `nodeIds` split by kind. */
+  drawnNodes: CitationMapNodeCounts;
   /** Drawn node id -> incident relations of the role filter that are not drawn. */
   hidden: Record<string, number>;
   /** Drawn node id -> all incident relations of the role filter. */
@@ -102,7 +115,8 @@ export interface CitationMapView {
   sources: CitationMapSource[];
   /** Relation ids on a shortest citation path from the root to the selection. */
   path: string[];
-  total: { relations: number; nodes: number };
+  /** The whole role filter; `nodes` is `papers + unresolved`. */
+  total: { relations: number; nodes: number } & CitationMapNodeCounts;
 }
 
 /** Shortest directed citation path (relation ids) or [] when unreachable. */
@@ -162,6 +176,7 @@ export function citationMapView(
   const outDegree = new Map<string, number>();
   const inDegree = new Map<string, number>();
   const titles = new Map<string, string>();
+  const unresolvedIds = new Set<string>();
   const link = (id: string, rel: CitationRelation) => {
     const list = incident.get(id);
     if (list) list.push(rel);
@@ -176,15 +191,20 @@ export function citationMapView(
     inDegree.set(target, (inDegree.get(target) ?? 0) + 1);
     titles.set(source, rel.source.title);
     titles.set(target, rel.target?.title ?? rel.references[0].citation);
+    if (!rel.target) unresolvedIds.add(target);
   }
   const allNodes = new Set([rootId, ...incident.keys()]);
-  const total = { relations: relations.length, nodes: allNodes.size };
+  const total = {
+    relations: relations.length,
+    nodes: allNodes.size,
+    papers: allNodes.size - unresolvedIds.size,
+    unresolved: unresolvedIds.size,
+  };
   const large = total.nodes > limits.fullNodes;
   const selected = selectedId && allNodes.has(selectedId) ? selectedId : "";
   const path = selected ? shortestPath(relations, rootId, selected) : [];
-  const full = !large || scope.all;
   const drawn = new Set<string>();
-  if (full) for (const rel of relations) drawn.add(rel.id);
+  if (!large || scope.all) for (const rel of relations) drawn.add(rel.id);
   else {
     const generation = new Map<string, number>();
     for (const g of search.generations)
@@ -262,27 +282,73 @@ export function citationMapView(
     degree[id] = all.length;
     hidden[id] = all.filter((r) => !drawn.has(r.id)).length;
   }
-  const drawnNodes = new Set(nodeIds);
+  const drawnIds = new Set(nodeIds);
   const sources = [...new Set(relations.map((rel) => rel.source.id))].map(
     (id) => ({
       id,
       title: titles.get(id)!,
       relations: outDegree.get(id)!,
       hidden: (incident.get(id) ?? []).filter((r) => !drawn.has(r.id)).length,
-      drawn: drawnNodes.has(id),
+      drawn: drawnIds.has(id),
     }),
   );
+  const drawnUnresolved = nodeIds.filter((id) => unresolvedIds.has(id)).length;
   return {
     large,
-    full,
+    full: shown.length === relations.length,
     relations: shown,
     nodeIds,
+    drawnNodes: {
+      papers: nodeIds.length - drawnUnresolved,
+      unresolved: drawnUnresolved,
+    },
     hidden,
     degree,
     sources,
     path,
     total,
   };
+}
+
+export interface CitationMapStatus {
+  /**
+   * small: the filter is drawn completely without staging; all: a large
+   * filter with every relation drawn; partial: part of a large filter.
+   */
+  state: "small" | "all" | "partial";
+  label: string;
+  /** Offer the action that draws every relation. */
+  offerAll: boolean;
+  /** Offer the return to the initial skeleton. */
+  offerReset: boolean;
+}
+
+/** What the map's scope bar says and offers for a view and its scope. */
+export function citationMapStatus(
+  view: CitationMapView,
+  scope: CitationMapScope,
+): CitationMapStatus {
+  if (!view.large)
+    return {
+      state: "small",
+      label: "すべての関係を表示中",
+      offerAll: false,
+      offerReset: false,
+    };
+  const changed = scope.all || Object.keys(scope.revealed).length > 0;
+  return view.full
+    ? {
+        state: "all",
+        label: "全関係を表示中",
+        offerAll: false,
+        offerReset: changed,
+      }
+    : {
+        state: "partial",
+        label: "探索の骨格と周辺を表示中",
+        offerAll: true,
+        offerReset: changed,
+      };
 }
 
 /** Relation counts per role filter; "" is every role. Same rows as the map. */

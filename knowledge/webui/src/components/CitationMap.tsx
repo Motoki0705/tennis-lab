@@ -22,6 +22,7 @@ import type {
 import type { CitationRelation } from "@/lib/citations";
 import { identificationPending } from "@/lib/citations";
 import {
+  citationMapStatus,
   citationMapView,
   INITIAL_MAP_SCOPE,
   MAP_FULL_NODE_LIMIT,
@@ -85,6 +86,7 @@ export function CitationMap({
   relations,
   role,
   selected,
+  detailOpen,
   onSelect,
   expanded,
   onExpanded,
@@ -95,7 +97,10 @@ export function CitationMap({
   relations: CitationRelation[];
   role: CitationRole | "";
   selected: string;
-  onSelect: (id: string) => void;
+  /** The paper detail is actually shown (a selection may be out of scope). */
+  detailOpen: boolean;
+  /** Open a paper; `from` is the control the user pressed. */
+  onSelect: (id: string, from: HTMLElement) => void;
   expanded: boolean;
   onExpanded: (expanded: boolean) => void;
   onShowList: () => void;
@@ -154,11 +159,11 @@ export function CitationMap({
     if (!expanded) return;
     const exit = (event: KeyboardEvent) => {
       // With a detail open, Escape closes the detail first.
-      if (event.key === "Escape" && !selected) onExpanded(false);
+      if (event.key === "Escape" && !detailOpen) onExpanded(false);
     };
     window.addEventListener("keydown", exit);
     return () => window.removeEventListener("keydown", exit);
-  }, [expanded, selected, onExpanded]);
+  }, [expanded, detailOpen, onExpanded]);
 
   const fitNodes = useMemo(() => {
     if (!target.id || !drawn.has(target.id)) return null;
@@ -255,7 +260,7 @@ export function CitationMap({
             <div className="citation-node-body">
               <button
                 className="citation-node"
-                onClick={() => onSelect(selection)}
+                onClick={(event) => onSelect(selection, event.currentTarget)}
                 aria-label={`${paper?.title ?? "未同定の参考文献"} の引用詳細`}
               >
                 <span className="citation-node-flags">
@@ -274,7 +279,7 @@ export function CitationMap({
                     : rel!.references[0].ref_id}
                 </span>
               </button>
-              {!view.full && hidden > 0 && (
+              {hidden > 0 && (
                 <button
                   className="citation-node-more"
                   title={`未表示の関係 ${hidden} 件（最大 ${MAP_NEIGHBOR_STEP} 件ずつ追加）`}
@@ -308,7 +313,7 @@ export function CitationMap({
   ]);
 
   const omitted = view.total.relations - view.relations.length;
-  const revealedCount = Object.keys(scope.revealed).length;
+  const status = citationMapStatus(view, scope);
   const reset = () => {
     setScope(INITIAL_MAP_SCOPE);
     focus(null);
@@ -325,19 +330,19 @@ export function CitationMap({
           aria-live="polite"
           aria-label="地図の表示範囲"
         >
-          <strong>
-            {!view.large
-              ? "すべての関係を表示中"
-              : view.full
-                ? "全関係を表示中"
-                : "探索の骨格と周辺を表示中"}
-          </strong>
+          <strong>{status.label}</strong>
           <span>
             関係 <b>{view.relations.length}</b> / {view.total.relations}
           </span>
           <span>
-            論文 <b>{view.nodeIds.length}</b> / {view.total.nodes}
+            論文 <b>{view.drawnNodes.papers}</b> / {view.total.papers}
           </span>
+          {view.total.unresolved > 0 && (
+            <span>
+              未同定の参考文献 <b>{view.drawnNodes.unresolved}</b> /{" "}
+              {view.total.unresolved}
+            </span>
+          )}
           {omitted > 0 && (
             <span className="citation-omitted">省略 {omitted} 関係</span>
           )}
@@ -390,7 +395,7 @@ export function CitationMap({
                 : `初期表示は探索で到達した論文間の関係（最大${MAP_FULL_NODE_LIMIT}論文）と起点の主な関係${MAP_NEIGHBOR_STEP}件。各論文の「+数」で${MAP_NEIGHBOR_STEP}件ずつ追加します。`}
             </p>
             <div className="citation-scope-actions">
-              {!view.full && (
+              {status.offerAll && (
                 <button
                   className="primary"
                   onClick={() => {
@@ -401,7 +406,7 @@ export function CitationMap({
                   全{view.total.relations}関係を地図に表示
                 </button>
               )}
-              {(view.full || revealedCount > 0) && (
+              {status.offerReset && (
                 <button onClick={reset}>探索の骨格に戻す</button>
               )}
               <button onClick={onShowList}>関係一覧で全件を読む</button>

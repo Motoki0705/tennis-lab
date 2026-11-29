@@ -21,6 +21,7 @@ import {
 } from "../src/lib/citations";
 import {
   citationIssueRows,
+  citationMapStatus,
   citationMapView,
   groupCitationIssues,
   INITIAL_MAP_SCOPE,
@@ -149,7 +150,33 @@ function assertConsistent(
       ...relations.flatMap((r) => [r.source.id, relationTargetId(r)]),
     ]).size,
   );
-  if (view.full) assert.equal(view.relations.length, relations.length);
+  // `full` is decided by what is drawn, however it was reached.
+  assert.equal(view.full, view.relations.length === relations.length);
+  // Nodes split into identified papers (root included) and unidentified
+  // references, each of which is its own node.
+  assert.equal(
+    view.total.papers,
+    new Set([
+      rootId,
+      ...relations.flatMap((r) => [
+        r.source.id,
+        ...(r.target ? [r.target.id] : []),
+      ]),
+    ]).size,
+  );
+  assert.equal(
+    view.total.unresolved,
+    relations.filter((r) => !r.target).length,
+  );
+  assert.equal(view.total.papers + view.total.unresolved, view.total.nodes);
+  assert.equal(
+    view.drawnNodes.unresolved,
+    view.relations.filter((r) => !r.target).length,
+  );
+  assert.equal(
+    view.drawnNodes.papers + view.drawnNodes.unresolved,
+    view.nodeIds.length,
+  );
   assert.deepEqual(
     view.sources.map((s) => s.id),
     [...new Set(relations.map((r) => r.source.id))],
@@ -164,11 +191,15 @@ function assertConsistent(
   for (const relId of view.path) assert.ok(drawn.has(relId), "path is drawn");
 }
 
-/** Reveal step by step, as the "+n" and source buttons do, until nothing is hidden. */
+/**
+ * Reveal step by step, as the "+n" and source buttons do, until nothing is
+ * hidden. Until then the scope bar offers every relation; once everything is
+ * drawn it says so, without "show all" having been pressed.
+ */
 function revealEverything(
   relations: CitationRelation[],
   search: Pick<CitationSearch, "root_id" | "roles" | "generations">,
-): { view: CitationMapView; steps: number } {
+): { view: CitationMapView; scope: CitationMapScope; steps: number } {
   let scope: CitationMapScope = INITIAL_MAP_SCOPE;
   let view = citationMapView(relations, search, "", scope);
   let steps = 0;
@@ -176,7 +207,25 @@ function revealEverything(
     assertConsistent(view, relations, search.root_id);
     const node = view.nodeIds.find((id) => view.hidden[id] > 0);
     const source = view.sources.find((s) => !s.drawn);
-    if (!node && !source) return { view, steps };
+    const status = citationMapStatus(view, scope);
+    if (!node && !source) {
+      assert.equal(view.full, true);
+      assert.equal(scope.all, false, "reached without show all");
+      assert.deepEqual(status, {
+        state: "all",
+        label: "全関係を表示中",
+        offerAll: false,
+        offerReset: steps > 0,
+      });
+      return { view, scope, steps };
+    }
+    assert.equal(view.full, false);
+    assert.deepEqual(status, {
+      state: "partial",
+      label: "探索の骨格と周辺を表示中",
+      offerAll: true,
+      offerReset: steps > 0,
+    });
     const before = view.relations.length;
     scope = node
       ? revealMore(relations, search, "", scope, node)
@@ -210,6 +259,12 @@ test("small role filters are drawn completely", () => {
       assert.equal(view.full, true);
       assert.deepEqual(view.relations, relations);
       for (const id of view.nodeIds) assert.equal(view.hidden[id], 0);
+      assert.deepEqual(citationMapStatus(view, INITIAL_MAP_SCOPE), {
+        state: "small",
+        label: "すべての関係を表示中",
+        offerAll: false,
+        offerReset: false,
+      });
     }
 });
 
@@ -223,6 +278,12 @@ test("a large search starts from the skeleton and the root's priority relations"
   assertConsistent(view, synthetic, "R");
   assert.equal(view.large, true);
   assert.equal(view.full, false);
+  assert.deepEqual(citationMapStatus(view, INITIAL_MAP_SCOPE), {
+    state: "partial",
+    label: "探索の骨格と周辺を表示中",
+    offerAll: true,
+    offerReset: false,
+  });
   // Expanded hubs, then the searched role, convergence (L05 has two sources)
   // first, then title order; unidentified references come last.
   assert.deepEqual(
@@ -341,9 +402,19 @@ test("show all draws every relation; revealing step by step reaches all of them"
   assertConsistent(all, synthetic, "R");
   assert.equal(all.full, true);
   assert.deepEqual(all.relations, synthetic);
-  const { view, steps } = revealEverything(synthetic, syntheticSearch);
+  assert.deepEqual(citationMapStatus(all, { all: true, revealed: {} }), {
+    state: "all",
+    label: "全関係を表示中",
+    offerAll: false,
+    offerReset: true,
+  });
+  // Step by step, the bar reports every relation once the last one is drawn
+  // (checked inside revealEverything at each step).
+  const { view, scope, steps } = revealEverything(synthetic, syntheticSearch);
   assert.equal(view.relations.length, synthetic.length);
   assert.ok(steps > 1);
+  assert.equal(citationMapStatus(view, scope).state, "all");
+  assert.equal(citationMapStatus(view, scope).offerAll, false);
 });
 
 test("revealMore draws exactly one more step of the node's own relations", () => {

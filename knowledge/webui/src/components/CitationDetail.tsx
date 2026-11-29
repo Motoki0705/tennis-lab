@@ -17,18 +17,19 @@ const FOCUSABLE =
  * Paper detail beside the results on wide screens, or a drawer (fixed
  * position, decided by CSS) on narrow screens and over the expanded map.
  *
- * Opened by the user (`userOpened`), focus moves to the heading and a drawer
- * keeps it inside; the caller returns focus to the opener on close. Opened by
- * a link (page load), focus stays where the browser left it, and a drawer
- * traps focus only once the user is inside it. A Tab with nothing focused
- * enters the drawer, since the drawer covers the page behind it.
+ * Each user open (`userOpens` increases) moves focus to the heading, and a
+ * drawer keeps it inside; the caller returns focus to the opener on close.
+ * Opened by a link (page load, `userOpens` 0), focus stays where the browser
+ * left it, and a drawer traps focus only once the user is inside it. A Tab
+ * with nothing focused enters the drawer, since the drawer covers the page
+ * behind it.
  */
 export function CitationDetail({
   paper,
   library,
   search,
   role,
-  userOpened,
+  userOpens,
   onSelect,
   onClose,
   onPaper,
@@ -37,7 +38,9 @@ export function CitationDetail({
   library: CitationLibrary;
   search: CitationSearch;
   role: CitationRole | "";
-  userOpened: boolean;
+  /** User opens of this detail so far; 0 when a link opened it. */
+  userOpens: number;
+  /** Move to another paper from inside the detail. */
   onSelect: (id: string) => void;
   onClose: () => void;
   onPaper: (id: string) => void;
@@ -48,8 +51,8 @@ export function CitationDetail({
     panel.current?.scrollTo({ top: 0 });
   }, [paper.id, role]);
   useEffect(() => {
-    if (userOpened) heading.current?.focus({ preventScroll: true });
-  }, [paper.id, userOpened]);
+    if (userOpens) heading.current?.focus({ preventScroll: true });
+  }, [userOpens]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -61,7 +64,7 @@ export function CitationDetail({
       if (getComputedStyle(box).position !== "fixed") return;
       const active = document.activeElement;
       const nothingFocused = !active || active === document.body;
-      if (!box.contains(active) && !userOpened && !nothingFocused) return;
+      if (!box.contains(active) && !userOpens && !nothingFocused) return;
       const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
         (el) => el.getClientRects().length > 0,
       );
@@ -84,7 +87,7 @@ export function CitationDetail({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, userOpened]);
+  }, [onClose, userOpens]);
   const rows = searchReferences(library, search).filter(
     (r) => !role || r.reference.roles.includes(role),
   );
