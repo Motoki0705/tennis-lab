@@ -85,7 +85,7 @@ def test_bootstrap_syncs_once_then_uses_venv_and_saved_profile(
         calls = (repo / "calls").read_text().splitlines()
         assert len(calls) == 2 * n
         assert calls[-2] == f"uv [{repo / '.venv'}] sync --locked --python 3.11 --no-default-groups --group dev {groups}"
-        assert calls[-1].startswith(f"python [{repo / '.venv/bin/python'}] -B -m src.tennis_scene.installation_cli {profile} ")
+        assert calls[-1].startswith(f"python [{repo / '.venv/bin/python'}] -B -m src.tennis_scene.scripts.setup_installation {profile} ")
         assert calls[-1].endswith(" --no-hooks")
     assert not (repo / "wrong-venv").exists()
 

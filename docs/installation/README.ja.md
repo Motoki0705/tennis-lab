@@ -243,8 +243,7 @@ PY
 
 ```bash
 source .spin/scene.env
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.preflight event_detection.method=rule \
-  hydra.run.dir=. hydra/job_logging=disabled hydra/hydra_logging=disabled
+CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.preflight event_detection.method=rule hydra.run.dir=. hydra/job_logging=disabled hydra/hydra_logging=disabled
 ```
 
 `status: ok`と終了値0が必要です。欠損・内容の不一致・読取失敗・拡張の不適合を**全件まとめて**

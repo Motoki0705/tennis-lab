@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import shutil
 import sys
 from pathlib import Path
@@ -112,21 +111,20 @@ def diagnose(
     return results
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=PROFILES)
-    parser.add_argument("logs", type=Path)
-    parser.add_argument("--no-hooks", action="store_true")
-    parser.add_argument("--assets-from", type=Path)
-    parser.add_argument("--cuda-home", type=Path)
-    parser.add_argument("--cuda-arch")
-    args = parser.parse_args()
-    repo = Path.cwd().resolve()
-    log = SetupLog(repo, args.logs)
+def run_setup(
+    log: SetupLog,
+    *,
+    profile: str,
+    no_hooks: bool,
+    assets_from: Path | None,
+    cuda_home: Path | None,
+    cuda_arch: str | None,
+) -> int:
+    repo = log.repo
     try:
-        checks, build = diagnose_development(repo, args.profile)
+        checks, build = diagnose_development(repo, profile)
         if build is not None:
-            checks.append(_backend_check(build, args.profile))
+            checks.append(_backend_check(build, profile))
         errors = [
             f"{check.label}: {check.detail}"
             for check in checks
@@ -134,13 +132,13 @@ def main() -> int:
         ]
         if errors or build is None:
             raise RuntimeError("\n".join(errors))
-        write_text_atomic(repo / PROFILE_FILE, args.profile + "\n")
+        write_text_atomic(repo / PROFILE_FILE, profile + "\n")
         print(
             f"[environment] {sys.prefix}: torch {build.version}, CUDA build={build.cuda}",
             flush=True,
         )
 
-        if not args.no_hooks:
+        if not no_hooks:
             try:
                 python = str((repo / ".venv").resolve() / "bin/python")
                 log.run("git-hook", [python, "-m", "pre_commit", "install"])
@@ -149,7 +147,7 @@ def main() -> int:
                     f"{error} Fix the hook configuration or retry with --no-hooks."
                 ) from error
 
-        if args.profile != "dev-cpu":
+        if profile != "dev-cpu":
             gpu_checks = diagnose_cuda(build)
             for check in gpu_checks:
                 print(f"[{check.label}] {check.detail}", flush=True)
@@ -157,23 +155,19 @@ def main() -> int:
                 raise RuntimeError(
                     "CUDA diagnostics failed. Resolve the reported issues and run setup again."
                 )
-        if args.profile == "scene":
+        if profile == "scene":
             from src.tennis_scene.installation import prepare_scene
 
             prepare_scene(
                 log,
                 build,
-                assets_from=args.assets_from,
-                cuda_home=args.cuda_home,
-                cuda_arch=args.cuda_arch,
+                assets_from=assets_from,
+                cuda_home=cuda_home,
+                cuda_arch=cuda_arch,
             )
         else:
-            print(f"Ready for {args.profile} development.")
+            print(f"Ready for {profile} development.")
     except (OSError, RuntimeError, ValueError) as error:
         print(f"setup: {error}\nLogs: {log.directory}", file=sys.stderr)
         return 1
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

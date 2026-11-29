@@ -16,13 +16,14 @@ from src.tennis_scene.installation_assets import (
     missing_local_assets,
 )
 from src.utils.checkout_setup import Diagnostic, SetupLog, TorchBuild, write_text_atomic
+from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
 from src.utils.cuda_setup import CudaToolkit, select_toolkit
 
 SCENE_ENV = Path(".spin/scene.env")
 SUBMODULES = ("third_party/DINO", "third_party/dinov3")
 DINO_BINARY = "MultiScaleDeformableAttention.so"
 _SHARED_BINARY = "tennis_lab_compressed_time_local_cuda.so"
-_DINO_SOURCES = Path("third_party/DINO/models/dino/ops/src")
+_DINO_SOURCE_PARTS = ("DINO", "models", "dino", "ops", "src")
 _BUILD_SOURCES = (
     "pyproject.toml",
     "setup.py",
@@ -139,19 +140,36 @@ def _digest(path: Path) -> str:
 def _build_inputs(
     repo: Path, torch: TorchBuild, toolkit: CudaToolkit
 ) -> dict[str, object]:
-    dino_sources = sorted(
-        path.relative_to(repo).as_posix()
-        for path in (repo / _DINO_SOURCES).rglob("*")
-        if path.is_file()
-    )
-    if not dino_sources:
-        raise RuntimeError(
-            f"Missing DINO extension sources under {repo / _DINO_SOURCES}"
+    resolver = PathResolver(
+        RuntimePathRoots(
+            project_root=repo,
+            data_root=repo,
+            checkpoint_root=repo,
+            artifact_root=repo,
+            output_root=repo,
+            cache_root=repo,
+            external_asset_root=(repo / "third_party").resolve(),
         )
+    )
+    source = resolver.resolve(PathRole.EXTERNAL_ASSET, *_DINO_SOURCE_PARTS)
+    relative_files = sorted(
+        path.relative_to(source) for path in source.rglob("*") if path.is_file()
+    )
+    # Preserve the repository-relative manifest keys when reading through a shared root.
+    source_prefix = "/".join(("third_party", *_DINO_SOURCE_PARTS))
+    dino_sources = {
+        f"{source_prefix}/{path.as_posix()}": _digest(
+            resolver.resolve_beneath(PathRole.EXTERNAL_ASSET, source, path)
+        )
+        for path in relative_files
+    }
+    if not dino_sources:
+        raise RuntimeError(f"Missing DINO extension sources under {source}")
     return {
         "dino_gitlink": _pinned_submodules(repo)[SUBMODULES[0]],
         "sources": {
-            path: _digest(repo / path) for path in (*_BUILD_SOURCES, *dino_sources)
+            **{path: _digest(repo / path) for path in _BUILD_SOURCES},
+            **dino_sources,
         },
         "torch": torch.version,
         "torch_cuda": torch.cuda,
@@ -238,7 +256,7 @@ def _validate_extension(log: SetupLog, build: Path) -> None:
 
 def ensure_dino_build(log: SetupLog, torch: TorchBuild, toolkit: CudaToolkit) -> Path:
     """Select a verified build or make a fresh one while preserving prior outputs."""
-    repo = log.repo
+    repo: Path = log.repo
     inputs = _build_inputs(repo, torch, toolkit)
     key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
     root = (repo / "outputs/dino_extension").resolve()

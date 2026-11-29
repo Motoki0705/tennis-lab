@@ -92,5 +92,7 @@ The workflow and the [CI lane reference](../scripts/ci_metrics/README.md) define
 `spin typecheck` defaults to changed files while existing mypy errors are being addressed. If the base ref is missing,
 fetch it with `git fetch origin main` or select an existing ref with `--base <ref>`.
 
-Keep shared development commands in `.spin/cmds.py`. Training and inference use their task-level Hydra entry points
+Keep shared development commands in `.spin/cmds.py`. After dependency sync, bootstrap calls
+`src.tennis_scene.scripts.setup_installation` to validate its paths and finish setup.
+Training and inference use their task-level Hydra entry points
 and READMEs. For the periodic checkout update, locks and status, see the [git-sync reference](../.agents/ops/git_sync/README.md).

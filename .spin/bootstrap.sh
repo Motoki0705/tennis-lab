@@ -118,4 +118,4 @@ else
         "$status" "$logs/uv-sync.log" >&2
     exit "$status"
 fi
-exec .venv/bin/python -B -m src.tennis_scene.installation_cli "$profile" "$logs" "${setup_args[@]}"
+exec .venv/bin/python -B -m src.tennis_scene.scripts.setup_installation "$profile" "$logs" "${setup_args[@]}"

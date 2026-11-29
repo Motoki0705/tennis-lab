@@ -258,8 +258,7 @@ Put both files under the table's relative paths in the staging directory. Includ
 
 ```bash
 source .spin/scene.env
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.preflight event_detection.method=rule \
-  hydra.run.dir=. hydra/job_logging=disabled hydra/hydra_logging=disabled
+CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.preflight event_detection.method=rule hydra.run.dir=. hydra/job_logging=disabled hydra/hydra_logging=disabled
 ```
 
 Require `status: ok` and exit code 0. Missing files, content mismatches, read failures and extension incompatibilities
