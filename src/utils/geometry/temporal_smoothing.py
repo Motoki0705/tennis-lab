@@ -69,6 +69,13 @@ class TemporalSmoothingResult:
             raise ValueError("Missing temporal coordinates must be zero")
 
 
+@dataclass(frozen=True)
+class CoordinateLoessResult:
+    coordinates: NDArray[np.float32]
+    interpolated: NDArray[np.bool_]
+    smoothed: NDArray[np.bool_]
+
+
 DEFAULT_TEMPORAL_SMOOTHING = TemporalSmoothingConfig()
 
 
@@ -138,16 +145,10 @@ def _restore_turns(
     return restored
 
 
-def smooth_2d_trajectory(
-    xy: NDArray[np.floating], confidence: NDArray[np.floating], observed: NDArray[np.bool_], *,
-    fps: float, image_size_wh: tuple[int, int], config: TemporalSmoothingConfig = DEFAULT_TEMPORAL_SMOOTHING,
-) -> TemporalSmoothingResult:
-    """Reject transient excursions and smooth retained measurements, without manual intervals.
-
-    Distances use the image diagonal; temporal windows use source FPS. Long
-    gaps separate local fits. Only bounded gaps up to ``max_gap_seconds`` can
-    have interpolated coordinates; callers must use ``accepted`` for geometry.
-    """
+def _trajectory_arrays(
+    xy: NDArray[np.floating], confidence: NDArray[np.floating], observed: NDArray[np.bool_],
+    fps: float, image_size_wh: tuple[int, int],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     if not math.isfinite(fps) or fps <= 0:
         raise ValueError("FPS must be finite and positive")
     if len(image_size_wh) != 2 or any(type(v) is not int or v < 2 for v in image_size_wh):
@@ -159,16 +160,17 @@ def smooth_2d_trajectory(
         raise ValueError("Expected coordinates (T,2), confidence (T,) and bool observed (T,)")
     if not np.isfinite(scores).all() or np.any((scores < 0) | (scores > 1)) or not np.isfinite(points[observed]).all():
         raise ValueError("Observed coordinates and confidence must be finite; confidence must be in [0,1]")
+    return points, scores
+
+
+def _accept_observations(
+    points: NDArray[np.float64], observed: NDArray[np.bool_], fps: float,
+    diagonal: float, config: TemporalSmoothingConfig,
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_], NDArray[np.bool_]]:
     accepted = observed.copy()
-    rejected: NDArray[np.bool_] = np.zeros(n, bool)
-    interpolated: NDArray[np.bool_] = np.zeros(n, bool)
-    smoothed: NDArray[np.bool_] = np.zeros(n, bool)
-    supported: NDArray[np.bool_] = np.zeros(n, bool)
-    restored: NDArray[np.bool_] = np.zeros(n, bool)
-    output = np.where(observed[:, None], points, 0).astype(np.float32)
+    supported: NDArray[np.bool_] = np.zeros(len(observed), bool)
     if not config.enabled or not observed.any():
-        return TemporalSmoothingResult(output, observed.copy(), accepted, rejected, interpolated, smoothed, supported, restored)
-    diagonal = math.hypot(*image_size_wh)
+        return accepted, supported, supported.copy()
     normalized = points / diagonal
     half = max(6, round(config.consensus_seconds * fps / 2))
     max_gap = round(config.max_gap_seconds * fps)
@@ -182,8 +184,19 @@ def smooth_2d_trajectory(
                 supported[i] = True
                 accepted[i] = np.linalg.norm(normalized[i] - prediction) <= threshold
     restored = _restore_turns(normalized, observed, accepted, fps)
-    rejected = observed & ~accepted
-    output[~accepted] = 0
+    return accepted, supported, restored
+
+
+def _coordinate_loess(
+    points: NDArray[np.float64], scores: NDArray[np.float64], accepted: NDArray[np.bool_],
+    fps: float, diagonal: float, config: TemporalSmoothingConfig,
+) -> CoordinateLoessResult:
+    interpolated: NDArray[np.bool_] = np.zeros(len(points), bool)
+    smoothed: NDArray[np.bool_] = np.zeros(len(points), bool)
+    output = np.where(accepted[:, None], points, 0).astype(np.float32)
+    if not config.enabled:
+        return CoordinateLoessResult(output, interpolated, smoothed)
+    max_gap = round(config.max_gap_seconds * fps)
     half_loess = max(3, round(config.loess_seconds * fps / 2))
     for segment in _segments(np.flatnonzero(accepted), max_gap):
         for i in range(int(segment[0]), int(segment[-1]) + 1):
@@ -207,4 +220,31 @@ def smooth_2d_trajectory(
             output[i] = coef[0]
             smoothed[i] = True
             interpolated[i] = not accepted[i]
-    return TemporalSmoothingResult(output, observed.copy(), accepted, rejected, interpolated, smoothed, supported, restored)
+    return CoordinateLoessResult(output, interpolated, smoothed)
+
+
+def smooth_2d_coordinates(
+    xy: NDArray[np.floating], confidence: NDArray[np.floating], accepted: NDArray[np.bool_], *,
+    fps: float, image_size_wh: tuple[int, int], config: TemporalSmoothingConfig = DEFAULT_TEMPORAL_SMOOTHING,
+) -> CoordinateLoessResult:
+    """Apply the common LOESS to already selected observations, without changing their mask."""
+    points, scores = _trajectory_arrays(xy, confidence, accepted, fps, image_size_wh)
+    return _coordinate_loess(points, scores, accepted, fps, math.hypot(*image_size_wh), config)
+
+
+def smooth_2d_trajectory(
+    xy: NDArray[np.floating], confidence: NDArray[np.floating], observed: NDArray[np.bool_], *,
+    fps: float, image_size_wh: tuple[int, int], config: TemporalSmoothingConfig = DEFAULT_TEMPORAL_SMOOTHING,
+) -> TemporalSmoothingResult:
+    """Reject transient excursions and smooth retained measurements, without manual intervals.
+
+    Distances use the image diagonal; temporal windows use source FPS. Long
+    gaps separate local fits. Only bounded gaps up to ``max_gap_seconds`` can
+    have interpolated coordinates; callers must use ``accepted`` for geometry.
+    """
+    points, scores = _trajectory_arrays(xy, confidence, observed, fps, image_size_wh)
+    diagonal = math.hypot(*image_size_wh)
+    accepted, supported, restored = _accept_observations(points, observed, fps, diagonal, config)
+    loess = _coordinate_loess(points, scores, accepted, fps, diagonal, config)
+    return TemporalSmoothingResult(loess.coordinates, observed.copy(), accepted, observed & ~accepted,
+                                   loess.interpolated, loess.smoothed, supported, restored)

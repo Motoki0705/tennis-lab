@@ -19,6 +19,9 @@ from src.tennis_scene.pipeline.components.ball.ball_annotations import (
 )
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.selection.candidates import (
+    BallCandidateDecoder,
+)
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationModule,
 )
@@ -467,6 +470,11 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         if any(cfg.component_sources[key] != "load" for key in ("ball_detection", "ball_points")):
             raise ValueError("Disabled ball detection requires explicit load for the detector/point chain")
     ball_config = cfg.ball_detection
+    ball_points = BallPointsModule(cfg.ball_smoothing, selection=cfg.ball_points)
+    points_input = BallPointsInputAssembler(
+        decoder=None if ball_config is None else BallCandidateDecoder(ball_config.score_threshold, ball_config.subpixel_refine),
+        require_timestamps=cfg.ball_points.method != "current",
+    )
     for camera in ids if include_ball else ():
         if ball_config is None and cfg.ball_method != "gpt_annotation":
             raise ValueError("Model ball detection requires its model configuration")
@@ -475,9 +483,10 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             BallDetectionInputAssembler(), {},
             lambda: {"config": cfg.processing_settings["ball_detection"],
                      "checkpoint": cfg.court_kp.asset_catalog.file_identity(ball_config.checkpoint) if ball_config is not None else None}, camera=camera)
-        add(f"ball_points/{camera}", BallPointsModule(cfg.ball_smoothing), BallPointsInputAssembler(),
+        add(f"ball_points/{camera}", ball_points, points_input,
             {"detections": f"ball_detection/{camera}"},
-            lambda: {"point": "motion_consensus_loess_observed_only", "smoothing": cfg.ball_smoothing}, camera=camera)
+            lambda: {**cfg.ball_points.identity(), "smoothing": cfg.ball_smoothing, "decoder": points_input.decoder},
+            camera=camera)
     add("court_calibration", CourtCalibrationModule(ids, cfg.camera_geometry, roi_margins=cfg.person_roi_margins,
         court_schema_version=3 if video_court is not None else 2), CourtCalibrationInputAssembler(),
         {c: f"court_detection/{c}" for c in ids}, lambda: {"geometry": cfg.camera_geometry, "roi": cfg.person_roi_margins, "enabled": people_enabled})

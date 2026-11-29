@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_type_hints
 
 from omegaconf import DictConfig, OmegaConf
 
@@ -41,6 +41,14 @@ from src.tasks.player_association.association.config import load_association_con
 from src.tennis_scene.ball_event_schema import EventSource
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConfig
+from src.tennis_scene.pipeline.components.ball.selection.contracts import (
+    BallPointsMethod,
+)
+from src.tennis_scene.pipeline.components.ball.selection.tracklet_dp import (
+    TrackletDPConfig,
+)
+from src.tennis_scene.pipeline.components.ball.selection.wasb import WasbConfig
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryConfig,
 )
@@ -270,6 +278,18 @@ _BALL_SCHEMA = StrictConfigSchema(
     },
 )
 _FLAG_SCHEMA = StrictConfigSchema(name="tennis_scene.stage", fields={"enabled": ConfigField.of(bool)})
+_BALL_POINTS_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_points", fields={
+    "method": ConfigField.of(str),
+    "max_candidates": ConfigField.of(int),
+    "wasb": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.ball_points.wasb", fields={
+        name: ConfigField.of(float, int) if kind is float else ConfigField.of(kind)
+        for name, kind in get_type_hints(WasbConfig).items()
+    })),
+    "tracklet_dp": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.ball_points.tracklet_dp", fields={
+        name: ConfigField.of(float, int) if kind is float else ConfigField.of(kind)
+        for name, kind in get_type_hints(TrackletDPConfig).items()
+    })),
+})
 _BALL_SMOOTHING_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_smoothing", fields={
     field.name: ConfigField.of(type(getattr(TemporalSmoothingConfig(), field.name)))
     for field in fields(TemporalSmoothingConfig)
@@ -358,6 +378,7 @@ _PIPELINE_SCHEMA = StrictConfigSchema(name="tennis_scene.pipeline", fields={
     "output_directory": ConfigField.of(str), "device": ConfigField.of(str), "max_frames": ConfigField.of(int, type(None)),
     "court_kp": ConfigField.mapping(_COURT_SCHEMA), "people_models": ConfigField.mapping(_PEOPLE_MODELS_SCHEMA),
     "person_observations": ConfigField.mapping(_PERSON_OBSERVATION_SCHEMA), "ball_detection": ConfigField.mapping(_BALL_SCHEMA),
+    "ball_points": ConfigField.mapping(_BALL_POINTS_SCHEMA),
     "ball_smoothing": ConfigField.mapping(_BALL_SMOOTHING_SCHEMA),
     "frame_sampling": ConfigField.mapping(_FRAME_SAMPLING_SCHEMA), "camera_geometry": ConfigField.mapping(_GEOMETRY_SCHEMA),
     "court_side": ConfigField.mapping(_COURT_SIDE_SCHEMA), "player_association": ConfigField.mapping(_PLAYER_ASSOCIATION_SCHEMA),
@@ -460,6 +481,7 @@ class PipelineRuntimeConfig:
     aflink_checkpoint: Path
     merge_duplicate_person_boxes: bool
     ball_smoothing: TemporalSmoothingConfig
+    ball_points: BallPointsConfig
     ball_method: str
     direct_annotation: DirectAnnotationConfig | None
     clip_id: str | None
@@ -644,6 +666,16 @@ class PipelineRuntimeConfig:
                 if ball_section["checkpoint"] is None:
                     raise SemanticConfigurationError("Model ball detection requires a checkpoint")
                 ball_config = build_ball_detection_config(ball_section, resolver, device=device)
+        points = _mapping(value["ball_points"], name="ball_points")
+        ball_points = BallPointsConfig(
+            cast(BallPointsMethod, points["method"]), cast(int, points["max_candidates"]),
+            WasbConfig(**cast(dict[str, Any], points["wasb"])),
+            TrackletDPConfig(**cast(dict[str, Any], points["tracklet_dp"])),
+        )
+        if ball_points.method != "current" and (ball_config is None or not ball_section["enabled"]):
+            raise SemanticConfigurationError("Evidence-based ball points require ball_detection.method=model and enabled=true")
+        if ball_config is not None and ball_points.max_candidates > ball_config.candidates.max_candidates:
+            raise SemanticConfigurationError("ball_points.max_candidates exceeds ball_detection.candidates.max_candidates")
         ball_smoothing = TemporalSmoothingConfig(**cast(dict[str, Any], dict(_mapping(value["ball_smoothing"], name="ball_smoothing"))))
         sampling_max_frames = cast(int, _mapping(value["frame_sampling"], name="frame_sampling")["max_frames"])
         _positive(sampling_max_frames, name="frame_sampling.max_frames")
@@ -764,7 +796,7 @@ class PipelineRuntimeConfig:
             sampling_max_frames, geometry, court_side, association, reuse_clip_embeddings, association_weights, visibility, margins, max_tracks, player_error, joint_confidence, placement, ball_error, cast(int, ball["min_frames"]),
             cache_directory, cache_source, cast(bool, cache["overwrite"]), enabled, settings, component_sources,
             tracking, tracking_weights, aflink_checkpoint, cast(bool, models['merge_duplicate_person_boxes']), ball_smoothing,
-            ball_method, direct_config, cast(str | None, value["clip_id"]), video_court, video_court_drift, unobservable_policy,
+            ball_points, ball_method, direct_config, cast(str | None, value["clip_id"]), video_court, video_court_drift, unobservable_policy,
             video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection)
 
 

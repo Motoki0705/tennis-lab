@@ -365,7 +365,7 @@ class Review(StoreReader):
             ])
         return [image, timeline], details
 
-    @renders("ball_points", "ball_points", (3, 4))
+    @renders("ball_points", "ball_points", (3, 4, 5))
     def render_ball_points(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
         positions = _array(value["uv_px"])
         observed: np.ndarray = _array(value["observed"]).astype(bool)
@@ -389,6 +389,9 @@ class Review(StoreReader):
             details.append(("point", "LOESS at accepted real observations; fills are diagnostic only"))
         else:
             details.append(("point", "detector observations only (historical v3)"))
+        if "selection" in value:
+            selection = value["selection"]
+            details.extend([("selector", selection["method"]), ("reselected frames", str(_count(_array(selection["reselected"]))))])
         return [image], details
 
     @renders("person_detection", "person_detections", 2)

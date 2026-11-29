@@ -34,13 +34,15 @@ def output() -> BallDetectionOutput:
 def test_only_observed_points_survive_storage_and_join(tmp_path: Path) -> None:
     source = ClipSource('test', (SourceVideo('cam0', tmp_path / 'x.mp4', 'hash', 4, 30., 1920, 1080),))
     module = BallPointsModule()
-    assert module.io.version == 4
+    assert module.io.version == 5
     assembled = BallPointsInputAssembler().assemble(AssemblyContext(source, 'cam0'), {'detections': output()})
     points = module.process(assembled)
     # Even a real observation at pixel (0, 0) remains observed. Interpolation/occlusion estimates do not.
     assert points.observed.tolist() == [True, False, False, False]
     assert (points.uv_px == 0).all()
     np.testing.assert_allclose(points.confidence, [.9, 0, 0, 0])
+    assert points.selection.candidates is None
+    assert points.selection.selected_rank.tolist() == [0, 0, 0, 0]
     codec = ArtifactCodec(BallPointsOutput)
     payload, arrays = codec.dump(points, tmp_path)
     restored = codec.load(payload, tmp_path, arrays)
