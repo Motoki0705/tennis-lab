@@ -2,7 +2,7 @@
 id: run-meiji-ball-selector-comparison
 type: run
 task: tennis_scene
-sequence: 114
+sequence: 115
 recorded_at: '2026-11-29'
 title: Meiji-4camのボール2D観測選択7条件を固定testで比較
 issue: 2833
