@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from src.tennis_scene.evaluation.ball3d import loco_geometry
+from src.tennis_scene.scripts import build_loco_geometry
 from src.utils.configuration import PathContractError
 
 
@@ -50,8 +50,8 @@ def test_geometry_cli_validates_paths_before_loading_inputs(
     def unexpected_read(*args: object, **kwargs: object) -> None:
         pytest.fail("CLI reached the benchmark reader with an invalid path")
 
-    monkeypatch.setattr(loco_geometry, "load_meiji_benchmark", unexpected_read)
+    monkeypatch.setattr(build_loco_geometry, "load_meiji_benchmark", unexpected_read)
     with pytest.raises(error, match=message):
-        loco_geometry.main([item for pair in arguments.items() for item in pair])
+        build_loco_geometry.main([item for pair in arguments.items() for item in pair])
     assert not (tmp_path / "new-inventory").exists()
     assert not (tmp_path / "unwritten").exists()

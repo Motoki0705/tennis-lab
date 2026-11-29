@@ -18,7 +18,7 @@ Local player side uncertainty also carries a warning when the pooled decision
 passes. The resulting geometry and these decisions are fixed across methods.
 
 ```bash
-.venv/bin/python -m src.tennis_scene.evaluation.ball3d.loco_geometry \
+.venv/bin/python -m src.tennis_scene.scripts.build_loco_geometry \
   --benchmark "$benchmark_root/manifest.json" --benchmark-sha256 "$benchmark_sha256" \
   --archived-clips "$archived_dataset/videos/video_000/clips" \
   --court-store "$shared/court-video-shared-acceptance-20261117/store" --court-sha256 "$court_sha256" \
