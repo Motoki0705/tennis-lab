@@ -16,14 +16,19 @@ const FOCUSABLE =
 /**
  * Paper detail beside the results on wide screens, or a drawer (fixed
  * position, decided by CSS) on narrow screens and over the expanded map.
- * Focus moves to the heading, stays inside a drawer, and returns to the
- * element that opened it.
+ *
+ * Opened by the user (`userOpened`), focus moves to the heading and a drawer
+ * keeps it inside; the caller returns focus to the opener on close. Opened by
+ * a link (page load), focus stays where the browser left it, and a drawer
+ * traps focus only once the user is inside it. A Tab with nothing focused
+ * enters the drawer, since the drawer covers the page behind it.
  */
 export function CitationDetail({
   paper,
   library,
   search,
   role,
+  userOpened,
   onSelect,
   onClose,
   onPaper,
@@ -32,6 +37,7 @@ export function CitationDetail({
   library: CitationLibrary;
   search: CitationSearch;
   role: CitationRole | "";
+  userOpened: boolean;
   onSelect: (id: string) => void;
   onClose: () => void;
   onPaper: (id: string) => void;
@@ -39,16 +45,11 @@ export function CitationDetail({
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    const previous = document.activeElement;
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected)
-        previous.focus({ preventScroll: true });
-    };
-  }, []);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
     panel.current?.scrollTo({ top: 0 });
   }, [paper.id, role]);
+  useEffect(() => {
+    if (userOpened) heading.current?.focus({ preventScroll: true });
+  }, [paper.id, userOpened]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -58,13 +59,15 @@ export function CitationDetail({
       const box = panel.current;
       if (event.key !== "Tab" || !box) return;
       if (getComputedStyle(box).position !== "fixed") return;
+      const active = document.activeElement;
+      const nothingFocused = !active || active === document.body;
+      if (!box.contains(active) && !userOpened && !nothingFocused) return;
       const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
         (el) => el.getClientRects().length > 0,
       );
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];
-      const active = document.activeElement;
       if (!box.contains(active)) {
         event.preventDefault();
         first.focus();
@@ -81,7 +84,7 @@ export function CitationDetail({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, userOpened]);
   const rows = searchReferences(library, search).filter(
     (r) => !role || r.reference.roles.includes(role),
   );

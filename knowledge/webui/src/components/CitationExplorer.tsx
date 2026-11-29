@@ -1,6 +1,7 @@
 "use client";
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -245,24 +246,45 @@ export function CitationExplorer({
     anchor.current =
       el && el.isConnected ? { el, top: el.getBoundingClientRect().top } : null;
   };
+  // Whether the open detail was opened by the user (click or Enter) rather
+  // than by loading a link. Only then does focus move into the detail, and
+  // closing it return focus and screen position to the element that opened it.
+  const [userOpened, setUserOpened] = useState(false);
   // Opening or closing the detail may reflow the results; keep the element
   // that opened it at the same screen position.
   const select = useCallback(
     (id: string) => {
       const active = document.activeElement;
-      if (id && !selected && active instanceof HTMLElement) {
+      if (
+        id &&
+        !opener.current &&
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        !active.closest(".citation-detail")
+      ) {
         opener.current = active;
-        remember(active);
+        if (!selected) remember(active);
       }
+      setUserOpened(Boolean(id));
       onSelect(id);
     },
     [selected, onSelect],
   );
   const close = useCallback(() => {
-    remember(opener.current);
+    const back = userOpened ? opener.current : null;
+    opener.current = null;
+    remember(back);
+    setUserOpened(false);
     onSelect("");
-  }, [onSelect]);
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  }, [userOpened, onSelect]);
   const detailOpen = Boolean(selected);
+  // A selection cleared elsewhere (history navigation) forgets its opener.
+  useEffect(() => {
+    if (detailOpen) return;
+    opener.current = null;
+    setUserOpened(false);
+  }, [detailOpen]);
   useLayoutEffect(() => {
     const mark = anchor.current;
     anchor.current = null;
@@ -642,6 +664,7 @@ export function CitationExplorer({
               library={library}
               search={search}
               role={role}
+              userOpened={userOpened}
               onSelect={select}
               onClose={close}
               onPaper={onPaper}

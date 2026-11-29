@@ -452,6 +452,23 @@ const scrollTop = (page: import("@playwright/test").Page) =>
       ? scrollY
       : box.scrollTop;
   });
+// A detail opened by loading a link is shown, but neither focus nor the
+// page position moves to it.
+const expectLoadedWithoutFocus = async (
+  page: import("@playwright/test").Page,
+) => {
+  await expect(detail(page)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBeTruthy();
+  expect(
+    await page.evaluate(
+      () =>
+        window.scrollY +
+        document.querySelector(".citation-explorer")!.scrollTop,
+    ),
+  ).toBe(0);
+};
 
 test("the narrow-screen detail is a keyboard drawer that returns focus and scroll position", async ({
   page,
@@ -628,9 +645,13 @@ test("direct links with all four citation parameters open the same screen", asyn
     await expect(detail(page)).toContainText("引用元 2 論文");
   };
   await page.goto(url);
+  await page.waitForLoadState("networkidle");
   await check();
+  await expectLoadedWithoutFocus(page);
   await page.reload();
+  await page.waitForLoadState("networkidle");
   await check();
+  await expectLoadedWithoutFocus(page);
   // The same state reached through the UI writes the same parameters.
   await page.goto(`/?citationSearch=${mixed}`);
   await page.getByRole("button", { name: /^比較対象 \d+ 関係$/ }).click();
@@ -655,6 +676,66 @@ test("direct links with all four citation parameters open the same screen", asyn
     page.locator(`.react-flow__node[data-id='${fixtureIds.D}']`),
   ).toHaveClass(/selected/);
   await expect(detail(page)).toContainText("引用元 2 論文");
+  await expectLoadedWithoutFocus(page);
+  // Closing a detail the link opened restores nothing: focus and scroll
+  // stay where they are.
+  const panel = detail(page);
+  await panel.getByRole("button", { name: "閉じる (Esc)" }).click();
+  await expect(panel).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBeTruthy();
+  expect(await scrollTop(page)).toBe(0);
+  // Opened by a click, focus moves to the heading and returns on close.
+  const node = page.getByRole("button", {
+    name: "Fixture D の引用詳細",
+    exact: true,
+  });
+  await node.click();
+  await expect(
+    panel.getByRole("heading", { name: "Fixture D", exact: true }),
+  ).toBeFocused();
+  await panel.getByRole("button", { name: "閉じる (Esc)" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(node).toBeFocused();
+});
+
+test("a narrow-screen drawer opened by a link leaves focus alone until the user enters it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/?citationSearch=${mixed}&citationPaper=${fixtureIds.D}`);
+  await page.waitForLoadState("networkidle");
+  const panel = detail(page);
+  await expect(
+    page.locator(`.react-flow__node[data-id='${fixtureIds.D}']`),
+  ).toHaveClass(/selected/);
+  expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe(
+    "fixed",
+  );
+  await expectLoadedWithoutFocus(page);
+  // The first Tab enters the drawer covering the page; from then on the
+  // drawer keeps focus.
+  const inside = () =>
+    panel.evaluate((el) => el.contains(document.activeElement));
+  await page.keyboard.press("Tab");
+  expect(await inside()).toBeTruthy();
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press("Tab");
+    expect(await inside()).toBeTruthy();
+  }
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await inside()).toBeTruthy();
+  }
+  // Escape closes it without moving focus or the page to an opener.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBeTruthy();
+  expect(await scrollTop(page)).toBe(0);
+  await noHorizontalScroll(page);
 });
 
 test("the map enlarges on request and Escape closes the detail before the enlarged map", async ({
