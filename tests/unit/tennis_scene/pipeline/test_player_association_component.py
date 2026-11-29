@@ -15,18 +15,22 @@ from src.tasks.court_side.hypothesis import HypothesisScore
 from src.tasks.person_tracking.sequence import CLIP_ENCODER, TrackEvidence
 from src.tasks.player_association.appearance import sampling
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
-from src.tennis_scene.pipeline.components import person_features
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
-from src.tennis_scene.pipeline.components.identity import (
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideOutput
+from src.tennis_scene.pipeline.components.people import person_features
+from src.tennis_scene.pipeline.components.people.identity import (
     PlayerAssociationInput,
     PlayerAssociationModule,
     PlayerIdentitiesOutput,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     PlayerAssociationInputAssembler,

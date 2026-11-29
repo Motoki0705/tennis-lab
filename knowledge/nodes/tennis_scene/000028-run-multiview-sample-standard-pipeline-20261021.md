@@ -155,7 +155,7 @@ CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST=12.0 MAX_JOBS=2 \
 
 sceneは `outputs/tennis_scene/generate/multiview_sample_release_20261021_a2/scene.npz`（154,410,684 bytes）と
 `scene.metadata.json` に残した。`scene.npz` は予測配列なので、
-[保存基準](../../README.md#run成果物の保存基準) に従いknowledgeへコピーしない。
+[保存基準](../../docs/artifacts-and-maintenance.md#run成果物の保存基準) に従いknowledgeへコピーしない。
 動画・重み・component cache・ビルド済みバイナリも追加しない。
 
 knowledgeには、元の `run.json`・`build.json`・小さなHydraの `pipeline.log`・`attempt-1.log`・

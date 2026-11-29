@@ -258,11 +258,16 @@ def test_unfinished_scaffold_and_narrative_documents(tmp_path: Path) -> None:
     summary.write_text('# Summary\n')
     assert 'substantive narrative' in command(tmp_path, 'kg_validate.py', '--check-summary', check=False).stdout
     summary.write_text('# Summary\n実行失敗のためbaselineは維持する。[根拠](nodes/new_topic/000001-run-draft.md)\n')
+    policy = tmp_path / 'docs/format.md'
+    policy.parent.mkdir()
+    policy.write_text('# 保存形式\n[現在の判断](../summary.md)\n')
     command(tmp_path, 'kg_validate.py', '--check-summary')
     command(tmp_path, 'kg_summary.py')
     summary.write_text(summary.read_text() + '[移動した節](reports/missing.md) と `[コード中](nowhere.md)`\n')
+    policy.write_text(policy.read_text() + '[削除記録](missing.md#削除記録)\n')
     result = command(tmp_path, 'kg_validate.py', '--check-summary', check=False)
     assert result.returncode == 1 and 'broken link reports/missing.md' in result.stdout and 'nowhere' not in result.stdout
+    assert 'docs/format.md: broken link missing.md#削除記録' in result.stdout
     summary.write_text('# Summary\n' + '判断。' * 7000)
     assert 'budget' in command(tmp_path, 'kg_validate.py', '--check-summary', check=False).stdout
 

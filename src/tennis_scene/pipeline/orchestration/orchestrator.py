@@ -6,26 +6,14 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionModule,
 )
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     appearance_feature_settings,
-)
-from src.tennis_scene.pipeline.definition import (
-    binds_appearance_media,
-    check_shared_side_execution,
-    component_override_identity,
-    enabled_model_assets,
-    person_detection_settings,
-    person_pose_feature_settings,
-    publication_model_identities,
-    standard_definition,
-    standard_scene_node,
-    validate_override_names,
 )
 from src.tennis_scene.pipeline.direct_annotation import saved_scene, scene_receipt
 from src.tennis_scene.pipeline.imports import BallAnnotationImporter
@@ -38,7 +26,21 @@ from src.tennis_scene.pipeline.provenance.source_identity import (
     compatible_source_digests,
     source_digests,
 )
-from src.tennis_scene.pipeline.recipes import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.recipes.assets import (
+    enabled_model_assets,
+    person_detection_settings,
+    person_pose_feature_settings,
+    publication_model_identities,
+)
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.recipes.standard import (
+    binds_appearance_media,
+    check_shared_side_execution,
+    component_override_identity,
+    standard_definition,
+    standard_scene_node,
+    validate_override_names,
+)
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelEventHook
@@ -64,7 +66,7 @@ if TYPE_CHECKING:
 
     from src.tasks.annotation.local_controller import LocalAnnotationController
     from src.tasks.base.annotation.paths import AnnotationLayout
-    from src.tennis_scene.configuration import PipelineRuntimeConfig
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.runtime.batching import SourceMemory
     from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
     from src.tennis_scene.pipeline.video_court_side import VideoCourtSideArtifact
@@ -101,7 +103,7 @@ class TennisSceneOrchestrator:
 
     @classmethod
     def from_config(cls, cfg: DictConfig, *, model_event: ModelEventHook | None = None) -> TennisSceneOrchestrator:
-        from src.tennis_scene.configuration import PipelineRuntimeConfig
+        from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
         return cls.from_runtime_config(PipelineRuntimeConfig.from_config(cfg), model_event=model_event)
 
     def publication_identity(self) -> dict[str, Any]:
@@ -182,7 +184,7 @@ class TennisSceneOrchestrator:
             from src.tennis_scene.player_identity.linking_config import KPR_PROMPTED
 
             if cfg.player_identity_linking.encoder == KPR_PROMPTED:
-                from src.tennis_scene.pipeline.components.kpr_identity_features import (
+                from src.tennis_scene.pipeline.components.people.kpr_identity_features import (
                     KPR_CHECKPOINT,
                 )
 
@@ -285,6 +287,7 @@ class TennisSceneOrchestrator:
         root = self.config.cache_directory / document_digest(source_document)[:20] if store_root is None else store_root
         store = ClipStore(recipe_directory(root, self.config.recipe, people_models=self.config.people.selection), source_document)
         runner = None
+        scene: SceneResult
         self.last_runner, self.last_store = None, store
         self.last_receipt = {"schema": "tennis_scene_run_v3", "status": "running", "clip_id": source.clip_id,
             "source": source_document, "scene_index": str(store.index_path)}

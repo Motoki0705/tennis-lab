@@ -1,41 +1,53 @@
 {
-  "baseline_commit": "2f06668923c493c0b3899dcaa8305916bed3e42a",
+  "baseline_commit": "d54ff4d559cbfb182e2fc28a456f0a3d781f5e56",
   "files": {
-    "tennis_scene/configuration.py": {
-      "before": "2b771cfe0df38a993ef500bfa66253719a7ea2f4c44afedd89985f348134571e",
-      "after": "9ef7d2d90e664292ea2b8dedd4641b21acfac1baf1578f5f953c4a748f1d7a9b"
+    "tennis_scene/archive.py": {
+      "before": "3015501e06c33af3ca7376b1de6b37fafa85f1372f300d1ead2ab8495ad36444",
+      "after": "a9842b5f9bb697bc7bc2a53e7b5be78b005913a40989e37e6732e8e60bded681"
     },
-    "tennis_scene/pipeline/components/kpr_identity_features.py": {
+    "tennis_scene/ball_event_schema.py": {
+      "before": "f5e7c7943f87e6f39c183e63a8bc572b2800fc6797fc6c48c0b49da5198084cf",
+      "after": "6fc28eba573568fa174028888721436667798507415c165cecc9844ff9c6eae2"
+    },
+    "tennis_scene/configuration/pipeline.py": {
+      "before": "cb4a47407740d547fa467f703604025d2045e95b1b78b920fc6a2fe12f1a7166",
+      "after": "46a5a56dbeb4286004757d29b1f9f51e68a8417a98256dae8dad06e212c85bd2"
+    },
+    "tennis_scene/evaluation/ball3d/loco_reference.py": {
+      "before": "9ad8ac39146ba7e164adaf909d4f31e86b778ad33942b9a8560cc53ae732c781",
+      "after": "75416c4ca614910f5bf5ffe3a2ad67d0dadd12d175be2086a42c801112fe3f59"
+    },
+    "tennis_scene/pipeline/components/people/kpr_identity_features.py": {
       "before": null,
-      "after": "dcc6433b0ddbcbc34525466c7fd8a704e64a5bbb75084eb05e1c9728f6f1f849"
+      "after": "a83fa824e55a52955f8b24858fcb22374f988e66bc62f542734d8ca7019ca5c1"
     },
-    "tennis_scene/pipeline/components/player_identity_features.py": {
+    "tennis_scene/pipeline/components/people/player_identity_features.py": {
       "before": null,
-      "after": "8b75d4e96e7ffbf9e258873c5aff4b55c55ef2b6a488d8a4be30a5cfe0c2cdbb"
-    },
-    "tennis_scene/pipeline/definition.py": {
-      "before": "54a93d2620c4c3d28b0a94154d1dd70a0859f7ecec8907b2f58c617cdafada89",
-      "after": "f6e2d5158a7b9838712cb7715356748e28d54f3ff580474419fcf028a18305d2"
+      "after": "6dacfb5f0dbcd287aaae62d7d3b7b6c43d0419b3f973c21f70317ca1983ae92d"
     },
     "tennis_scene/pipeline/orchestration/dataset_publication.py": {
-      "before": "02dadaf3c0d3437261fd1fd2c8ddb4fb16eabb247eca51477e51ecae0d0a6e06",
-      "after": "dbec32bd78da1e096f9b089c0557d2e2591fbe53adc5555a2024330210f98162"
+      "before": "38041aec3ddd05303cf1ed569e2c37750a7ada4b9f80e96aeb1d9eb843bd6bcd",
+      "after": "ddf0a48d6e766136dd7aa76e53a503d3a16dcceec07ef44ff9ba05b71b75cf3d"
     },
     "tennis_scene/pipeline/orchestration/identity_publication.py": {
       "before": null,
-      "after": "718fb0bdb2c31eb4555d6af2dee6250bb7e7b71e38a482fd4c631ce9968edbcb"
+      "after": "a2137bfdf56f77757b8a3676aeb48892c960eed1615c4a95814158f9639c15eb"
     },
     "tennis_scene/pipeline/orchestration/orchestrator.py": {
-      "before": "929d976cdf0d60fc21ac620247a36525fd8c3aca029f7d04633b740f1900fa76",
-      "after": "0ca8cbdc7426231217b3e7c10fcbcd809cd8c0fb344d68b273534da563d1f415"
+      "before": "8d65eea95c2947d49c0448a14b4b33bebd831f22619519381a0072e11265bbc0",
+      "after": "bccc57084d3851c7e2a9cc1d97f09650e0e79b41de4abd8a3f4b4b871501e959"
     },
     "tennis_scene/pipeline/orchestration/video_batch.py": {
-      "before": "bc256ac6842bbd92896c66581858458d448de1fe50d994bdf1aee39f7170d432",
-      "after": "20ac6ba8c684d01ecd141d01285e5af740c22b4b8e8ba4ab3f63551238229be3"
+      "before": "269c8842920c7d6960816e665f2746e7df46af70eda5b71a74d428acb3b10ae2",
+      "after": "30453c5ce4b3a155bc612471b83ca094aa78570b0b8907018899d6cf0ea1f625"
     },
     "tennis_scene/pipeline/provenance/source_identity.py": {
-      "before": "9057a6bfc39ebeb0da299e67c95fcc925172389bf8dba3d0d72e15bbc3c93fe2",
-      "after": "303ddc9c761829998bed44369c3e2da5212a77fab6033dd3990db9feb536bc7e"
+      "before": "ddfdb1bd421a4c9a23fd0e45599cdfcdaabf07381a2be2395b33a106649feb7f",
+      "after": "ed4eae1e3606faf4a784a0f1175351769d6c875359da7c0fed023178ed4998b7"
+    },
+    "tennis_scene/pipeline/recipes/standard.py": {
+      "before": "bd2834ffaf30789cfd76eea0c7597b7172c95f4d98051d54b3229af880f58c00",
+      "after": "7f8ddcd1b0ad2c110e2f9579909709358e72cc412c57bbac354dcac8862a4408"
     },
     "tennis_scene/player_identity/descriptors.py": {
       "before": null,
@@ -43,7 +55,7 @@
     },
     "tennis_scene/player_identity/export.py": {
       "before": null,
-      "after": "46e8209dc6b1c570bec98c888c66a1c7efced29fa148b85d982dd75f5329bda1"
+      "after": "eb6027c24082aab8351f4416dc26bf29e5ad86107c81db1b4826132b8fe55bf1"
     },
     "tennis_scene/player_identity/gallery.py": {
       "before": null,
@@ -60,6 +72,14 @@
     "tennis_scene/player_identity/sidecars.py": {
       "before": "3ec0e884ffb80a00f80096c8178b079a7216920167685f89cc41afbe502c528c",
       "after": "3173fda929aa0a761f94f036af1ac1a557337109ca841cb51cadcd1a14c3e52d"
+    },
+    "tennis_scene/player_identity_schema.py": {
+      "before": "a78009c6ca82786c64529a5e1f1f3a5a334570d29c50e0f2687aeb8f26ce02dd",
+      "after": "3922bbd90efb26cad8d44507fbda6bc663daa0d72591f197206a63fe7b2b36ac"
+    },
+    "tennis_scene/schema.py": {
+      "before": "d2a80e2d6c747b742da6faef5f68d58684c39765c378b9290407f1660ea0bc6a",
+      "after": "e4389ad9e3695d4df24ec064d4aba6ebb79fc1a79262d2b2cd7e5ddcbd225156"
     }
   }
 }

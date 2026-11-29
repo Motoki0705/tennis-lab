@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     annotation_assets,
     annotation_digests,
@@ -23,7 +23,7 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     require_appearance_media,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
@@ -132,7 +132,7 @@ def validate_dataset_result(result: SceneResult, record: DatasetClipRecord) -> N
         "human_kp_vis": (None, expected_n, expected_t, 17),
     }
     if result.schema_version < 2 or result.metadata.get("pipeline_contract") != DECLARED_PIPELINE_CONTRACT:
-        problems.append(f"only {DECLARED_PIPELINE_CONTRACT} scene v2, v3 and v4 results are published, got "
+        problems.append(f"only {DECLARED_PIPELINE_CONTRACT} scene v2 through v5 results are published, got "
                         f"schema v{result.schema_version} / {result.metadata.get('pipeline_contract')!r}")
     # A v2 scene always carries ball arrays; disabled features are all-invalid masks.
     required_shapes.update({"ball_uv": (expected_n, expected_t, 2), "ball_vis": (expected_n, expected_t), "ball_3d": (expected_t, 3)})

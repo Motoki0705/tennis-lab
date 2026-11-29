@@ -13,20 +13,26 @@ from numpy.typing import NDArray
 
 from src.tasks.person_tracking.features import FeatureConfig
 from src.tasks.person_tracking.sequence import TrackEvidence
-from src.tennis_scene.pipeline.components import kpr_identity_features as kpr
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people import kpr_identity_features as kpr
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesOutput,
     PersonPoseFeaturesOutput,
 )
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
-from src.tennis_scene.pipeline.components.player_identity_features import (
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
+from src.tennis_scene.pipeline.components.people.player_identity_features import (
     CachedClipIdentityFeatures,
     IdentityCameraInput,
     IdentityFeaturesInput,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionOutput
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore

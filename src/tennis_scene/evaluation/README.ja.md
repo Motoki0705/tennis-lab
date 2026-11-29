@@ -2,6 +2,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
+Meiji-4camの評価と幾何の固定手順は [全view・4fold LOCO](ball3d/README.md) を参照。
+
 `ball3d/` は同じ履歴componentから各方式をCPU replayし、人間提供の2D参照で採点する。
 標準pipelineの既定を変更せず、検出器の推論を実行しない。
 

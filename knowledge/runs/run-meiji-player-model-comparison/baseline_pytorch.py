@@ -22,7 +22,7 @@ from src.submodules.models import (
     ViTPosePose2D,
 )
 from src.tasks.person_tracking.features import DEFAULT_CONFIG, infer_poses
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.evaluation.player_pose.bundle import (
     load_manifest,
     load_reference_frames,

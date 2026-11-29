@@ -3,7 +3,7 @@ from dataclasses import replace
 import numpy as np
 
 from src.tennis_scene.evaluation.ball3d.baseline import PipelineBaseline
-from src.tennis_scene.pipeline.components.ball_points import (
+from src.tennis_scene.pipeline.components.ball.ball_points import (
     BallPointsInput,
     BallPointsModule,
 )

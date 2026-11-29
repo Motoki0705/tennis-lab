@@ -5,26 +5,24 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, TypeVar
+from typing import Any
 
 import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.components.court_kp import (
+from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtImagePrediction,
     CourtKPModule,
     CourtKPResult,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.input_assembly.preprocessing import (
     CourtDetectionInputAssembler,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -49,8 +47,6 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     runtime,
 )
 
-OutputT = TypeVar("OutputT")
-
 
 class CachedCourtStore(ClipStore):
     """Only storage IO is fake; execution identities/decisions are production."""
@@ -60,9 +56,9 @@ class CachedCourtStore(ClipStore):
         self.refs: dict[str, ArtifactRef] = {}
     def active(self, node: str) -> ArtifactRef | None:
         return self.refs.get(node)
-    def load(self, reference: ArtifactRef, codec: ArtifactReader[OutputT], *,
-             reserve: Callable[[int], None] | None = None) -> OutputT:
-        result: object = CourtKPResult(
+    def load(self, reference: ArtifactRef, codec: ArtifactReader[Any], *,
+             reserve: Callable[[int], None] | None = None) -> Any:
+        result = CourtKPResult(
             np.zeros((1, 1, 14, 2), np.float32), np.zeros((1, 1, 14), np.float32), np.array([0], np.int32),
         )
         assert isinstance(result, codec.output_type)
@@ -185,7 +181,7 @@ def test_all_cached_court_reads_metadata_and_hashes_once(tmp_path: Path, monkeyp
 
 @pytest.mark.parametrize("legacy", [False, True])
 def test_shared_court_records_each_nodes_checkpoint_provenance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy: bool) -> None:
-    import src.tennis_scene.pipeline.components.court_kp as component
+    import src.tennis_scene.pipeline.components.court.court_kp as component
     first, second, _, _ = external_court_pair(tmp_path, legacy=legacy)
     copy = second.config.resolver.roots.checkpoint_root / "copy.ckpt"
     copy.write_bytes(first.config.checkpoint.read_bytes())

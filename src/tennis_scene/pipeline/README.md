@@ -5,9 +5,16 @@
 
 | 場所 | 責務 |
 |---|---|
-| `components/` | 検出、追跡、pose、人物対応、幾何、身体復元・配置、ボールイベント。各IO契約の所有者 |
+| `components/court/` | コート検出と資産、校正、コート向き、カメラ幾何・整列の実装とIO契約 |
+| `components/ball/` | ボール検出、観測・注釈、2D点処理、ボール三角測量の実装とIO契約 |
+| `components/people/` | 人物検出・特徴抽出・追跡・選手選別・pose・カメラ間対応・骨格三角測量の実装とIO契約 |
+| `components/body/` | 身体view選択、HMR2特徴抽出、GVHMR・FastHMR・ECPose、身体復元・配置の実装とIO契約 |
+| `components/events/` | `ball_events/` を使うボールイベントcomponentの実装とIO契約 |
+| `components/scene/` | シーン組立・単眼PLCSの実装とIO契約 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
-| `definition.py` | 実装の選択、入力portとproducerの明示的な接続、モデル資産・設定の束縛 |
+| [`recipes/registry.py`](recipes/registry.py) | recipe名の検証と出力パスの解決 |
+| [`recipes/assets.py`](recipes/assets.py) | モデルcomponentの選択と、計画・公開・preflightが使う資産の束縛 |
+| [`recipes/standard.py`](recipes/standard.py) | standard系のDAG、入力portとproducerの接続、component overrideの検証 |
 | `runtime/execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
 | `runtime/runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの入口 |
 | `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
@@ -88,7 +95,7 @@ dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manif
 
 ## 経路の選択
 
-`recipe` は `definition.py` のノード・依存bindingを選ぶ。省略時と `recipe=standard` は従来の宣言を使う。component override は選択した経路にあるノードへ適用する。
+`recipe` は [`recipes/standard.py`](recipes/standard.py) のノードと依存bindingを選ぶ。省略時は `recipe=standard` を使う。FastHMRは身体復元の接続を、ECPoseは人物検出とpose特徴の接続を差し替え、他のノードは共通の宣言を使う。component overrideは選択した経路にあるノードへ適用する。
 
 別経路では、component store、dataset publication、単体実行の出力がそれぞれ従来の保存先の `recipes/<recipe>` に入る。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
 
@@ -375,7 +382,7 @@ poseと既存v3人物対応へ渡す`tracks`は1 group/frameの時系列で、ha
 `origin_rows`と連結診断に出自を保存する。group IDとraw tracker IDを混同しない。
 追跡前のViTPose/CLIPを元rowでgroup軸へ移し替える。欠落を実観測として補間しない。
 
-`player_association`（`components/identity.py`、`person_identities` schema version 3）は
+`player_association`（`components/people/identity.py`、`person_identities` schema version 3）は
 [src/tasks/player_association](../../tasks/player_association/README.md)の対応付けを、校正済みcameraのtrackのboxと
 `court_side`が決めたsideに適用する。方式のパラメータはtaskの採用済みdefault YAMLを読み、
 シングルス/ダブルスは`player_association.players_per_side`で明示する。CLIPの重みを資産identityに含める。
@@ -607,17 +614,51 @@ maskedは除外し、位置誤差条件は含めない。同じvalidationで較�
 ## ボール点と欠損
 
 `ball_detection → ball_points → camera_alignment / ball_triangulation` を使う。既定の `court_side.evidence=ball` でも `ball_points` を使う。
-`ball_points` schema v4は、`ball_smoothing`設定で局所的な2次運動consensusによる外れ値除去と、
-confidence重み付きの頑健な2次LOESSをCPUで実行する。時間窓は元動画のFPS、
-距離閾値は画像の対角長に合わせる。短い急な方向転換は近傍の実測移動量で再検査する。
-`observed`は採用した**実検出だけ**で、confidenceも元検出値を保持する。
-`smoothing`には`source_observed`・`accepted`・`rejected`・`interpolated`・`smoothed`・
-`consensus_supported`・`restored_turn`を個別に保存する。補間座標はこの診断だけに保持し、
-side・alignment・三角測量へ渡す`uv_px/confidence`は欠損をゼロ、maskをfalseにする。
-長い欠損と両端は埋めず、局所支持の少ない実観測は元の座標と`smoothed=false`を明示して保持する。
-有効な観測が2view未満の時刻は3Dでも欠損のまま保持する。
-旧v1/v2/v3 storeは現行pipelineへload不可。executeで再生成する。galleryは履歴v3とv4を区別して表示する。
-`ball_smoothing.enabled=false`は実観測だけを返す明示的な比較設定。2D Refinerのbundleは不要。
+`ball_points.method=current` が既定。検出器のscore閾値と線形gateを通過した観測に、
+局所2次運動consensusと短い方向転換の復帰を適用する。`wasb` と `tracklet_dp` は
+同じ検出器のgate前heatmapと保存済み候補を使い、入力カメラの実PTSを秒に変換して選択する。
+Hydraで `ball_points.max_candidates=1|8` を選択する。各方式の初期値は以下の設定に記載している。[pipeline.yaml](../configs/pipeline.yaml)
+
+| 方法 | 観測選択 |
+|---|---|
+| `current` | 保存済み検出器出力の採否を開始点とし、従来のconsensusと方向転換復帰を適用 |
+| `wasb` | 連続3観測から予測した位置の近くで、最もscoreの高い候補を採用。短い欠測では3点の実PTSから外挿し、時間かframe数の上限を超えると最高scoreから再捕捉する。欠測を挟んで採用したときは連続3観測を集め直す [WASB §3.3 / Eq. 4](https://arxiv.org/pdf/2311.05237) |
+| `tracklet_dp` | 4点以上の連続候補を局所2次式で検証し、score・運動残差・欠測・開始終了costを使うDAGで接続。短い欠測は前後のfitが支持すれば接続し、長い欠測後はnull状態から再捕捉する。前後のfitが接触付近で一致し、速度の向きが変わる遷移は `ball_points.tracklet_dp.enable_turns=false` で無効化できる [Zhou et al.](https://doi.org/10.1109/TMM.2014.2380914) |
+
+tracklet生成は各開始frameで、延長候補をscoreと局所残差で順位付けし、各長さで `beam_width` に絞る。
+各開始・終了ペアから `max_tracklets_per_span` 件まで保存するため、終了frameごとの上限は
+`(max_tracklet_points - 3) × max_tracklets_per_span` 件になる。各軌道片から調べる先行軌道片は、
+欠測上限内にある終了frameとその上限で決まる。接続可能な遷移を運動costの小さい順に
+`max_transitions_per_tracklet` 件まで保持し、残ったDAG上で経路を求める。探索件数と脱落数は `selection.search` に保存する。
+
+`ball_points` schema v5では、`selection.candidates` の0列目がKの値にかかわらず同一のraw argmaxになる。
+復号には検出器のsubpixel設定とsource W−1/H−1変換を使う。K=8の残りは保存済みNMSからnative cellが
+重複しない局所peakを採り、`origin` と `local_peak_slot` に由来を保存する。
+`nms_top1_available` と `nms_top1_matches_argmax` でNMS先頭の有無とnative cellの一致を確認できる。
+候補の `origin` は `missing=0`、`argmax=1`、`local_peak=2`。
+`eligible` は同じ検出器score閾値を通った候補を示す。scoreは未較正の検出器値。
+
+`selection` は選択index（0始まり、未割当は−1）、順位（1始まり、未割当は0）、再選択mask、
+理由コードと `before_loess_uv_px` を保持する。[理由コードの定義](components/ball/selection/contracts.py)
+平滑化後の実観測は `uv_px`、confidenceは選択した候補の元scoreになる。
+注釈由来の現行経路では候補表と候補indexが未割当になり、採用した実観測は `smoothing.accepted` で追える。
+`smoothing.accepted/rejected` は `source_observed` を分割する。開始点のmaskは `current` では
+線形gate後の実観測、候補方式ではscore閾値を通った候補が1個以上あるframeになる。
+
+3方式で同じconfidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
+候補方式の `selection.track_start` は、初回捕捉と再捕捉で新しい軌道を始める採用フレームを示すbool配列。
+LOESSはselectorが記録した境界で区間を分け、再捕捉の前後で座標補正と補間をまたがせない。
+selectorが接続した短い欠測や方向転換は同じ軌道に含まれる。`current` の `track_start` は `null`。
+局所支持の少ない実観測は元の座標と `smoothed=false` を保持する。
+短い区間の補間は `smoothing.coordinates` と `smoothing.interpolated` に保存する。
+`observed` は採用した実検出だけで、side・alignment・三角測量へ渡す欠測の `uv_px/confidence` はゼロになる。
+有効な観測が2view未満の時刻は3Dでも欠測。 `ball_smoothing.enabled=false` で座標補正を止められ、
+`current` では従来どおりconsensusと方向転換復帰も止まる。WASB着想selectorは因果的で、
+共通LOESSと検出器の重複窓は未来のframeを使う。
+
+現行pipelineのloadにはv5が必要。galleryは履歴v3/v4も表示できる。実験用のCPU replayでv2検出storeを
+読むときは、当時の検出器設定から `BallCandidateDecoder` を作り、`BallPointsInputAssembler` に渡す。
+候補方式では `require_timestamps=True` とし、照合した元動画からPTSを読む。
 
 保存済みREADME sceneの比較では、通常runnerのcode fingerprint検証を迂回して旧artifactを
 新しい実行identityへ付け替えない。カメラ・人物を固定する実験用replayを別出力として保存し、

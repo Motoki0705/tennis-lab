@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src.tennis_scene.ball_event_schema import validate_scene_ball_events
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.player_identity.linking import LinkingResult, PlayerLink
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
@@ -78,10 +79,11 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
 
 
 def promote_scene(scene: SceneResult, sidecars: PlayerIdentitySidecars, links: tuple[PlayerLink, ...]) -> SceneResult:
-    """Extend the chosen scene in its original track order."""
+    """Extend a scene without changing its track order or event format."""
     clip_id = scene.metadata.get("dataset_clip_id")
-    if scene.schema_version != 4 or not isinstance(clip_id, str) or clip_id not in sidecars.per_clip:
-        raise ValueError("Gallery output must extend a matching SceneResult v4 with detailed events")
+    if scene.schema_version not in (3, 4) or not isinstance(clip_id, str) or clip_id not in sidecars.per_clip:
+        raise ValueError("Gallery output must extend a matching SceneResult v3 or v4")
+    validate_scene_ball_events(scene, version=scene.schema_version)
     ids = scene.player_track_ids
     per_player = [_row(p, item) for p, item in enumerate(links)]
     if ids is None or ids.tolist() != [item.track_id for item in links] or per_player != sidecars.per_clip[clip_id]:

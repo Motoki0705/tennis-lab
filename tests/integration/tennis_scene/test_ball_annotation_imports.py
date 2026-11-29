@@ -9,10 +9,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.annotation_triangulation import (
+from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     BallAnnotationTriangulationOutput,
 )
-from src.tennis_scene.pipeline.components.ball_annotations import BallAnnotationOutput
+from src.tennis_scene.pipeline.components.ball.ball_annotations import (
+    BallAnnotationOutput,
+)
 from src.tennis_scene.pipeline.imports.fixed_geometry import geometry_nodes
 from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner

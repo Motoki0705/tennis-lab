@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from src.tennis_scene.pipeline.components.player_identity_features import (
+from src.tennis_scene.pipeline.components.people.player_identity_features import (
     IDENTITY_FEATURES_NODE,
 )
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip

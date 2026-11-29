@@ -12,7 +12,7 @@ from src.tennis_scene.clip_studio.initialization import (
     load_or_create_project,
 )
 from src.tennis_scene.clip_studio.project import Clip, ClipSource, ClipStudioProject
-from src.tennis_scene.configuration import parse_clip_studio_config
+from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
 from src.utils.video.metadata import CreationTimeError
 from tests.unit.tennis_scene.test_configuration import _clip_studio_config
 

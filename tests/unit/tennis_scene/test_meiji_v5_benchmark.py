@@ -16,7 +16,7 @@ import src.tennis_scene.player_identity.meiji_benchmark as identity_benchmark
 from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_events import meiji_benchmark as event_benchmark
-from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
+from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec

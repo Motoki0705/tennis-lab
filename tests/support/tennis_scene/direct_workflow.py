@@ -30,7 +30,7 @@ from src.tasks.base.annotation.contracts import FrameRange, content_digest
 from src.tasks.base.annotation.media import encode_video, probe_video
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import ProductPlan
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
 from tests.support.tasks.local_annotation import local_configuration

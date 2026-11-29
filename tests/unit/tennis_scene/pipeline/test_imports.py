@@ -11,9 +11,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.imports.ball_annotations import (
     EXPECTED_VISIBILITY,
     convert_ball_annotation,
@@ -25,6 +24,7 @@ from src.tennis_scene.pipeline.imports.fixed_geometry import (
 )
 from src.tennis_scene.pipeline.imports.publish import bind_import
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore

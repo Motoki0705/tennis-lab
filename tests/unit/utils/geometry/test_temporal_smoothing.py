@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 from src.utils.geometry.temporal_smoothing import (
     DEFAULT_TEMPORAL_SMOOTHING,
     TemporalSmoothingConfig,
+    smooth_2d_coordinates,
     smooth_2d_trajectory,
 )
 
@@ -61,6 +62,36 @@ def test_short_fills_are_not_observations_long_gaps_and_edges_stay_missing():
     assert not result.interpolated[-3:].any()
     assert np.all(result.coordinates[60:90] == 0)
     np.testing.assert_allclose(result.coordinates[30:34], truth[30:34], atol=1e-4)
+
+
+def test_consensus_and_coordinate_loess_preserve_the_pre_split_readout() -> None:
+    frames = np.arange(34)
+    points = np.column_stack((40 + 3 * frames, 300 - 11 * abs(frames - 18))).astype(np.float32)
+    points[7] += [200, 160]
+    scores = np.linspace(.55, .95, 34).astype(np.float32)
+    observed: NDArray[np.bool_] = np.ones(34, bool)
+    observed[12:14] = False
+    result = smooth_2d_trajectory(points, scores, observed, fps=60., image_size_wh=(640, 480))
+    accepted = observed.copy()
+    accepted[7] = False
+    np.testing.assert_array_equal(result.source_observed, observed)
+    np.testing.assert_array_equal(result.consensus_supported, observed)
+    np.testing.assert_array_equal(result.accepted, accepted)
+    assert np.flatnonzero(result.rejected).tolist() == [7]
+    assert np.flatnonzero(result.restored_turn).tolist() == [16, 17, 18, 19]
+    assert np.flatnonzero(result.interpolated).tolist() == [7, 12, 13]
+    assert result.smoothed.all()
+    # Recorded from the v4 smoother before splitting the stages.
+    expected_y = [
+        102, 113, 124, 135, 146, 157, 168, 179, 190, 201, 212.007675, 223.048843, 234.992340,
+        249.624512, 263.392639, 273.733978, 280.267517, 284.477875, 285.382141, 283.117767,
+        277.488892, 268.768250, 257.896332, 246.248322, 234.090469, 223.029251, 212.005524,
+        201, 190, 179, 168, 157, 146, 135,
+    ]
+    np.testing.assert_allclose(result.coordinates, np.column_stack((40 + 3 * frames, expected_y)), rtol=0, atol=3e-5)
+    loess = smooth_2d_coordinates(points, scores, accepted, fps=60., image_size_wh=(640, 480))
+    for name in ("coordinates", "smoothed", "interpolated"):
+        np.testing.assert_array_equal(getattr(loess, name), getattr(result, name))
 
 
 def test_disabled_sparse_empty_and_invalid_inputs():

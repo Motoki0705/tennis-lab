@@ -16,10 +16,6 @@ from src.tennis_scene.generate_dataset.manifest import (
     load_dataset_manifest,
     validate_id_component,
 )
-from src.tennis_scene.pipeline.definition import (
-    standard_definition,
-    standard_scene_node,
-)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     PreparedDatasetClip,
     prepare_video_inputs,
@@ -31,7 +27,11 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     record_annotation_failure,
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.recipes import recipe_directory
+from src.tennis_scene.pipeline.recipes.registry import recipe_directory
+from src.tennis_scene.pipeline.recipes.standard import (
+    standard_definition,
+    standard_scene_node,
+)
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig, SourceMemory
 from src.tennis_scene.pipeline.runtime.errors import (
     ReconstructionUnavailable,
@@ -366,7 +366,7 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                         link_state["clips"][key] = {"status": "blocked"}
                         progress.outcome(VideoClipOutcome(key, "blocked", error=link_state["error"]))
                 else:
-                    from src.tennis_scene.pipeline.components.player_identity_features import (
+                    from src.tennis_scene.pipeline.components.people.player_identity_features import (
                         IDENTITY_FEATURES_NODE,
                     )
                     from src.tennis_scene.pipeline.orchestration.identity_publication import (

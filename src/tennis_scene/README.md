@@ -157,15 +157,12 @@ datasetの完成判定にはclipごとの`annotation.json`と採用中scene expo
 
 `run_video_batch` の `pipeline_overrides` に `player_identity_linking.enabled=true` を足すと、
 全クリップの再構成と特徴が揃った後に、動画内で一貫した匿名 ID を CPU で割り当てます。
-連結の既定は無効です。現行の SceneResult v5 は詳細イベント注釈を要求するため、
-入力は `event_detection.method=annotation` と v2 の詳細注釈から作る SceneResult v4 です。
-meiji_4cam では、`player_association.players_per_side=2` を指定する上の例の
-`pipeline_overrides` に以下の設定を組み込みます。
+連結の既定は無効です。v3 の `rule`・`refiner` 予測イベントと v4 の詳細注釈イベントを
+それぞれ元の形式のまま SceneResult v5 に引き継ぎます。meiji_4cam では、
+`event_detection.method=rule` と `player_association.players_per_side=2` を指定する上の例の
+`pipeline_overrides` に以下の設定を追加します。
 
 ```text
-event_detection.method=annotation
-event_detection.annotation_directory=<v2の詳細イベント注釈ディレクトリ>
-event_detection.annotation_benchmark_manifest=tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3/manifest.json
 player_identity_linking.enabled=true
 player_identity_linking.preset=match_default
 ```
@@ -309,9 +306,19 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 
 ## SceneResult v5
 
-`metadata.scene_schema_version=5` は v4 の再構成・有効性 mask・13 クラスイベントに、
-動画スコープでの匿名選手 ID を加えます。P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ内トラック ID です。
+`metadata.scene_schema_version=5` は再構成・有効性 mask・ボールイベントに、動画スコープでの匿名選手 ID を加えます。
+P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ内トラック ID です。
 `load_scene_result` は v1〜v5 の全版を扱います。v1〜v4 では同一性の配列と予約キー `metadata.player_identities` を拒否します。
+
+イベントの形式は `metadata.ball_events` の `version` と `source` で決まります。
+選手同一性の出所は別の `metadata.player_identities.source` に記録します。
+
+| `ball_events.version` | `ball_events.source` | イベント形式 |
+| --- | --- | --- |
+| 1 | `rule`、`refiner` | v3 の予測イベント。列挙順は `shot`、`bounce`、`net`。`ball_event_frame`、`ball_event_kind`、`ball_event_coverage`、`ball_event_score` を持つ |
+| 2 | `annotation` | v4 の詳細注釈。13 クラスのサブタイプと注釈列を持つ |
+
+各形式の列、dtype、列挙順を検証します。利用側は `ball_events.classes` と `ball_events.subtypes` の順で読み出します。
 
 | 配列 | shape / dtype | 内容 |
 |---|---|---|

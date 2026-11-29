@@ -14,7 +14,6 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from src.tasks.base.model_io import ModelCall
-from src.tasks.base.training.losses import FocalBCEWithLogitsLoss
 from src.tasks.court_detection.configuration import (
     CourtLossConfig,
 )
@@ -286,6 +285,8 @@ class CourtModelIOAdapter(nn.Module):
             if execution_boundary is None
             else execution_boundary.prepare
         )
+        from src.tasks.base.training.losses import FocalBCEWithLogitsLoss
+
         self.kp_loss = FocalBCEWithLogitsLoss(gamma=loss_config.kp_focal_gamma)
         self.seg_dice = DiceLoss(
             coverage_targets=(

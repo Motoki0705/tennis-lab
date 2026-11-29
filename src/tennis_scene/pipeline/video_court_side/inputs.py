@@ -9,19 +9,22 @@ from pathlib import Path
 from typing import Any
 
 from src.tasks.court_side.hypothesis import EvidenceKind
-from src.tennis_scene.pipeline.components.ball_points import (
+from src.tennis_scene.pipeline.components.ball.ball_points import (
     BALL_POINTS_PORT,
     BallPointsOutput,
+    BallPointsV4,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     PlayerBoxObservations,
     PlayerCourtSideInput,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource
 from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     CourtSideInputAssembler,
@@ -117,10 +120,13 @@ class PinnedSideInputs:
                 tracks = {field.name: payload["tracks"][field.name] for field in fields(PlayerBoxObservations)}
                 player_boxes[node.split("/")[1]] = ArtifactCodec(PlayerBoxObservations).load(tracks, directory, arrays)
                 continue
-            port = ("local_court_calibration", 1) if is_calibration else (BALL_POINTS_PORT.schema, BALL_POINTS_PORT.version)
-            if (ref.schema, ref.version) != port:
+            if is_calibration and (ref.schema, ref.version) == ("local_court_calibration", 1):
+                output_type: type[Any] = CourtCalibrationOutput
+            elif not is_calibration and ref.schema == BALL_POINTS_PORT.schema and ref.version in {4, BALL_POINTS_PORT.version}:
+                output_type = BallPointsV4 if ref.version == 4 else BallPointsOutput
+            else:
                 raise ValueError(f"Invalid court side input schema: {node}")
-            codec: ArtifactCodec[Any] = ArtifactCodec(CourtCalibrationOutput if is_calibration else BallPointsOutput)
+            codec = ArtifactCodec(output_type)
             key = "calibration" if is_calibration else f"ball_{node.split('/')[1]}"
             artifacts[key] = codec.load(payload, directory, arrays)
         if self.evidence == "player":

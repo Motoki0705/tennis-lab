@@ -22,10 +22,10 @@ from src.tennis_scene.motion_alignment.temporal import (
     TemporalPlacementConfig,
     fit_supported_track,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
-    PlayerSkeleton,
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     placement_weights,
 )
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.utils.geometry.matrices import SMPL_Y_UP_TO_COURT_Z_UP
 from src.utils.geometry.triangulation import PinholeCamera

@@ -9,23 +9,30 @@ from zipfile import ZipFile
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src.tasks.person_tracking.sequence import TrackEvidence
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.ball_event_schema import ball_event_metadata
-from src.tennis_scene.pipeline.components.event_detection import EventDetectionInput
-from src.tennis_scene.pipeline.components.person_tracking import (
+from src.tennis_scene.ball_event_schema import EventSource, ball_event_metadata
+from src.tennis_scene.pipeline.components.events.event_detection import (
+    EventDetectionInput,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
     PersonTrackingInput,
     PersonTrackingOutput,
 )
-from src.tennis_scene.pipeline.components.player_identity_features import (
+from src.tennis_scene.pipeline.components.people.player_identity_features import (
     IDENTITY_FEATURES_NODE,
 )
-from src.tennis_scene.pipeline.components.player_selection import (
+from src.tennis_scene.pipeline.components.people.player_selection import (
     PlayerSelectionInput,
     PlayerSelectionOutput,
 )
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    resolve_dataset_clip,
+    select_dataset_clips,
+)
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
@@ -35,6 +42,7 @@ from src.tennis_scene.player_identity_schema import (
     validate_scene_player_identities,
 )
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
+from tests.integration.tennis_scene.test_event_detection_cache import _event_config
 from tests.integration.tennis_scene.test_video_batch import execute, harness
 from tests.support.tennis_scene.annotations import with_fixture_ball_events
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
@@ -52,7 +60,7 @@ class DetailedEventFixture:
         return {"fixture": "detailed_annotation"}
 
     def process(self, inputs: EventDetectionInput) -> SceneResult:
-        scene = with_fixture_ball_events(inputs.scene)
+        scene: SceneResult = with_fixture_ball_events(inputs.scene)
         provenance = scene.metadata["ball_events"]["provenance"]
         return replace(
             scene, metadata={**scene.metadata, "scene_schema_version": 4,
@@ -67,6 +75,10 @@ def linked_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     court, one_player, balls = inputs()
     cameras = [_camera("cam0", [-8., -16., 9.]), _camera("cam1", [8., -16., 9.]), _camera("cam2", [5., 16., 9.])]
     frames = one_player.num_frames
+    t: NDArray[np.float64] = np.arange(frames, dtype=np.float64)
+    flight = np.column_stack((1.0 + 0.05 * t, -8.0 + 0.3 * t, 0.07 + 0.11 * np.abs(t - 9.0)))
+    balls = tuple(replace(ball, uv_px=camera.project(flight)[0].astype(np.float32))
+                  for ball, camera in zip(balls, cameras, strict=True))
     far = np.empty((frames, 17, 3))
     far[..., 0], far[..., 1], far[..., 2] = np.linspace(-.3, .3, 17), 4., np.linspace(.4, 1.85, 17)
     second = np.stack([camera.project(far)[0] for camera in cameras]).astype(np.float32)[:, :, None]
@@ -128,14 +140,25 @@ def _published(clip: Path) -> Path:
     return archive
 
 
-def test_batch_links_swapped_players_and_publishes_exact_v5(linked_batch) -> None:
-    pipeline, dataset, clips, _ = linked_batch
+@pytest.mark.parametrize("event_source", ["annotation", "rule", "refiner"])
+def test_batch_links_swapped_players_and_publishes_exact_v5(
+    linked_batch, event_source: EventSource, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline, dataset, clips, stages = linked_batch
+    if event_source != "annotation":
+        del stages["event_detection"]
+    if event_source == "refiner":
+        checkpoint = pipeline.config.roots.checkpoint_root / "refiner.ckpt"
+        checkpoint.parent.mkdir(exist_ok=True)
+        checkpoint.write_bytes(b"asset")
+        bound = resolve_dataset_clip(dataset, select_dataset_clips(dataset)[0])
+        pipeline.config = replace(pipeline.config, event_detection=_event_config("refiner", pipeline.config, bound, tmp_path, monkeypatch))
     baseline = execute(pipeline, dataset)
-    assert baseline.exit_code == 0
-    v4 = [_published(clip) for clip in clips]
+    assert baseline.exit_code == 0, baseline.outcomes
+    originals = [_published(clip) for clip in clips]
     pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
     linked = execute(pipeline, dataset)
-    assert linked.exit_code == 0
+    assert linked.exit_code == 0, linked.outcomes
     progress = json.loads(linked.progress_path.read_text())
     record = progress["player_identity_linking"]
     assert record["status"] == "complete"
@@ -150,12 +173,24 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(linked_batch) -> Non
     sidecars = load_player_identity_sidecars(
         Path(registry["path"]), Path(links["path"]), registry_sha256=registry["sha256"], links_sha256=links["sha256"],
     )
-    for i, (before, clip) in enumerate(zip(v4, clips, strict=True)):
+    for i, (before, clip) in enumerate(zip(originals, clips, strict=True)):
         published = _published(clip)
         assert linked.plan.exports[f"video_000/clip_{i:03d}"] == published
         scene = load_scene_result(published)
         assert scene.metadata["player_identities"]["source"] == "auto_link"
-        assert scene.metadata["ball_events"] == load_scene_result(before).metadata["ball_events"]
+        base_scene = load_scene_result(before)
+        assert scene.metadata["ball_events"] == base_scene.metadata["ball_events"]
+        if event_source == "annotation":
+            assert base_scene.schema_version == 4 and scene.metadata["ball_events"]["version"] == 2
+        else:
+            assert base_scene.schema_version == 3 and scene.metadata["ball_events"]["version"] == 1
+            assert scene.ball_event_score is not None and scene.ball_event_score.size > 0
+            if event_source == "refiner":
+                np.testing.assert_allclose(scene.ball_event_score, [0.8])
+                np.testing.assert_array_equal(scene.ball_event_frame, [4])
+            else:
+                assert scene.ball_event_kind is not None and 1 in scene.ball_event_kind
+        assert scene.metadata["ball_events"]["source"] == event_source
         validate_scene_result_arrays(scene)
         validate_scene_player_identities(scene, version=5)
         sidecars.validate_scene(f"video_000/clip_{i:03d}", scene)
@@ -163,7 +198,8 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(linked_batch) -> Non
         with ZipFile(before) as base, ZipFile(published) as adopted:
             assert set(adopted.namelist()) - set(base.namelist()) == {f"{name}.npy" for name in PLAYER_IDENTITY_FIELDS}
             assert all(adopted.read(name) == base.read(name) for name in base.namelist())
-    assert [outcome.status for outcome in execute(pipeline, dataset).outcomes] == ["skipped", "skipped"]
+    if event_source == "annotation":
+        assert [outcome.status for outcome in execute(pipeline, dataset).outcomes] == ["skipped", "skipped"]
 
 
 def test_failed_clip_blocks_video_publication(linked_batch, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -186,10 +222,12 @@ def test_failed_clip_blocks_video_publication(linked_batch, monkeypatch: pytest.
     assert not any((clip / "annotations" / "tennis_scene" / "annotation.json").exists() for clip in clips)
 
 
-def test_rule_event_scene_is_rejected_before_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    pipeline, dataset, _, stages, events = harness(tmp_path, monkeypatch)
-    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
-    with pytest.raises(ValueError, match="requires SceneResult v4 detailed event annotations"):
+def test_legacy_v3_event_annotation_is_rejected_before_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline, dataset, _, stages, events = harness(tmp_path, monkeypatch, count=1)
+    bound = resolve_dataset_clip(dataset, select_dataset_clips(dataset)[0])
+    config = _event_config("annotation", pipeline.config, bound, tmp_path, monkeypatch)
+    pipeline.config = replace(pipeline.config, event_detection=config, player_identity_linking=PlayerIdentityLinkingConfig())
+    with pytest.raises(ValueError, match="requires v3 rule/refiner events or v4 detailed annotation events"):
         execute(pipeline, dataset, continue_on_error=False)
     assert not events
     assert stages["court_detection/cam0"].calls == 0
