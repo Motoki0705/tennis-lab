@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, fields
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.evaluation.body_placement.metrics import input_support
+from src.tennis_scene.evaluation.body_placement.replay import PlacementClip
+from src.tennis_scene.evaluation.body_placement.stages import StageRecorder
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
 )
+from src.tennis_scene.multiview_scene.inputs import PlayerInputs
 from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMROutput,
     RecoveredBody,
@@ -200,7 +207,10 @@ def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
     )
 
 
-def _reconstruct(case: _Case) -> ReconstructedPlayers:
+def _reconstruct(
+    case: _Case,
+    trace_sink: Callable[[int, PlacementTrace], None] | None = None,
+) -> ReconstructedPlayers:
     return reconstruct_player_bodies(
         case.grouped,
         case.raw,
@@ -210,6 +220,7 @@ def _reconstruct(case: _Case) -> ReconstructedPlayers:
         body=case.geometry,
         reprojection_px=REPROJECTION_PX,
         placement_config=case.config,
+        trace_sink=trace_sink,
     )
 
 
@@ -300,8 +311,10 @@ def test_trace_recovers_known_transform(camera_quarter_turn: bool) -> None:
 
 def test_reconstruction_preserves_known_body_and_renderer_transform() -> None:
     case = _build_case()
-    trace = _trace(case)
-    players = _reconstruct(case)
+    traces: dict[int, PlacementTrace] = {}
+    players = _reconstruct(case, trace_sink=traces.__setitem__)
+    assert list(traces) == [0]
+    trace = traces[0]
     expected_valid: NDArray[np.bool_] = np.zeros(FRAMES, bool)
     expected_valid[[0, 1, 2, 4, 5]] = True
     for mask in (
@@ -521,3 +534,61 @@ def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
     np.testing.assert_array_equal(players.root_reasons[0], np.ones(FRAMES, np.uint8))
     assert players.diagnostics["source_cameras"][str(IDENTITY)] == "cam0"
     assert str(IDENTITY) not in players.diagnostics["players"]
+
+
+def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
+    case = _build_case()
+    expected = _reconstruct(case)
+    observed = case.grouped.raw_indices
+    ambiguous = np.zeros_like(observed[:, 0], dtype=bool)
+    clip = cast(
+        PlacementClip,
+        SimpleNamespace(
+            source=SimpleNamespace(camera_ids=case.raw.camera_ids, fps=case.raw.fps),
+            people=PlayerInputs(
+                raw=case.raw,
+                grouped=case.grouped,
+                skeleton=case.skeleton,
+                source_rows=observed,
+                interpolated_joints=np.zeros_like(case.skeleton.valid),
+                frame_ambiguous=ambiguous,
+                id_ambiguous=ambiguous,
+                sides=(0,),
+            ),
+            cameras=case.cameras,
+            recovered=case.recovered,
+            resolved_config=lambda config: config,
+        ),
+    )
+    recorder = StageRecorder(clip, input_support(clip, case.config), case.config)
+
+    def edit_snapshot(player: int, snapshot: PlacementTrace) -> None:
+        assert type(snapshot) is PlacementTrace
+        recorder(player, snapshot)
+        with pytest.raises(ValueError, match="read-only"):
+            snapshot.hip_position[0, 0] = 100
+        for field in fields(PlacementTrace):
+            value = getattr(snapshot, field.name)
+            if isinstance(value, np.ndarray):
+                assert not value.flags.writeable
+                # Deliberately re-enable writes to verify the copy boundary too.
+                value.setflags(write=True)
+                value.fill(0)
+
+    placed = _reconstruct(case, trace_sink=edit_snapshot)
+    stages = recorder.finish(placed)
+    for name, original in (
+        ("root_valid", expected.root_valid),
+        ("heading_valid", expected.heading_valid),
+        ("mesh_valid", expected.smpl_valid),
+        ("root_reason", expected.root_reasons),
+    ):
+        np.testing.assert_array_equal(stages[name], original, err_msg=name)
+        stages[name][...] = 0 if name != "root_reason" else 255
+
+    for field in fields(ReconstructedPlayers):
+        original = getattr(expected, field.name)
+        if isinstance(original, np.ndarray):
+            np.testing.assert_array_equal(
+                getattr(placed, field.name), original, err_msg=field.name
+            )
