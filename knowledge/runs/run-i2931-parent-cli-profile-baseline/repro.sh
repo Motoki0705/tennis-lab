@@ -34,9 +34,11 @@ $PY knowledge/runs/run-i2931-parent-cli-profile-baseline/py_primitives.py "$PARE
 # binary with "$PARENTS".
 
 # 5. Real host, read-only commands (host-metrics.jsonl), three times each.
+# The run used the documented form `PYTHONPATH=.agents/ops $PY -m parent`; the
+# entry file below is the same module and puts .agents/ops on sys.path itself.
 for i in 1 2 3; do
   for command in status merge-status; do
-    PARENT_METRICS_FILE="$OUT/host-metrics.jsonl" PYTHONPATH=.agents/ops \
-      $PY -m parent --repo Motoki0705/tennis-lab --parent 2903 "$command" > /dev/null
+    PARENT_METRICS_FILE="$OUT/host-metrics.jsonl" \
+      $PY .agents/ops/parent/__main__.py --repo Motoki0705/tennis-lab --parent 2903 "$command" > /dev/null
   done
 done
