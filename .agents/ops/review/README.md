@@ -35,6 +35,8 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 記録専用マージは、`Knowledge library` の成果物が示すbaseとテスト用マージを現HEADに結び付けて検証する。検証済みbaseと現在のPR比較のbaseがともに `main` の祖先で、両baseから `main` への差分がワークフローの監視パス外だけなら、現HEADの成功結果を使ってマージできる。監視パスが変わった場合や祖先関係・差分を確認できない場合は `parent_wait` に移る。マージ送信前なら、`main` を取り込み、新HEADの実行証拠を更新して `merge-continue` する。
 
+`merge-knowledge` で追加する親番号の停止照合は、正式な子Issueがあり、分割前の自作業が停止済み・全担当終了済み・採用結果なしの場合に省く。親本文の「作業状況・停止事項」に残る停止マーカーも、この自作業の記録として扱う。
+
 同じ親レジストリを使うcontrollerのマージ送信はリポジトリ単位で排他し、送信直前に `main` のtipと検証済みbaseを再照合する。同期マージAPIでPRのHEADを固定し、マージコミットの第2親をそのHEADと照合する。第1親が送信時のtipから変わった場合は、検証済みbaseからの監視パスの差分と祖先関係を照合し、条件を外れたマージは受入保留にする。マージ後の完了には、merge commitに対する `main` pushのフル `Python` CIの成功が必要。 [GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 
 ## GitHub の再観測とマージ後 CI
