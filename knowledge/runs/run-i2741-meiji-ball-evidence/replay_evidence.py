@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import subprocess
@@ -113,20 +114,20 @@ def main() -> None:
     code_identity = document_digest(compatible_source_digests(
         source_digests(roots.project_root / "src"), ball_court_side=True, standard_recipe=True, standard_people=True,
     ))
-    input_config = {
+    input_config = json_value({
         "pipeline_yaml_sha256": PIPELINE_YAML_SHA256,
         "implementation": code_identity,
         "device": detector.config.device,
         "checkpoint": checkpoint,
         "ball_detection": ball,
         "ball_smoothing": smoothing,
-    }
+    })
     dataset_sha = dual_sha256(dataset / "dataset.json")
     if args.preflight:
         _, (clip,) = prepare_video_inputs(dataset, VIDEO, CLIPS[:1])
         nodes = ball_nodes(clip.media.source, detector, points, detector_settings, code_identity)
         plan = [(node.name, node.io.output_schema, node.io.version) for node in nodes]
-        print(json_value({"config": input_config, "plan": plan}))
+        print(json.dumps({"config": input_config, "plan": plan}, allow_nan=False))
         return
 
     output.mkdir(parents=True, exist_ok=True)
