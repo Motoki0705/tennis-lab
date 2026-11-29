@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 
 from .format import (
@@ -20,6 +20,19 @@ from .format import (
     validate_body,
     visible_lines,
 )
+
+GPU_LOAD_LABELS = frozenset({"light", "heavy", "super_heavy"})
+
+
+def gpu_load_label_error(labels: Set[str]) -> str | None:
+    load_labels = labels & GPU_LOAD_LABELS
+    if len(load_labels) > 1:
+        return "at most one GPU load label is allowed"
+    if load_labels and (
+        not (labels & {PARENT_LABEL, STANDALONE_LABEL}) or PROPOSAL_LABEL in labels
+    ):
+        return f"GPU load label requires {PARENT_LABEL} or {STANDALONE_LABEL}"
+    return None
 
 
 @dataclass(frozen=True)
@@ -71,6 +84,8 @@ def check_consistency(issues: Mapping[int, Issue]) -> tuple[Problem, ...]:
             task_status(issue)
         except ValueError as exc:
             add("state", str(exc))
+        if error := gpu_load_label_error(issue.labels):
+            add("label.gpu-load", error)
         # These are hints that require agreement with actual relations, never a
         # substitute for a missing GitHub edge. Losing both labels must not hide
         # a stale child prefix/reference or a parent's checklist.

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
-from .consistency import Issue, check_consistency
+from .consistency import Issue, check_consistency, gpu_load_label_error
 from .evidence import EVIDENCE_LABEL, require_work_issue
 from .format import (
     CHILD_LABEL,
@@ -118,7 +118,7 @@ def render_spec(value: object) -> dict[str, object]:
         or len(set(labels)) != len(labels)
     ):
         raise ValueError(
-            "labels must contain unique work-type/area/origin labels; role labels are generated"
+            "labels must be unique and exclude evidence labels; role labels are generated"
         )
     if role == "parent":
         raw_tasks = data.get("children", [])
@@ -154,11 +154,14 @@ def render_spec(value: object) -> dict[str, object]:
         title = child_title(parent, summary)
         body = render_child_body(parent.number, sections, source=source)
         role_labels = [CHILD_LABEL]
+    draft_labels = set(role_labels + labels)
+    if error := gpu_load_label_error(draft_labels):
+        raise ValueError(error)
     return {
         "dry_run": True,
         "title": title,
         "body": body,
-        "labels": sorted([*role_labels, *labels]),
+        "labels": sorted(draft_labels),
     }
 
 
