@@ -11,7 +11,7 @@
     },
     "tennis_scene/configuration/pipeline.py": {
       "before": "cb4a47407740d547fa467f703604025d2045e95b1b78b920fc6a2fe12f1a7166",
-      "after": "46a5a56dbeb4286004757d29b1f9f51e68a8417a98256dae8dad06e212c85bd2"
+      "after": "afd91a989f58617801cde5d7b872dbbbdcc807ea9ce2cb790a6f0d7b9d31b04a"
     },
     "tennis_scene/evaluation/ball3d/loco_reference.py": {
       "before": "9ad8ac39146ba7e164adaf909d4f31e86b778ad33942b9a8560cc53ae732c781",

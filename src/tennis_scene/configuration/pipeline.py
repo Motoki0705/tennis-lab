@@ -446,7 +446,7 @@ class PipelineRuntimeConfig:
     fasthmr: FastHMRConfig | None
     ecpose: ECPoseConfig | None
     event_detection: EventDetectionConfig | None
-    player_identity_linking: PlayerIdentityLinkingConfig | None = None
+    player_identity_linking: PlayerIdentityLinkingConfig | None
 
     def __post_init__(self) -> None:
         parse_recipe(self.recipe)
