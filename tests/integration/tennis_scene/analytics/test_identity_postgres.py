@@ -1,0 +1,262 @@
+"""Round-trip S3 with V4 ingest, a v5 auto-link release and existing S2 evidence."""
+
+from __future__ import annotations
+
+import csv
+import json
+from io import StringIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, insert, select
+
+from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from tests.support.tennis_scene.analytics_identity import make_identity_fixture
+from tests.support.tennis_scene.analytics_ingest import (
+    digest,
+    make_ingest_fixture,
+    write_json,
+)
+
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
+
+def _call(
+    capsys: pytest.CaptureFixture[str], arguments: list[str], expected: int = 0
+) -> str:
+    status = main(arguments)
+    captured = capsys.readouterr()
+    assert status == expected, captured.err
+    output: str = captured.out if not expected else captured.err
+    return output
+
+
+def _setup_owner(engine: Engine) -> str:
+    tables = Base.metadata.tables
+    organizations, teams = tables["organizations"], tables["teams"]
+    with engine.begin() as conn:
+        owner = conn.execute(
+            insert(organizations)
+            .values(slug="club", name="Club")
+            .returning(organizations.c.id)
+        ).scalar_one()
+        return str(
+            conn.execute(
+                insert(teams)
+                .values(organization_id=owner, slug="analytics", name="Analytics")
+                .returning(teams.c.id)
+            ).scalar_one()
+        )
+
+
+def _seed_hitters(engine: Engine) -> None:
+    tables = Base.metadata.tables
+    events, clips = tables["ball_events"], tables["clips"]
+    track = {"e001": (0, 15), "e004": (0, 15), "e006": (0, 15), "e090": (0, 15)}
+    with engine.begin() as conn:
+        for row in conn.execute(
+            select(
+                events,
+                clips.c.clip_id.label("dataset_clip_id"),
+                clips.c.scene_npz_sha256,
+                clips.c.metadata_json,
+            )
+            .join(clips, clips.c.id == events.c.clip_id)
+            .where(events.c.source_event_id.in_(track), events.c.kind == "shot")
+        ).mappings():
+            index, track_id = track[row["source_event_id"]]
+            evidence = {
+                "event_component_sha256": row["metadata_json"]["event_detection"][
+                    "sha256"
+                ],
+                "scene_npz_sha256": row["scene_npz_sha256"],
+            }
+            if row["dataset_clip_id"].endswith("clip_010"):
+                evidence["scene_npz_sha256"] = "0" * 64
+            conn.execute(
+                insert(tables["shot_hitter_estimates"]).values(
+                    owner_team_id=row["owner_team_id"],
+                    ball_event_id=row["id"],
+                    rule_version=DEFAULT_THRESHOLDS.rule_version,
+                    resolution_status="resolved",
+                    local_player_index=index,
+                    local_player_id=track_id,
+                    selected_landmark="root",
+                    evidence_json=evidence,
+                )
+            )
+
+
+def _verify_export(exported: dict[str, list[dict[str, Any]]]) -> None:
+    clips = {row["id"]: row["clip_id"].split("/")[-1] for row in exported["clips"]}
+    attempts: dict[str, list[dict[str, Any]]] = {}
+    for attempt in exported["serve_attempts"]:
+        attempts.setdefault(clips[attempt["clip_id"]], []).append(attempt)
+    assert [(a["serve_number"], a["result"]) for a in attempts["clip_030"]] == [
+        (1, "let"),
+        (1, "fault"),
+        (2, "fault"),
+    ]
+    assert {a["source_kind"] for a in attempts["clip_009"]} == {"manual_confirmed"}
+    assert attempts["clip_009"][1]["evidence_json"]["reviewer"] == "courtside"
+    assert "clip_010" not in attempts
+
+    attributions = {
+        (clips[row["clip_id"]], row["source_event_id"]): row
+        for row in exported["shot_attributions"]
+    }
+    before = attributions["clip_009", "e001"]
+    gap = attributions["clip_009", "e004"]
+    after = attributions["clip_009", "e006"]
+    assert (
+        before["global_player_id"],
+        gap["global_player_id"],
+        after["global_player_id"],
+    ) == ("p1", None, "p4")
+    assert gap["identity_missing_reason"] == "frame_global_identity_unresolved"
+    assert gap["frame"] == 15 and gap["source_time_s"] == pytest.approx(10.5)
+    assert before["local_player_id"] == 15 and before["local_player_index"] == 0
+    maps = {row["id"]: row for row in exported["player_identity_maps"]}
+    evidence = maps[before["player_identity_map_id"]]["evidence_json"]
+    assert evidence["sidecar_row"] == {
+        "clip_id": "video_000/clip_009",
+        "local_player_index": 0,
+    }
+    assert evidence["sidecar_frame_interval_index"] == 1
+    assert (
+        evidence["source"] == "auto_link" and evidence["margin_kind"] == "swap_margin"
+    )
+    assert evidence["method"] == "player_identity_linking/fixture"
+    assert (
+        evidence["links_sha256"]
+        == maps[before["player_identity_map_id"]]["source_sha256"]
+    )
+    assert (
+        attributions["clip_010", "e001"]["identity_missing_reason"]
+        == "hitter_scene_lineage_mismatch"
+    )
+    assert any(
+        clips[row["clip_id"]] == "clip_010"
+        and row["global_player_id"] is None
+        and row["evidence_json"]["identity_status"] == "unresolved"
+        for row in maps.values()
+    )
+    other = attributions["clip_012", "e090"]
+    assert (before["court_side"], other["court_side"]) == (-1, 1)
+    assert before["pair_key"] == other["pair_key"] == '["p1","p3"]'
+    assert before["scoring_team"] == other["scoring_team"] == "A"
+    assert before["team_pair_assignment_id"] is not None
+
+
+def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, ["db", "upgrade"])
+    owner = _setup_owner(postgres_db)
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
+    manual = tmp_path / "supplement.json"
+    write_json(
+        manual,
+        {
+            "version": 1,
+            "points": [
+                {
+                    "clip_id": "video_000/clip_009",
+                    "point_key": "point",
+                    "reviewer": "courtside",
+                    "serve_attempts": [
+                        {
+                            "serve_number": 1,
+                            "replay_index": 0,
+                            "result": "let",
+                            "source_event_id": "e001",
+                        },
+                        {
+                            "serve_number": 1,
+                            "replay_index": 1,
+                            "result": "in",
+                            "source_event_id": "e004",
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+    ingest = json.loads(
+        _call(
+            capsys,
+            [
+                "ingest",
+                *inputs.cli_args(),
+                "--owner-team",
+                owner,
+                "--manual-supplement",
+                str(manual),
+            ],
+        )
+    )
+    _seed_hitters(postgres_db)
+
+    invalid = make_identity_fixture(inputs, base_digest="d" * 64)
+    scope = ["--ingest-run", str(ingest["ingest_run_id"]), "--owner-team", owner]
+    arguments = ["identity", "--benchmark", str(invalid), *scope, "--manifest-sha256"]
+    error = _call(capsys, [*arguments, digest(invalid / "manifest.json")], expected=1)
+    assert "base_manifest_sha256 differs from the V4 ingest run" in error
+    original = json.loads(_call(capsys, ["export", *scope]))
+    assert (
+        original["player_identity_maps"] == [] and len(original["serve_attempts"]) == 2
+    )
+
+    # Re-create the pinned release with the correct V4 lineage.
+    inputs_with_own_root = make_ingest_fixture(
+        tmp_path / "also-v4", duplicate="shared_serve"
+    )
+    assert inputs_with_own_root.manifest_sha256 == inputs.manifest_sha256
+    benchmark = make_identity_fixture(inputs_with_own_root)
+    arguments = [
+        "identity",
+        "--benchmark",
+        str(benchmark),
+        *scope,
+        "--manifest-sha256",
+        digest(benchmark / "manifest.json"),
+    ]
+    report = json.loads(_call(capsys, arguments))
+    assert report["scoring_teams"] == {'["p1","p3"]': "A", '["p2","p4"]': "B"}
+    assert not any(row["conflict"] for row in report["anchors"])
+    assert len(report["clips"]) == 4
+    snapshot = _call(capsys, ["export", *scope])
+    exported = json.loads(snapshot)
+    _verify_export(exported)
+
+    csv_rows = list(
+        csv.DictReader(
+            StringIO(_call(capsys, ["attributions", *scope, "--format", "csv"]))
+        )
+    )
+    assert len(csv_rows) == len(exported["shot_attributions"])
+    assert (
+        csv_rows[0]["source_event_id"]
+        == exported["shot_attributions"][0]["source_event_id"]
+    )
+    directory = tmp_path / "csv"
+    _call(capsys, ["export", *scope, "--format", "csv", "--output-dir", str(directory)])
+    with (directory / "shot_attributions.csv").open(
+        newline="", encoding="utf-8"
+    ) as stream:
+        assert list(csv.DictReader(stream)) == csv_rows
+
+    rerun = _call(capsys, [*arguments, "--format", "csv"])
+    assert (
+        len(
+            [row for row in csv.DictReader(StringIO(rerun)) if row["section"] == "clip"]
+        )
+        == 4
+    )
+    assert _call(capsys, ["export", *scope]) == snapshot
+    _call(capsys, ["db", "check"])
