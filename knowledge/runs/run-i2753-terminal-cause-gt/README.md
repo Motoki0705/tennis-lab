@@ -51,7 +51,7 @@
 - `deciding_contact_event_id` は失点につながった最後のラケット接触、`unreturned` では決めた側のラケット接触、ダブルフォールトでは2本目のサービス接触。反則で失点側のラケットに触れていない場合、または対応する注釈が不明なら `null`。 `deciding_contact_side` はその接触のV4コート側 `+1` / `-1` とし、対応が不明なら `null`。
 - IDはV4の `source_event_id`。 `terminal_frame` は対応V4注釈のクリップ内0始まりフレーム、`terminal_time_s` は `terminal_frame / clip.fps` のクリップ内秒。元動画のカメラ時刻は `start_sec + terminal_time_s + offset_sec`。確かめた決定事象に対応するV4注釈がなければ、ID・フレーム・時刻をすべて `null` とする。特に無接触の得点で最初の合法バウンドだけが注釈済みの場合、第2バウンド時刻は欠測。V4採用外の事象でも、元のイベントIDがあり実際の終端と独立に確認できれば参照できる。デッドボールで終端を延ばさない。
 - `point_key` と `match_point_key` はscore adapterに従う。同一点の複数クリップはクリップごとに1行を保持し、解決済みなら `match_point_key` を共有して評価の試合単位では1度だけ数える。照合不能の共通キーは `null`。この配布版では69キーがすべて一意だった。
-- `winner_team` は確認済みの `projects.json` のA/B。`winner_side` はそのクリップのサービス接触のV4コート側と、確認済みserverとwinnerの一致で決める。コートエンド交代をまたいでA/Bに固定符号を割り当てない。映像の原因と接触側が示す得点側が手動勝者側と異なれば `winner_consistency=conflict` として理由を残す。 `consistent` は矛盾が検出されなかったことを表す。接触側から視覚上の勝者を判断できない `unknown` も含む。
+- `winner_team` の正解は確認済みの `projects.json` のA/B。`winner_side` はクリップごとに、サービス接触のV4コート側と、確認済みserverとwinnerの一致で決める。映像の原因と接触側から読んだ得点側が手動勝者側と矛盾した場合は、下書きに `winner_consistency=conflict` と理由を残し、映像の判断を再確認して訂正する。 `consistent` は矛盾が検出されなかったことを表し、映像から得点側を決められない `unknown` も含む。 [手動記録を正とする人間の判断](https://github.com/Motoki0705/tennis-lab/issues/2809#issuecomment-7253622359)
 
 ### 確信度と人間確認
 
@@ -75,4 +75,32 @@ PYTHONPATH=. .venv/bin/python -B "$run/build_draft.py" \
 PYTHONPATH=. .venv/bin/python -B "$run/make_review.py"
 ```
 
-`make_review.py --clip clip_NNN` はその確認動画だけを作る。複数指定できる。 `--page-only` は生成済みの全低確信クリップの動画を確認してHTMLを作る。元動画の音声トラックは出力しない。レビュー終了後に `terminal_cause_gt.v1.json` を固定し、そのSHA-256を記録する。
+`make_review.py --clip clip_NNN` はその確認動画だけを作る。複数指定できる。 `--page-only` は生成済みの全低確信クリップの動画を確認してHTMLを作る。元動画の音声トラックは出力しない。
+
+## 確定版 v1
+
+`data/tennis_multiview/processed/meiji_4cam/point_outcome_gt/terminal_cause_gt.v1.json` の生バイトのSHA-256は `6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02`。確定版はこのパスとハッシュで固定する。
+
+`video_000/clip_008` のAI下書きは、影の中のベースライン際で最初に接地した球をインと見誤り、`unreturned` と判定した。所有者が最後のボレーをロングと確認したため `out_long` に訂正した。決定打球は `e012`（f526、+Y側のバックハンドボレー）、終端は `e013`（f582、クリップ内9.7097秒の第1バウンド）。得点側A（−Y）と矛盾しない。サービスは `e001` の第1サービスが `in`。この行は `human_corrected`、`human:owner`、`high`。 [確認記録](https://github.com/Motoki0705/tennis-lab/issues/2809#issuecomment-7253622359)
+
+| V4 split | 点数 | `net_error` | `out_long` | `out_wide` | `out_both` | `double_fault` | `unreturned` | `other` | `unknown` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| train | 47 | 16 | 7 | 5 | 0 | 0 | 10 | 3 | 6 |
+| val | 11 | 2 | 4 | 1 | 0 | 0 | 3 | 1 | 0 |
+| test | 11 | 2 | 3 | 2 | 0 | 0 | 3 | 0 | 1 |
+| 合計 | 69 | 20 | 14 | 8 | 0 | 0 | 16 | 4 | 7 |
+
+| V4 split | `high` | `low` | `ai_draft` | `human_reviewed` | `human_corrected` |
+|---|---:|---:|---:|---:|---:|
+| train | 37 | 10 | 46 | 0 | 1 |
+| val | 11 | 0 | 11 | 0 | 0 |
+| test | 10 | 1 | 11 | 0 | 0 |
+| 合計 | 58 | 11 | 68 | 0 | 1 |
+
+所有者が個別に確認したのは `clip_008`。残り68点の `ai_draft` のうち11点は `low` のまま採用した。最終評価では全69点と、低確信11点を除く58点の両方を固定split別と全体で報告する。時刻誤差の母数は各集計でV4終端が存在する点とし、全点集計では56点、欠測は13点。手動得点の矛盾は0件。
+
+凍結した下書き・目視記録を69点すべて実データと照合し、訂正を適用する。確定パスにファイルがある場合は生バイトを照合する。
+
+```bash
+PYTHONPATH=. .venv/bin/python -B knowledge/runs/run-i2753-terminal-cause-gt/finalize_gt.py
+```
