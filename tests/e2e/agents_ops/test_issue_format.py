@@ -118,6 +118,31 @@ def test_parent_two_children_and_standalone_are_distinct(
     assert fmt.parent_reference(snapshots[11].body) == 10
 
 
+def test_gpu_load_checks_role_and_exclusivity(fmt: ModuleType) -> None:
+    snapshots = family(fmt)
+    snapshots[10] = replace(snapshots[10], labels=snapshots[10].labels | {"light"})
+    snapshots[11] = replace(snapshots[11], labels=snapshots[11].labels | {"heavy"})
+    snapshots[50] = fmt.Issue(
+        50, "単独の作業", "", frozenset({fmt.STANDALONE_LABEL, "super_heavy"})
+    )
+    snapshots[51] = fmt.Issue(51, "旧形式の作業", "", frozenset({"light"}))
+    snapshots[52] = fmt.Issue(
+        52,
+        "分類が重複した作業",
+        "",
+        frozenset({fmt.STANDALONE_LABEL, "light", "heavy"}),
+    )
+    snapshots[53] = fmt.Issue(
+        53, "改善提案", "", frozenset({fmt.PROPOSAL_LABEL, "light"})
+    )
+    assert [(p.issue, p.code) for p in fmt.check_consistency(snapshots)] == [
+        (11, "label.gpu-load"),
+        (51, "label.gpu-load"),
+        (52, "label.gpu-load"),
+        (53, "label.gpu-load"),
+    ]
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -919,6 +944,7 @@ def test_render_is_deterministic_and_always_a_local_dry_run(
         {"labels": ["issue:child"]},
         {"labels": ["issue:standalone"]},
         {"labels": ["issue:proposal"]},
+        {"labels": ["heavy"]},
         {"role": "standalone"},
         {"improvement_source": {"parent": 1, "key": "legacy"}},
         {"unknown": "not silently ignored"},
@@ -952,12 +978,17 @@ def test_render_parent_preserves_agreement_and_closed_acceptance(
         "parent": {"identifier": "開発ループ", "number": 10},
         "sections": sections,
         "children": [{"number": 13, "title": "本文を検査する", "status": "cancelled"}],
-        "labels": ["research"],
+        "labels": ["research", "heavy"],
     }
     result = issue_cli.run("render", "--spec", "-", spec=spec)
     assert result.returncode == 0, result.stderr
     output = json.loads(result.stdout)
-    assert set(output["labels"]) == {fmt.PARENT_LABEL, fmt.CHILD_LABEL, "research"}
+    assert set(output["labels"]) == {
+        fmt.PARENT_LABEL,
+        fmt.CHILD_LABEL,
+        "research",
+        "heavy",
+    }
     assert "以前の合意を削除しない。" in output["body"]
     assert "- [x] 親子関係の矛盾を検出できる" in output["body"]
     assert "- [ ] #13 本文を検査する（取消）" in output["body"]
@@ -968,6 +999,14 @@ def test_render_parent_preserves_agreement_and_closed_acceptance(
         spec={**spec, "labels": ["research", fmt.STANDALONE_LABEL]},
     )
     assert invalid.returncode == 2 and "role labels are generated" in invalid.stderr
+    duplicate_gpu_load = issue_cli.run(
+        "render",
+        "--spec",
+        "-",
+        spec={**spec, "labels": ["heavy", "super_heavy"]},
+    )
+    assert duplicate_gpu_load.returncode == 2
+    assert "GPU load label" in duplicate_gpu_load.stderr
     assert issue_cli.calls() == []
 
 
