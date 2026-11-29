@@ -26,7 +26,7 @@ package = types.ModuleType('tests')
 package.__path__ = [str(Path.cwd() / 'tests')]
 sys.modules['tests'] = package
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.components.court_side import PlayerCourtSideModule
+from src.tennis_scene.pipeline.components.court.court_side import PlayerCourtSideModule
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import setup_pipeline, runtime, project_fixture_player_boxes
 

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import type { KnowledgeGraph, KnowledgeNode } from "@/lib/types";
 import { formatValue } from "@/lib/explorer";
-import { PROVIDER_COLOR } from "./nodeTypes";
+import { providerColor } from "./nodeTypes";
 
 function KeyVals({ obj }: { obj?: Record<string, unknown> }) {
   if (!obj || Object.keys(obj).length === 0) return null;
@@ -48,8 +48,7 @@ export function DetailPanel({
       </aside>
     );
   }
-  const accent =
-    PROVIDER_COLOR[node.provider ?? "other"] ?? PROVIDER_COLOR.other;
+  const accent = providerColor(node.provider);
   const issue = Array.isArray(node.issue)
     ? node.issue.map((i) => `#${i}`).join(" ")
     : node.issue != null

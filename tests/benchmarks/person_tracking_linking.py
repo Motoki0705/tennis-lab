@@ -56,7 +56,7 @@ from src.tasks.player_association.association.config import load_association_con
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_association.evaluation.metrics import CameraPrediction, evaluate
 from src.tasks.player_detection.evaluation.person_sources import DEV_CLIPS, write_csv
-from src.tennis_scene.pipeline.components.tracking_identity import (
+from src.tennis_scene.pipeline.components.people.tracking_identity import (
     TrackletLinkPolicy,
     link_tracklets,
     torso_appearance_lab,

@@ -20,13 +20,13 @@ from src.tasks.player_association.association.config import (
     load_association_config,
 )
 from src.tennis_scene.ball_events.annotation import MEIJI_V2_MANIFEST_SHA256
-from src.tennis_scene.configuration import (
+from src.tennis_scene.configuration.pipeline import (
     PipelineRuntimeConfig,
     pipeline_asset_configuration,
 )
 from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
-from src.tennis_scene.pipeline.definition import enabled_model_assets
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,

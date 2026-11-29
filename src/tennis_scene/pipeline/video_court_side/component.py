@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from src.tasks.court_side.hypothesis import PlayerCourtSideConfig
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     CourtSideOutput,
     PlayerCourtSideInput,

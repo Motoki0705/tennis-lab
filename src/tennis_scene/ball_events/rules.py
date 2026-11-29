@@ -17,7 +17,6 @@ from src.tennis_scene.ball_events.observations import (
 from src.tennis_scene.ball_events.observations import (
     PlayerEvidence as PlayerEvidence,
 )
-from src.utils.rendering.trajectory_analysis import detect_bounces
 from src.utils.schema.court import (
     HALF_DOUBLES_WIDTH,
     NET_POST_OFFSET_X,
@@ -400,6 +399,8 @@ def analyze_ball_events(
     incoming, outgoing = side_velocities(
         xyz, valid, fps, max(1, round(thresholds.velocity_window_s * fps))
     )
+    from src.utils.rendering.trajectory_analysis import detect_bounces
+
     minima = set(
         detect_bounces(
             np.where(valid[:, None], ball_3d, np.float32(np.nan)),

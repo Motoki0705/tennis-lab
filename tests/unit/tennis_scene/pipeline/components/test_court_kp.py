@@ -11,7 +11,10 @@ import numpy as np
 import pytest
 
 from src.tasks.court_detection.geometry.quality import CourtQuality
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule, CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import (
+    CourtKPModule,
+    CourtKPResult,
+)
 from tests.unit.tennis_scene.pipeline.config_factories import (
     make_court_kp_config,
     materialize_model_weights,
@@ -112,12 +115,12 @@ def test_non_camera_view_checkpoint_schema_is_rejected(tmp_path) -> None:
 
 def _run_frame_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prediction: Any, *, region_search: bool = False,
                     size: tuple[int, int] = (30, 20), acceptance_method: str = "legacy") -> tuple[CourtKPResult, list[Any], CourtKPModule]:
-    import src.tennis_scene.pipeline.components.court_kp as component
+    import src.tennis_scene.pipeline.components.court.court_kp as component
     from src.tasks.court_detection.inference.regions import (
         CourtRegionSearchConfig,
         CourtRegionSelection,
     )
-    from src.tennis_scene.pipeline.components.court_kp import CourtDetectionInput
+    from src.tennis_scene.pipeline.components.court.court_kp import CourtDetectionInput
     from src.tennis_scene.pipeline.contracts import SourceVideo
 
     calls: list[Any] = []

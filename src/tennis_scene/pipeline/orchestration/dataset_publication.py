@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     annotation_assets,
     annotation_digests,
@@ -23,7 +23,7 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     require_appearance_media,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,

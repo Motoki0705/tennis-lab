@@ -9,12 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.court_side import CourtSideModule
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore

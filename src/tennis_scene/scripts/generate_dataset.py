@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from hydra import compose
 from omegaconf import DictConfig, OmegaConf
 
-from src.tennis_scene.configuration import validate_generate_dataset_boundary
+from src.tennis_scene.configuration.dataset import validate_generate_dataset_boundary
 from src.utils.configuration import PathRole
 from src.utils.hydra import hydra_main, register_boundary_validator
 
@@ -28,10 +28,8 @@ _BOUNDARY = "tennis_scene.generate_dataset"
 register_boundary_validator(_BOUNDARY, validate_generate_dataset_boundary)
 
 if TYPE_CHECKING:
-    from src.tennis_scene.configuration import (
-        GenerateDatasetRuntimeConfig,
-        PipelineRuntimeConfig,
-    )
+    from src.tennis_scene.configuration.dataset import GenerateDatasetRuntimeConfig
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 
 
 def _compose_pipeline_config(
@@ -39,7 +37,7 @@ def _compose_pipeline_config(
     *, config_name: str = "pipeline",
 ) -> tuple[DictConfig, PipelineRuntimeConfig]:
     """Compose the canonical pipeline config and validate explicit overrides."""
-    from src.tennis_scene.configuration import PipelineRuntimeConfig
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 
     pipeline_cfg = compose(
         config_name=config_name,
@@ -72,7 +70,7 @@ def _compose_pipeline_config(
 )
 def main(cfg: DictConfig) -> int:
     """Run pseudo annotation generation for selected or pending clips."""
-    from src.tennis_scene.configuration import parse_generate_dataset_config
+    from src.tennis_scene.configuration.dataset import parse_generate_dataset_config
     from src.tennis_scene.generate_dataset import generate_pseudo_annotations
     from src.tennis_scene.generate_dataset.pseudo_annotation import (
         ANNOTATION_RELATIVE_DIR,

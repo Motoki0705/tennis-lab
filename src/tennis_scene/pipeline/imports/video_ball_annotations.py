@@ -15,12 +15,12 @@ from src.tasks.ball_detection.annotation.video import (
     summarize_annotation,
     usage_masks,
 )
-from src.tennis_scene.pipeline.components.annotation_triangulation import (
+from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     ANNOTATION_GEOMETRY_POLICY,
     ANNOTATION_TRAJECTORY_PORT,
     BallAnnotationTriangulationModule,
 )
-from src.tennis_scene.pipeline.components.ball_annotations import (
+from src.tennis_scene.pipeline.components.ball.ball_annotations import (
     BallAnnotationOutput,
     BallAnnotationPointsModule,
     ImportedBallAnnotationModule,

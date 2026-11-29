@@ -16,8 +16,10 @@ from src.tennis_scene.multiview_scene.publication import require_known_pointers
 from src.tennis_scene.multiview_scene.report import completion
 from src.tennis_scene.multiview_tracking.schema import TrackingConfig
 from src.tennis_scene.multiview_tracking.tracking import track
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo

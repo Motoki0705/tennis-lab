@@ -9,8 +9,10 @@ from src.tennis_scene.multiview_pose.assignment import assign
 from src.tennis_scene.multiview_pose.inputs import PoseInputs
 from src.tennis_scene.multiview_pose.reconstruct import reconstruct
 from src.tennis_scene.multiview_pose.schema import RowRejection
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo

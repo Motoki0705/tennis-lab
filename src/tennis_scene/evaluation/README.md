@@ -2,6 +2,8 @@
 
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
+For Meiji-4cam evaluation, see the [all-view and four LOCO folds](ball3d/README.md).
+
 `ball3d/` compares reconstruction methods on the same historical component
 artifacts. It performs CPU replay and user-reference 2D scoring. It does not change
 the standard pipeline or execute detector inference.

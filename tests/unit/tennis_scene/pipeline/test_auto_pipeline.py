@@ -14,12 +14,15 @@ from hydra import compose, initialize_config_dir
 from numpy.typing import NDArray
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.components.ball_detection import (
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionModule,
     BallDetectionOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule, CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import (
+    CourtKPModule,
+    CourtKPResult,
+)
 from src.tennis_scene.pipeline.contracts import ComponentIO
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
@@ -124,25 +127,25 @@ def inputs(*, empty: bool = False, frames: int = 24) -> tuple[CourtKPResult, Obj
 
 def camera_stages(court: CourtKPResult, people: ObjectObservations, balls: tuple[BallDetectionOutput, ...]) -> dict[str, FixedStage]:
     """Fixed outputs of every camera-scoped node (court, ball, person detection/tracking/pose)."""
-    from src.tennis_scene.pipeline.components.person_detection import (
+    from src.tennis_scene.pipeline.components.people.person_detection import (
         PersonDetectionModule,
         PersonDetectionOutput,
     )
-    from src.tennis_scene.pipeline.components.person_features import (
+    from src.tennis_scene.pipeline.components.people.person_features import (
         PersonAppearanceFeaturesModule,
         PersonAppearanceFeaturesOutput,
         PersonPoseFeaturesModule,
         PersonPoseFeaturesOutput,
     )
-    from src.tennis_scene.pipeline.components.person_tracking import (
+    from src.tennis_scene.pipeline.components.people.person_tracking import (
         PersonTrackingModule,
         PersonTrackingOutput,
     )
-    from src.tennis_scene.pipeline.components.player_selection import (
+    from src.tennis_scene.pipeline.components.people.player_selection import (
         PlayerSelectionModule,
         PlayerSelectionOutput,
     )
-    from src.tennis_scene.pipeline.components.pose_estimation import (
+    from src.tennis_scene.pipeline.components.people.pose_estimation import (
         PoseEstimationModule,
     )
     assert court.diagnostics is not None
@@ -211,12 +214,16 @@ class TrackIdentities:
     """Stands in for the association on the fixture's placeholder boxes: equal tracker IDs are one player."""
 
     def __init__(self, camera_ids: tuple[str, ...]) -> None:
-        from src.tennis_scene.pipeline.components.identity import player_association_io
+        from src.tennis_scene.pipeline.components.people.identity import (
+            player_association_io,
+        )
         self.io = player_association_io(camera_ids)
         self.calls = 0
 
     def process(self, request: Any) -> Any:
-        from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+        from src.tennis_scene.pipeline.components.people.identity import (
+            PlayerIdentitiesOutput,
+        )
         self.calls += 1
         cameras = request.side.camera_ids
         tracks = {t.camera_id: t for t in request.tracks}
@@ -294,7 +301,7 @@ def test_no_ball_observations_stop_at_the_side_decision(tmp_path: Path, monkeypa
 def test_player_side_scene_plans_the_requested_ball_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include_ball: bool,
 ) -> None:
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 
     court, people, balls = inputs()
     stages: dict[str, Any] = {name: stage for name, stage in camera_stages(court, people, balls).items()
@@ -355,12 +362,15 @@ def test_v2_missing_mask_rejected_before_archive_write(tmp_path: Path, monkeypat
 def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_hips: bool) -> None:
     from scipy.spatial.transform import Rotation
 
-    from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-    from src.tennis_scene.pipeline.components.gvhmr import (
+    from src.tennis_scene.pipeline.components.body.gvhmr import (
         GVHMRModule,
         GVHMROutput,
         RecoveredBody,
         RecoveredBodySegment,
+    )
+    from src.tennis_scene.pipeline.components.body.types import (
+        BodyGeometry,
+        BodyParameters,
     )
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     if missing_hips:
@@ -410,7 +420,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
                 tuple(RecoveredBodySegment(request.source_frames, body.recover(request), count)
                     for request, count in zip(selected.requests, selected.observed_samples, strict=True)))
                 for selected in inputs.selection.selections))
-    from src.tennis_scene.pipeline.components.hmr2_features import (
+    from src.tennis_scene.pipeline.components.body.hmr2_features import (
         HMR2FeaturesModule,
         HMR2FeaturesOutput,
     )
@@ -422,7 +432,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
             return HMR2FeaturesOutput(inputs.source.clip_id, ())
     stages["hmr2_features"] = KnownFeatures()
     stages["gvhmr"] = KnownGVHMR()
-    monkeypatch.setattr("src.tennis_scene.pipeline.components.body_placement.SmplGeometry", lambda config: body)
+    monkeypatch.setattr("src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry", lambda config: body)
     config = replace(pipeline.config, enabled={**pipeline.config.enabled, "gvhmr": True}, processing_settings={**pipeline.config.processing_settings, "gvhmr": {"enabled": True}})
     materialize_assets(config.people.body_assets().values(), tmp_path)  # identity inputs of the real body_placement
     pipeline = TennisSceneOrchestrator(config, components=stages)
@@ -449,7 +459,7 @@ def test_selected_gvhmr_parameters_are_placed_and_resumed_without_reinference(tm
 
 
 def test_missing_detector_frames_remain_missing_through_triangulation_and_reload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.tennis_scene.pipeline.components.ball_points import BallPointsOutput
+    from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
