@@ -21,7 +21,6 @@ from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
     CONTACT_TIME_GUARD_FRAMES,
     LINE_GUARD_M,
-    NET_PLANE_GUARD_M,
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.point_outcome.inputs import (
@@ -53,6 +52,7 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     reconstruct_scores,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS
 from src.tennis_scene.clip_studio.project import count_to_dict
 from src.utils.tennis_scoring import match_over
 
@@ -101,7 +101,7 @@ def infer_mode(
             "estimator_version": RULE_VERSION,
             "line_guard_m": LINE_GUARD_M,
             "contact_time_guard_frames": CONTACT_TIME_GUARD_FRAMES,
-            "net_plane_guard_m": NET_PLANE_GUARD_M,
+            "net_plane_guard_m": DEFAULT_THRESHOLDS.net_plane_tolerance_m,
             "serve_lead_in_s": SERVE_LEAD_IN_S,
         }
         retries: frozenset[str] = frozenset()

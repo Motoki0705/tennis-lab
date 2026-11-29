@@ -24,7 +24,6 @@ from src.tennis_scene.ball_events.rules import (
 
 LINE_GUARD_M = 0.15
 CONTACT_TIME_GUARD_FRAMES = 1
-NET_PLANE_GUARD_M = DEFAULT_THRESHOLDS.net_plane_tolerance_m
 OUT_CALLS = frozenset(("out_long", "out_wide", "out_both"))
 OUT_DIRECTION_UNCERTAIN = "out_direction_uncertain"
 
@@ -65,9 +64,10 @@ class FlightEvidence:
                     self.matches[event.source_event_id] = matches[0]
 
     def contact_is_supported(self, event: GeometryEvent) -> bool:
-        if event.status == "probable":
+        status: str | None = event.status
+        if status == "probable":
             return event.source_event_id in self.matches
-        return event.status != "uncertain"
+        return status != "uncertain"
 
     def covers(self, first: int, last: int) -> bool:
         return 0 <= first <= last < len(self.measured) and bool(
@@ -158,7 +158,7 @@ class FlightEvidence:
         if self.link_hold(shot, bounce) or not self.covers(start, end):
             return False
         approach = -shot.court_side * self.track.positions[start : end + 1, 1]
-        return bool((approach < -NET_PLANE_GUARD_M).all())
+        return bool((approach < -DEFAULT_THRESHOLDS.net_plane_tolerance_m).all())
 
     def _touches_tape(self, shot: GeometryEvent, contact: GeometryEvent) -> bool:
         first, last = self.window(contact)
@@ -170,7 +170,7 @@ class FlightEvidence:
             x, y, z = self.track.xyz(frame)
             if (
                 not self.profile.crossing_in_net_span(x)
-                or abs(y) > NET_PLANE_GUARD_M
+                or abs(y) > DEFAULT_THRESHOLDS.net_plane_tolerance_m
                 or abs(z - self.profile.net_height_at_x(x)) > self.profile.ball_radius_m
             ):
                 continue
@@ -255,7 +255,7 @@ class FlightEvidence:
             x, y, z = self.track.xyz(frame)
             if (
                 self.profile.crossing_in_net_span(x)
-                and abs(y) <= NET_PLANE_GUARD_M
+                and abs(y) <= DEFAULT_THRESHOLDS.net_plane_tolerance_m
                 and z <= self.profile.net_height_at_x(x) + self.profile.ball_radius_m
             ):
                 contact_supported = True
@@ -266,4 +266,4 @@ class FlightEvidence:
         if not self.covers(first, end):
             return False
         departure = -shot.court_side * self.track.positions[net.frame : end + 1, 1]
-        return bool((departure <= NET_PLANE_GUARD_M).all())
+        return bool((departure <= DEFAULT_THRESHOLDS.net_plane_tolerance_m).all())
