@@ -28,6 +28,11 @@ from src.tennis_scene.multiview_tracking.tracking import (
     track,
     track_with_diagnostics,
 )
+from src.tennis_scene.pipeline.components.person_features import (
+    CLIP_DIMENSION,
+    CLIP_ENCODER,
+    PersonAppearanceFeaturesOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.utils.geometry.triangulation import PinholeCamera, PointRejection
@@ -288,7 +293,8 @@ def test_compatible_fragments_share_one_doubles_slot(include_partner: bool) -> N
     result, integration = track_with_diagnostics(
         inputs, fps=10, config=TrackingConfig(2)
     )
-    assert integration is not None
+    assert integration is not None and integration.reassignment is not None
+    sections = integration.reassignment["sections"]
     roster = [(first, 24), (partner, 14)] if include_partner else [(first, 24)]
     assert result.selection.minimum_residence_frames == 10
     assert result.selection.missing_per_side == (2 - len(roster), 0)
@@ -301,8 +307,15 @@ def test_compatible_fragments_share_one_doubles_slot(include_partner: bool) -> N
         track_id = int(person_ids[0])
         assert track_id in result.selection.selected_track_ids
         assert result.selection.decisions[track_id].court_frames == residence
-        assert len(slots[track_id].fragments) == 2
-        assert len(slots[track_id].joins) == 1
+        slot = slots[track_id]
+        assert len({sections[i]["original_tracklet"] for i in slot.fragments}) == 2
+        external = [
+            join
+            for join in slot.joins
+            if sections[join.before_fragment]["original_tracklet"]
+            != sections[join.after_fragment]["original_tracklet"]
+        ]
+        assert len(external) == 1
 
     measured_players = (
         result.observed
@@ -385,8 +398,11 @@ def test_reassigned_tail_keeps_raw_rows_and_frozen_core(
     _fixed_stage_one(monkeypatch, identity)
     stage = prepare_tracking(inputs, fps=10, config=TrackingConfig(1))
     assert stage.graphs[0].cores == (0,)
-    baseline, _ = solve_tracking(stage)
-    plan = prepare_reassignment(stage, _projected_source_rows(inputs))
+    views = _projected_source_rows(inputs)
+    baseline, _ = track_with_diagnostics(
+        inputs, fps=10, config=stage.config, reassign_overlaps=False
+    )
+    plan = prepare_reassignment(stage, views)
     (hypothesis,) = plan.hypotheses
     assert (hypothesis.status, hypothesis.frame) == ("duplicate", 10)
     assert plan.rows[1].tolist() == [11]
@@ -404,7 +420,9 @@ def test_reassigned_tail_keeps_raw_rows_and_frozen_core(
     assert (continuation.before, continuation.after, continuation.cost) == (1, 2, 0)
     assert plan.max_split_objective_difference == pytest.approx(0)
 
-    result, diagnostics = solve_tracking(stage, reassignment=plan)
+    result, diagnostics = track_with_diagnostics(
+        inputs, fps=10, config=stage.config, views=views
+    )
     assert diagnostics is not None and diagnostics.reassignment is not None
     assert baseline.selection.decisions[0].observed_frames == 11
     assert result.selection.selected_track_ids == (0,)
@@ -454,6 +472,45 @@ def test_reassigned_tail_keeps_raw_rows_and_frozen_core(
     assert sum(view["artifact_absent"] for view in data["views"]) == 54
     np.testing.assert_array_equal(matching.track_ids, result.track_ids)
     np.testing.assert_array_equal(matching.candidate_indices, result.candidate_indices)
+
+    rows: NDArray[np.int64] = np.arange(18, dtype=np.int64)
+    vectors: NDArray[np.float32] = np.zeros((18, CLIP_DIMENSION), np.float32)
+    vectors[:, 0] = 1
+    valid: NDArray[np.bool_] = np.ones(18, bool)
+    full = CandidateAppearance(
+        tuple(
+            CameraAppearance(
+                PersonAppearanceFeaturesOutput(
+                    camera,
+                    offsets,
+                    rows,
+                    vectors,
+                    valid,
+                    CLIP_ENCODER,
+                    "6" * 64,
+                    "7" * 64,
+                    np.zeros((20, 32), np.uint8),
+                ),
+                np.ones(18, np.float64),
+                {"source": camera, "artifact": "8" * 64},
+            )
+            for camera, offsets in zip(
+                inputs.camera_ids, inputs.detection_offsets, strict=True
+            )
+        )
+    )
+    _, scored = solve_tracking(
+        stage,
+        reassignment=plan,
+        appearance=full,
+        calibration=Calibration((4.0, -2.0), (2.0, -1.0), 0.2),
+        pooling=PoolingConfig(),
+    )
+    assert scored is not None and scored.reassignment is not None
+    assert (
+        scored.reassignment["graph_sha256"] == diagnostics.reassignment["graph_sha256"]
+    )
+    assert scored.slots[0].joins[0].appearance_cost < 0
 
     source = ClipSource(
         "video_000/clip_000",

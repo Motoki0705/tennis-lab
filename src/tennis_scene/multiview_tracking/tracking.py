@@ -152,15 +152,36 @@ def prepare_reassignment(
 
 
 def track(
-    candidates: FramePoseCandidates, *, fps: float, config: TrackingConfig
+    candidates: FramePoseCandidates,
+    *,
+    fps: float,
+    config: TrackingConfig,
+    views: ReprojectionViews | None = None,
+    reassign_overlaps: bool = True,
 ) -> PoseTracks:
-    return track_with_diagnostics(candidates, fps=fps, config=config)[0]
+    return track_with_diagnostics(
+        candidates,
+        fps=fps,
+        config=config,
+        views=views,
+        reassign_overlaps=reassign_overlaps,
+    )[0]
 
 
 def track_with_diagnostics(
-    candidates: FramePoseCandidates, *, fps: float, config: TrackingConfig
+    candidates: FramePoseCandidates,
+    *,
+    fps: float,
+    config: TrackingConfig,
+    views: ReprojectionViews | None = None,
+    reassign_overlaps: bool = True,
 ) -> tuple[PoseTracks, FragmentIntegration | None]:
-    return solve_tracking(prepare_tracking(candidates, fps=fps, config=config))
+    enabled = reassign_overlaps and config.fragment_integration is not None
+    if views is not None and not enabled:
+        raise ValueError("Reprojection views require overlap reassignment")
+    stage = prepare_tracking(candidates, fps=fps, config=config)
+    plan = prepare_reassignment(stage, views) if enabled else None
+    return solve_tracking(stage, reassignment=plan)
 
 
 def _reassignment_document(
@@ -224,6 +245,9 @@ def _reassignment_document(
             }
         ),
         "reprojection_identity": plan.reprojection_identity,
+        "reprojection_evidence": (
+            "unavailable" if plan.reprojection_identity is None else "provided"
+        ),
         "max_split_objective_difference": plan.max_split_objective_difference,
         "edges": len(plan.graph.links),
     }

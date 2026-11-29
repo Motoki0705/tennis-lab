@@ -11,6 +11,9 @@ from numpy.typing import NDArray
 
 from src.tennis_scene.multiview_pose import schema as frame_schema
 from src.tennis_scene.multiview_tracking.fragments import FragmentIntegration
+from src.tennis_scene.multiview_tracking.reprojection_inputs import (
+    load_reprojection_views,
+)
 from src.tennis_scene.multiview_tracking.schema import (
     NODE,
     SCHEMA,
@@ -184,6 +187,8 @@ def track_store(
     config: TrackingConfig,
     *,
     expected_artifact_id: str | None = None,
+    observations: Path | None = None,
+    reassign_overlaps: bool = True,
 ) -> ArtifactRef:
     origin, destination = candidates.resolve(), output.resolve()
     if origin.is_relative_to(destination) or destination.is_relative_to(origin):
@@ -191,8 +196,30 @@ def track_store(
     source, ref, frame_poses = read_candidate_store(
         origin, expected_artifact_id=expected_artifact_id
     )
+    views = None
+    if observations is not None:
+        if not reassign_overlaps or config.fragment_integration is None:
+            raise ValueError("An observations store requires overlap reassignment")
+        root = observations.resolve()
+        if root.is_relative_to(destination) or destination.is_relative_to(root):
+            raise ValueError(
+                "Tracking output and original observations must be separate"
+            )
+        descriptor = read_component_descriptor(
+            origin,
+            json_value(ref),
+            node=frame_schema.NODE,
+            source_sha256=document_digest(source),
+        )
+        views = load_reprojection_views(
+            root, source, frame_poses, descriptor["provenance"]
+        )
     tracks, integration = track_with_diagnostics(
-        frame_poses, fps=source.fps, config=config
+        frame_poses,
+        fps=source.fps,
+        config=config,
+        views=views,
+        reassign_overlaps=reassign_overlaps,
     )
     return publish_tracks(destination, source, ref, config, tracks, integration)
 

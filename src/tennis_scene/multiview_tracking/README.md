@@ -5,10 +5,13 @@
 ```bash
 .venv/bin/python -m src.tennis_scene.multiview_tracking \
   --candidates "$POSE_STORE" --candidate-artifact "$POSE_ARTIFACT_ID" \
+  --observations-store "$OBSERVATION_STORE" \
   --players-per-side 2 --output "$TRACK_STORE"
 ```
 
 入出力はどちらも1クリップのstoreです。 `--players-per-side` はシングルスで1、ダブルスで2を明示します。 `--candidate-artifact` は省略すると入力storeの現在の参照を使います。実際に読み込んだ成果物ID・記述子SHA-256、設定、実装digest、選別領域を出力記述子に保存します。同じ入力と設定で実行すると同じ内容アドレスを採用します。
+
+`--observations-store` を指定すると、候補の来歴に固定された検出v2、pose v2、ローカル校正、カメラごとの半回転を照合します。候補だけの入力も受け付けます。その場合、区間の再割当を行い、2Dで確認できない重複仮説を `reprojection_unavailable`、来歴を `reprojection_evidence=unavailable` と記録します。旧来の断片統合は `--legacy-fragment-linking` で実行できます。
 
 ## 時間窓内の割当
 
@@ -22,11 +25,15 @@
 
 肩・腰の有効な3D座標の平均を胴体中心として、 `|x| ≤ 5.485 m` かつ `|y| ≤ 16.885 m` に実測があるフレームを数えます。領域内で滞在が多い側を各断片の側とします。各側の順位は、その側での滞在数に、約0.25秒の水平移動量の75パーセンタイルを使った最大10%の加点を付けて決めます。同順位ではclip内IDの昇順です。
 
-側が同じで時刻が重ならない断片間に辺を張ります。最大1.5秒の欠測について、両端0.2秒の頑健な位置と速度、3つ以上の共通する骨長の中央値を使って連結を絞ります。
+連結辺は、同じ側の時刻が重ならない区間を結びます。最大1.5秒の欠測について、両端0.2秒の頑健な位置と速度、3つ以上の共通する骨長の中央値を使って連結を絞ります。
 
 各枠は時間窓で得た断片を核にします。単独で25%の滞在を満たして採用された断片を優先し、空き枠には滞在・骨格の有効率・観測の確度から候補を選びます。ダブルスでは第1の核を通る時間順の連結を先に調べ、連結が可能な断片を同じ選手の候補とします。第2の核はその候補集合の外から選びます。単独で採用されなかった断片を第2の核にするには、第1の核またはその連結候補と時間が重なることが必要です。
 
-断片の実測滞在と品質による利得からリンクの費用を引き、核を通る各側の全枠を整数計画で同時に最適化します。同じ断片は高々1枠に使います。
+既定の統合では、核の全実測を固定し、ほかの断片を重複の境界で分割します。元断片の利得は部分ごとの実測数に比例配分し、元の区間をつなぎ直す費用は0です。元候補の共通関節、元2D行への再投影、支持観測、近傍軌跡が一致する場合は重複として扱います。一意に判定できない仮説も来歴に保存します。
+
+各時刻・各枠からは高々1候補を選びます。元検出行を全枠で共有せず、重複と判定した候補対からは全枠で高々1候補を選びます。断片の実測滞在と品質による利得から辺の費用を引き、核を通る全枠を整数計画で解きます。核が排他制約に反する場合は `anchor_conflict` を保存し、選手割当を保留します。
+
+問題ごとの既定制限は、辺の除外によるmargin計測も合わせて5秒です。記述子は `optimal`、`time_limit_feasible`、`time_limit_no_solution`、`infeasible` などの終了状態と、求まった解のgapを保持します。比較解の最適性を証明できなかったmarginは未確定として保存します。
 
 統合した枠の採用にはclip全長の25%を切り上げた領域内実測フレーム数が必要です。短い欠測も1.5秒までの統合による欠測も、採用された前後の実測を使って関節を補間します。足りない側では所定人数との差が `selection.missing_per_side` に出ます。アレーに滞在した実測数を含め、各IDの採否の根拠を保存します。 [閾値と実データの前後比較](../../../knowledge/runs/run-i2445-player-slot-integration/README.md)
 
@@ -46,6 +53,14 @@
 | `end_frames`, `end_reasons` | `K`。IDごとに末尾実測の次のフレーム。終了理由の観察期間は時間窓の欠測上限で、期間を満たす場合は `DISAPPEARED=1`、clipが先に終われば `CLIP_BOUNDARY=2` |
 | `selection` | 人数設定、必要滞在数、ID別の観測数・領域内数・側別数・アレー内数・移動量・順位スコア・採否理由。採用IDは `selected_track_ids` |
 
-統合版も `multiview_pose_tracks` v1で読み戻せます。記述子の `provenance.config.fragment_integration` が統合設定、 `provenance.fragment_integration.slots` が断片から出力IDへの対応です。各枠に核、時系列順の断片IDと、連結点の前後の実測frame・欠測フレーム数・ `long_gap`・位置残差・速度差・共通骨の数と長さの差を保存します。 `confidence` は幾何・時間の費用から求める0〜1の適合度で、 `objective_margin` はその枠のリンクを除いた場合の全体最適値との差です。差が0.08以下のリンクは `ambiguous` を立て、到着した実測行と隙間の補間行の `temporal_margin` と `id_ambiguous` に反映します。
+記述子の `provenance.config.fragment_integration` が統合設定、`provenance.slot_solver` がソルバ診断です。 `provenance.observation_reassignment` v1は、各区間の元tracklet ID・元候補の通し番号・時間範囲・出力ID・枠への採否、固定核、重複仮説と排他制約を保存します。read時に区間の来歴と実測候補の対応を検査します。選外の実測候補も全て個別に保持します。
+
+`provenance.fragment_integration.slots` は枠ごとの核、時系列順の区間、辺の費用と連結marginを保持します。 `confidence` は幾何・時間の費用から求める0〜1の適合度で、 `objective_margin` はその枠のリンクを除いた場合の全体最適値との差です。差が0.08以下のリンクは `ambiguous` を立て、到着した実測行と隙間の補間行の `temporal_margin` と `id_ambiguous` に反映します。
 
 たとえば選別済みIDを1フレーム分取り出すときは、 `frame_offsets[f:f+2]` で行を絞り、 `track_ids` が `selection.selected_track_ids` に含まれる行を使います。観測を使う処理では `measured_joints` と `source_rows`、軌跡の描画では必要に応じて `predicted_joints` も使います。最後の実測より後ろは終了理由に残ります。真のIDが区別できない接近や長い全視点遮蔽では断片化や誤連結が生じることがあります。
+
+## 外観実験と下流の入力
+
+外観比較のadapterは `person_appearance_features` v4のCLIP-ReID 1280次元を、元clip、カメラ、フレーム、検出行と検出成果物IDで対応させます。trackingの記述子は、外観を使った場合の入力版、前処理、プーリング、較正、有効率を保持します。既定の採用条件は幾何による重複区間再割当です。 [採用根拠と再現手順](../../../knowledge/runs/run-i2749-multiview-tracking-ablation/README.md)
+
+新しいtracking artifactをSceneへ渡したときは、代表カメラ・crop・時間軸を組み直し、その対応に依存するHMR2、GVHMR、身体配置、Scene組立を再計算します。#2742の身体配置変更との比較は、同じ局所ID割当を固定して行います。#2746へはclipのsource identity、tracking artifact ID、選別済みの局所 `track_id`、元観測のキーを渡します。trackingを差し替えたclipでは、新しい枠と元観測からglobal IDを再連結します。

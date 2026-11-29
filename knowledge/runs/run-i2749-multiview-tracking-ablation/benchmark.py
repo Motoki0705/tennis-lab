@@ -319,7 +319,7 @@ def baseline(inputs: Inputs, output: Path, *, diagnostic_only: bool = False) -> 
         archived = clip.archived_tracks()
         start_track = perf_counter()
         tracks, integration = track_with_diagnostics(
-            candidates, fps=clip.source.fps, config=config
+            candidates, fps=clip.source.fps, config=config, reassign_overlaps=False
         )
         seconds = perf_counter() - start_track
         differences = compare_fields(tracks, archived)

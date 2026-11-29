@@ -42,6 +42,10 @@ class ReprojectionViews:
     identity: str
 
     def validate(self, candidates: FramePoseCandidates) -> None:
+        if len(self.identity) != 64 or any(
+            c not in "0123456789abcdef" for c in self.identity
+        ):
+            raise ValueError("Duplicate evidence requires a SHA-256 input identity")
         if tuple(camera.camera_id for camera in self.cameras) != candidates.camera_ids:
             raise ValueError("Duplicate evidence camera axis differs from candidates")
         for boxes, poses, offsets in zip(
