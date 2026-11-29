@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, fields
 from typing import Any, Protocol
 
 import numpy as np
@@ -104,6 +105,17 @@ class _PlayerPlacement(PlacementTrace):
     mesh_error: NDArray[np.float32]
     error: NDArray[np.float64]  # reprojection residual, inf behind a camera
     vertices: NDArray[np.float32] | None  # (T,V,3) placed local vertices
+
+
+def _readonly_trace_snapshot(placement: PlacementTrace) -> PlacementTrace:
+    data: dict[str, Any] = {}
+    for field in fields(PlacementTrace):
+        value = getattr(placement, field.name)
+        if isinstance(value, np.ndarray):
+            value = value.copy()
+            value.setflags(write=False)
+        data[field.name] = value
+    return PlacementTrace(**data)
 
 
 @dataclass(frozen=True)
@@ -444,7 +456,9 @@ def reconstruct_player_bodies(
     body: BodyGeometryModel | None,
     reprojection_px: float,
     placement_config: TemporalPlacementConfig,
+    trace_sink: Callable[[int, PlacementTrace], None] | None = None,
 ) -> ReconstructedPlayers:
+    """Place all bodies, optionally sending read-only snapshots in player-axis order."""
     players, views, frames = grouped.raw_indices.shape
     position = np.zeros((players, frames, 3), np.float32)
     yaw = np.zeros((players, frames), np.float32)
@@ -491,15 +505,13 @@ def reconstruct_player_bodies(
             )
             if not isinstance(placement, _PlayerPlacement):
                 raise TypeError("Placement trace is missing production arrays")
-            diagnostics["source_cameras"][str(int(identity))] = (
-                placement.source_camera
-            )
+            if trace_sink is not None:
+                trace_sink(player, _readonly_trace_snapshot(placement))
+            diagnostics["source_cameras"][str(int(identity))] = placement.source_camera
             diagnostics["segments"].extend(placement.segment_diagnostics)
             if placement.player_diagnostics is None:
                 continue
-            diagnostics["players"][str(int(identity))] = (
-                placement.player_diagnostics
-            )
+            diagnostics["players"][str(int(identity))] = placement.player_diagnostics
             betas[player] = placement.betas
             poses[player] = placement.poses
             position[player] = placement.position
@@ -508,9 +520,7 @@ def reconstruct_player_bodies(
             roots_reason[player] = placement.root_reasons
             heading_valid[player] = placement.heading_valid
             mesh_error[player] = placement.mesh_error
-            accepted = placement.heading_valid & (
-                placement.error <= reprojection_px
-            )
+            accepted = placement.heading_valid & (placement.error <= reprojection_px)
             mesh_valid[player] = accepted
             orient[player, accepted] = placement.global_orient[accepted]
             if placement.vertices is not None:
