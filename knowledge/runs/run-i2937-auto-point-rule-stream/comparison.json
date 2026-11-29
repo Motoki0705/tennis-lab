@@ -1,0 +1,1231 @@
+{
+  "c2_to_c3_cells_only_in": {
+    "c2": 0,
+    "c3": 138
+  },
+  "c2_to_c3_status_transitions": {
+    "partial->partial": 8,
+    "unavailable->complete": 2,
+    "unavailable->partial": 100,
+    "unavailable->unavailable": 1150
+  },
+  "counts": {
+    "c2_auto": {
+      "cells": 1260,
+      "estimate_kind": {
+        "reference": 8,
+        "unavailable": 1252
+      },
+      "status": {
+        "partial": 8,
+        "unavailable": 1252
+      }
+    },
+    "c3_auto": {
+      "cells": 1398,
+      "estimate_kind": {
+        "reference": 110,
+        "unavailable": 1288
+      },
+      "status": {
+        "complete": 2,
+        "partial": 108,
+        "unavailable": 1288
+      }
+    },
+    "c3_auto_c2_side": {
+      "cells": 1398,
+      "estimate_kind": {
+        "reference": 110,
+        "unavailable": 1288
+      },
+      "status": {
+        "complete": 2,
+        "partial": 108,
+        "unavailable": 1288
+      }
+    },
+    "gt": {
+      "cells": 1358,
+      "estimate_kind": {
+        "bounds": 454,
+        "exact": 356,
+        "unavailable": 548
+      },
+      "status": {
+        "complete": 43,
+        "partial": 313,
+        "unavailable": 1002
+      }
+    }
+  },
+  "team_cells_auto_vs_gt": {
+    "auto_only": 20,
+    "auto_reported_value_differs": 9,
+    "auto_reported_value_equal_gt": 6,
+    "gt_only": 10,
+    "routes_of_reported_auto_cells": {
+      "confirmed_contact": 2,
+      "confirmed_observations_for_count": 4,
+      "point_rule_segment": 2,
+      "point_rule_serve_outcome": 4,
+      "point_rule_serve_outcome+point_rule_terminal_cause": 2,
+      "point_rule_terminal_cause": 16,
+      "point_rule_winner": 6,
+      "second_serve_established_before_point_result": 2
+    },
+    "rows": [
+      {
+        "auto_denominator": 69,
+        "auto_numerator": 69,
+        "auto_routes": [
+          "point_rule_segment"
+        ],
+        "auto_status": "complete",
+        "auto_unknown_by_reason": {},
+        "auto_value": 69.0,
+        "filters": {},
+        "gt_denominator": 69,
+        "gt_numerator": 69,
+        "gt_status": "complete",
+        "gt_value": 69.0,
+        "metric_id": "point.played_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 69,
+        "auto_numerator": 69,
+        "auto_routes": [
+          "point_rule_segment"
+        ],
+        "auto_status": "complete",
+        "auto_unknown_by_reason": {},
+        "auto_value": 69.0,
+        "filters": {},
+        "gt_denominator": 69,
+        "gt_numerator": 69,
+        "gt_status": "complete",
+        "gt_value": 69.0,
+        "metric_id": "point.played_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 0.0,
+        "filters": {
+          "terminal_cause": "double_fault"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 7,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 7.0,
+        "filters": {
+          "terminal_cause": "net_error"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 1,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 1.0,
+        "filters": {
+          "terminal_cause": "other"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 0.0,
+        "filters": {
+          "terminal_cause": "out_both"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 3,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 3.0,
+        "filters": {
+          "terminal_cause": "out_long"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 0.0,
+        "filters": {
+          "terminal_cause": "out_wide"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 3,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "terminal_cause_unknown": 1,
+          "winner_unknown": 40
+        },
+        "auto_value": 3.0,
+        "filters": {
+          "terminal_cause": "unreturned"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 0.0,
+        "filters": {
+          "terminal_cause": "double_fault"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 6,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 6.0,
+        "filters": {
+          "terminal_cause": "net_error"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 2,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 2.0,
+        "filters": {
+          "terminal_cause": "other"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 0.0,
+        "filters": {
+          "terminal_cause": "out_both"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 3,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 3.0,
+        "filters": {
+          "terminal_cause": "out_long"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 2,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 2.0,
+        "filters": {
+          "terminal_cause": "out_wide"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 14,
+        "auto_numerator": 1,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 1.0,
+        "filters": {
+          "terminal_cause": "unreturned"
+        },
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "point.terminal_cause_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 29,
+        "auto_numerator": 14,
+        "auto_routes": [
+          "point_rule_winner"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 0.4827586206896552,
+        "filters": {},
+        "gt_denominator": 69,
+        "gt_numerator": 32,
+        "gt_status": "complete",
+        "gt_value": 0.463768115942029,
+        "metric_id": "point.win_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 29,
+        "auto_numerator": 15,
+        "auto_routes": [
+          "point_rule_winner"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "winner_unknown": 40
+        },
+        "auto_value": 0.5172413793103449,
+        "filters": {},
+        "gt_denominator": 69,
+        "gt_numerator": 37,
+        "gt_status": "complete",
+        "gt_value": 0.5362318840579711,
+        "metric_id": "point.win_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 12,
+        "auto_numerator": 5,
+        "auto_routes": [
+          "point_rule_winner"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "server_unknown": 6,
+          "winner_unknown": 27
+        },
+        "auto_value": 0.4166666666666667,
+        "filters": {},
+        "gt_denominator": 42,
+        "gt_numerator": 21,
+        "gt_status": "complete",
+        "gt_value": 0.5,
+        "metric_id": "return.point_win_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 17,
+        "auto_numerator": 8,
+        "auto_routes": [
+          "point_rule_winner"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "server_unknown": 6,
+          "winner_unknown": 7
+        },
+        "auto_value": 0.47058823529411764,
+        "filters": {},
+        "gt_denominator": 27,
+        "gt_numerator": 16,
+        "gt_status": "complete",
+        "gt_value": 0.5925925925925926,
+        "metric_id": "return.point_win_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 19,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "confirmed_observations_for_count"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "ace_status_unknown": 5,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 22,
+        "gt_numerator": 0,
+        "gt_status": "partial",
+        "gt_value": 0.0,
+        "metric_id": "serve.ace_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 12,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "confirmed_observations_for_count"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "ace_status_unknown": 27,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 33,
+        "gt_numerator": 0,
+        "gt_status": "partial",
+        "gt_value": 0.0,
+        "metric_id": "serve.ace_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 19,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "ace_status_unknown": 5,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.ace_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 12,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "ace_status_unknown": 27,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.ace_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 21,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "confirmed_observations_for_count"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "double_fault_status_unknown": 3,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 23,
+        "gt_numerator": 0,
+        "gt_status": "partial",
+        "gt_value": 0.0,
+        "metric_id": "serve.double_fault_count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 33,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "confirmed_observations_for_count"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "double_fault_status_unknown": 6,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 35,
+        "gt_numerator": 0,
+        "gt_status": "partial",
+        "gt_value": 0.0,
+        "metric_id": "serve.double_fault_count",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 21,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_serve_outcome",
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "double_fault_status_unknown": 3,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.double_fault_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 33,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "point_rule_serve_outcome",
+          "point_rule_terminal_cause"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "double_fault_status_unknown": 6,
+          "server_unknown": 6
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.double_fault_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 18,
+        "auto_numerator": 14,
+        "auto_routes": [
+          "point_rule_serve_outcome"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "serve_result_unknown": 6,
+          "server_unknown": 6
+        },
+        "auto_value": 0.7777777777777778,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.first_in_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 35,
+        "auto_numerator": 26,
+        "auto_routes": [
+          "point_rule_serve_outcome"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "first_serve_result_unknown": 1,
+          "serve_result_unknown": 3,
+          "server_unknown": 6
+        },
+        "auto_value": 0.7428571428571429,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.first_in_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 10,
+        "auto_numerator": 3,
+        "auto_routes": [
+          "point_rule_serve_outcome"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "serve_result_unknown": 6,
+          "server_unknown": 6,
+          "winner_unknown": 4
+        },
+        "auto_value": 0.3,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.first_point_win_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 9,
+        "auto_numerator": 6,
+        "auto_routes": [
+          "point_rule_serve_outcome"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "first_serve_result_unknown": 1,
+          "serve_result_unknown": 3,
+          "server_unknown": 6,
+          "winner_unknown": 17
+        },
+        "auto_value": 0.6666666666666666,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.first_point_win_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 17,
+        "auto_numerator": 9,
+        "auto_routes": [
+          "point_rule_winner"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "server_unknown": 6,
+          "winner_unknown": 7
+        },
+        "auto_value": 0.5294117647058824,
+        "filters": {},
+        "gt_denominator": 27,
+        "gt_numerator": 11,
+        "gt_status": "complete",
+        "gt_value": 0.4074074074074074,
+        "metric_id": "serve.point_win_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 12,
+        "auto_numerator": 7,
+        "auto_routes": [
+          "point_rule_winner"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "server_unknown": 6,
+          "winner_unknown": 27
+        },
+        "auto_value": 0.5833333333333334,
+        "filters": {},
+        "gt_denominator": 42,
+        "gt_numerator": 21,
+        "gt_status": "complete",
+        "gt_value": 0.5,
+        "metric_id": "serve.point_win_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 3,
+        "auto_numerator": 2,
+        "auto_routes": [
+          "second_serve_established_before_point_result"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "serve_result_unknown": 6,
+          "server_unknown": 6,
+          "winner_unknown": 1
+        },
+        "auto_value": 0.6666666666666666,
+        "filters": {},
+        "gt_denominator": 0,
+        "gt_numerator": 0,
+        "gt_status": "unavailable",
+        "gt_value": null,
+        "metric_id": "serve.second_point_win_rate",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 2,
+        "auto_numerator": 0,
+        "auto_routes": [
+          "second_serve_established_before_point_result"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "serve_number_or_result_unknown": 1,
+          "serve_result_unknown": 3,
+          "server_unknown": 6,
+          "winner_unknown": 7
+        },
+        "auto_value": 0.0,
+        "filters": {},
+        "gt_denominator": 3,
+        "gt_numerator": 2,
+        "gt_status": "partial",
+        "gt_value": 0.6666666666666666,
+        "metric_id": "serve.second_point_win_rate",
+        "subject_id": "B"
+      },
+      {
+        "auto_denominator": 157,
+        "auto_numerator": 157,
+        "auto_routes": [
+          "confirmed_contact"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "court_pair_unresolved": 87
+        },
+        "auto_value": 157.0,
+        "filters": {},
+        "gt_denominator": 116,
+        "gt_numerator": 116,
+        "gt_status": "partial",
+        "gt_value": 116.0,
+        "metric_id": "shot.count",
+        "subject_id": "A"
+      },
+      {
+        "auto_denominator": 181,
+        "auto_numerator": 181,
+        "auto_routes": [
+          "confirmed_contact"
+        ],
+        "auto_status": "partial",
+        "auto_unknown_by_reason": {
+          "court_pair_unresolved": 87
+        },
+        "auto_value": 181.0,
+        "filters": {},
+        "gt_denominator": 135,
+        "gt_numerator": 135,
+        "gt_status": "partial",
+        "gt_value": 135.0,
+        "metric_id": "shot.count",
+        "subject_id": "B"
+      }
+    ],
+    "shared": 312,
+    "status_pairs": {
+      "complete|complete": 2,
+      "partial|complete": 6,
+      "partial|partial": 7,
+      "partial|unavailable": 23,
+      "unavailable|complete": 11,
+      "unavailable|partial": 68,
+      "unavailable|unavailable": 195
+    }
+  },
+  "team_status_by_metric": {
+    "c2_auto": {
+      "conditional.landing_out_rate": {
+        "unavailable": 72
+      },
+      "conditional.landing_point_win_rate": {
+        "unavailable": 18
+      },
+      "conditional.point_win_rate": {
+        "unavailable": 38
+      },
+      "conditional.shot_error_rate": {
+        "unavailable": 128
+      },
+      "game.return_win_rate": {
+        "unavailable": 2
+      },
+      "game.service_win_rate": {
+        "unavailable": 2
+      },
+      "point.forced_error_count": {
+        "unavailable": 2
+      },
+      "point.played_count": {
+        "unavailable": 2
+      },
+      "point.terminal_cause_count": {
+        "unavailable": 14
+      },
+      "point.unforced_error_count": {
+        "unavailable": 2
+      },
+      "point.win_rate": {
+        "unavailable": 2
+      },
+      "return.in_play_rate": {
+        "unavailable": 2
+      },
+      "return.point_win_rate": {
+        "unavailable": 2
+      },
+      "score.break_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "score.break_point_saved_rate": {
+        "unavailable": 2
+      },
+      "score.game_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "score.match_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "serve.ace_count": {
+        "unavailable": 2
+      },
+      "serve.ace_rate": {
+        "unavailable": 2
+      },
+      "serve.double_fault_count": {
+        "unavailable": 2
+      },
+      "serve.double_fault_rate": {
+        "unavailable": 2
+      },
+      "serve.first_in_rate": {
+        "unavailable": 2
+      },
+      "serve.first_point_win_rate": {
+        "unavailable": 2
+      },
+      "serve.point_win_rate": {
+        "unavailable": 2
+      },
+      "serve.second_point_win_rate": {
+        "unavailable": 2
+      },
+      "shot.count": {
+        "partial": 2
+      },
+      "shot.terminal_error_rate": {
+        "unavailable": 2
+      },
+      "shot.type_share": {
+        "unavailable": 16
+      },
+      "shot.unreturned_point_count": {
+        "unavailable": 2
+      }
+    },
+    "c3_auto": {
+      "conditional.landing_out_rate": {
+        "unavailable": 72
+      },
+      "conditional.landing_point_win_rate": {
+        "unavailable": 18
+      },
+      "conditional.point_win_rate": {
+        "unavailable": 38
+      },
+      "conditional.shot_error_rate": {
+        "unavailable": 128
+      },
+      "game.return_win_rate": {
+        "unavailable": 2
+      },
+      "game.service_win_rate": {
+        "unavailable": 2
+      },
+      "point.forced_error_count": {
+        "unavailable": 2
+      },
+      "point.played_count": {
+        "complete": 2
+      },
+      "point.terminal_cause_count": {
+        "partial": 14
+      },
+      "point.unforced_error_count": {
+        "unavailable": 2
+      },
+      "point.win_rate": {
+        "partial": 2
+      },
+      "return.in_play_rate": {
+        "unavailable": 2
+      },
+      "return.point_win_rate": {
+        "partial": 2
+      },
+      "score.break_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "score.break_point_saved_rate": {
+        "unavailable": 2
+      },
+      "score.game_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "score.match_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "serve.ace_count": {
+        "partial": 2
+      },
+      "serve.ace_rate": {
+        "partial": 2
+      },
+      "serve.double_fault_count": {
+        "partial": 2
+      },
+      "serve.double_fault_rate": {
+        "partial": 2
+      },
+      "serve.first_in_rate": {
+        "partial": 2
+      },
+      "serve.first_point_win_rate": {
+        "partial": 2
+      },
+      "serve.point_win_rate": {
+        "partial": 2
+      },
+      "serve.second_point_win_rate": {
+        "partial": 2
+      },
+      "shot.count": {
+        "partial": 2
+      },
+      "shot.terminal_error_rate": {
+        "unavailable": 2
+      },
+      "shot.type_share": {
+        "unavailable": 16
+      },
+      "shot.unreturned_point_count": {
+        "unavailable": 2
+      }
+    },
+    "c3_auto_c2_side": {
+      "conditional.landing_out_rate": {
+        "unavailable": 72
+      },
+      "conditional.landing_point_win_rate": {
+        "unavailable": 18
+      },
+      "conditional.point_win_rate": {
+        "unavailable": 38
+      },
+      "conditional.shot_error_rate": {
+        "unavailable": 128
+      },
+      "game.return_win_rate": {
+        "unavailable": 2
+      },
+      "game.service_win_rate": {
+        "unavailable": 2
+      },
+      "point.forced_error_count": {
+        "unavailable": 2
+      },
+      "point.played_count": {
+        "complete": 2
+      },
+      "point.terminal_cause_count": {
+        "partial": 14
+      },
+      "point.unforced_error_count": {
+        "unavailable": 2
+      },
+      "point.win_rate": {
+        "partial": 2
+      },
+      "return.in_play_rate": {
+        "unavailable": 2
+      },
+      "return.point_win_rate": {
+        "partial": 2
+      },
+      "score.break_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "score.break_point_saved_rate": {
+        "unavailable": 2
+      },
+      "score.game_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "score.match_point_conversion_rate": {
+        "unavailable": 2
+      },
+      "serve.ace_count": {
+        "partial": 2
+      },
+      "serve.ace_rate": {
+        "partial": 2
+      },
+      "serve.double_fault_count": {
+        "partial": 2
+      },
+      "serve.double_fault_rate": {
+        "partial": 2
+      },
+      "serve.first_in_rate": {
+        "partial": 2
+      },
+      "serve.first_point_win_rate": {
+        "partial": 2
+      },
+      "serve.point_win_rate": {
+        "partial": 2
+      },
+      "serve.second_point_win_rate": {
+        "partial": 2
+      },
+      "shot.count": {
+        "partial": 2
+      },
+      "shot.terminal_error_rate": {
+        "unavailable": 2
+      },
+      "shot.type_share": {
+        "unavailable": 16
+      },
+      "shot.unreturned_point_count": {
+        "unavailable": 2
+      }
+    },
+    "gt": {
+      "conditional.landing_out_rate": {
+        "unavailable": 72
+      },
+      "conditional.landing_point_win_rate": {
+        "partial": 18
+      },
+      "conditional.point_win_rate": {
+        "partial": 32,
+        "unavailable": 4
+      },
+      "conditional.shot_error_rate": {
+        "unavailable": 120
+      },
+      "game.return_win_rate": {
+        "complete": 2
+      },
+      "game.service_win_rate": {
+        "complete": 2
+      },
+      "point.forced_error_count": {
+        "unavailable": 2
+      },
+      "point.played_count": {
+        "complete": 2
+      },
+      "point.terminal_cause_count": {
+        "unavailable": 14
+      },
+      "point.unforced_error_count": {
+        "unavailable": 2
+      },
+      "point.win_rate": {
+        "complete": 2
+      },
+      "return.in_play_rate": {
+        "unavailable": 2
+      },
+      "return.point_win_rate": {
+        "complete": 2
+      },
+      "score.break_point_conversion_rate": {
+        "complete": 2
+      },
+      "score.break_point_saved_rate": {
+        "complete": 2
+      },
+      "score.game_point_conversion_rate": {
+        "complete": 2
+      },
+      "score.match_point_conversion_rate": {
+        "complete": 1,
+        "unavailable": 1
+      },
+      "serve.ace_count": {
+        "partial": 2
+      },
+      "serve.ace_rate": {
+        "unavailable": 2
+      },
+      "serve.double_fault_count": {
+        "partial": 2
+      },
+      "serve.double_fault_rate": {
+        "unavailable": 2
+      },
+      "serve.first_in_rate": {
+        "unavailable": 2
+      },
+      "serve.first_point_win_rate": {
+        "unavailable": 2
+      },
+      "serve.point_win_rate": {
+        "complete": 2
+      },
+      "serve.second_point_win_rate": {
+        "partial": 1,
+        "unavailable": 1
+      },
+      "shot.count": {
+        "partial": 2
+      },
+      "shot.terminal_error_rate": {
+        "unavailable": 2
+      },
+      "shot.type_share": {
+        "partial": 16
+      },
+      "shot.unreturned_point_count": {
+        "partial": 2
+      }
+    }
+  }
+}
