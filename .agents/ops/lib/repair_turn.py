@@ -105,6 +105,7 @@ def instruction(repair: dict[str, Any], details: str) -> str:
         "## 自動進行の修正ターン\n\n"
         "このターンは同じモデル・同じsessionのeffort=highで行う修正。\n"
         "失敗情報を調べ、自分で直せるか親AIの判断が必要かを決める。\n"
+        "CI失敗のexcerptは上限付きの抜粋。全文はlog_fileのパスから読む。\n"
         "直せる場合は実装・意味のある検証・pre-commit・commit・pushを行い、その直後にターンを終了する。\n"
         "CIの待機は呼出側CLIが担当する。workerはpush後にCIを待たない。\n"
         "親の判断が必要ならoutcomeをneeds_parentにし、parent_requestへ具体的な依頼を書く。\n"
