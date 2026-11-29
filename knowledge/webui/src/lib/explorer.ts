@@ -20,34 +20,79 @@ export const EMPTY_FILTERS: Filters = {
   paper: "",
   order: "newest",
 };
+/** Conditions that narrow the node set; `order` only sorts it. */
+export const FILTER_KEYS = [
+  "task",
+  "query",
+  "status",
+  "provider",
+  "tag",
+  "issue",
+  "paper",
+] as const;
+export type FilterKey = (typeof FILTER_KEYS)[number];
+/** Exact-match conditions whose candidate values come from node metadata. */
+export type FacetKey = "status" | "provider" | "tag" | "issue" | "paper";
+
+/** Distinct values a node offers for an exact-match condition. */
+export function facetValuesOf(node: KnowledgeNode, key: FacetKey): string[] {
+  switch (key) {
+    case "tag":
+      return Array.from(new Set(node.tags));
+    case "paper":
+      return Array.from(new Set(node.papers));
+    case "issue":
+      return Array.from(
+        new Set(
+          [node.issue]
+            .flat()
+            .filter((x) => x != null)
+            .map(String),
+        ),
+      );
+    case "status":
+      return node.status ? [node.status] : [];
+    case "provider":
+      return node.provider ? [node.provider] : [];
+  }
+}
+
+// Nodes are immutable once loaded, so the lowered search text is built once per node.
+const searchTextCache = new WeakMap<KnowledgeNode, string>();
+function searchTextOf(n: KnowledgeNode): string {
+  let text = searchTextCache.get(n);
+  if (text === undefined) {
+    text = [
+      n.id,
+      n.title,
+      n.searchText,
+      ...n.tags,
+      JSON.stringify(n.config ?? {}),
+      JSON.stringify(n.metrics ?? {}),
+    ]
+      .join(" ")
+      .toLowerCase();
+    searchTextCache.set(n, text);
+  }
+  return text;
+}
+
 export function filterNodes(
   nodes: KnowledgeNode[],
   filters: Filters,
 ): KnowledgeNode[] {
   const words = filters.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const facets: FacetKey[] = ["status", "provider", "tag", "issue", "paper"];
   return nodes
-    .filter((n) => {
-      const text = [
-        n.id,
-        n.title,
-        n.searchText,
-        ...n.tags,
-        JSON.stringify(n.config ?? {}),
-        JSON.stringify(n.metrics ?? {}),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return (
+    .filter(
+      (n) =>
         (!filters.task || n.task === filters.task) &&
-        (!filters.status || n.status === filters.status) &&
-        (!filters.provider || n.provider === filters.provider) &&
-        (!filters.tag || n.tags.includes(filters.tag)) &&
-        (!filters.issue ||
-          [n.issue].flat().map(String).includes(filters.issue)) &&
-        (!filters.paper || n.papers.includes(filters.paper)) &&
-        words.every((word) => text.includes(word))
-      );
-    })
+        facets.every(
+          (key) => !filters[key] || facetValuesOf(n, key).includes(filters[key]),
+        ) &&
+        (!words.length ||
+          words.every((word) => searchTextOf(n).includes(word))),
+    )
     .sort((a, b) => {
       const order =
         (a.date ?? a.recordedAt).localeCompare(b.date ?? b.recordedAt) ||
@@ -55,6 +100,49 @@ export function filterNodes(
         a.sequence - b.sequence;
       return filters.order === "oldest" ? order : -order;
     });
+}
+
+export interface FacetCount {
+  value: string;
+  /** Nodes carrying the value, not occurrences of it. */
+  count: number;
+}
+/** Code-unit order keeps ties identical across browsers and locales. */
+export function compareFacetCounts(a: FacetCount, b: FacetCount): number {
+  return b.count - a.count || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0);
+}
+/**
+ * Candidate values for one condition: every other condition (task, query and
+ * the remaining facets) is applied, and only the condition's own selection is
+ * dropped, so each count is the result size of choosing that value instead.
+ */
+export function facetCounts(
+  nodes: KnowledgeNode[],
+  filters: Filters,
+  key: FacetKey,
+): FacetCount[] {
+  const counts = new Map<string, number>();
+  for (const node of filterNodes(nodes, { ...filters, [key]: "" }))
+    for (const value of facetValuesOf(node, key))
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+  return Array.from(counts, ([value, count]) => ({ value, count })).sort(
+    compareFacetCounts,
+  );
+}
+
+/** Conditions currently narrowing the set, in display order. */
+export function activeFilterKeys(filters: Filters): FilterKey[] {
+  return FILTER_KEYS.filter((key) => filters[key] !== "");
+}
+/** Result size after dropping each active condition alone (for 0-result guidance). */
+export function relaxedCounts(
+  nodes: KnowledgeNode[],
+  filters: Filters,
+): { key: FilterKey; count: number }[] {
+  return activeFilterKeys(filters).map((key) => ({
+    key,
+    count: filterNodes(nodes, { ...filters, [key]: "" }).length,
+  }));
 }
 export function metricsCsv(nodes: KnowledgeNode[]): string {
   const keys = Array.from(

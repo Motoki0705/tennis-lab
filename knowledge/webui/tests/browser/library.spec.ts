@@ -99,7 +99,9 @@ test("filters, pagination, graph and mobile layout", async ({ page }) => {
     .getByRole("textbox", { name: "検索", exact: true })
     .fill("no-such-experiment");
   await expect(page.getByText("該当する実験がありません")).toBeVisible();
-  await page.getByRole("button", { name: "リセット", exact: true }).click();
+  await page
+    .getByRole("button", { name: "条件をすべて解除", exact: true })
+    .click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".experiment-row").first()).toBeVisible();
   expect(
