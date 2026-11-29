@@ -21,7 +21,7 @@ def table(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     data = list(rows)
     columns = list(dict.fromkeys(key for row in data for key in row))
     with path.open("x", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, columns)
+        writer = csv.DictWriter(file, columns, lineterminator="\n")
         writer.writeheader()
         writer.writerows(
             {
