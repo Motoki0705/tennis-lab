@@ -11,7 +11,9 @@ import numpy as np
 from benchmark import Clip, input_options, inputs_from_args, read_pinned
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.schema.player import COCO17_BONE_LENGTH_EDGES
 from src.utils.video.reader import RandomAccessVideoReader

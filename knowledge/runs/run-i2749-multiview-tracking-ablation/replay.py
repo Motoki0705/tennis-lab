@@ -27,8 +27,9 @@ from src.tennis_scene.multiview_tracking.tracking import (
     prepare_tracking,
     solve_tracking,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
+from src.utils.io import json_value
 
 
 def prepare_clip(clip: Clip) -> tuple[TrackingStage, ReprojectionViews]:

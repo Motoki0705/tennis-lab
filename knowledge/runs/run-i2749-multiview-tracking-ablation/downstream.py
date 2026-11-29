@@ -31,10 +31,10 @@ from src.tennis_scene.multiview_scene.recipe import (
 )
 from src.tennis_scene.multiview_scene.report import report_clip
 from src.tennis_scene.multiview_tracking.storage import read_tracks
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.execution_plan import ExecutionPlan
-from src.tennis_scene.pipeline.runner import PlanExecutor
-from src.tennis_scene.pipeline.source_identity import source_digests
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
+from src.tennis_scene.pipeline.runtime.execution_plan import ExecutionPlan
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.inference_recording import InferenceRecorder

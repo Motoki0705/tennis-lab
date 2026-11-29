@@ -121,7 +121,9 @@ def report_clip(
         if frame not in available:
             primary["unreviewed"] += 1
             continue
-        cause_by_player = classify(available[frame], tracks, mapping, lookup, identities)
+        cause_by_player = classify(
+            available[frame], tracks, mapping, lookup, identities
+        )
         # Multiple players may be missing at the same timestamp. Attribute a
         # verified frame to the earliest demonstrated stage in the pipeline.
         possible = set(cause_by_player.values())

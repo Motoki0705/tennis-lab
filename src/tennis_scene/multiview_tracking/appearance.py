@@ -15,7 +15,6 @@ from src.tasks.person_tracking.features import DEFAULT_CONFIG
 from src.tasks.person_tracking.sequence import CLIP_ENCODER
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
 from src.tennis_scene.multiview_tracking.slot_assignment import FragmentLink
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
 from src.tennis_scene.pipeline.components.person_features import (
     PersonAppearanceFeaturesOutput,
@@ -23,6 +22,7 @@ from src.tennis_scene.pipeline.components.person_features import (
     require_alignment,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 

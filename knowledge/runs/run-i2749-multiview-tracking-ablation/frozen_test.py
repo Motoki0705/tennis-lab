@@ -34,8 +34,8 @@ from benchmark import (
 
 from src.tennis_scene.multiview_tracking.appearance import Calibration
 from src.tennis_scene.multiview_tracking.schema import TrackingConfig
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.source_identity import source_digests
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
+from src.utils.io import json_value
 
 # Read only dev outcome evidence here. The one retained axis is O. The
 # locked T0 arm is its leave-one-out condition.

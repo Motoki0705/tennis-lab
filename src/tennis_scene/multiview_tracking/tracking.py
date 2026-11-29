@@ -44,7 +44,8 @@ from src.tennis_scene.multiview_tracking.slot_assignment import (
     SolveStatus,
     assign_slots,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.utils.io import json_value
 
 if TYPE_CHECKING:
     from src.tennis_scene.multiview_tracking.appearance import (

@@ -20,15 +20,16 @@ from src.tennis_scene.multiview_tracking.schema import PoseTracks, TrackingConfi
 from src.tennis_scene.multiview_tracking.selection import COURT_HALF_X_M, COURT_HALF_Y_M
 from src.tennis_scene.multiview_tracking.storage import read_candidate_store
 from src.tennis_scene.multiview_tracking.tracking import track_with_diagnostics
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
 from src.tennis_scene.pipeline.components.person_features import (
     PersonPoseFeaturesOutput,
     require_alignment,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.utils.io import json_value
 
 MANIFEST_SHA = "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7"
 CHECKSUMS_SHA = "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b"

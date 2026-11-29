@@ -10,8 +10,7 @@ import numpy as np
 from src.tennis_scene.multiview_pose.inputs import PoseInputs
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
 from src.tennis_scene.multiview_tracking.reassignment import ReprojectionViews
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
@@ -19,6 +18,7 @@ from src.tennis_scene.pipeline.components.person_features import (
     PersonPoseFeaturesOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 
