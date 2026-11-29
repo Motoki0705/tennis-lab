@@ -14,8 +14,8 @@
 
 標準のシーン再構成は、各カメラのコートkeypoint・人物box/pose・ボールの2D観測からカメラを校正し、人物の関節とボールを三角測量します。PLCS・BLCS・SLCSの学習モデルは標準pipelineに入っていません。
 
-- **clip長の上限**: 約30fpsの全長gridを2048点まで許容し、超過は切り詰めず拒否します。[1055点のCPU確認](nodes/tennis_scene/000047-run-frame-sampling-limit-20261117.md)ではcourt_side・camera_alignment・body_view_selectionが完了し、上限4096との出力も一致しました。下流2段は人物対応未生成のためballのみ・暫定ID・制御入力を区別した検証で、全69clipのGPU完走を示していません。
-- **明示profileのボール部品**: X3D/CSN＋DPT T32の[scene接続](nodes/tennis_scene/000043-run-scene-x3d-dpt-20261116.md)は、人間が現状の証拠で受入れました（2026-11-16）。学習時validationとの許容差超過は数値のまま保持し、既定i935は維持します。meiji_4camの通常4cameraはcourt推定で停止しており、3D比較は条件付き結果です。各clipの動画確認とcourt停止への対処は人間が判断します。
+- **clip長の上限**　全長gridは2048点までで、超過時は停止します。1055点で上限4096との一致をCPUで確認しました。 [比較範囲と下流条件](nodes/tennis_scene/000047-run-frame-sampling-limit-20261117.md)
+- **明示profileのボール部品**　X3D/CSN＋DPT T32の接続を受入れ、既定はi935です。4camでcourt推定が停止するため、3D比較には条件があります。 [許容差と採否](nodes/tennis_scene/000043-run-scene-x3d-dpt-20261116.md)
 - **動作確認**: 公開3カメラサンプル（Meiji clip_000）で、既定設定がSceneResult v2の保存まで完走しました（[標準pipeline](nodes/tennis_scene/000028-run-multiview-sample-standard-pipeline-20261021.md)、[クリーン導入](nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)）。1clipの動作確認であり、独立した3D精度や全frameの目視合格は示していません。
 - **ボール3Dの平滑化**: 三角測量の後、局所運動のconsensusで外れ値を除き、頑健な2次LOESSをかけます（既定で有効）。[導入時の比較](nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md)では3D有効frameが821→859/1010に増え、隣接移動量のp95も下がりました。一方、元の2D観測への再投影中央値は3.554→4.810 pxに増えました。滑らかさと観測追従の交換関係であり、3D精度の向上とは扱いません。
 - **ボール3Dの評価基盤**（2026-11-03）: clip_000の人間参照を使い、[固定入力のCPU replay比較](nodes/tennis_scene/000032-run-ball3d-evaluation-foundation-20261103.md)を作りました。[レビュー修正後](nodes/tennis_scene/000033-run-ball3d-foundation-review-20261103.md)、全方式に共通の768点でのLOVO中央値/p90は、既定が8.97/25.40 px、LOESSなしが9.70/28.02 pxです。共通点は全対象の52.53%に限られ、可用性を条件とする比較です。[誤差分解](nodes/tennis_scene/000034-run-ball3d-error-decomposition-20261103.md)では、top-8候補にargmax失敗の約半数を回収できる候補がある一方、既存の採用maskを保つ3D候補oracleの改善は小さく、校正誤差と同期ずれも分離できていません。
@@ -34,6 +34,7 @@
 - **2D姿勢の置換候補**　固定疑似BBoxではRTMPose-X TRT16が、ViTPose-H flipありTRT16に対しbatch 1のwall P50を28.7%、P95を10.1%、NVMLピークを60.2%削減し、平均OKSは0.95ポイント低下しました。実DINO BBoxと3D再構成で下流品質を確認する優先候補です。採用にはconfidenceの較正と重み・engineの利用条件の確認が残ります。 [固定疑似GTと実測の比較](nodes/tennis_scene/000091-run-meiji-topdown-pose-comparison.md)
 - **明示選択の人物検出・2D姿勢checkpoint**　PR #2681（#2492）で `src/tennis_scene/configs/pipeline.yaml` に追加された `people_models.rfdetr_checkpoint`（`rfdetr-l`）と `people_models.rtmpose_checkpoint`（`rtmpose-x`）を [deployments.yaml](registry/deployments.yaml) へ登録しました。いずれも明示指定時のみ利用する公開重みであり、既定の `dino`・`vitpose-h` は変更していません。 [RF-DETR-L比較](nodes/player_detection/000009-run-meiji-rfdetr-large-accuracy.md) · [2D姿勢比較](nodes/tennis_scene/000091-run-meiji-topdown-pose-comparison.md)
 - **クリップ間ID連結**（#2746）　69件独立GTで`E7_swap_margin`はtest F1 1.000（`E4_swap` 0.970、KPR 2D 0.970・FMR 0）、`beta`寄与0、短gap未検証。 [結果](nodes/tennis_scene/000109-run-i2746-cross-clip-player-id-ablation.md)
+- **クリップ内3D追跡**（#2749）　重複区間の観測再割当を既定に採用。v5の凍結testで正しい4人の実測は2,187→2,676/2,986、IDF1は0.954→0.976。別人を含む候補の新規採用が2件あった。レビュー修正後も69本の追跡配列は一致。 [評価](nodes/tennis_scene/000111-run-i2749-multiview-tracking-ablation.md)
 
 ## Court Detection
 

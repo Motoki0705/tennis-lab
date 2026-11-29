@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from src.tennis_scene.motion_alignment.temporal import PlacementRejection
-from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
+from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.tennis_scene.visualization.review.trajectory import mask_intervals

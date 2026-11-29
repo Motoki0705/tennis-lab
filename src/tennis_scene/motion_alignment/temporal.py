@@ -12,6 +12,11 @@ from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from scipy.sparse import coo_matrix, csr_matrix, vstack
 
+from src.tennis_scene.motion_alignment.configuration import (
+    PLACEMENT_FLOAT_FIELDS,
+    PLACEMENT_INT_FIELDS,
+)
+
 FloatArray: TypeAlias = NDArray[np.float64]
 BODY_EDGES = (
     (5, 6),
@@ -50,16 +55,7 @@ class TemporalPlacementConfig:
     max_nfev: int = 200
 
     def __post_init__(self) -> None:
-        for name in (
-            "data_sigma_m",
-            "root_acceleration_sigma",
-            "yaw_acceleration_sigma",
-            "temporal_weight",
-            "min_scale",
-            "max_scale",
-            "max_reprojection_rms_px",
-            "reprojection_weight_sigma_px",
-        ):
+        for name in PLACEMENT_FLOAT_FIELDS:
             value = getattr(self, name)
             if (
                 isinstance(value, bool)
@@ -68,7 +64,7 @@ class TemporalPlacementConfig:
                 or value <= 0
             ):
                 raise ValueError(f"placement.{name} must be finite and positive")
-        for name in ("min_joints", "min_scale_pairs", "max_nfev"):
+        for name in PLACEMENT_INT_FIELDS:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"placement.{name} must be a positive integer")

@@ -32,7 +32,7 @@ from src.tennis_scene.clip_studio.web.service import (
     EditPreview,
     RevisionConflict,
 )
-from src.tennis_scene.configuration import ClipStudioRuntimeConfig
+from src.tennis_scene.configuration.clip_studio import ClipStudioRuntimeConfig
 
 STATIC = Path(__file__).parent / "static"
 

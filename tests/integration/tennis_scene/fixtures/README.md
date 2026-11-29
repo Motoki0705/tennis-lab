@@ -16,6 +16,17 @@ The reference has IDs 1/2, four interpolated positions and 118 selected real
 observations. Tests compare exact values after reloading the new feature
 artifacts. Real model/GPU acceptance is separate from this CPU contract.
 
+# Recipe graph reference
+
+`recipe_graphs_before_split.json` records the plans built at
+`4c1601a5a44217453d9bf8f96b3d48323a81a83a` using the CPU inputs in
+`test_recipe_graphs.py`. The cases cover the standard, FastHMR and ECPose
+recipes, the single- and multi-view monocular PLCS overrides, and multiview
+prepare and run. Each node row records its component and assembler, output
+schema version, execution mode, settings digest, scheduling and load guards,
+and each input port and producer. The snapshot also includes the scene node
+and the publication model identity digest per stage. The digests substitute
+the temporary root and the synthetic Court checkpoint's Torch serialization hash.
 
 # FP32キャッシュ互換テスト
 

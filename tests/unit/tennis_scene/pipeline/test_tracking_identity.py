@@ -7,8 +7,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
-from src.tennis_scene.pipeline.components.tracking_identity import (
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
+from src.tennis_scene.pipeline.components.people.tracking_identity import (
     TrackletLinkPolicy,
     link_tracklets,
     torso_appearance_lab,

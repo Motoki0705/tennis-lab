@@ -18,7 +18,7 @@ def flags() -> dict[str, bool]:
 
 
 def _runtime_with_assets(tmp_path: Path) -> Any:
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
         materialize_assets,
         runtime,
@@ -34,12 +34,12 @@ def _source(tmp_path: Path) -> Any:
 
 
 def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -> None:
-    from src.tennis_scene.pipeline.definition import standard_definition
     from src.tennis_scene.pipeline.input_assembly.reconstruction import (
         BallTriangulationInputAssembler,
         CameraAlignmentInputAssembler,
         CourtSideInputAssembler,
     )
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     source = _source(tmp_path)
@@ -57,7 +57,7 @@ def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -
     for consumer in ("court_side", "camera_alignment", "ball_triangulation"):
         assert nodes[consumer].bindings["ball_cam0"] == "ball_points/cam0"
         assert nodes[consumer].io.inputs["ball_cam0"].schema == "ball_points"
-        assert nodes[consumer].io.inputs["ball_cam0"].version == 4
+        assert nodes[consumer].io.inputs["ball_cam0"].version == 5
         assembler = nodes[consumer].assembler
         assert isinstance(assembler, (CourtSideInputAssembler, CameraAlignmentInputAssembler, BallTriangulationInputAssembler))
         assert assembler.ball_threshold == 0
@@ -74,10 +74,10 @@ def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -
 def test_stage_only_runtime_stops_at_assembly_and_cannot_publish_a_scene(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
     from src.tennis_scene.pipeline.orchestration.orchestrator import (
         TennisSceneOrchestrator,
     )
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from src.utils.configuration import PathRole
 
     cfg = replace(_runtime_with_assets(tmp_path), event_detection=None)
@@ -94,7 +94,7 @@ def test_stage_only_runtime_stops_at_assembly_and_cannot_publish_a_scene(tmp_pat
 def test_missing_enabled_asset_stops_the_definition(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     cfg = _runtime_with_assets(tmp_path)
     cfg.people.vitpose_checkpoint.unlink()
     with pytest.raises(FileNotFoundError, match="vitpose"):
@@ -105,7 +105,7 @@ def test_missing_enabled_asset_stops_the_definition(tmp_path: Path) -> None:
 
 
 def test_missing_coco_checkpoint_does_not_select_available_player_weights(tmp_path: Path) -> None:
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
 
     cfg = _runtime_with_assets(tmp_path)
     legacy = cfg.roots.checkpoint_root / "player_detection/chat-player-v1-e8-best-pr937.pth"
@@ -119,7 +119,7 @@ def test_missing_coco_checkpoint_does_not_select_available_player_weights(tmp_pa
 def test_the_association_records_its_encoder_weights_and_needs_them_only_with_people(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     source = _source(tmp_path)
     cfg = _runtime_with_assets(tmp_path)
     assert cfg.association_encoder_weights is not None and cfg.association_encoder_weights.is_relative_to(tmp_path)
@@ -141,7 +141,7 @@ def test_the_association_records_its_encoder_weights_and_needs_them_only_with_pe
 def test_a_side_without_ball_detection_fails_when_the_definition_is_built(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     source = _source(tmp_path)
     cfg = _runtime_with_assets(tmp_path)
     # The side is decided from the ball alone: without a ball detector it can only be loaded.
@@ -166,7 +166,7 @@ def test_ball_only_features_and_strict_missing_dependencies() -> None:
 
 def test_every_standard_component_has_one_execution_mode_and_node(tmp_path: Path) -> None:
     from src.tennis_scene.pipeline.contracts import STANDARD_COMPONENTS
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     cfg = _runtime_with_assets(tmp_path)
     assert tuple(cfg.component_sources) == STANDARD_COMPONENTS
     nodes = standard_definition(cfg, _source(tmp_path), code_identity="test")

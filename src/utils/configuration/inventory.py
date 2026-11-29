@@ -283,17 +283,17 @@ _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.slcs.scripts.precompute_dino_tokens": "src.tasks.slcs.configuration.validate_precompute_boundary",
     "src.tasks.slcs.scripts.predict_clip": "src.tasks.slcs.configuration.validate_prediction_boundary",
     "src.tasks.slcs.scripts.train": "src.tasks.slcs.configuration.validate_training_boundary",
-    "src.tennis_scene.scripts.clip_studio": "src.tennis_scene.configuration.validate_clip_studio_boundary",
-    "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.validate_blender_export_boundary",
+    "src.tennis_scene.scripts.clip_studio": "src.tennis_scene.configuration.clip_studio.validate_clip_studio_boundary",
+    "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.blender.validate_blender_export_boundary",
     "src.tennis_scene.scripts.export_blender_diffusion": "src.tennis_scene.visualization.blender.export.diffusion_configuration.validate_diffusion_boundary",
-    "src.tennis_scene.scripts.export_blender_placement": "src.tennis_scene.configuration.validate_blender_placement_boundary",
+    "src.tennis_scene.scripts.export_blender_placement": "src.tennis_scene.configuration.blender.validate_blender_placement_boundary",
     "src.tennis_scene.scripts.export_blender_rays": "src.tennis_scene.visualization.blender.export.rays_configuration.validate_rays_boundary",
-    "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.validate_generate_dataset_boundary",
-    "src.tennis_scene.scripts.run_video_batch": "src.tennis_scene.configuration.validate_video_batch_boundary",
-    "src.tennis_scene.scripts.run_pipeline": "src.tennis_scene.configuration.validate_pipeline_boundary",
+    "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.dataset.validate_generate_dataset_boundary",
+    "src.tennis_scene.scripts.run_video_batch": "src.tennis_scene.configuration.pipeline.validate_video_batch_boundary",
+    "src.tennis_scene.scripts.run_pipeline": "src.tennis_scene.configuration.pipeline.validate_pipeline_boundary",
     "src.tennis_scene.scripts.preflight": "src.tennis_scene.scripts.preflight.validate_preflight_boundary",
-    "src.tennis_scene.scripts.visualization": "src.tennis_scene.configuration.validate_visualization_boundary",
-    "src.tennis_scene.scripts.visualize_tasks": "src.tennis_scene.configuration.validate_visualize_tasks_boundary",
+    "src.tennis_scene.scripts.visualization": "src.tennis_scene.configuration.visualization.validate_visualization_boundary",
+    "src.tennis_scene.scripts.visualize_tasks": "src.tennis_scene.configuration.visualization.validate_visualize_tasks_boundary",
 }
 
 
@@ -580,6 +580,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tennis_scene.ball_events.__main__": (
         "tennis_scene.rule_ball_events",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.build_loco_geometry": (
+        "tennis_scene.ball_loco_geometry",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tennis_scene.scripts.build_meiji_event_benchmark": (
@@ -893,6 +897,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _non_hydra_boundary(
         "src.tennis_scene.ball_events.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_loco_geometry",
         "main",
         domain="tennis_scene",
         executable_module=True,

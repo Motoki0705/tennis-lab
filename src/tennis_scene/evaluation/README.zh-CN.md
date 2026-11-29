@@ -2,6 +2,8 @@
 
 [English](README.md) · [日本語](README.ja.md)
 
+Meiji 四相机的固定几何与评估流程见[全视角及四个 LOCO 折](ball3d/README.md)。
+
 `ball3d/` 使用相同的历史component，在CPU上重放各方法，并用用户提供的2D参考评分。
 它不改变标准pipeline的默认行为，也不执行检测器推理。
 
