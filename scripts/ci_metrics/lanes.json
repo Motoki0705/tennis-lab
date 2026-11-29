@@ -408,6 +408,7 @@
         "third_party/**",
         "src/**",
         "scripts/prepare_clean_install.py",
+        ".spin/bootstrap.sh",
         "docs/installation/**",
         "tests/e2e/tennis_scene/**",
         "tests/support/tennis_scene/**"

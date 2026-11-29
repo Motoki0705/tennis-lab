@@ -91,6 +91,7 @@ ViTPose-H・HMR2の公式GVHMR Driveが上限超過した場合は、[診断と�
 
 ## 3. ローカルでの実行
 
+新規cloneからCPU開発環境を作るには、`bash .spin/bootstrap.sh --profile dev-cpu`を実行します。
 動作要件・環境構築・サンプル実行は **[導入ガイド](docs/installation/README.ja.md)** を参照してください。
 
 開発用の環境診断・lint・型検査・テストは [spinのREADME](.spin/README.md) を参照してください。
