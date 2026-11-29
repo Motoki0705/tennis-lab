@@ -40,6 +40,8 @@
 - 汎用のignore規則で新しいlib・runs・JSONが一括stageから抜けることがある。git check-ignoreで確認する。
 - 記録専用PRはbaseがmainの祖先ならmainが進んでもそのままマージできる。コンフリクトや照合の失敗で比較を更新するときは、開き直しでなくmainを取り込み、新HEADで実行証拠を結び直す。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
+- parent CLIの拒否が既知の修正済みバグに見えたら、まずcheckoutとorigin/mainの差（.agents/ops）とgit-syncの見送り理由を確かめる。
+- 合意更新後にmerge-confirmが続行できないときは、未確認の別のマージ済みPRを加えて組み合わせを変え、新しいrunを作る。
 - pre-commitのmypyは対象のstagedファイルをfollow-imports=skipで検査する。全体検査と違う型エラーは同じ対象で再現する。
 - spin setup-nhtは実行したcheckoutのNHTに共通コマンドを結び付ける。作業用worktreeでは専用の実行パスで試す。
 - 共有.venvの依存はgit-syncでは更新されない。統合レビューの起動前に共有環境でjsonschemaをimportできるか確かめる。
