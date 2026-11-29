@@ -20,7 +20,11 @@ import numpy as np
 
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import (
+    BALL_POINTS_PORT,
+    BallPointsOutput,
+    BallPointsV4,
+)
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationOutput,
 )
@@ -254,15 +258,17 @@ def load_bundle(
             2,
             BallDetectionOutput,
         )
-        points = _load_component(
-            root, index, f"ball_points/{camera_id}", "ball_points", 4, BallPointsOutput
-        )
+        points_node = f"ball_points/{camera_id}"
+        if index["artifacts"][points_node]["version"] == 4:
+            points = _load_component(root, index, points_node, BALL_POINTS_PORT.schema, 4, BallPointsV4)
+        else:
+            points = _load_component(root, index, points_node, BALL_POINTS_PORT.schema, BALL_POINTS_PORT.version, BallPointsOutput)
+            if points.selection.method != "current":
+                raise ValueError("Ball3D fixed baseline bundle requires current ball points")
         config = descriptors[f"ball_detection/{camera_id}"]["identity"]["settings"][
             "config"
         ]
-        smoothing = descriptors[f"ball_points/{camera_id}"]["identity"]["settings"][
-            "smoothing"
-        ]
+        smoothing = descriptors[points_node]["identity"]["settings"]["smoothing"]
         views.append(
             ViewInput(
                 geometry.cameras[i],

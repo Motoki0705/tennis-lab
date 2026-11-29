@@ -9,6 +9,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 
+def inside_image(
+    uv_px: NDArray[np.floating], size_wh: tuple[int, int]
+) -> NDArray[np.bool_]:
+    """Check native pixel bounds with an inclusive origin and exclusive upper edges."""
+    width, height = size_wh
+    u, v = uv_px[..., 0], uv_px[..., 1]
+    return (u >= 0) & (u < width) & (v >= 0) & (v < height)
+
+
 @dataclass(frozen=True)
 class ObjectObservations:
     camera_ids: tuple[str, ...]
@@ -46,8 +55,7 @@ class ObjectObservations:
         return int(self.uv_px.shape[1])
 
     def visibility(self, threshold: float) -> NDArray[np.bool_]:
-        width, height = self.size
-        inside = ((self.uv_px[..., 0] >= 0) & (self.uv_px[..., 0] < width) & (self.uv_px[..., 1] >= 0) & (self.uv_px[..., 1] < height))
+        inside = inside_image(self.uv_px, self.size)
         return inside & self.observed[..., None] & (self.confidence >= threshold)
 
     def normalized(self, threshold: float) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:

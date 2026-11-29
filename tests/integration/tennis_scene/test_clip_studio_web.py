@@ -15,7 +15,7 @@ from starlette.types import Message
 
 from src.tennis_scene.clip_studio.project import ClipSource, ClipStudioProject
 from src.tennis_scene.clip_studio.web.app import create_app
-from src.tennis_scene.configuration import parse_clip_studio_config
+from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
 
 
 @pytest.fixture

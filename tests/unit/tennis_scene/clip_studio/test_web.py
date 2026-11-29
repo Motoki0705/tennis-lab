@@ -319,7 +319,7 @@ def test_sync_is_a_proposal_and_cancel_discards_it(editor, monkeypatch, tmp_path
     from src.tennis_scene.clip_studio.audio_sync import AudioSyncResult
     from src.tennis_scene.clip_studio.export import ExportSettings
     from src.tennis_scene.clip_studio.web.jobs import JobRequest, Jobs
-    from src.tennis_scene.configuration import AudioSyncRuntimeConfig
+    from src.tennis_scene.configuration.clip_studio import AudioSyncRuntimeConfig
 
     entered = threading.Event()
     release = threading.Event()

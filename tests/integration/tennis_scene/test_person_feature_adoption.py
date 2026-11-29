@@ -6,17 +6,17 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesModule,
     PersonPoseFeaturesModule,
 )
-from src.tennis_scene.pipeline.definition import (
-    component_override_identity,
-    standard_definition,
-    standard_model_components,
-)
 from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.recipes.assets import standard_model_components
+from src.tennis_scene.pipeline.recipes.standard import (
+    component_override_identity,
+    standard_definition,
+)
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,

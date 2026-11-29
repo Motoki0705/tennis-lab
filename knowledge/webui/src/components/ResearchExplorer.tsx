@@ -11,6 +11,7 @@ import {
 import { DetailPanel } from "./DetailPanel";
 import { GraphView } from "./GraphView";
 import { CitationExplorer, CitationSearchList } from "./CitationExplorer";
+import { FilterRelaxations, LibraryFilters } from "./LibraryFilters";
 
 type View =
   | "timeline"
@@ -127,7 +128,10 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
         .includes(filters.query.toLowerCase()),
   );
   function update(key: keyof Filters, value: string) {
-    setFilters((f) => ({ ...f, [key]: value }));
+    applyFilters({ ...filters, [key]: value });
+  }
+  function applyFilters(next: Filters) {
+    setFilters(next);
     setPage(0);
   }
   function openPaper(id: string) {
@@ -155,23 +159,6 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
     a.click();
     URL.revokeObjectURL(url);
   }
-  const options = (key: "status" | "provider" | "tag" | "issue") =>
-    Array.from(
-      new Set(
-        graph.nodes.flatMap((n) =>
-          key === "tag"
-            ? n.tags
-            : key === "issue"
-              ? [n.issue]
-                  .flat()
-                  .filter((x) => x != null)
-                  .map(String)
-              : n[key]
-                ? [n[key]!]
-                : [],
-        ),
-      ),
-    ).sort();
   return (
     <div className="research-shell">
       <aside className="sidebar">
@@ -242,77 +229,19 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
           ))}
         </nav>
         {!["summary", "compare", "citations"].includes(view) && (
-          <div className="search-toolbar">
-            <input
-              className="search-input"
-              aria-label="検索"
-              placeholder={
-                view === "papers"
-                  ? "論文名・著者を検索…"
-                  : "実験名・ID・考察・設定を検索…"
-              }
-              value={filters.query}
-              onChange={(e) => update("query", e.target.value)}
-            />
-            {view !== "papers" && (
-              <>
-                <details className="advanced-filters">
-                  <summary>絞り込み</summary>
-                  <div>
-                    {(["status", "provider", "tag", "issue"] as const).map(
-                      (key) => (
-                        <label key={key}>
-                          {key}
-                          <select
-                            aria-label={key}
-                            value={filters[key]}
-                            onChange={(e) => update(key, e.target.value)}
-                          >
-                            <option value="">すべて</option>
-                            {options(key).map((value) => (
-                              <option key={value}>{value}</option>
-                            ))}
-                          </select>
-                        </label>
-                      ),
-                    )}
-                    <label>
-                      関連論文
-                      <select
-                        aria-label="関連論文"
-                        value={filters.paper}
-                        onChange={(e) => update("paper", e.target.value)}
-                      >
-                        <option value="">すべて</option>
-                        {graph.papers.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                </details>
-                <select
-                  aria-label="並び順"
-                  value={filters.order}
-                  onChange={(e) => update("order", e.target.value)}
-                >
-                  <option value="newest">新しい順</option>
-                  <option value="oldest">古い順</option>
-                </select>
-              </>
-            )}
-            <button
-              className="text-button"
-              onClick={() => {
-                setFilters(EMPTY_FILTERS);
-                setPage(0);
-              }}
-            >
-              リセット
-            </button>
-          </div>
+          <LibraryFilters
+            nodes={graph.nodes}
+            papers={graph.papers}
+            tasks={tasks}
+            filters={filters}
+            scope={view === "papers" ? "papers" : "experiments"}
+            result={
+              view === "papers"
+                ? { count: papers.length, total: graph.papers.length, unit: "論文" }
+                : { count: visible.length, total: graph.nodes.length, unit: "件" }
+            }
+            onChange={applyFilters}
+          />
         )}
         <div className="content-area">
           {view === "timeline" && (
@@ -325,6 +254,12 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
                 <div className="empty-state">
                   <h3>該当する実験がありません</h3>
                   <p>検索語や絞り込み条件を変更してください。</p>
+                  <FilterRelaxations
+                    nodes={graph.nodes}
+                    papers={graph.papers}
+                    filters={filters}
+                    onChange={applyFilters}
+                  />
                 </div>
               )}
               {visible
@@ -427,7 +362,15 @@ export function ResearchExplorer({ graph }: { graph: KnowledgeGraph }) {
                 onSelect={setSelected}
               />
             ) : (
-              <div className="empty-state">該当するノードがありません。</div>
+              <div className="empty-state">
+                該当するノードがありません。
+                <FilterRelaxations
+                  nodes={graph.nodes}
+                  papers={graph.papers}
+                  filters={filters}
+                  onChange={applyFilters}
+                />
+              </div>
             ))}
           {view === "summary" && (
             <article

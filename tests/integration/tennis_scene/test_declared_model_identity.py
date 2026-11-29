@@ -13,12 +13,10 @@ import pytest
 
 from src.tasks.player_association.appearance import encoders
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -257,7 +255,7 @@ def test_native_dino_selection_is_bound_before_initialization(tmp_path: Path, mo
 def person_runtime_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precision: str) -> Any:
     """Real standard declaration/plan/store, replacing only DINO and decoded frames."""
     from src.submodules.models import PersonDetectionResult
-    from src.tennis_scene.pipeline.components import person_detection as detector
+    from src.tennis_scene.pipeline.components.people import person_detection as detector
 
     cfg = runtime(tmp_path, overrides=("device=cuda", f"people_models.runtime.dino_detector.precision={precision}"))
     materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)

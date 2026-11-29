@@ -11,7 +11,9 @@ from numpy.typing import NDArray
 from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.evaluation.holdout_inference import FramePredictions
 from src.tasks.ball_detection.evaluation.holdout_metrics import clip_references
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
