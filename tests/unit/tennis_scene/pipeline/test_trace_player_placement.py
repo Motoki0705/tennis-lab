@@ -12,6 +12,10 @@ import pytest
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.evaluation.body_placement.heading import (
+    HeadingReason,
+    player_frame_keys,
+)
 from src.tennis_scene.evaluation.body_placement.metrics import input_support
 from src.tennis_scene.evaluation.body_placement.replay import PlacementClip
 from src.tennis_scene.evaluation.body_placement.stages import StageRecorder
@@ -577,6 +581,16 @@ def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
 
     placed = _reconstruct(case, trace_sink=edit_snapshot)
     stages = recorder.finish(placed)
+    keys = player_frame_keys(stages)
+    assert keys[0, 0].item() == (0, 0.0, IDENTITY, 0)
+    assert keys[0, 8].item() == (8, pytest.approx(8 / 30), IDENTITY, 1)
+    assert stages["reference_heading_rad"][0, 0] == pytest.approx(0.0)
+    assert stages["heading_score_mask"][0, 0]
+    assert stages["reference_heading_reason"][0, 3] == HeadingReason.TORSO_MISSING
+    assert np.isnan(stages["reference_heading_rad"][0, 3])
+    assert np.isnan(
+        stages["final_heading_rad"][0, 0]
+    )  # The fitted SMPL +Z stays vertical.
     for name, original in (
         ("root_valid", expected.root_valid),
         ("heading_valid", expected.heading_valid),
