@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -51,7 +51,10 @@ def signed_steps(vectors: np.ndarray) -> np.ndarray:
     cross = before[..., 0] * after[..., 1] - before[..., 1] * after[..., 0]
     dot = np.sum(before * after, axis=-1)
     steps = np.rad2deg(np.arctan2(cross, dot))
-    return np.pad(steps, [(0, 0)] * (steps.ndim - 1) + [(1, 0)], constant_values=np.nan)
+    return cast(
+        np.ndarray,
+        np.pad(steps, [(0, 0)] * (steps.ndim - 1) + [(1, 0)], constant_values=np.nan),
+    )
 
 
 def angular_samples(trace: Trace) -> dict[str, np.ndarray]:
@@ -132,7 +135,7 @@ def coverage_changes(
     missing: dict[str, np.ndarray],
     baseline_missing: dict[str, np.ndarray],
 ) -> list[dict[str, Any]]:
-    events = []
+    events: list[dict[str, Any]] = []
     for name in STAGES + ("solver_failed", "excessive_root_speed", "mesh_reprojection"):
         key = f"{name}_valid"
         if name in STAGES:
@@ -347,16 +350,19 @@ def boundary_measurements(
 
     def within_margin(mask: np.ndarray) -> np.ndarray:
         expanded = np.pad(mask, ((0, 0), (radius, radius)))
-        return np.lib.stride_tricks.sliding_window_view(
-            expanded, 2 * radius + 1, axis=1
-        ).any(axis=-1)
+        return cast(
+            np.ndarray,
+            np.lib.stride_tricks.sliding_window_view(
+                expanded, 2 * radius + 1, axis=1
+            ).any(axis=-1),
+        )
 
     cohorts = {
         "window": within_margin(windows),
         "support_segment": within_margin(support),
     }
     cohorts["interior"] = ~(cohorts["window"] | cohorts["support_segment"])
-    result = {}
+    result: dict[str, Any] = {}
     samples = {}
     for name, mask in cohorts.items():
         result[name] = {"rows": int(mask.sum())}

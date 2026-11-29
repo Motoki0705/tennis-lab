@@ -217,8 +217,8 @@ def summarize(pin: Path, replay: Path, output: Path) -> None:
     }
     solver_labels = [*plan["solver"], "whole_budget_s2", "whole_budget_s3"]
     solver = {}
-    changes = []
-    failures = []
+    changes: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
     ledger = []
     for label in solver_labels:
         local = {name: report["cases"][label] for name, report in reports.items()}

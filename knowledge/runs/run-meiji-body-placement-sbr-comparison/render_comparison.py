@@ -131,10 +131,12 @@ def tile(
     source: bool,
 ) -> np.ndarray:
     x, y, w, h = crop
-    panel = cv2.resize(
-        image[y : y + h, x : x + w],
-        (TILE_WIDTH, TILE_HEIGHT),
-        interpolation=cv2.INTER_AREA,
+    panel: np.ndarray = np.asarray(
+        cv2.resize(
+            image[y : y + h, x : x + w],
+            (TILE_WIDTH, TILE_HEIGHT),
+            interpolation=cv2.INTER_AREA,
+        )
     )
     scale = np.array([TILE_WIDTH / w, TILE_HEIGHT / h])
     if mesh.size:
@@ -147,7 +149,7 @@ def tile(
             & (uv < [TILE_WIDTH, TILE_HEIGHT]).all(axis=1)
         )
         xy = uv[inside].astype(np.int32)
-        occupancy = np.zeros((TILE_HEIGHT, TILE_WIDTH), np.uint8)
+        occupancy: np.ndarray = np.zeros((TILE_HEIGHT, TILE_WIDTH), np.uint8)
         occupancy[xy[:, 1], xy[:, 0]] = 255
         occupancy = cv2.dilate(occupancy, np.ones((3, 3), dtype=np.uint8))
         contours, _ = cv2.findContours(
@@ -284,7 +286,7 @@ def window_video(
             )
         writer = stack.enter_context(VideoWriter(destination, fps=fps / 2.0, crf=21))
         for index, images in enumerate(zip(*camera_frames, strict=True)):
-            canvas = np.full((height, WIDTH, 3), BACKGROUND, dtype=np.uint8)
+            canvas: np.ndarray = np.full((height, WIDTH, 3), BACKGROUND, dtype=np.uint8)
             label(
                 canvas,
                 f"{window['id']}   ID {player}   Frame {frames[index]}   {frames[index] / fps:.3f} s   Half speed",

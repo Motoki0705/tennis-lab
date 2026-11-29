@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter, process_time
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import scipy
@@ -98,14 +98,15 @@ def matched_cap(s1: dict[str, Any], budget: int, s1_cap: int) -> tuple[int, int]
 def _project(
     clip: PlacementClip, trace: Trace, support: Any, valid: np.ndarray
 ) -> dict[str, Any]:
-    return excluded_reprojection(
+    projected = excluded_reprojection(
         trace["fitted_joints_court_m"],
         valid,
         clip.people.grouped,
         clip.cameras,
         clip.people.skeleton.inliers,
         support,
-    )["per_camera"]
+    )
+    return cast(dict[str, Any], projected["per_camera"])
 
 
 def _write_shot(
@@ -347,13 +348,19 @@ def run_clip(
                     )
                     samples = angular_samples(trace)
                     report["angular"] = summarize_samples(samples)
-                    np.savez(case_dir / "angular-samples.npz", **samples)
+                    np.savez(
+                        case_dir / "angular-samples.npz", allow_pickle=False, **samples
+                    )
                     report["motion_windows"] = [
                         motion_window(trace, fps, window) for window in windows
                     ]
                 if validation or name in plan["test"]:
-                    np.savez(case_dir / "stages.npz", **trace)
-                np.savez(case_dir / "boundary-samples.npz", **boundary_data)
+                    np.savez(case_dir / "stages.npz", allow_pickle=False, **trace)
+                np.savez(
+                    case_dir / "boundary-samples.npz",
+                    allow_pickle=False,
+                    **boundary_data,
+                )
                 for window in shots:
                     if (
                         window["id"].startswith("missingness_")
