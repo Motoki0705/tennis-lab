@@ -10,6 +10,7 @@ from typing import Any
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITIONS,
+    EstimateKind,
     MetricDefinition,
     MetricRecord,
     SourceId,
@@ -140,7 +141,7 @@ def _apply_confirmation(sample: Sample, policy: ConfirmationPolicy) -> Sample:
 
 def _sample_route(sample: Sample) -> str:
     if sample.route is not None:
-        return sample.route.value
+        return str(sample.route)
     return "outside_population" if sample.excluded else "unconfirmed"
 
 
@@ -161,6 +162,8 @@ def _cell(
     subject: Subject,
     samples: Iterable[Sample],
     filters: dict[str, Any],
+    *,
+    reference: bool = False,
 ) -> Cell:
     policy = CONFIRMATION_POLICIES[definition.metric_id]
     population = tuple(_apply_confirmation(sample, policy) for sample in samples)
@@ -255,9 +258,16 @@ def _cell(
 
     n, d = len(numerator), len(denominator)
     unknown_count = sum(unknown.values())
-    value = None
-    if d:
+    value = low = high = None
+    kind: EstimateKind = "unavailable"
+    if dependent and definition.value_kind == "rate":
+        candidate_denominator = d + len(dependent)
+        low = n / candidate_denominator
+        high = (n + len(dependent)) / candidate_denominator
+        kind = "bounds"
+    elif d:
         value = n / d if definition.value_kind == "rate" else float(n)
+        kind = "reference" if reference else "exact"
     return Cell(
         MetricRecord(
             definition.metric_id,
@@ -275,6 +285,9 @@ def _cell(
             dict(sorted(excluded.items())),
             metric_status(d, unknown_count),
             source_ids,
+            kind,
+            low,
+            high,
         ),
         dict(sorted(unknown.items())),
     )
@@ -710,14 +723,15 @@ def _shot_population(
         return _excluded(shot.id, "other_bin")
     if actor is not None and actor != subject.id:
         return _excluded(shot.id, "other_shot_subject")
-    if (reason := shot.eligibility_reason) is not None:
+    detected_contact = shot.predicted and metric_id in ("shot.count", "shot.type_share")
+    if not detected_contact and (reason := shot.eligibility_reason) is not None:
         return _unknown(shot.id, reason)
     requires_role = metric_id not in (
         "conditional.point_win_rate",
         "conditional.landing_point_win_rate",
         "conditional.landing_out_rate",
     )
-    if role is None and requires_role:
+    if role is None and requires_role and not detected_contact:
         return _unknown(shot.id, "shot_role_unknown")
     for axis in bins:
         if axis not in actual:
@@ -919,9 +933,16 @@ _SHOT_POINT_METRICS = {
 
 
 def aggregate_statistics(
-    tables: Tables, *, generation: str
+    tables: Tables, *, generation: str, input_policy: dict[str, Any] | None = None
 ) -> tuple[StatisticsInput, list[Cell]]:
-    data = statistics_input(tables)
+    data = statistics_input(
+        tables, line_sources=tuple(input_policy["sources"]["line_call"]) if input_policy is not None else None,
+    )
+    mode = input_policy["mode"] if input_policy is not None else "gt"
+    auto_identity = any(
+        row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
+    )
+    predicted_events = any(row.get("event_source", "annotation") != "annotation" for row in tables["ball_events"])
     games, opportunities = score_populations(data.points, tables["match_contexts"][0])
     points = {point.id: point for point in data.points if point.id is not None}
     subjects = (
@@ -930,6 +951,9 @@ def aggregate_statistics(
         *(Subject("pair", pair) for pair in data.pairs),
         *(Subject("player", player) for player in data.players),
     )
+    scope: dict[str, Any] = {"generation": generation}
+    if input_policy is not None:
+        scope.update(mode=input_policy["mode"], input_policy=input_policy)
     cells = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
@@ -940,10 +964,18 @@ def aggregate_statistics(
                         definition,
                         Subject("point", str(point_id)),
                         [_rally_sample(metric_id, point)],
-                        {"generation": generation},
+                        scope,
                     )
                 )
             continue
+        uses_attribution = (
+            definition.unit in ("shot_attempt", "serve_attempt")
+            or metric_id.startswith("conditional.")
+            or metric_id == "shot.unreturned_point_count"
+        )
+        reference_inputs = mode == "auto" or (
+            (auto_identity or predicted_events) and uses_attribution
+        )
         for filters in _filters(definition, data.contacts):
             for subject in subjects:
                 if subject.kind not in definition.subject_types:
@@ -981,7 +1013,8 @@ def aggregate_statistics(
                         definition,
                         subject,
                         samples,
-                        {**filters, "generation": generation},
+                        {**filters, **scope},
+                        reference=reference_inputs or (auto_identity and subject.kind in ("pair", "player")),
                     )
                 )
     return data, cells

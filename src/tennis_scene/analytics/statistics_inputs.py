@@ -50,6 +50,10 @@ class Contact:
         return self.views[0].id
 
     @property
+    def predicted(self) -> bool:
+        return bool(self.views[0].event.get("event_source", "annotation") != "annotation")
+
+    @property
     def role(self) -> str | None:
         role: str | None = only_known(view.role for view in self.views)
         return role
@@ -278,6 +282,7 @@ def _contact(
     geometry: dict[int, Row],
     point_id: int | None,
     reason: str | None,
+    line_sources: tuple[str, ...] | None,
 ) -> Contact:
     group.sort(
         key=lambda shot: (
@@ -316,7 +321,10 @@ def _contact(
     )
     calls: list[tuple[str, ConfirmationRoute]] = []
     for shot in group:
-        if shot.excluded is not None or shot.context_hold is not None:
+        if (
+            shot.excluded is not None or shot.context_hold is not None
+            or (line_sources is not None and shot.immediate_source not in line_sources)
+        ):
             continue
         if shot.immediate in OUT_CAUSES:
             assert shot.immediate is not None
@@ -386,6 +394,7 @@ def _canonical(
     key: MatchPointId | None,
     clips: dict[int, Row],
     geometry: dict[int, Row],
+    line_sources: tuple[str, ...] | None,
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
@@ -399,7 +408,7 @@ def _canonical(
     contacts = tuple(
         sorted(
             (
-                _contact(group, clips, geometry, root.id, reason)
+                _contact(group, clips, geometry, root.id, reason, line_sources)
                 for group in _physical_contacts(
                     (shot for point in local for shot in point.shots), clips
                 )
@@ -461,7 +470,9 @@ def _canonical(
     )
 
 
-def statistics_input(tables: Tables) -> StatisticsInput:
+def statistics_input(
+    tables: Tables, *, line_sources: tuple[str, ...] | None = None,
+) -> StatisticsInput:
     clips = {row["id"]: row for row in tables["clips"]}
     reader = AttributionReader(tables)
     geometry = _geometry(tables)
@@ -513,11 +524,15 @@ def statistics_input(tables: Tables) -> StatisticsInput:
             status = (clip["metadata_json"].get("clip_studio_score") or {}).get(
                 "status"
             )
-            reason = f"score_{status}" if status else "score_missing"
+            reason = (
+                "point_inference_unavailable"
+                if "scene_assembly" in clip["metadata_json"]
+                else f"score_{status}" if status else "score_missing"
+            )
             placeholders.append(CanonicalPoint((), None, clip["id"], reason))
     canonical = [
         _canonical(
-            local, key if isinstance(key, MatchPointId) else None, clips, geometry
+            local, key if isinstance(key, MatchPointId) else None, clips, geometry, line_sources
         )
         for key, local in groups.items()
     ]
@@ -541,7 +556,10 @@ def statistics_input(tables: Tables) -> StatisticsInput:
                 clips,
                 geometry,
                 None,
-                "point_assignment_unknown",
+                "point_inference_unavailable"
+                if event.get("event_source", "annotation") != "annotation"
+                else "point_assignment_unknown",
+                line_sources,
             )
             contacts.append(contact)
             orphans.setdefault(event["clip_id"], []).append(contact)

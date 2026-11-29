@@ -22,6 +22,8 @@ from src.tennis_scene.analytics.export import (
 )
 from src.tennis_scene.analytics.identity.attribution import SHOT_ATTRIBUTION_FIELDS
 from src.tennis_scene.analytics.ingest import cli as ingest_cli
+from src.tennis_scene.analytics.ingest.input_files import json_object
+from src.tennis_scene.analytics.input_policy import MODES
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITION_FIELDS,
     METRIC_DEFINITIONS,
@@ -95,6 +97,8 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--owner-team", type=_positive_int, required=True)
     generate.add_argument("--manifest-sha256", required=True)
     generate.add_argument("--identity-manifest-sha256")
+    generate.add_argument("--mode", choices=MODES, default="gt")
+    generate.add_argument("--input-policy", type=Path, help="JSON object mapping facts to allowed sources")
     evidence = metric_commands.add_parser(
         "evidence", help="read a snapshot's source rows"
     )
@@ -147,6 +151,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     identity.add_argument("--benchmark", required=True, type=Path)
     identity.add_argument("--manifest-sha256", required=True)
+    identity.add_argument("--auto-identity-dir", type=Path)
+    identity.add_argument("--identity-links-sha256")
     identity.add_argument("--ingest-run", required=True, type=_positive_int)
     identity.add_argument("--owner-team", required=True, type=_positive_int)
     _format_arg(identity)
@@ -170,6 +176,9 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     owner_team_id=args.owner_team,
                     manifest_sha256=args.manifest_sha256,
                     identity_manifest_sha256=args.identity_manifest_sha256,
+                    mode=args.mode,
+                    input_sources=json_object(args.input_policy.read_bytes(), "input policy")
+                    if args.input_policy is not None else None,
                 ),
             )
         else:
@@ -238,12 +247,18 @@ def _run(args: argparse.Namespace) -> None:
     try:
         if args.command == "identity":
             from src.tennis_scene.analytics.db.identity import store_identity
+            from src.tennis_scene.analytics.ingest.auto import read_auto_identities
 
+            if (args.auto_identity_dir is None) != (args.identity_links_sha256 is None):
+                raise ValueError("Supply both --auto-identity-dir and --identity-links-sha256")
+            sidecars = None if args.auto_identity_dir is None else read_auto_identities(
+                args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256
+            )
             with engine.begin() as transaction:
                 report = store_identity(
                     transaction, args.benchmark,
                     manifest_sha256=args.manifest_sha256, ingest_run_id=args.ingest_run,
-                    owner_team_id=args.owner_team,
+                    owner_team_id=args.owner_team, external_sidecars=sidecars,
                 )
             if args.format == "json":
                 write_json(sys.stdout, report)

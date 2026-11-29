@@ -66,18 +66,20 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         )
     )
     revised = {
-        "serve.first_in_rate": "3",
-        "serve.first_point_win_rate": "3",
-        "serve.second_point_win_rate": "3",
+        "serve.first_in_rate": "4",
+        "serve.first_point_win_rate": "4",
+        "serve.second_point_win_rate": "4",
         "point.terminal_cause_count": "3",
         "conditional.point_win_rate": "2",
-        "conditional.shot_error_rate": "3",
-        "conditional.landing_out_rate": "3",
+        "conditional.shot_error_rate": "4",
+        "conditional.landing_out_rate": "4",
         "conditional.landing_point_win_rate": "3",
-        "shot.terminal_error_rate": "2",
-        "return.in_play_rate": "2",
-        "serve.ace_rate": "2",
-        "serve.double_fault_rate": "2",
+        "shot.terminal_error_rate": "3",
+        "shot.count": "2",
+        "shot.type_share": "2",
+        "return.in_play_rate": "3",
+        "serve.ace_rate": "3",
+        "serve.double_fault_rate": "3",
     }
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]
@@ -191,7 +193,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
             replace(
                 record,
                 metric_id=metric_id,
-                definition_version="3",
+                definition_version=METRIC_DEFINITIONS[metric_id].definition_version,
                 filters=filters,
                 bin_version="bins-v1",
                 source_ids=source_ids,
@@ -202,7 +204,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.shot_error_rate",
-            definition_version="3",
+            definition_version="4",
             filters={"shot_role": "rally", **filters},
             bin_version="bins-v1",
         )
@@ -210,7 +212,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.landing_out_rate",
-            definition_version="3",
+            definition_version="4",
             filters=filters,
         )
 
@@ -285,6 +287,9 @@ def test_metric_record_preserves_raw_counts_and_source_ids() -> None:
         "numerator": 1,
         "denominator": 4,
         "value": 0.25,
+        "estimate_kind": "exact",
+        "lower_bound": None,
+        "upper_bound": None,
         "candidate_count": 7,
         "resolved_count": 4,
         "unknown_count": 2,
@@ -309,6 +314,7 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
         excluded_by_reason={},
         value=None,
         status="unavailable",
+        estimate_kind="unavailable",
         source_ids={},
     )
     assert unavailable.value is None
@@ -321,6 +327,7 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
         unknown_count=0,
         value=0,
         status="complete",
+        estimate_kind="exact",
         source_ids={
             "numerator_point_ids": [],
             "denominator_point_ids": ["p-1", "p-2", "p-3"],

@@ -95,65 +95,84 @@ def manifest_rows(root: Path) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def read_observations(
-    root: Path, row: dict[str, Any], *, with_players: bool
-) -> ObservationClip:
-    """Select arrays copied unchanged from scene assembly to the V4 event result."""
+def _read_assembly(
+    root: Path, row: dict[str, Any]
+) -> tuple[Path, dict[str, Any], dict[str, Any]]:
     root = root.resolve(strict=True)
     index_ref = row["scene"]
     index_path = (root / index_ref["path"]).resolve()
     if not index_path.is_relative_to(root):
-        raise ValueError("Scene index escapes the V4 root")
+        raise ValueError("Scene index escapes the release root")
     index = read_pinned_json(index_path, index_ref["sha256"])
-    clip_id = row["clip_id"]
     source = index_ref["source_sha256"]
-    event_ref = row["ball_events"]["component"]
-    if (
-        index["source"]["clip_id"] != clip_id
-        or index["source_sha256"] != source
-        or index["artifacts"]["event_detection"] != event_ref
-    ):
-        raise ValueError(f"{clip_id}: scene component identity mismatch")
-    base_ref = index["artifacts"]["scene_assembly"]
-    directory = index_path.parent
+    if index["source"]["clip_id"] != row["clip_id"] or index["source_sha256"] != source:
+        raise ValueError(f"{row['clip_id']}: scene component identity mismatch")
+    ref = index["artifacts"]["scene_assembly"]
     base = read_component_descriptor(
-        directory, base_ref, node="scene_assembly", source_sha256=source
+        index_path.parent, ref, node="scene_assembly", source_sha256=source
     )
+    payload = base["payload"]
+    if (
+        (payload["num_frames"], payload["fps"], payload["metadata"]["dataset_clip_id"])
+        != (row["frames"], row["fps"], row["clip_id"])
+        or {"ball_events", "player_identities"} & payload["metadata"].keys()
+    ):
+        raise ValueError(f"{row['clip_id']}: invalid unlabeled scene assembly")
+    return index_path.parent, index, base
+
+
+def _decode_observations(
+    directory: Path, index: dict[str, Any], base: dict[str, Any],
+    row: dict[str, Any], names: tuple[str, ...],
+) -> ObservationClip:
+    ref = index["artifacts"]["scene_assembly"]
+    payload = base["payload"]
+    arrays = unpack_value(
+        {name: payload[name] for name in names},
+        (directory / ref["path"]).resolve().parent,
+        base["arrays"],
+    )
+    if arrays["ball_3d"].shape != (row["frames"], 3) or arrays["ball_3d"].dtype != np.float32:
+        raise ValueError(f"{row['clip_id']}: invalid ball observations")
+    return ObservationClip(
+        row["clip_id"], row["frames"], float(row["fps"]), ref["sha256"], arrays
+    )
+
+
+def read_unlabeled_observations(
+    root: Path, row: dict[str, Any], *, extra_columns: tuple[str, ...] = ()
+) -> ObservationClip:
+    """Read selected columns from scene assembly without opening annotation assets."""
+    directory, index, base = _read_assembly(root, row)
+    return _decode_observations(
+        directory, index, base, row, (*_BALL_COLUMNS, *_PLAYER_COLUMNS, *extra_columns)
+    )
+
+
+def read_observations(
+    root: Path, row: dict[str, Any], *, with_players: bool
+) -> ObservationClip:
+    """Verify that the V4 evaluation uses the same scene assembly observations."""
+    directory, index, base = _read_assembly(root, row)
+    event_ref = row["ball_events"]["component"]
+    base_ref = index["artifacts"]["scene_assembly"]
+    source = index["source_sha256"]
+    if index["artifacts"]["event_detection"] != event_ref:
+        raise ValueError(f"{row['clip_id']}: scene component identity mismatch")
     v4 = read_component_descriptor(
         directory, event_ref, node="event_detection", source_sha256=source
     )
     names = (*_BALL_COLUMNS, *_PLAYER_COLUMNS) if with_players else _BALL_COLUMNS
     payload = base["payload"]
-    if (
-        v4["dependencies"].get("scene") != base_ref
-        or (
-            payload["num_frames"],
-            payload["fps"],
-            payload["metadata"]["dataset_clip_id"],
-        )
-        != (row["frames"], row["fps"], clip_id)
-        or any(
-            base["arrays"][payload[name]["array"]]["sha256"]
-            != v4["arrays"][v4["payload"][name]["array"]]["sha256"]
-            for name in names
-        )
+    if v4["dependencies"].get("scene") != base_ref or any(
+        base["arrays"][payload[name]["array"]]["sha256"]
+        != v4["arrays"][v4["payload"][name]["array"]]["sha256"]
+        for name in names
     ):
         raise ValueError(
-            f"{clip_id}: V4 observation lineage differs from scene assembly"
+            f"{row['clip_id']}: V4 observation lineage differs from scene assembly"
         )
-    arrays = unpack_value(
-        {name: payload[name] for name in names},
-        (directory / base_ref["path"]).resolve().parent,
-        base["arrays"],
-    )
-    if (
-        arrays["ball_3d"].shape != (row["frames"], 3)
-        or arrays["ball_3d"].dtype != np.float32
-    ):
-        raise ValueError(f"{clip_id}: invalid V4 ball observations")
-    return ObservationClip(
-        clip_id, row["frames"], float(row["fps"]), base_ref["sha256"], arrays
-    )
+    return _decode_observations(directory, index, base, row, names)
 
 
 def oracle_events(clip: V4Clip) -> tuple[GeometryEvent, ...]:

@@ -27,11 +27,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column
 
+from src.tennis_scene.analytics.events import STREAM_KINDS, STREAM_STATUSES
 from src.tennis_scene.analytics.metrics import (
     DEFINITION_VERSION,
     METRIC_DEFINITIONS,
     TERMINAL_CAUSES_BY_SOURCE,
     ErrorAssessment,
+    EstimateKind,
     MetricRecord,
     MetricStatus,
     TerminalCause,
@@ -194,6 +196,7 @@ class IngestRun(_OwnedRecord, Base):
             "v4_manifest_sha256",
             "projects_json_sha256",
             "manual_supplement_sha256",
+            "derived_inputs_sha256",
             "schema_version",
             "definition_version",
             name="uq_ingest_runs_inputs",
@@ -203,13 +206,15 @@ class IngestRun(_OwnedRecord, Base):
         _sha256("v4_manifest_sha256"),
         _sha256("projects_json_sha256"),
         _sha256("manual_supplement_sha256"),
+        _sha256("derived_inputs_sha256"),
     )
 
     dataset_id: Mapped[str] = mapped_column(Text)
     video_id: Mapped[str] = mapped_column(Text)
     v4_manifest_sha256: Mapped[str] = mapped_column(Text)
-    projects_json_sha256: Mapped[str] = mapped_column(Text)
+    projects_json_sha256: Mapped[str | None] = mapped_column(Text)
     manual_supplement_sha256: Mapped[str | None] = mapped_column(Text)
+    derived_inputs_sha256: Mapped[str | None] = mapped_column(Text)
     schema_version: Mapped[int]
     definition_version: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
@@ -272,8 +277,8 @@ class Clip(_OwnedRecord, Base):
     fps: Mapped[float] = mapped_column(Double)
     num_frames: Mapped[int]
     scene_schema_version: Mapped[int]
-    scene_npz_sha256: Mapped[str] = mapped_column(Text)
-    annotation_sha256: Mapped[str] = mapped_column(Text)
+    scene_npz_sha256: Mapped[str | None] = mapped_column(Text)
+    annotation_sha256: Mapped[str | None] = mapped_column(Text)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
         _JSON, server_default=_EMPTY_OBJECT
     )
@@ -429,6 +434,38 @@ _V4_KIND_SUBTYPE_PAIRS = ", ".join(
 )
 
 
+class EventStream(_OwnedRecord, Base):
+    __tablename__ = "event_streams"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips"),
+        UniqueConstraint("owner_team_id", "clip_id", "source_kind", "id"),
+        UniqueConstraint("owner_team_id", "clip_id"),
+        _owned_index("clip_id", "source_kind"),
+        _choices("source_kind", STREAM_KINDS),
+        _choices("status", STREAM_STATUSES),
+        _sha256("input_sha256"),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1", name="confidence"
+        ),
+        CheckConstraint(
+            "btrim(producer) <> '' AND btrim(producer_version) <> ''",
+            name="producer",
+        ),
+        CheckConstraint("jsonb_typeof(coverage) = 'array'", name="coverage"),
+    )
+
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    source_kind: Mapped[str] = mapped_column(Text)
+    producer: Mapped[str] = mapped_column(Text)
+    producer_version: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[float | None] = mapped_column(Double)
+    status: Mapped[str] = mapped_column(Text)
+    coverage: Mapped[list[list[int]]] = mapped_column(_JSON)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 class BallEvent(_OwnedRecord, Base):
     __tablename__ = "ball_events"
     __table_args__ = (
@@ -443,7 +480,18 @@ class BallEvent(_OwnedRecord, Base):
         _choices("kind", EVENT_CLASSES_V4),
         _choices("status", EVENT_STATUS),
         _choices("court_side", (-1, 0, 1)),
-        _choices("event_source", EVENT_SOURCES),
+        _choices("event_source", (*EVENT_SOURCES, "model")),
+        ForeignKeyConstraint(
+            ["owner_team_id", "clip_id", "event_source", "event_stream_id"],
+            ["event_streams.owner_team_id", "event_streams.clip_id",
+             "event_streams.source_kind", "event_streams.id"],
+            name="fk_ball_events_stream",
+        ),
+        CheckConstraint(
+            "event_stream_id IS NULL OR statistical_eligible IS NOT NULL",
+            name="stream_eligibility",
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
         CheckConstraint(
             f"subtype IS NULL OR (kind, subtype) IN ({_V4_KIND_SUBTYPE_PAIRS})",
             name="kind_subtype",
@@ -482,6 +530,9 @@ class BallEvent(_OwnedRecord, Base):
     court_side: Mapped[int | None]
     event_source: Mapped[str] = mapped_column(Text)
     adopted_in_v4: Mapped[bool | None]
+    event_stream_id: Mapped[int | None] = mapped_column(BigInteger)
+    statistical_eligible: Mapped[bool | None]
+    confidence: Mapped[float | None] = mapped_column(Double)
     in_point: Mapped[bool]
     excluded_reason: Mapped[str | None] = mapped_column(Text)
     provenance_json: Mapped[dict[str, Any]] = mapped_column(
@@ -814,6 +865,16 @@ class MetricSnapshot(_OwnedRecord, Base):
         _ref("match_context_id", "match_contexts"),
         _owned_index("match_context_id", "metric_id"),
         _choices("status", get_args(MetricStatus)),
+        _choices("estimate_kind", get_args(EstimateKind)),
+        CheckConstraint(
+            "(estimate_kind = 'bounds' AND value IS NULL AND "
+            "lower_bound IS NOT NULL AND upper_bound IS NOT NULL AND "
+            "0 <= lower_bound AND lower_bound <= upper_bound AND upper_bound <= 1) "
+            "OR (estimate_kind <> 'bounds' AND lower_bound IS NULL AND upper_bound IS NULL "
+            "AND ((estimate_kind = 'unavailable' AND denominator = 0 AND value IS NULL) "
+            "OR (estimate_kind IN ('exact', 'reference') AND denominator > 0 AND value IS NOT NULL)))",
+            name="estimate",
+        ),
         _metric_count_relation(),
         CheckConstraint(
             "jsonb_typeof(source_ids) = 'object' AND "
@@ -828,7 +889,7 @@ class MetricSnapshot(_OwnedRecord, Base):
         ),
         CheckConstraint(
             "(denominator = 0 AND numerator = 0 AND value IS NULL AND status = 'unavailable') "
-            "OR (denominator > 0 AND value IS NOT NULL AND "
+            "OR (denominator > 0 AND "
             "((unknown_count = 0 AND status = 'complete') "
             "OR (unknown_count > 0 AND status = 'partial')))",
             name="availability",
@@ -845,6 +906,9 @@ class MetricSnapshot(_OwnedRecord, Base):
     numerator: Mapped[int]
     denominator: Mapped[int]
     value: Mapped[float | None] = mapped_column(Double)
+    estimate_kind: Mapped[EstimateKind] = mapped_column(Text, server_default="exact")
+    lower_bound: Mapped[float | None] = mapped_column(Double)
+    upper_bound: Mapped[float | None] = mapped_column(Double)
     candidate_count: Mapped[int]
     resolved_count: Mapped[int]
     unknown_count: Mapped[int]

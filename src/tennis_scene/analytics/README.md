@@ -190,6 +190,70 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 - Landing uses the first annotated bounce before another hit. A self-court or dead-ball bounce can retain its event evidence in quality metadata with NULL landing measurements. A tracking or annotation gap before the first bounce also leaves landing missing. Line margin uses a projected ball disk and distance to the region boundary, including the net plane at Y=0. The service box is diagonal to the contact side inferred from ball X. Timing windows that allow multiple line calls produce `uncertain`. A geometric line call supplies no point outcome.
 - Version `s4_bins.v2` uses 0.5 m contact-height bins, three equal court-width lanes and depth bins below 0 m, [0, 2) m, [2, 4) m and [4, ∞) m. An incomplete or boundary-spanning timing window withholds the affected bin. Landing retains the measured position and nominal depth, and quality metadata records the candidate bins and reasons for withholding. The report includes unassigned counts and the height bins seen in train/val.
 
+## Event streams and input policies
+
+Each ingested clip selects one `event_streams` row. The row records `source_kind` (`annotation`, `rule` or `model`), producer, producer version, input SHA-256 and half-open frame coverage. Stream status describes complete, partial or absent coverage. Confidence is optional at stream and event level. The V4 annotation confidence category remains in the event's `status`. The V3 rule's numeric confidence is its detector score. It has no probability calibration.
+
+`ball_events.adopted_in_v4` records the V4 annotation decision. `statistical_eligible` records whether the selected observation can enter statistics. Point membership, event status and attribution still affect metric eligibility. V3 rule contacts at a ball tracking gap remain available as evidence and have `statistical_eligible=false`. The `net` kind describes a contact with the net. The S4 `net_plane_crossings` table records the time and geometry of plane crossings separately.
+
+Use `metrics generate --mode gt|hybrid|auto` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
+
+- **GT** is the default. It uses detailed V4 annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or V4-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
+- **Hybrid** requires `--input-policy` with all seven facts specified. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
+- **Auto** ingests a label-free observation graph. The separate route below uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. Match settings provide only the match format and rules, initial score, first server and starting court side.
+
+Save this JSON as the Hybrid policy for the current producers.
+
+```json
+{
+  "events": ["annotation"],
+  "hitter": ["rule"],
+  "player_id": ["auto_link"],
+  "score": ["projects_json"],
+  "terminal_cause": ["manual_confirmed", "derived_v4_score"],
+  "line_call": ["geometry", "manual_confirmed", "derived_v4_score"],
+  "serve_attempt": ["manual_confirmed", "derived_v4_score"]
+}
+```
+
+### Build the Auto graph
+
+The frozen Meiji release is pinned with `--manifest-sha256`. The observation reader opens the pinned clip timeline, camera lineage and selected `scene_assembly` arrays for ball and local player tracks. Run the [production player identity linker](../README.md#動画内の匿名選手id連結) over those tracks or use the release-bound sidecars emitted from that run. For multiview-v5, use `link_players` with cached appearance data joined by the tracked detector rows and write a separate directory with `write_identity_outputs(..., base_manifest_sha256=release_pin)`. The sidecar pair must have `source=auto_link`, the same clip inventory and the original local track IDs in P-axis order. Auto rejects the frozen v5 annotation identities.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics ingest --mode auto \
+  --release-root "$release" --manifest-sha256 "$release_pin" \
+  --clip-boundaries oracle --match-settings "$match_settings" \
+  --auto-identity-dir "$identity_dir" --identity-links-sha256 "$links_pin" --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics metrics generate --mode auto \
+  --owner-team 1 --match-context "$auto_match_context_id" \
+  --manifest-sha256 "$release_pin" --identity-manifest-sha256 "$release_pin"
+```
+
+Use `--clip-boundaries oracle` for the benchmark's fixed clips. Set `--clip-boundaries observed` when the input timeline comes from an automatic segmentation. The persisted flag distinguishes the two. This settings file declares a doubles match.
+
+```json
+{
+  "rules": {"type": "soft_tennis", "match_games": 9},
+  "match_format": "doubles",
+  "first_server": "A",
+  "initial_score": {"games": [0, 0], "points": [0, 0]},
+  "team_a_court_side": -1
+}
+```
+
+Auto derives the stream, hitter estimates, flight geometry, identity maps and court pairs in one transaction. An initially stable roster plus `team_a_court_side` supplies the A/B anchor. An absent anchor or conflicting roster leaves A/B unresolved with a reason. The same S3 shot attribution joins these rows. Point, winner, score and serve attempt cells stay unresolved pending point and serve inference. Geometry line calls remain diagnostic in this version. Shot counts and detailed type shares for supported model contacts are reference estimates on the clip timeline.
+
+### Register another contact model
+
+Convert the producer's output to an `analytics_model_events_v1` JSON document and pass `--model-events` and its `--model-events-sha256` to Auto ingest. Set `source_kind` to `model`, `producer` to the detector name, `producer_version` to its pinned revision, and `manifest_sha256` to the release pin. The `clips` object gives each clip ID the following fields.
+
+- `input_sha256`, the clip's `scene_assembly` SHA-256
+- `coverage`, the sorted half-open ranges where the producer evaluated contacts
+- `events`, possibly empty. Each event has a clip-local `source_event_id`, `frame`, `kind`, `status` and Boolean `statistical_eligible`. Optional fields are `subtype`, integer `frame_uncertainty`, `court_side`, `confidence` in [0, 1] and an `evidence` object. Include any model hitter candidates in evidence.
+
+`confidence` is also optional on the clip record. Use `shot`, `bounce`, `net` or `unknown` for contact kind. Use the V4 subtype vocabulary when the producer predicts one. The importer verifies the file hash, clip inventory, observation hashes, event frames and coverage before writing. Generate with `--mode auto` and inspect `event_streams` and `metrics evidence` to verify the selected producer. The hitter rule continues to provide persisted attribution until a model hitter producer is connected.
+
 ## Regenerate statistics and inspect a cell
 
 ```bash
@@ -213,7 +277,9 @@ Results use confirmed point scores and the terminal provenance recorded by inges
 
 S3's `overlapping_observations` associate one persisted attempt with its clip-local contacts. The local return and rally sequences use these observations while the statistics count the physical attempt once. S3 point-context holds carry their reason into contact and serve eligibility.
 
-Statistics in this version use confirmed observations. An outcome-dependent confirmation can document a fact, but a rate admits only confirmation routes that can establish either outcome. The source of truth for populations, routes and their symmetry is [`CONFIRMATION_POLICIES`](statistics_confirmation.py). Snapshots store `filters.confirmation_evidence` with the population, unit, counts by confirmation route and any applicable S3 numbering basis. Outcome-dependent exclusions include the unit ID, reason and route. A cell with no admissible denominator has a NULL value and `unavailable`. Its confirmation evidence distinguishes exclusions from unknown coverage. The generation JSON, normalized JSON/CSV export and evidence queries expose the same keys.
+The source of truth for GT populations, confirmation routes and their symmetry is [`CONFIRMATION_POLICIES`](statistics_confirmation.py). Snapshots store `filters.confirmation_evidence` with the population, unit, counts by confirmation route and any applicable S3 numbering basis. Outcome-dependent exclusions retain the unit ID, reason and route. The generation JSON, normalized JSON/CSV export and evidence queries expose the same fields.
+
+Alembic revision `0004` adds `estimate_kind`, `lower_bound` and `upper_bound`. A scalar has kind `exact` for resolved evidence or `reference` when derived from predicted contacts or IDs. A biased rate with independent numerator `n`, independent denominator `d` and `m` outcome-dependent exclusions has kind `bounds` and a NULL `value`. Its endpoints are `n/(d+m)` and `(n+m)/(d+m)`. Only those excluded units enter the interval. Unknown coverage and other excluded units retain their own counts. A cell without a scalar or a range has kind `unavailable`. The `status` field describes independent observation coverage. The report gives a separate count for each estimate kind.
 
 Conditional cells use the stored `s4_bins.v2` bins. A point with no qualifying observation is excluded when full coverage establishes that it is outside the condition. Missing annotation, unknown bounds, an unobserved possible landing or truncation leave membership unknown. A bin counts each qualifying canonical point once. Observed landings provide bin membership and geometry line calls remain available for diagnostics. Cross-clip copies use source time within the combined sampling tolerance for the same `MatchPointId`.
 

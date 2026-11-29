@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
@@ -48,10 +49,11 @@ def hitter_missing_reason(
     if hitter is None:
         return "hitter_estimate_missing"
     provenance = hitter["evidence_json"]
-    source_ref = {
-        "scene_npz_sha256": provenance.get("scene_npz_sha256"),
-        "event_component_sha256": provenance.get("event_component_sha256"),
-    }
+    lineage_fields = (
+        ("scene_assembly_sha256",) if "scene_assembly_sha256" in provenance
+        else ("scene_npz_sha256", "event_component_sha256")
+    )
+    source_ref = {field: provenance.get(field) for field in lineage_fields}
     if source_ref not in source["compatible_hitter_sources"]:
         return "hitter_scene_lineage_mismatch"
     if hitter["resolution_status"] != "resolved":
@@ -66,7 +68,7 @@ def derive_shot_attributions(
     *,
     hitter_rule_version: str = DEFAULT_THRESHOLDS.rule_version,
 ) -> list[dict[str, Any]]:
-    """Use clip-local intervals at each adopted shot's original event frame."""
+    """Use clip-local intervals at each eligible shot's original event frame."""
     assignments: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for row in records["team_pair_assignments"]:
         if row["assignment_version"] == ASSIGNMENT_VERSION:
@@ -92,7 +94,7 @@ def derive_shot_attributions(
         if (
             clip_id not in assignments
             or event["kind"] != "shot"
-            or event["adopted_in_v4"] is not True
+            or not statistically_eligible(event)
         ):
             continue
         clip = clips[clip_id]

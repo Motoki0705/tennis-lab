@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, fields
-from math import isclose
+from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
 DEFINITION_VERSION = "1"
 
 MetricStatus = Literal["complete", "partial", "unavailable"]
+EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
 SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
@@ -96,9 +97,18 @@ _RULES: dict[str, dict[str, Any]] = {
         "empty_denominator": {"value": None, "status": "unavailable"},
         "complete": "Evaluable candidates exist and none are unknown for this metric.",
         "partial": "Evaluable candidates and unknown candidates both exist.",
+        "estimation": {
+            "exact": "Value for the resolved observations under the metric definition.",
+            "reference": "The same calculation on allowed predicted contacts or identities. Its input evidence is estimated.",
+            "bounds": "Vary the outcome-dependent exclusions from all zero to all one and add them to the independent denominator. Other unknown and excluded units are outside this interval.",
+            "unavailable": "There is no admissible scalar value or interval.",
+        },
         "counts": "candidate_count = resolved_count + unknown_count + sum(excluded_by_reason.values())",
         "denominator": "resolved_count",
         "missing": "Determine eligibility and missing inputs per metric. A known point result can be used when shot features are missing.",
+    },
+    "detected_contacts": {
+        "reference": "Count eligible predicted shot contacts attributed to the subject on the clip timeline. Point membership and serve role remain unknown. Overlapping clips can count the same physical contact twice.",
     },
     "point": {
         "idempotency_key": _MATCH_POINT_FIELDS,
@@ -272,7 +282,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "serve.first_point_win_rate",
@@ -281,7 +291,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "serve.second_point_win_rate",
@@ -290,7 +300,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "serve.double_fault_count",
@@ -308,7 +318,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="2",
+        definition_version="3",
     ),
     MetricDefinition(
         "serve.ace_count",
@@ -326,7 +336,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "ace"),
-        definition_version="2",
+        definition_version="3",
     ),
     MetricDefinition(
         "return.point_win_rate",
@@ -343,16 +353,17 @@ _DEFINITIONS = (
         "serve_attempt",
         _PLAYER_TEAM,
         rules=("serve_attempts", "ace"),
-        definition_version="2",
+        definition_version="3",
     ),
     MetricDefinition(
         "shot.count",
-        "In-point serve, return and rally contacts.",
+        "Attributed in-point contacts or eligible detected contacts on the clip timeline.",
         "Eligible contacts with established shot attribution.",
         "shot_attempt",
         _PLAYER_TEAM,
         count_relation="exact_count",
-        rules=("shot_attempts",),
+        rules=("shot_attempts", "detected_contacts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "shot.type_share",
@@ -360,8 +371,9 @@ _DEFINITIONS = (
         "Eligible contacts with a known subtype.",
         "shot_attempt",
         _PLAYER_TEAM,
-        rules=("shot_attempts",),
+        rules=("shot_attempts", "detected_contacts"),
         required_filters=("shot_subtype",),
+        definition_version="2",
     ),
     MetricDefinition(
         "shot.terminal_error_rate",
@@ -370,7 +382,7 @@ _DEFINITIONS = (
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("shot_attempts", "shot_error"),
-        definition_version="2",
+        definition_version="3",
     ),
     MetricDefinition(
         "shot.unreturned_point_count",
@@ -495,7 +507,7 @@ _DEFINITIONS = (
         rules=("shot_attempts", "shot_error", "shot_error_role"),
         bin_axes=tuple(axis for axis in _SHOT_AXES if axis != "shot_role"),
         required_filters=("shot_role",),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "conditional.landing_out_rate",
@@ -505,7 +517,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("observed_landing",),
         bin_axes=_LANDING_AXES,
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "conditional.landing_point_win_rate",
@@ -584,12 +596,20 @@ class MetricRecord:
     status: MetricStatus
     source_ids: dict[str, list[SourceId]]
 
+    estimate_kind: EstimateKind | None = None
+    lower_bound: float | None = None
+    upper_bound: float | None = None
+
     def __post_init__(self) -> None:
+        if self.estimate_kind is None:
+            object.__setattr__(
+                self, "estimate_kind", "unavailable" if self.value is None else "exact"
+            )
         self.validate()
 
     @classmethod
     def from_record(cls, row: Mapping[str, Any]) -> Self:
-        return cls(**{field.name: row[field.name] for field in fields(cls)})
+        return cls(**{field.name: row[field.name] for field in fields(cls) if field.name in row})
 
     def validate(self) -> None:
         definition = METRIC_DEFINITIONS.get(self.metric_id)
@@ -666,9 +686,25 @@ class MetricRecord:
             and self.numerator > self.denominator
         ):
             raise ValueError("Metric numerator exceeds denominator")
-        else:
-            self._validate_value(definition)
+        self._validate_estimate(definition)
         self._validate_evidence(definition)
+
+    def _validate_estimate(self, definition: MetricDefinition) -> None:
+        low, high = self.lower_bound, self.upper_bound
+        if self.estimate_kind == "bounds":
+            if (
+                definition.value_kind != "rate" or self.value is not None
+                or low is None or high is None
+                or isinstance(low, bool) or isinstance(high, bool)
+                or not isfinite(low) or not isfinite(high) or not 0 <= low <= high <= 1
+            ):
+                raise ValueError("Bounds require a rate interval in [0, 1] and null value")
+        elif low is not None or high is not None:
+            raise ValueError("Only bounds estimates may have interval endpoints")
+        elif self.estimate_kind in ("exact", "reference") and self.denominator > 0:
+            self._validate_value(definition)
+        elif self.estimate_kind != "unavailable" or self.denominator != 0:
+            raise ValueError("Estimate kind disagrees with the resolved observations")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
         expected = (

@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, select
 
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
+from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
     export_records,
@@ -20,7 +21,10 @@ from src.tennis_scene.analytics.export import (
 )
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
+from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
@@ -33,12 +37,13 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v4"
+STATISTICS_VERSION = "analytics_statistics.v5"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
     "clips",
     "points",
+    "event_streams",
     "ball_events",
     "shot_hitter_estimates",
     "flight_arcs",
@@ -87,16 +92,20 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
         raise ValueError("Ingest run has an unsupported SceneResult version")
     expected = {key: geometry_provenance(clip, pin) for key, clip in clips.items()}
     for clip in clips.values():
-        if clip["metadata_json"]["scene_npz"]["sha256"] != clip["scene_npz_sha256"]:
+        if clip["metadata_json"].get("scene_npz", {}).get("sha256") != clip["scene_npz_sha256"]:
             raise ValueError(
                 f"Clip scene evidence differs from ingest for clip {clip['id']}"
             )
     events = {row["id"]: row for row in tables["ball_events"]}
+    for stream in tables["event_streams"]:
+        clip_pins = expected[stream["clip_id"]]
+        digest = clip_pins.get("event_detection_sha256", clip_pins.get("scene_assembly_sha256"))
+        if stream["input_sha256"] != digest:
+            raise ValueError(f"Event stream source evidence differs for stream {stream['id']}")
     for row in events.values():
-        if row["adopted_in_v4"] is None:
-            continue
         event_pins = dict(expected[row["clip_id"]])
-        event_pins["event_component_sha256"] = event_pins.pop("event_detection_sha256")
+        if "event_detection_sha256" in event_pins:
+            event_pins["event_component_sha256"] = event_pins.pop("event_detection_sha256")
         if not _pins_match(row["provenance_json"], event_pins):
             raise ValueError(
                 f"Ball event source evidence differs from ingest for event {row['id']}. "
@@ -146,7 +155,7 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
             )
 
 
-def _fingerprint(tables: Tables) -> str:
+def _fingerprint(tables: Tables, policy: InputPolicy) -> str:
     payload = {
         table: [
             {
@@ -165,6 +174,7 @@ def _fingerprint(tables: Tables) -> str:
         output,
         {
             "version": STATISTICS_VERSION,
+            "input_policy": policy.to_record(),
             "definitions": {
                 key: definition.definition_version
                 for key, definition in METRIC_DEFINITIONS.items()
@@ -393,12 +403,18 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
         view
         for contact in data.contacts
         for view in contact.views
-        if events[view.id]["adopted_in_v4"] and events[view.id]["in_point"]
+        if statistically_eligible(events[view.id]) and (
+            events[view.id]["in_point"] or events[view.id]["event_source"] != "annotation"
+        )
     ]
+    contact_unit = (
+        "eligible_predicted_contacts" if any(event["event_source"] != "annotation" for event in events.values())
+        else "adopted_in_point_shots"
+    )
     for name, attribute in (("role", "role"), ("immediate", "immediate")):
         columns[f"shots.{name}"] = (
             [(view.event["clip_id"], getattr(view, attribute)) for view in views],
-            "adopted_in_point_shots",
+            contact_unit,
         )
     for name in ("team", "pair", "player"):
         columns[f"shots.{name}"] = (
@@ -406,7 +422,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
                 (view.event["clip_id"], getattr(view.attribution, name))
                 for view in views
             ],
-            "adopted_in_point_shots",
+            contact_unit,
         )
     geometry_ids = {
         row_id for contact in data.contacts for row_id in contact.geometry_ids
@@ -423,7 +439,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
             for view in contact.views
             if by_shot.get(view.id, {}).get("landing_source_kind") == "observed"
         ],
-        "adopted_in_point_shots_with_observed_landing",
+        f"{contact_unit}_with_observed_landing",
     )
     line_policy = CONFIRMATION_POLICIES["conditional.landing_out_rate"]
     columns["shots.independently_confirmed_landing_call"] = (
@@ -438,7 +454,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
             for view in contact.views
             if by_shot.get(view.id, {}).get("landing_source_kind") == "observed"
         ],
-        "adopted_in_point_shots_with_observed_landing",
+        f"{contact_unit}_with_observed_landing",
     )
     for name in (
         "contact_x_m",
@@ -463,7 +479,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
                 (view.event["clip_id"], by_shot.get(view.id, {}).get(name))
                 for view in views
             ],
-            "adopted_in_point_shots",
+            contact_unit,
         )
     observed_calls = ("in", *OUT_CAUSES)
     columns["geometry.landing_result"] = (
@@ -472,7 +488,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
             for view in views
             for call in (by_shot.get(view.id, {}).get("landing_result"),)
         ],
-        "adopted_in_point_shots",
+        contact_unit,
     )
     for axis in ("contact_height", "landing_lane", "landing_depth", "landing_course"):
         columns[f"bins.{axis}"] = (
@@ -483,7 +499,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
                 )
                 for view in views
             ],
-            "adopted_in_point_shots",
+            contact_unit,
         )
     crossings = tables["net_plane_crossings"]
     for name in (
@@ -518,6 +534,36 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
     return report
 
 
+def _statistics_tables(
+    connection: Connection,
+    match_context_id: int,
+    owner_team_id: int,
+    mode: str,
+    sources: dict[str, tuple[str, ...]] | None,
+) -> tuple[dict[str, list[Row]], InputPolicy]:
+    tables = export_records(
+        connection,
+        match_context_id=match_context_id,
+        owner_team_id=owner_team_id,
+        include_metric_snapshots=False,
+        mode=mode,
+    )
+    summary = tables["ingest_runs"][0]["summary_json"]
+    policy = InputPolicy.for_mode(
+        mode,
+        event_source=summary.get("event_source", "annotation"),
+        oracle=summary.get("oracle_clip_boundaries", True),
+        sources=sources,
+    )
+    validate_inputs(tables, policy)
+    _validate_geometry_lineage(connection, tables)
+    if "shot_attributions" not in tables and any(
+        row["assignment_version"] == ASSIGNMENT_VERSION for row in tables["team_pair_assignments"]
+    ):
+        tables["shot_attributions"] = derive_shot_attributions(tables)
+    return tables, policy
+
+
 def generate_statistics(
     engine: Engine,
     *,
@@ -525,17 +571,15 @@ def generate_statistics(
     owner_team_id: int,
     manifest_sha256: str,
     identity_manifest_sha256: str | None = None,
+    mode: str = "gt",
+    input_sources: dict[str, tuple[str, ...]] | None = None,
 ) -> Row:
     pin = sha256_value(manifest_sha256, "manifest-sha256")
     with engine.connect() as connection:
         connection.execution_options(isolation_level="REPEATABLE READ")
-        tables = export_records(
-            connection,
-            match_context_id=match_context_id,
-            owner_team_id=owner_team_id,
-            include_metric_snapshots=False,
+        tables, policy = _statistics_tables(
+            connection, match_context_id, owner_team_id, mode, input_sources
         )
-        _validate_geometry_lineage(connection, tables)
     ingest = tables["ingest_runs"][0]
     if ingest["v4_manifest_sha256"] != pin:
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
@@ -555,12 +599,18 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
-    generation = _fingerprint(tables)
-    data, cells = aggregate_statistics(tables, generation=generation)
+    generation = _fingerprint(tables, policy)
+    data, cells = aggregate_statistics(
+        tables, generation=generation, input_policy=policy.to_record()
+    )
     snapshots = _store_cells(engine, tables, generation, cells)
     return {
         "statistics_version": STATISTICS_VERSION,
         "generation": generation,
+        "input_policy": policy.to_record(),
+        "mode": policy.mode,
+        "cell_status_counts": dict(Counter(cell["status"] for cell in snapshots)),
+        "estimate_kind_counts": dict(Counter(cell["estimate_kind"] for cell in snapshots)),
         "owner_team_id": owner_team_id,
         "match_context_id": match_context_id,
         "ingest_run_id": ingest["id"],
@@ -671,13 +721,13 @@ def _source_location(clip: Row, match: Row, frame: int | None) -> Row | None:
 
 
 class _Evidence:
-    def __init__(self, tables: Tables):
+    def __init__(self, tables: Tables, policy: InputPolicy):
         self.tables = tables
         self.rows = {
             table: {row["id"]: row for row in tables[table]} for table in INPUT_TABLES
         }
         self.match = tables["match_contexts"][0]
-        self.data = statistics_input(tables)
+        self.data = statistics_input(tables, line_sources=policy.sources["line_call"])
         self.contacts = {
             view.id: contact for contact in self.data.contacts for view in contact.views
         }
@@ -703,6 +753,7 @@ class _Evidence:
         clip = self.rows["clips"][row["clip_id"]]
         return {
             "event": row,
+            "event_stream": self.rows["event_streams"].get(row["event_stream_id"]),
             "source": _source_location(clip, self.match, row["frame"]),
             "clip": self.clip(clip["id"]),
         }
@@ -823,18 +874,18 @@ def statistics_evidence(
     if not rows:
         raise ValueError(f"No metric snapshot {snapshot_id} in the requested scope")
     snapshot = rows[0]
-    tables = export_records(
-        connection,
-        match_context_id=snapshot["match_context_id"],
-        owner_team_id=owner_team_id,
-        include_metric_snapshots=False,
+    saved_policy = snapshot["filters"].get("input_policy")
+    if saved_policy is None:
+        raise ValueError("Metric evidence has no input policy. Regenerate with metrics generate.")
+    policy = InputPolicy.from_record(saved_policy)
+    tables, current_policy = _statistics_tables(
+        connection, snapshot["match_context_id"], owner_team_id, policy.mode, dict(policy.sources)
     )
-    _validate_geometry_lineage(connection, tables)
-    if snapshot["filters"].get("generation") != _fingerprint(tables):
+    if policy != current_policy or snapshot["filters"].get("generation") != _fingerprint(tables, policy):
         raise ValueError(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."
         )
-    evidence = _Evidence(tables)
+    evidence = _Evidence(tables, policy)
     excluded_units = (
         snapshot["filters"].get("confirmation_evidence", {}).get("excluded_units", {})
     )

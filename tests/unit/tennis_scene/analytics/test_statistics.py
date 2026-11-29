@@ -764,6 +764,7 @@ def test_landing_rate_requires_adjudication_independent_of_receiver_contact() ->
         1,
         "unavailable",
     )
+    assert (rate.estimate_kind, rate.lower_bound, rate.upper_bound) == ("bounds", 0, 1)
     assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
     assert rate.source_ids["excluded_ball_event_ids"] == continued_ids
     coverage = rate.filters["confirmation_evidence"]
@@ -774,7 +775,10 @@ def test_landing_rate_requires_adjudication_independent_of_receiver_contact() ->
     point.update(terminal_cause="out_long", terminal_cause_source="manual_confirmed")
     _, cells = fixture.aggregate()
     rate = _metric(cells, metric, "A", bins=bins)
-    assert (rate.numerator, rate.denominator, rate.value) == (1, 1, 1.0)
+    assert (rate.numerator, rate.denominator, rate.value) == (1, 1, None)
+    assert rate.estimate_kind == "bounds"
+    assert rate.lower_bound == pytest.approx(1 / 3)
+    assert rate.upper_bound == 1.0
     assert rate.source_ids["denominator_ball_event_ids"] == [unreviewed["id"]]
 
 

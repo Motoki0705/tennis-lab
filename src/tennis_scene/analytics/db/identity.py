@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,7 @@ from sqlalchemy import (
 )
 
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.attribution import hitter_missing_reason
 from src.tennis_scene.analytics.identity.benchmark import (
@@ -55,6 +56,7 @@ from src.tennis_scene.analytics.ingest.v4_reader import (
 from src.tennis_scene.analytics.metrics import MatchPointId
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
+from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.tennis_scene.schema import SceneResult
 
 _TABLES = Base.metadata.tables
@@ -63,7 +65,7 @@ Records = list[dict[str, Any]]
 
 @dataclass(frozen=True)
 class _Clip:
-    row: RowMapping
+    row: Mapping[str, Any]
     scene: SceneResult
     source: dict[str, Any]
     identities: list[IdentitySpan]
@@ -79,9 +81,11 @@ def _load_clip(
     benchmark: IdentityBenchmark,
     events: list[RowMapping],
     points: list[RowMapping],
+    *,
+    external_auto_link: bool = False,
 ) -> _Clip:
     clip.validate_ingest(row)
-    scene, signatures = clip.read_scene(benchmark.sidecars)
+    scene, signatures = clip.read_scene(benchmark.sidecars, external_auto_link=external_auto_link)
     coverage = scene.ball_event_coverage
     assert coverage is not None
     try:
@@ -148,12 +152,15 @@ def _load_clip(
     by_point = defaultdict(list)
     for event in events:
         if (
-            event["adopted_in_v4"]
+            statistically_eligible(event)
             and event["in_point"]
             and event["point_id"] is not None
         ):
             by_point[event["point_id"]].append(event)
-    identities = identity_spans(scene)
+    identities = (
+        _auto_link_spans(clip.clip_id, scene, benchmark.sidecars)
+        if external_auto_link else identity_spans(scene)
+    )
     return _Clip(
         row,
         scene,
@@ -220,7 +227,7 @@ def _point_serve_rows(
     ]
     coverage = clip.scene.ball_event_coverage
     assert coverage is not None
-    return derive_serve_attempts(
+    rows: Records = derive_serve_attempts(
         sorted(inputs, key=lambda event: (event.frame, event.source_event_id)),
         coverage,
         known_start_frame=point["start_frame"]
@@ -240,6 +247,7 @@ def _point_serve_rows(
             if row["ball_event_id"] is not None
         },
     )
+    return rows
 
 
 def _opening_point(point: RowMapping) -> bool:
@@ -694,6 +702,81 @@ def _clip_report(
     }
 
 
+def _auto_link_spans(
+    clip_id: str, scene: SceneResult, sidecars: PlayerIdentitySidecars,
+) -> list[IdentitySpan]:
+    links = sidecars.per_clip[clip_id]
+    ids = scene.player_track_ids
+    if (
+        sidecars.links["source"] != "auto_link" or ids is None
+        or ids.tolist() != [link["player_track_id"] for link in links]
+        or any(link["status"] not in ("accepted", "unresolved") or link["frame_intervals"] for link in links)
+    ):
+        raise ValueError(f"{clip_id}: auto_link identities differ from the observed P axis")
+    return [
+        IdentitySpan(
+            link["local_player_index"], link["player_track_id"],
+            0, scene.num_frames, link["global_player_id"],
+            {
+                "local_player_index": link["local_player_index"],
+                "sidecar_row": {"clip_id": clip_id, "local_player_index": link["local_player_index"]},
+                "identity_status": link["status"],
+                "purity": link["purity"],
+                "reason": link["reason"],
+            },
+        )
+        for link in links
+    ]
+
+
+def store_auto_linked_clips(
+    connection: Connection,
+    scenes: Sequence[tuple[Mapping[str, Any], SceneResult]],
+    sidecars: PlayerIdentitySidecars,
+    *,
+    manifest_sha256: str,
+    team_a_court_side: int | None,
+) -> None:
+    """Save production auto_link spans with the same S3 pair and attribution layout."""
+    loaded = []
+    for row, scene in scenes:
+        clip_id = row["clip_id"]
+        identities = _auto_link_spans(clip_id, scene, sidecars)
+        assembly_pin = row["metadata_json"]["scene_assembly"]["sha256"]
+        source = {
+            "benchmark_manifest_sha256": manifest_sha256,
+            "base_manifest_sha256": sidecars.links["base_manifest_sha256"],
+            "identity_scope": sidecars.links["identity_scope"],
+            "registry_version": sidecars.links["registry_version"],
+            "source": "auto_link",
+            "method": sidecars.links["method"],
+            "margin_kind": sidecars.links["margin_kind"],
+            "links_sha256": sidecars.links_sha256,
+            "registry_sha256": sidecars.links["identity_registry_sha256"],
+            "compatible_hitter_sources": [{"scene_assembly_sha256": assembly_pin}],
+        }
+        loaded.append(
+            _Clip(row, scene, source, identities, stable_court_spans(scene, identities), {}, [])
+        )
+
+    partitions = {
+        span.partition(clip.identities)
+        for clip in loaded for span in clip.spans if span.reason is None
+    }
+    anchors: tuple[TeamAnchor, ...] = ()
+    opening = loaded[0]
+    if team_a_court_side is not None and (span := opening.spans[0]).reason is None:
+        negative, positive = span.members(opening.identities)
+        a, b = (negative, positive) if team_a_court_side == -1 else (positive, negative)
+        anchors = (TeamAnchor(a, b, "A", {
+            "source": "match_settings", "clip_id": opening.row["clip_id"],
+            "frame": span.start, "team_a_court_side": team_a_court_side,
+        }),)
+    resolution = resolve_teams(partitions, anchors)
+    for clip in loaded:
+        _write_clip(connection, clip, resolution, [], [])
+
+
 def store_identity(
     connection: Connection,
     root: Path,
@@ -701,6 +784,7 @@ def store_identity(
     manifest_sha256: str,
     ingest_run_id: int,
     owner_team_id: int,
+    external_sidecars: PlayerIdentitySidecars | None = None,
 ) -> dict[str, Any]:
     """Replace this run's S3 evidence atomically, retaining unchanged rows and reviews."""
     run = (
@@ -716,8 +800,20 @@ def store_identity(
         raise ValueError(
             f"No complete ingest run {ingest_run_id} for owner team {owner_team_id}"
         )
-    benchmark = IdentityBenchmark.load(root, manifest_sha256)
+    if run["summary_json"].get("input_mode") == "auto":
+        raise ValueError("Auto identities are supplied by the pinned auto_link sidecars at ingest")
     ingest_pin = run["v4_manifest_sha256"]
+    if external_sidecars is not None and (
+        external_sidecars.links["source"] != "auto_link"
+        or external_sidecars.links["base_manifest_sha256"] != manifest_sha256
+        or ingest_pin != manifest_sha256
+    ):
+        raise ValueError("Hybrid identity links must use auto_link and the native ingest manifest")
+    selected_links = run["summary_json"].get("identity_links_sha256")
+    supplied_links = external_sidecars.links_sha256 if external_sidecars is not None else None
+    if selected_links != supplied_links:
+        raise ValueError("Supply the auto_link sidecars selected by this ingest run")
+    benchmark = IdentityBenchmark.load(root, manifest_sha256, sidecars=external_sidecars)
     native_scene = ingest_pin == benchmark.manifest_sha256
     if (
         not native_scene
@@ -783,6 +879,7 @@ def store_identity(
             benchmark,
             by_clip[row["id"]],
             points[row["id"]],
+            external_auto_link=external_sidecars is not None,
         )
         for row in clip_rows
     ]

@@ -18,6 +18,7 @@ from src.tennis_scene.analytics.identity.attribution import (
     derive_shot_attributions,
 )
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
+from src.tennis_scene.analytics.input_policy import validate_input_scope
 from src.tennis_scene.analytics.metrics import MetricRecord
 
 Record = dict[str, Any]
@@ -114,6 +115,7 @@ def export_records(
     match_context_id: int | None = None,
     owner_team_id: int | None = None,
     include_metric_snapshots: bool = True,
+    mode: str | None = None,
 ) -> dict[str, list[Record]]:
     """Fetch a scope and its evidence using the caller's database snapshot."""
     if (ingest_run_id is None) == (match_context_id is None):
@@ -147,6 +149,12 @@ def export_records(
     run_id = (
         root_rows[0]["ingest_run_id"] if match_context_id is not None else ingest_run_id
     )
+    if mode is not None:
+        ingest = (
+            query_records(connection, runs, owner_team_id=owner_team_id, row_id=run_id)[0]
+            if root is matches else root_rows[0]
+        )
+        validate_input_scope(ingest, mode)
     match_scope = (
         matches.c.ingest_run_id == run_id
         if match_context_id is None
@@ -157,6 +165,10 @@ def export_records(
     )
     clip_ids = select(clips.c.id).where(clips.c.match_context_id.in_(match_ids))
     point_ids = select(points.c.id).where(points.c.clip_id.in_(clip_ids))
+    if mode == "auto" and connection.scalar(
+        point_ids.where(points.c.owner_team_id == owner_team_id).limit(1)
+    ) is not None:
+        raise ValueError("Auto point ledger inputs require the state-machine integration")
     event_ids = select(events.c.id).where(events.c.clip_id.in_(clip_ids))
     arc_ids = select(arcs.c.id).where(arcs.c.clip_id.in_(clip_ids))
     crossings = tables["net_plane_crossings"]
@@ -180,6 +192,7 @@ def export_records(
             clip_ids
         ),
         "ball_events": events.c.clip_id.in_(clip_ids),
+        "event_streams": tables["event_streams"].c.clip_id.in_(clip_ids),
         "shot_hitter_estimates": tables["shot_hitter_estimates"].c.ball_event_id.in_(
             event_ids
         ),
@@ -195,9 +208,11 @@ def export_records(
             match_ids
         ),
     }
+    withheld = {"points", "serve_attempts"} if mode == "auto" else set()
     records = {
         name: root_rows
         if name == root.name
+        else [] if name in withheld
         else _rows(
             connection,
             table,
@@ -206,9 +221,10 @@ def export_records(
             .order_by(table.c.id),
         )
         for name, table in tables.items()
-        if include_metric_snapshots or name != "metric_snapshots"
+        if (include_metric_snapshots or name != "metric_snapshots")
+        and (mode is None or name not in ("point_outcome_predictions", "point_score_predictions"))
     }
-    if any(
+    if mode is None and any(
         row["assignment_version"] == ASSIGNMENT_VERSION
         for row in records["team_pair_assignments"]
     ):

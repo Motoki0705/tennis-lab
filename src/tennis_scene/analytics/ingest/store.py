@@ -8,7 +8,14 @@ from typing import Any
 from sqlalchemy import Connection, Engine, Table, insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.tennis_scene.analytics.db.events import insert_stream
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
+from src.tennis_scene.analytics.events import (
+    EventStream,
+    StreamEvent,
+    coverage_intervals,
+)
+from src.tennis_scene.analytics.geometry import GeometryEvent
 from src.tennis_scene.analytics.ingest.audit import (
     INGEST_DEFINITION_VERSION,
     PreparedClip,
@@ -134,8 +141,31 @@ def _store_clip(
                 "note": score.note,
             },
         )
+    annotation_pin = clip.provenance["event_detection"]["sha256"]
+    stream = EventStream(
+        "annotation", "v4_detailed_annotation", "2", annotation_pin,
+        clip.clip.num_frames, coverage_intervals(clip.coverage),
+        tuple(
+            StreamEvent(
+                GeometryEvent(
+                    event.source_event_id, event.frame, event.kind,
+                    event.subtype, event.frame_uncertainty, event.court_side or 0,
+                    event.status, in_point=event.in_point,
+                    excluded_reason=event.excluded_reason,
+                ),
+                statistical_eligible=event.adopted_in_v4,
+                adopted_in_v4=event.adopted_in_v4,
+            )
+            for event in clip.events
+        ),
+        provenance={
+            "manifest_sha256": manifest_sha256,
+            "annotation_sha256": metadata["annotation_provenance"]["annotation_sha256"],
+        },
+    )
+    stream_id = insert_stream(connection, owner_team_id=owner, clip_id=clip_pk, stream=stream)
     event_values = []
-    for event in clip.events:
+    for event, normalized in zip(clip.events, stream.events, strict=True):
         in_point = event.in_point and scored.score_status != "not_point"
         event_values.append(
             {
@@ -150,7 +180,9 @@ def _store_clip(
                 "subtype": event.subtype,
                 "status": event.status,
                 "court_side": event.court_side,
-                "event_source": "annotation",
+                "event_source": stream.source_kind,
+                "event_stream_id": stream_id,
+                "statistical_eligible": normalized.statistical_eligible,
                 "adopted_in_v4": event.adopted_in_v4,
                 "in_point": in_point,
                 "excluded_reason": event.excluded_reason,
@@ -210,12 +242,38 @@ def _store_clip(
         connection.execute(insert(_TABLES["serve_attempts"]), values)
 
 
+def ensure_ingest_run(
+    connection: Connection, identity: dict[str, Any], summary: dict[str, Any]
+) -> tuple[int, bool]:
+    """Reserve the pinned ingest graph in the caller's transaction."""
+    owner = identity["owner_team_id"]
+    if connection.scalar(select(_TABLES["teams"].c.id).filter_by(id=owner)) is None:
+        raise ValueError(f"Unknown owner team {owner}")
+    run = _TABLES["ingest_runs"]
+    run_id = connection.scalar(
+        pg_insert(run)
+        .values(**identity, status="complete", summary_json=summary)
+        .on_conflict_do_nothing(constraint="uq_ingest_runs_inputs")
+        .returning(run.c.id)
+    )
+    if run_id is not None:
+        return int(run_id), True
+    # The unique constraint waits for an identical concurrent transaction.
+    existing = connection.execute(select(run).filter_by(**identity)).mappings().one()
+    if existing["status"] != "complete" or existing["summary_json"] != summary:
+        raise ValueError("Stored ingest run disagrees with the verified input summary")
+    return int(existing["id"]), False
+
+
 def persist_ingest(
-    engine: Engine, owner_team_id: int, batch: PreparedIngest
+    engine: Engine, owner_team_id: int, batch: PreparedIngest, *,
+    identity_links_sha256: str | None = None,
 ) -> dict[str, int]:
     """Insert all rows exactly once, even when identical runs start concurrently."""
     video, release = batch.video, batch.video.release
     summary = audit_report(batch)
+    if identity_links_sha256 is not None:
+        summary.update(input_mode="hybrid", identity_links_sha256=identity_links_sha256)
     identity = {
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,
@@ -223,36 +281,14 @@ def persist_ingest(
         "v4_manifest_sha256": release.manifest_sha256,
         "projects_json_sha256": video.projects_sha256,
         "manual_supplement_sha256": batch.manual_supplement_sha256,
+        "derived_inputs_sha256": identity_links_sha256,
         "schema_version": SCHEMA_VERSION,
         "definition_version": INGEST_DEFINITION_VERSION,
     }
-    run = _TABLES["ingest_runs"]
     matches = _TABLES["match_contexts"]
     with engine.begin() as connection:
-        if (
-            connection.execute(
-                select(_TABLES["teams"].c.id).filter_by(id=owner_team_id)
-            ).scalar_one_or_none()
-            is None
-        ):
-            raise ValueError(f"Unknown owner team {owner_team_id}")
-        # The unique constraint waits for an identical concurrent transaction.
-        # At PostgreSQL READ COMMITTED, the next statement can see its commit.
-        run_id = connection.execute(
-            pg_insert(run)
-            .values(**identity, status="complete", summary_json=summary)
-            .on_conflict_do_nothing(constraint="uq_ingest_runs_inputs")
-            .returning(run.c.id)
-        ).scalar_one_or_none()
-        if run_id is None:
-            existing = (
-                connection.execute(select(run).filter_by(**identity)).mappings().one()
-            )
-            if existing["status"] != "complete" or existing["summary_json"] != summary:
-                raise ValueError(
-                    "Stored ingest run disagrees with the verified input summary"
-                )
-            run_id = existing["id"]
+        run_id, created = ensure_ingest_run(connection, identity, summary)
+        if not created:
             match_id = connection.execute(
                 select(matches.c.id).where(
                     matches.c.owner_team_id == owner_team_id,

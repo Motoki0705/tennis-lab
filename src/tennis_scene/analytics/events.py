@@ -1,0 +1,113 @@
+"""Contact streams shared by annotation, rule and model producers."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from math import isfinite
+from typing import Any
+
+import numpy as np
+
+from src.tennis_scene.analytics.geometry import BoolArray, GeometryEvent
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
+
+STREAM_KINDS = ("annotation", "rule", "model")
+STREAM_STATUSES = ("complete", "partial", "unavailable")
+
+
+@dataclass(frozen=True, slots=True)
+class StreamEvent:
+    contact: GeometryEvent
+    statistical_eligible: bool
+    adopted_in_v4: bool | None = None
+    confidence: float | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class EventStream:
+    """One producer's clip-local contact timeline and observation coverage."""
+
+    source_kind: str
+    producer: str
+    producer_version: str
+    input_sha256: str
+    frames: int
+    coverage: tuple[tuple[int, int], ...]
+    events: tuple[StreamEvent, ...]
+    confidence: float | None = None
+    provenance: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.source_kind not in STREAM_KINDS:
+            raise ValueError("Unknown event stream source")
+        if any(
+            not isinstance(value, str) or not value.strip()
+            for value in (self.producer, self.producer_version)
+        ):
+            raise ValueError("An event stream requires a producer and version")
+        sha256_value(self.input_sha256, "event stream input")
+        if type(self.frames) is not int or self.frames <= 0:
+            raise ValueError("An event stream requires a positive clip length")
+        previous_end = 0
+        for start, end in self.coverage:
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not previous_end <= start < end <= self.frames
+            ):
+                raise ValueError(
+                    "Event stream coverage must be ordered half-open intervals"
+                )
+            previous_end = end
+        ids = set()
+        validate_confidence(self.confidence)
+        for event in self.events:
+            contact = event.contact
+            if contact.frame >= self.frames or contact.source_event_id in ids:
+                raise ValueError("Event ID or frame disagrees with its stream")
+            ids.add(contact.source_event_id)
+            if type(event.statistical_eligible) is not bool or (
+                (self.source_kind == "annotation")
+                != (type(event.adopted_in_v4) is bool)
+            ):
+                raise ValueError("V4 adoption belongs to annotation streams")
+            if self.source_kind != "annotation" and event.adopted_in_v4 is not None:
+                raise ValueError("Predicted events cannot have a V4 adoption flag")
+            if self.source_kind != "annotation" and contact.status is None:
+                raise ValueError("Predicted contacts require a status")
+            if not isinstance(event.evidence, dict):
+                raise ValueError("Event evidence must be an object")
+            validate_confidence(event.confidence)
+
+    @property
+    def status(self) -> str:
+        covered = sum(end - start for start, end in self.coverage)
+        if covered == self.frames:
+            return "complete"
+        return "partial" if covered else "unavailable"
+
+
+def validate_confidence(confidence: float | None) -> None:
+    if confidence is not None and (
+        type(confidence) not in (int, float)
+        or not isfinite(confidence)
+        or not 0 <= confidence <= 1
+    ):
+        raise ValueError("Event confidence must be null or a finite value in [0, 1]")
+
+
+def statistically_eligible(event: Mapping[str, Any]) -> bool:
+    """Legacy V4 rows predate the eligibility column."""
+    value = event.get("statistical_eligible")
+    return value is True or (value is None and event["adopted_in_v4"] is True)
+
+
+def coverage_intervals(mask: BoolArray) -> tuple[tuple[int, int], ...]:
+    """Encode a frame mask as half-open intervals."""
+    endpoints = np.flatnonzero(np.diff(mask, prepend=False, append=False))
+    return tuple(
+        (int(start), int(end))
+        for start, end in zip(endpoints[::2], endpoints[1::2], strict=True)
+    )

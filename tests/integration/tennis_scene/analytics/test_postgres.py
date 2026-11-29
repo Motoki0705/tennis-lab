@@ -189,6 +189,11 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         terminal_cause_source="derived_v4_score",
         note="",
     )
+    event_stream = _insert(
+        connection, "event_streams", owner_team_id=team, clip_id=clip,
+        source_kind="annotation", producer="v4", producer_version="2",
+        input_sha256="f" * 64, status="complete", coverage=[[0, 45]], provenance_json={},
+    )
     shot = _insert(
         connection,
         "ball_events",
@@ -204,6 +209,8 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         status="certain",
         court_side=-1,
         event_source="annotation",
+        event_stream_id=event_stream,
+        statistical_eligible=True,
         adopted_in_v4=True,
         in_point=True,
         provenance_json={"frame": 9, "label": "確認済み"},
@@ -373,6 +380,7 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         "point_outcome_predictions": outcome,
         "point_score_predictions": score,
         "ball_events": shot,
+        "event_streams": event_stream,
         "shot_hitter_estimates": hitter,
         "flight_arcs": arc,
         "shot_geometry_features": geometry,
@@ -1130,6 +1138,10 @@ def test_snapshot_writes_and_cli_validate_metric_evidence(
         good_row = _row(connection, table, snapshot_id)
         good_record = MetricRecord.from_record(good_row)
         _rejected(connection, table.name, snapshot_id, "23514", source_ids={})
+        _rejected(
+            connection, table.name, snapshot_id, "23514",
+            estimate_kind="bounds", value=None, lower_bound=0.9, upper_bound=0.5,
+        )
         _rejected(
             connection,
             table.name,

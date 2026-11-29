@@ -101,6 +101,7 @@ def _held_serve_attribution(
         global_player_id=player,
         mapping_version="fixture",
         resolution_status="resolved",
+        evidence_json={"source": "annotation"},
     )
     session.add(mapping)
     session.flush()
@@ -116,6 +117,7 @@ def _held_serve_attribution(
             global_player_id="A1",
             mapping_version="fixture",
             resolution_status="resolved",
+            evidence_json={"source": "annotation"},
         )
         session.add(partner)
         session.flush()
@@ -130,6 +132,7 @@ def _held_serve_attribution(
             second_identity_map_id=mapping.id,
             assignment_version="fixture",
             resolution_status="unresolved",
+            evidence_json={"source": "annotation"},
         )
         session.add(pair)
         session.flush()
@@ -242,6 +245,7 @@ def _persist_fixture_attribution(
                         global_player_id=f"{team}{index}",
                         mapping_version="fixture",
                         resolution_status="resolved",
+                        evidence_json={"source": "annotation"},
                     )
                     for index in (1, 2)
                 ]
@@ -259,6 +263,7 @@ def _persist_fixture_attribution(
                     second_identity_map_id=mappings[1].id,
                     assignment_version="fixture",
                     resolution_status="resolved",
+                    evidence_json={"source": "annotation"},
                 )
                 session.add(pair)
                 session.flush()
@@ -348,7 +353,7 @@ def _find(
         for row in report["metric_snapshots"]
         if row["metric_id"] == metric_id
         and (row["subject_type"], row["subject_id"]) == subject
-        and {k: v for k, v in row["filters"].items() if k != "confirmation_evidence"}
+        and {k: v for k, v in row["filters"].items() if k not in ("confirmation_evidence", "mode", "input_policy")}
         == {"generation": report["generation"], **filters}
     )
 
@@ -378,6 +383,8 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         "--manifest-sha256",
         inputs.manifest_sha256,
     ]
+    assert main([*args, "--mode", "auto"]) == 1
+    assert "Auto requires a GT-free ingest scope" in capsys.readouterr().err
     assert main(args) == 1
     assert "require S3 shot_attributions" in capsys.readouterr().err
 
@@ -448,7 +455,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         == 1
     )
     receiver = _find(data, "return.in_play_rate", ("player", "B2"))
-    assert receiver["value"] is None
+    assert (receiver["value"], receiver["estimate_kind"], receiver["lower_bound"], receiver["upper_bound"]) == (None, "bounds", 0.0, 1.0)
     assert receiver["excluded_by_reason"]["outcome_dependent_confirmation"] == 1
     rate = _find(
         data,
