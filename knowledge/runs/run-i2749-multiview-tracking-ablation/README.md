@@ -115,3 +115,5 @@ dev/testの再現は `ablation-dev`、`freeze`、`ablation-test` の順。記録
 `downstream-dev --clip clip_013 --clip clip_029` を共有GPUキューで実行する。両モードとも `--verify-existing` で書出しをCPUで照合する。同期比較は `render-dev --clip clip_013 --poster-frame 336` と `render-dev --clip clip_029 --poster-frame 843` で生成する。
 
 `render-diagnostic` で4視点と同時刻の SMPL を並べた比較を生成する。 `diagnostic/comparison/clip_014_T0_T2.mp4` は原フレーム0から462まで3フレーム刻みの155枚、20,000/1,001 fps。SHA-256 は `83cf684d5a4bd5f218d1c72ac5bfe2bfb6793c47630ad8e1b1e845b1af622c3b`。入力の記述子・符号化コマンドは同じ場所の `video.json` に保存した。
+
+3本の比較動画は原タイムラインの3フレーム刻みで、`ffprobe` で枚数155・157・330とフレームレートを確認した。 [clip_013のf336](clip_013_f336.png) · [clip_029のf843](clip_029_f843.png) · [動画のパス・digest・生成コマンド](comparison_videos.json)

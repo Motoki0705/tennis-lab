@@ -58,6 +58,7 @@ artifacts:
   causes: knowledge/runs/run-i2749-multiview-tracking-ablation/missing_causes.json
   body: knowledge/runs/run-i2749-multiview-tracking-ablation/body_comparison.json
   diagnostic_figure: knowledge/runs/run-i2749-multiview-tracking-ablation/clip_014_f255.png
+  comparison_metadata: knowledge/runs/run-i2749-multiview-tracking-ablation/comparison_videos.json
 parents:
 - run-i2445-multiview-tracking
 relations: []
