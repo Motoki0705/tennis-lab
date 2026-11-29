@@ -284,7 +284,7 @@ def _terminal_contact(
         return None, None, "terminal_contact_unresolved"
     if outcome_gt is not None:
         return _gt_terminal_contact(
-            point, shots, cause, server, winner, legal_shot, outcome_gt
+            point, shots, events, cause, server, winner, legal_shot, outcome_gt
         )
 
     end_frame = point["end_frame"]
@@ -357,6 +357,7 @@ def _terminal_contact(
 def _gt_terminal_contact(
     point: Row,
     shots: Sequence[ShotFacts],
+    events: Sequence[Row],
     cause: TerminalCause,
     server: Side | None,
     winner: Side,
@@ -365,18 +366,25 @@ def _gt_terminal_contact(
 ) -> tuple[int | None, int | None, str | None]:
     """Bind the GT's deciding contact, which the review identified in the video.
 
-    Evidence runs through the GT terminal event, else the point end. Without
-    either, the GT label alone supports the result and no later event is used.
+    Evidence runs through the GT terminal event's frame window, the bound the
+    derived path also uses. A reviewed frame without an event bounds it
+    exactly, else the point end does. Without any of them, the GT label alone
+    supports the result and no later event is used.
     """
     label = outcome_gt.label
-    end = next(
-        (
-            frame
-            for frame in (label["terminal_frame"], point["end_frame"])
-            if frame is not None
-        ),
+    terminal = next(
+        (event for event in events if event["id"] == label["terminal_event_id"]),
         None,
     )
+    if label["terminal_event_id"] is not None and terminal is None:
+        return None, None, "terminal_gt_event_outside_point"
+    end: int | None
+    if terminal is not None:
+        end = _bounds(terminal)[1]
+    elif label["terminal_frame"] is not None:
+        end = label["terminal_frame"]
+    else:
+        end = point["end_frame"]
     contact_id = label["deciding_contact_event_id"]
     shot = next((item for item in shots if item.id == contact_id), None)
     if contact_id is None or shot is None:

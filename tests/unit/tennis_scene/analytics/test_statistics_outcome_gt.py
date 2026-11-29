@@ -397,6 +397,42 @@ def test_gt_terminal_shots_are_outcome_dependent_but_gt_serves_are_not() -> None
         assert routes == {"geometry_line_call_candidate"}
 
 
+@pytest.mark.parametrize("outside", [False, True], ids=["own_event", "other_point"])
+def test_gt_terminal_event_window_bounds_the_rally_like_the_derived_path(
+    outside: bool,
+) -> None:
+    """The net event's frame window, not its centre frame, ends the evidence.
+
+    The GT file gives the terminal event's centre frame. Cutting the rally
+    there would leave the event's own window outside and every rally unknown.
+    """
+    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture.gt_release()
+    clip = fixture.clip()
+    point = fixture.point(clip, server="A", winner="B")
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attribute_to(serve, "A")
+    _derived(fixture.attempt(point, serve, 1, "unknown"))
+    returned = fixture.event(point, 25, "groundstroke_forehand", 1)
+    fixture.attribute_to(returned, "B")
+    volley = fixture.event(point, 45, "volley_forehand", -1)
+    fixture.attribute_to(volley, "A")
+    owner = fixture.point(clip, key="other") if outside else point
+    net = fixture.event(owner, 50, "net_fault", kind="net", frame_uncertainty=2)
+    label = fixture.gt_label(point, "net_error", volley, terminal_event=net)
+    fixture.gt_attempt(label, serve, 1, "in")
+    facts = fixture.aggregate()[0].local_points[point["id"]]
+    if outside:
+        assert facts.terminal_reason == "terminal_gt_event_outside_point"
+        assert (facts.terminal_shot_id, facts.rally_contact_ids) == (None, None)
+        return
+    assert (facts.terminal_reason, facts.terminal_shot_id) == (None, volley["id"])
+    assert facts.rally_contact_ids == (serve["id"], returned["id"], volley["id"])
+    assert facts.rally_completed_ids == (serve["id"], returned["id"])
+    terminal = next(shot for shot in facts.shots if shot.id == volley["id"])
+    assert terminal.evidence_event_ids == (net["id"],)
+
+
 @pytest.mark.parametrize(
     ("landing", "reason"),
     [

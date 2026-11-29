@@ -290,9 +290,13 @@ class MatchFixture:
         confidence: str = "high",
         detail: str | None = None,
         terminal_frame: int | None = None,
+        terminal_event: Row | None = None,
         release: Row | None = None,
     ) -> Row:
+        """A GT label. A terminal event also sets the frame, as the GT file does."""
         release = release or self.tables["point_outcome_gt_releases"][-1]
+        if terminal_event is not None and terminal_frame is None:
+            terminal_frame = terminal_event["frame"]
         return self.add(
             "point_outcome_gt_labels",
             release_id=release["id"],
@@ -302,6 +306,7 @@ class MatchFixture:
             terminal_cause=cause,
             cause_detail=detail,
             deciding_contact_event_id=contact["id"] if contact else None,
+            terminal_event_id=terminal_event["id"] if terminal_event else None,
             terminal_frame=terminal_frame,
             winner_team=point["winner_team"],
             confidence=confidence,
