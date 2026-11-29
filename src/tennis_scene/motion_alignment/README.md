@@ -11,19 +11,64 @@
 最適化しません。scaleを`s`、yaw補正を`psi_t`、hip中心位置を`q_t`とし、
 `J_t = s * Rz(psi_t) @ J_source_t + q_t`を推定します。
 
-17点の3Dベクトル距離にはpseudo-Huber損失、位置とyawにはnative FPSに応じた
-加速度正則化を使います。解析的な疎Jacobianを用いるfloat64 CPU最小二乗です。
-失敗・未収束は理由付き欠測にし、他方式へ切り替えません。
+17点の3Dベクトル距離にはpseudo-Huber損失を使い、支持区間の`weights.sum()`で正規化します。
+位置と向きの加速度はnative FPSで時間単位を変換します。有効triplet数は連続支持区間の
+`T−2`で、位置項はさらに3成分で割ります。解析的な疎Jacobianを用いるfloat64 CPU最小二乗です。
 
 設定の唯一の入口は`configs/pipeline.yaml`の`player_reconstruction.placement`です。
-`data_sigma_m`、加速度のsigma・`temporal_weight`が目的関数、`min_joints`がframe支持、
-`min_scale_pairs`とscale上下限が体格推定、`max_nfev`が計算量を制御します。
+この節の設定は`body_placement`の実行識別に反映します。
+`data_sigma_m`、加速度のsigmaと各時間項の係数が目的関数、`min_joints`がframe支持、
+`min_scale_pairs`とscale上下限が体格推定を制御します。
 再投影の閾値と重みsigmaは1920×1080を基準とし、画像対角長の比で変換します。
 
 使用するのは三角測量で採用された2視点以上のjointです。confidence平均を
 `1+(reprojection_rms/sigma)^2`で割り、顔5点は0.5倍します。高さ[-0.25,3.5)m、
 設定した再投影RMS以内の点だけを使います。confidenceは校正済み確率ではありません。
 hips自体が欠けても、他の十分な17点から位置・yawが観測可能なら配置できます。
+
+## 向きの時間項
+
+位置項の`temporal_weight`を0.05に揃え、`orientation_mode`と`orientation_weight`で以下を切り替えます。
+`orientation_weight: null`は、向きの項を使う場合に従来どおり`temporal_weight`を参照します。
+独立の係数を指定する場合は有限の正値を指定します。`off`では`orientation_weight: null`を指定します。
+
+| 比較 | `orientation_mode` | `orientation_weight` |
+| --- | --- | --- |
+| B0（既定） | `correction_yaw` | `null`（0.05） |
+| B1 | `off` | `null`（向き項なし） |
+| B2 | `correction_yaw` | `0.20` |
+| R1 | `final_rotation` | `0.05` |
+| R2 | `final_rotation` | `0.20` |
+
+`correction_yaw`はunwrapした補正角の二階差分を使います。`final_rotation`では
+`R[t] = Rz(psi[t]) @ R_source[t]`を使い、`Log(R[t+1] @ R[t].T)`の回転ベクトルを
+`dt`で割ってコート基底の角速度を得ます。その差を再度`dt`で割った角加速度の二乗ノルムを、
+tripletで平均し、`yaw_acceleration_sigma`の二乗で割ります。初期値と変数`q, psi`は全条件で共通です。
+
+カメラ回転の許容範囲は`PinholeCamera`が検査します。回転項と回転診断では、受理済みのカメラと
+身体回転の積を特異値分解し、極分解の回転因子`U @ Vt`を使います。合成後の直交誤差には
+別の許容値を設けません。この射影は関節・hip offset・meshを変換するカメラ行列に影響しません。
+補正yawと位置の目的関数は回転診断に依存しません。回転が利用できない場合は回転診断をnullにします。
+
+SO(3)の主値対数は四元数経由で計算します。解析Jacobianは逆左・右Jacobianを用い、角度0付近では
+テイラー展開を使います。πでは軸の符号に曖昧さがあり、Jacobianは選択された枝上の値です。
+πから1度以内の相対回転も目的関数に含め、初期値と各全区間solveの終点で件数を記録します。
+[Solà et al., Appendix B-C](https://arxiv.org/abs/1812.01537v9)
+
+## ソルバ方式
+
+| 比較 | `solver_method` | `max_nfev` | 実行順 |
+| --- | --- | --- | --- |
+| S0（既定） | `whole` | 200 | 全支持区間のsolve |
+| S1 | `whole` | 800 | 全支持区間のsolve |
+| S2 | `window_then_whole` | 200 | 短窓で初期化し、全支持区間のsolveで仕上げ |
+| S3 | `whole_then_window` | 200 | 全支持区間をsolveし、失敗時に同じProcrustes初期値からS2を1回実行 |
+
+S2は`window_seconds=2.0`、`window_overlap_seconds=0.5`をnative frameに丸め、
+`window_max_nfev=200`を各窓に適用します。共有する`q, psi`系列を前向きと後向きに1回ずつ
+更新し、折返しの窓は1回解きます。窓外の状態を固定し、前後最大2frameを含めて
+窓境界をまたぐtripletを評価します。全支持区間の分母で正規化し、有限かつ局所costが下がった更新を
+初期化に使います。最終の全区間solveが収束したときだけ配置を採用します。
 
 ## 欠測と連続性
 
@@ -35,6 +80,21 @@ hips自体が欠けても、他の十分な17点から位置・yawが観測可�
 棄却します。`body_placement` metadataへ人物別scale、骨長支持数、区間・収束診断・
 理由別frame数を保存し、`player_rejection_code`とv2 validity maskへ伝えます。
 欠測コード101〜105の定義は`PlacementRejection`です。既存の無身体=1、速度棄却=6も維持します。
+
+`diagnostics.players.<id>.intervals[].solver`には成功・失敗ともに初期・最終cost、joint支持数の
+ヒストグラム、実効分母と係数、停止許容値を格納します。`attempts[].final_solve`に全区間の
+SciPy status、message、optimality、非有限フラグ、nfev/njevを記録します。全区間の最終回転の
+角加速度はコート鉛直成分と水平成分のRMS（rad/s²）を保存します。
+窓の結果は`windows`に記録します。窓とhaloの範囲は支持区間先頭からのoffsetで、終点は排他的です。
+`boundary`には窓境界をまたぐtripletの正規化済みcostを、初期・短窓更新後・仕上げ後の各段階で
+一度ずつ数えて保存します。
+
+`work`には再試行を含むwall time、評価回数、`Σ(評価対象frame数 × nfev)`を保存します。
+窓の評価対象frame数にはhaloを含みます。`solve_residual_values`は各solveで評価した残差要素数で、
+各solveの初期cost評価を含みます。`diagnostic_residual_values`には追加の全区間初期cost評価と、
+境界costを抽出するために評価した全時間残差を含みます。同一作業量の対照では両者の合計
+`work.residual_values`を使います。
+最終系列に既存のroot速度、heading、mesh再投影判定を適用し、区間内の有効frame数を`validity`に保存します。
 
 ## SMPLとrendererの境界
 
