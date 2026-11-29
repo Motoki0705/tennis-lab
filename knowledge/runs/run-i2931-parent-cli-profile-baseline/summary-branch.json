@@ -1,0 +1,3223 @@
+{
+  "revision": "974ae7266ba3e01f016c87650c7746432dbe9df9",
+  "state": {
+    "records": 68,
+    "total_bytes": 28194894,
+    "max_bytes": 9944642
+  },
+  "pressure_start": {
+    "time": 1795968761.5154297,
+    "loadavg": [
+      6.89,
+      6.87,
+      9.0
+    ],
+    "psi_cpu": "some avg10=0.33 avg60=3.17 avg300=2.96 total=7021832073"
+  },
+  "pressure_end": {
+    "time": 1795970746.5839193,
+    "loadavg": [
+      3.51,
+      4.69,
+      6.7
+    ],
+    "psi_cpu": "some avg10=0.25 avg60=0.20 avg300=2.55 total=7117713948"
+  },
+  "cpus": 12,
+  "python": "3.11.15",
+  "primitives": {
+    "parse_all_seconds": 0.06152122099999957,
+    "deepcopy_all_seconds": 0.036586421999999175,
+    "compare_all_seconds": 0.0016240369999991344,
+    "serialize_largest_seconds": 0.01841153599999501,
+    "largest_bytes": 9944641,
+    "total_bytes": 28194894,
+    "records": 68
+  },
+  "conditions": [
+    {
+      "command": "delegate",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": false,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 12.437054042005911,
+      "wall_p95": 12.489473628503038,
+      "cpu_p50": 12.259527,
+      "cpu_p95": 12.3236088,
+      "peak_rss_kib_p95": 175469.2,
+      "peak_rss_source": "wait4"
+    },
+    {
+      "command": "delegate",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 12.676018839003518,
+      "wall_p95": 12.764511026698164,
+      "cpu_p50": 12.496933,
+      "cpu_p95": 12.5894494,
+      "peak_rss_kib_p95": 176127.6,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0003665605050628074,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.4534906949847936e-05,
+          "hold_p95": 12.143515874909644,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.4505705621559173e-05,
+          "hold_p95": 12.673747814793023,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 0.00035321340983500703,
+          "hold_p95": 11.926698983911773,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.003180564999997859,
+        "github.decode": 0.000384551000001343,
+        "github.http": 0.06836493999999593,
+        "github.redact": 0.010255936000002963,
+        "import": 0.19911288800001148,
+        "registry.compare": 0.4174504220000047,
+        "registry.deepcopy": 0.16318204499999678,
+        "registry.parse": 6.851841556999987,
+        "registry.read": 0.4574537450000602,
+        "registry.read_text": 3.7285329259999527,
+        "registry.save": 0.0017527019999992177,
+        "registry.save_backup_read": 8.8308000000481e-05,
+        "registry.validate": 0.004634120999998548,
+        "state.serialize": 0.00014970400000002826,
+        "subprocess.spawn": 0.001951069000000416,
+        "subprocess.wait": 0.00032613000000303316,
+        "interpreter_startup": 0.031281315,
+        "unattributed": 0.596424075999985
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0031875039999992674,
+        "github.decode": 0.0003942679999999754,
+        "github.http": 0.068169199000004,
+        "github.redact": 0.010437265333334297,
+        "import": 0.19701198599999833,
+        "registry.compare": 0.4139095103333337,
+        "registry.deepcopy": 0.16181421799999882,
+        "registry.parse": 6.851799178000012,
+        "registry.read": 0.44534985800003035,
+        "registry.read_text": 3.672098829666624,
+        "registry.save": 0.0016697383333331335,
+        "registry.save_backup_read": 7.023033333316182e-05,
+        "registry.validate": 0.004799100999999399,
+        "state.serialize": 0.00016974433333357317,
+        "subprocess.spawn": 0.0019059906666670419,
+        "subprocess.wait": 0.00032758200000208387,
+        "interpreter_startup": 0.031808153,
+        "unattributed": 0.5866006439999955
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3468929610.0,
+      "phases_p50": {
+        "argument_parse": 0.000250141994911246,
+        "checkout_guard": 0.0007982359966263175,
+        "entry_import": 0.008117418,
+        "implementation_import": 0.18800790399836842,
+        "parser_build": 0.014319542999146506
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "delegate",
+      "concurrency": 1,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 19.85223203500209,
+      "wall_p95": 20.445595186894934,
+      "cpu_p50": 16.6551,
+      "cpu_p95": 16.9498203,
+      "peak_rss_kib_p95": 175506.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.000651627330807969,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.6760503058321774e-05,
+          "hold_p95": 19.563058509006805,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 2.3781695927027612e-05,
+          "hold_p95": 20.32462564810121,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 0.0006348779264953919,
+          "hold_p95": 16.394771608614246,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0038938589999926165,
+        "github.decode": 0.0006456809999986213,
+        "github.http": 0.09262518000001108,
+        "github.redact": 0.014768341000000351,
+        "import": 0.25822665799999456,
+        "registry.compare": 0.5171891009999965,
+        "registry.deepcopy": 0.22828398699999686,
+        "registry.parse": 9.47736881999999,
+        "registry.read": 0.6390595160000881,
+        "registry.read_text": 4.809158352999927,
+        "registry.save": 0.002152334000001588,
+        "registry.save_backup_read": 7.067399999982626e-05,
+        "registry.validate": 0.00713860300000313,
+        "state.serialize": 0.0001932169999996347,
+        "subprocess.spawn": 0.0019603909999998947,
+        "subprocess.wait": 0.00042273900000022735,
+        "interpreter_startup": 0.03651415,
+        "unattributed": 0.8190373959999974
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0038192033333317443,
+        "github.decode": 0.000595619666666695,
+        "github.http": 0.09039742266667476,
+        "github.redact": 0.013863659333335368,
+        "import": 0.2594307659999975,
+        "registry.compare": 0.5171947936666633,
+        "registry.deepcopy": 0.23071323233333096,
+        "registry.parse": 9.20950129333329,
+        "registry.read": 0.619190683000071,
+        "registry.read_text": 4.713741566333308,
+        "registry.save": 0.0020974633333340855,
+        "registry.save_backup_read": 8.721199999979963e-05,
+        "registry.validate": 0.007161869000000691,
+        "state.serialize": 0.00017075766666666917,
+        "subprocess.spawn": 0.001957813333333114,
+        "subprocess.wait": 0.0003788586666679805,
+        "interpreter_startup": 0.037520213,
+        "unattributed": 0.818345239999994
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3468929610.0,
+      "phases_p50": {
+        "argument_parse": 0.0003542190097505227,
+        "checkout_guard": 0.001239069999428466,
+        "entry_import": 0.011763753,
+        "implementation_import": 0.24524870800087228,
+        "parser_build": 0.019922716994187795
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "delegate",
+      "concurrency": 5,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 62.10239340800035,
+      "wall_p95": 62.24495044220239,
+      "cpu_p50": 12.981971999999999,
+      "cpu_p95": 13.1626464,
+      "peak_rss_kib_p95": 175901.6,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 49.05177852715424,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.5858793631196022e-05,
+          "hold_p95": 61.51507965860073,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 3.07186011923477e-05,
+          "hold_p95": 62.11907654439856,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 49.05176301496103,
+          "hold_p95": 12.449194362788694,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0034448030000142627,
+        "github.decode": 0.00043808400000011627,
+        "github.http": 0.07255797599999014,
+        "github.redact": 0.010974835000007177,
+        "import": 0.2054812279999943,
+        "registry.compare": 0.4416448550000016,
+        "registry.deepcopy": 0.17276864000000203,
+        "registry.parse": 7.193380077999982,
+        "registry.read": 0.4742643590000273,
+        "registry.read_text": 3.8694695379999953,
+        "registry.save": 0.0017715799999997728,
+        "registry.save_backup_read": 6.325999999923226e-05,
+        "registry.validate": 0.005016646999999652,
+        "state.serialize": 0.00013044800000017176,
+        "subprocess.spawn": 0.001946267999999307,
+        "subprocess.wait": 0.00033157200000033527,
+        "interpreter_startup": 0.033798321,
+        "unattributed": 0.6417255079999816
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0032691833999987986,
+        "github.decode": 0.0004245902000019175,
+        "github.http": 0.07295270359999668,
+        "github.redact": 0.010870981200004603,
+        "import": 0.21253548180000018,
+        "registry.compare": 0.42358177760000454,
+        "registry.deepcopy": 0.17144979660000007,
+        "registry.parse": 7.097905100199985,
+        "registry.read": 0.47037058479999044,
+        "registry.read_text": 3.8272049246000273,
+        "registry.save": 0.001772084000000973,
+        "registry.save_backup_read": 6.310599999928001e-05,
+        "registry.validate": 0.005114712399999522,
+        "state.serialize": 0.00013121379999994076,
+        "subprocess.spawn": 0.0019174705999994047,
+        "subprocess.wait": 0.0003439534000008848,
+        "interpreter_startup": 0.0340038178,
+        "unattributed": 0.6310573179999875
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3469112058.0,
+      "phases_p50": {
+        "argument_parse": 0.00029065900889690965,
+        "checkout_guard": 0.0010041890054708347,
+        "entry_import": 0.008249714,
+        "implementation_import": 0.19443492300342768,
+        "parser_build": 0.014852865002467297
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "delegate",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "cold",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 68.29303570100456,
+      "wall_p95": 68.30215995580366,
+      "cpu_p50": 14.381712,
+      "cpu_p95": 14.397659399999998,
+      "peak_rss_kib_p95": 177312.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 50.605124924797565,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.5083214384503662e-05,
+          "hold_p95": 67.19472367360723,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.917799236252904e-05,
+          "hold_p95": 68.16447693740193,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 50.60511179041059,
+          "hold_p95": 13.496165605125134,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0032330289999962236,
+        "github.decode": 0.0004937340000015222,
+        "github.http": 0.08582810300000188,
+        "github.redact": 0.012085704000001085,
+        "import": 0.37651951000001005,
+        "registry.compare": 0.45270517900000007,
+        "registry.deepcopy": 0.19757081999999726,
+        "registry.parse": 7.85006605700003,
+        "registry.read": 0.4998978029999483,
+        "registry.read_text": 4.126149271000024,
+        "registry.save": 0.0020341579999989534,
+        "registry.save_backup_read": 6.980300000059003e-05,
+        "registry.validate": 0.005983446000000225,
+        "state.serialize": 0.00021154300000070236,
+        "subprocess.spawn": 0.0018671300000008273,
+        "subprocess.wait": 0.00032140799999780256,
+        "interpreter_startup": 0.04316753,
+        "unattributed": 0.6818567719999907
+      },
+      "components_mean": {
+        "github.cache_copy": 0.003346785799998342,
+        "github.decode": 0.0004826692000007071,
+        "github.http": 0.08525854220000313,
+        "github.redact": 0.011878103199997181,
+        "import": 0.38163185580000225,
+        "registry.compare": 0.46045489720000055,
+        "registry.deepcopy": 0.1980683663999989,
+        "registry.parse": 7.799001241200014,
+        "registry.read": 0.504406858199974,
+        "registry.read_text": 4.096341907600008,
+        "registry.save": 0.0020444806000000427,
+        "registry.save_backup_read": 9.258619999990003e-05,
+        "registry.validate": 0.006461634000000216,
+        "state.serialize": 0.0001874866000004971,
+        "subprocess.spawn": 0.0018437356000001516,
+        "subprocess.wait": 0.0003243472000011849,
+        "interpreter_startup": 0.038726168400000004,
+        "unattributed": 0.6951129346000005
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3469112058.0,
+      "phases_p50": {
+        "argument_parse": 0.0003758990060305223,
+        "checkout_guard": 0.0012113760021748021,
+        "entry_import": 0.020456498,
+        "implementation_import": 0.3809647290036082,
+        "parser_build": 0.024959767994005233
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "delegate",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 15,
+      "error_rate": 0.0,
+      "wall_p50": 62.43610443500802,
+      "wall_p95": 67.25940937689593,
+      "cpu_p50": 13.062704,
+      "cpu_p95": 14.107958,
+      "peak_rss_kib_p95": 176575.6,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 49.97330152718932,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 2.2376896231435214e-05,
+          "hold_p95": 66.44215893139335,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.5577103476971383e-05,
+          "hold_p95": 67.06002809599886,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 49.973279788691435,
+          "hold_p95": 13.510253539253608,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.003619732000001097,
+        "github.decode": 0.000541391999998253,
+        "github.http": 0.08338334100000211,
+        "github.redact": 0.013114420000001736,
+        "import": 0.20159705900000124,
+        "registry.compare": 0.4566696939999847,
+        "registry.deepcopy": 0.18018040900000187,
+        "registry.parse": 7.713328320000027,
+        "registry.read": 0.5139302999999574,
+        "registry.read_text": 4.114170707000022,
+        "registry.save": 0.0016343880000011524,
+        "registry.save_backup_read": 0.00010259499999953903,
+        "registry.validate": 0.005815496999999004,
+        "state.serialize": 0.00013693000000003508,
+        "subprocess.spawn": 0.0019090399999992513,
+        "subprocess.wait": 0.00034060700000093647,
+        "interpreter_startup": 0.031234418,
+        "unattributed": 0.714284151000005
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0032755395999991923,
+        "github.decode": 0.0004434152666663064,
+        "github.http": 0.08064318806666713,
+        "github.redact": 0.011301212133334659,
+        "import": 0.20944015719999928,
+        "registry.compare": 0.43899259359999515,
+        "registry.deepcopy": 0.17302532886666705,
+        "registry.parse": 7.273934442133327,
+        "registry.read": 0.48359221800001223,
+        "registry.read_text": 3.8799545181333257,
+        "registry.save": 0.00177798600000069,
+        "registry.save_backup_read": 7.835713333304757e-05,
+        "registry.validate": 0.005305167999999916,
+        "state.serialize": 0.0001489790666665177,
+        "subprocess.spawn": 0.0018518887999996755,
+        "subprocess.wait": 0.00033410166666651974,
+        "interpreter_startup": 0.03287379786666667,
+        "unattributed": 0.6588636418000066
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3469112058.0,
+      "phases_p50": {
+        "argument_parse": 0.0002991350047523156,
+        "checkout_guard": 0.0008448440057691187,
+        "entry_import": 0.008327109,
+        "implementation_import": 0.19393499800935388,
+        "parser_build": 0.015972550987498835
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "delegate",
+      "concurrency": 5,
+      "latency_ms": 200,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 62.68708736699773,
+      "wall_p95": 63.09796887520351,
+      "cpu_p50": 13.235320999999999,
+      "cpu_p95": 13.3539988,
+      "peak_rss_kib_p95": 176022.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 38.068976467070755,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.5620607882738113e-05,
+          "hold_p95": 62.2029342628055,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.9194601918570697e-05,
+          "hold_p95": 62.97571624401026,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 38.06896084646287,
+          "hold_p95": 12.499954187360709,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0031040899999978944,
+        "github.decode": 0.0006412160000028866,
+        "github.http": 0.07997281299998904,
+        "github.redact": 0.011398148999999913,
+        "import": 0.27026955299999866,
+        "registry.compare": 0.430661528000019,
+        "registry.deepcopy": 0.17879470200000003,
+        "registry.parse": 7.280771926999984,
+        "registry.read": 0.47979468100009165,
+        "registry.read_text": 3.8683945159999182,
+        "registry.save": 0.0018690929999998218,
+        "registry.save_backup_read": 6.269900000077655e-05,
+        "registry.validate": 0.005944990000001482,
+        "state.serialize": 0.00013152999999910264,
+        "subprocess.spawn": 0.0018334969999997952,
+        "subprocess.wait": 0.00032584499999988026,
+        "interpreter_startup": 0.041426554,
+        "unattributed": 0.6455496169999996
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0032346203999964462,
+        "github.decode": 0.00048431180000010345,
+        "github.http": 0.08003814399999998,
+        "github.redact": 0.01117473439999932,
+        "import": 0.2571002093999971,
+        "registry.compare": 0.42988886220000466,
+        "registry.deepcopy": 0.17687205300000025,
+        "registry.parse": 7.23992670299999,
+        "registry.read": 0.47827764740001494,
+        "registry.read_text": 3.854394140799992,
+        "registry.save": 0.00178665740000028,
+        "registry.save_backup_read": 8.348660000017105e-05,
+        "registry.validate": 0.005832931400000319,
+        "state.serialize": 0.0001356479999994775,
+        "subprocess.spawn": 0.001870360400000237,
+        "subprocess.wait": 0.0003308482000008439,
+        "interpreter_startup": 0.0377326692,
+        "unattributed": 0.636078772400003
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3469112058.0,
+      "phases_p50": {
+        "argument_parse": 0.00041002400394063443,
+        "checkout_guard": 0.0011639959993772209,
+        "entry_import": 0.011594483,
+        "implementation_import": 0.2487436079973122,
+        "parser_build": 0.02081366399943363
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "delegate",
+      "concurrency": 10,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 10,
+      "error_rate": 0.0,
+      "wall_p50": 155.15553187100159,
+      "wall_p95": 155.16232375944747,
+      "cpu_p50": 16.0335655,
+      "cpu_p95": 16.15338485,
+      "peak_rss_kib_p95": 176305.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 134.95354941578336,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.604299759492278e-05,
+          "hold_p95": 153.44480216833762,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 2.163569879485294e-05,
+          "hold_p95": 154.9362789027924,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 134.95353572773746,
+          "hold_p95": 15.568932123587,
+          "acquisitions_p50": 62.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0037378249999993063,
+        "github.decode": 0.0005517050000023449,
+        "github.http": 0.09047763000000675,
+        "github.redact": 0.012908566999985993,
+        "import": 0.2858676479999923,
+        "registry.compare": 0.5050940100000199,
+        "registry.deepcopy": 0.19148179800000065,
+        "registry.parse": 8.983664508000059,
+        "registry.read": 0.5990520379999695,
+        "registry.read_text": 4.613947490999977,
+        "registry.save": 0.001771399000000784,
+        "registry.save_backup_read": 6.488300000029312e-05,
+        "registry.validate": 0.006694784000000231,
+        "state.serialize": 0.000140426999999832,
+        "subprocess.spawn": 0.002126560000001554,
+        "subprocess.wait": 0.0005422039999976036,
+        "interpreter_startup": 0.043303704,
+        "unattributed": 0.7830018189999843
+      },
+      "components_mean": {
+        "github.cache_copy": 0.003722989700000534,
+        "github.decode": 0.0005854920000000652,
+        "github.http": 0.09069587229999979,
+        "github.redact": 0.013111560099999187,
+        "import": 0.28610076479999824,
+        "registry.compare": 0.5122472739000056,
+        "registry.deepcopy": 0.1913378114999995,
+        "registry.parse": 8.86449982650001,
+        "registry.read": 0.5925155908999894,
+        "registry.read_text": 4.5775919132000045,
+        "registry.save": 0.001815720500000495,
+        "registry.save_backup_read": 7.442040000000816e-05,
+        "registry.validate": 0.006751047100000252,
+        "state.serialize": 0.00014784399999996368,
+        "subprocess.spawn": 0.0022352369000002703,
+        "subprocess.wait": 0.0005109382999995305,
+        "interpreter_startup": 0.0419312486,
+        "unattributed": 0.7738505492999945
+      },
+      "registry_reads_p50": 123.0,
+      "registry_bytes_read_p50": 3469343989.0,
+      "phases_p50": {
+        "argument_parse": 0.0004163410048931837,
+        "checkout_guard": 0.0012985610010218807,
+        "entry_import": 0.0262723645,
+        "implementation_import": 0.41035862900025677,
+        "parser_build": 0.0445983530007652
+      },
+      "subprocesses_p50": {
+        "git branch": 1.0,
+        "git rev-parse": 5.0
+      }
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": false,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.4607657559972722,
+      "wall_p95": 0.5215010904998053,
+      "cpu_p50": 0.45763099999999995,
+      "cpu_p95": 0.5192747,
+      "peak_rss_kib_p95": 146888.0,
+      "peak_rss_source": "wait4"
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.5254065269982675,
+      "wall_p95": 0.5267387492946,
+      "cpu_p50": 0.514678,
+      "cpu_p95": 0.5207403999999999,
+      "peak_rss_kib_p95": 111226.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.7458596266806127e-05,
+          "hold_p95": 0.43973266900575253,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 1.1086805898230523e-05,
+          "hold_p95": 0.22602759200381115,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.19171556499999992,
+        "registry.parse": 0.1279626179999999,
+        "registry.read": 0.007673980999999747,
+        "registry.read_text": 0.0906157090000003,
+        "registry.validate": 0.0028610000000000024,
+        "interpreter_startup": 0.031334076,
+        "unattributed": 0.02787305100000019
+      },
+      "components_mean": {
+        "import": 0.19133631399999995,
+        "registry.parse": 0.1266092223333335,
+        "registry.read": 0.007353814999999847,
+        "registry.read_text": 0.08883898533333333,
+        "registry.validate": 0.0030351339999999762,
+        "interpreter_startup": 0.031590974333333334,
+        "unattributed": 0.02837888833333339
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00019110100402031094,
+        "checkout_guard": 0.0009563550120219588,
+        "entry_import": 0.008033009,
+        "implementation_import": 0.18106605199864134,
+        "parser_build": 0.014255383008276112
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 1,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.887464325001929,
+      "wall_p95": 0.9110823842056561,
+      "cpu_p50": 0.7339,
+      "cpu_p95": 0.7500532000000001,
+      "peak_rss_kib_p95": 111169.2,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.48486059717834e-05,
+          "hold_p95": 0.7154557981106336,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 1.1928798630833626e-05,
+          "hold_p95": 0.42258578399778346,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.2745241679999999,
+        "registry.parse": 0.18598403299999988,
+        "registry.read": 0.011609371000000701,
+        "registry.read_text": 0.1206925539999994,
+        "registry.validate": 0.004747230000000047,
+        "interpreter_startup": 0.045400298,
+        "unattributed": 0.044004346000000145
+      },
+      "components_mean": {
+        "import": 0.2571893966666667,
+        "registry.parse": 0.18149230866666696,
+        "registry.read": 0.011437158999999938,
+        "registry.read_text": 0.11543638999999979,
+        "registry.validate": 0.004556010333333342,
+        "interpreter_startup": 0.042953005999999995,
+        "unattributed": 0.04242972933333337
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00026860700745601207,
+        "checkout_guard": 0.0012452499940991402,
+        "entry_import": 0.012224964,
+        "implementation_import": 0.23909992301196326,
+        "parser_build": 0.023406396008795127
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 5,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 0.5883809039951302,
+      "wall_p95": 0.6026837259996682,
+      "cpu_p50": 0.576039,
+      "cpu_p95": 0.5968448,
+      "peak_rss_kib_p95": 111196.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.504579558968544e-05,
+          "hold_p95": 0.518389507199754,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 1.3433588901534676e-05,
+          "hold_p95": 0.2824346575944219,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.20710885899999992,
+        "registry.parse": 0.16430714400000013,
+        "registry.read": 0.009684483999999605,
+        "registry.read_text": 0.11119017600000031,
+        "registry.validate": 0.003741402999999921,
+        "interpreter_startup": 0.034876517,
+        "unattributed": 0.037005417000000145
+      },
+      "components_mean": {
+        "import": 0.20650472399999997,
+        "registry.parse": 0.1481038016,
+        "registry.read": 0.008644534399999942,
+        "registry.read_text": 0.10416800120000005,
+        "registry.validate": 0.0035772014000000187,
+        "interpreter_startup": 0.032573253,
+        "unattributed": 0.03143468439999999
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00019593100296333432,
+        "checkout_guard": 0.0008615389961050823,
+        "entry_import": 0.008136538,
+        "implementation_import": 0.19342480899649672,
+        "parser_build": 0.015245287999277934
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "cold",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 0.8519449089944828,
+      "wall_p95": 0.8532303328014678,
+      "cpu_p50": 0.815156,
+      "cpu_p95": 0.8342515999999999,
+      "peak_rss_kib_p95": 112102.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.8233002629131077e-05,
+          "hold_p95": 0.7415856023988454,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 1.4307204401120543e-05,
+          "hold_p95": 0.2938502522039926,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.4012016069999999,
+        "registry.parse": 0.17161976200000106,
+        "registry.read": 0.010431688999998245,
+        "registry.read_text": 0.11213655000000072,
+        "registry.validate": 0.004574306999999944,
+        "interpreter_startup": 0.039833285,
+        "unattributed": 0.054242800000000084
+      },
+      "components_mean": {
+        "import": 0.4033486154,
+        "registry.parse": 0.1515118934000001,
+        "registry.read": 0.009164932799999503,
+        "registry.read_text": 0.10556158860000035,
+        "registry.validate": 0.0038616689999999786,
+        "interpreter_startup": 0.037890690399999996,
+        "unattributed": 0.0570116104
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00024492100055795163,
+        "checkout_guard": 0.0009807390015339479,
+        "entry_import": 0.017975925,
+        "implementation_import": 0.3836075500003062,
+        "parser_build": 0.02116606998606585
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 15,
+      "error_rate": 0.0,
+      "wall_p50": 0.6079360980074853,
+      "wall_p95": 0.6223487326031318,
+      "cpu_p50": 0.5825039999999999,
+      "cpu_p95": 0.6174929,
+      "peak_rss_kib_p95": 111240.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.0389303972478957e-05,
+          "hold_p95": 0.5181372829989414,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 1.2151099508628248e-05,
+          "hold_p95": 0.27011482780217194,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.22234665400000012,
+        "registry.parse": 0.1570638949999999,
+        "registry.read": 0.009127805000000822,
+        "registry.read_text": 0.10144673899999929,
+        "registry.validate": 0.006162677999999977,
+        "interpreter_startup": 0.035199445,
+        "unattributed": 0.034516783999999794
+      },
+      "components_mean": {
+        "import": 0.21761928559999996,
+        "registry.parse": 0.14371268880000013,
+        "registry.read": 0.008511730466666602,
+        "registry.read_text": 0.09741885433333326,
+        "registry.validate": 0.0038692295333333255,
+        "interpreter_startup": 0.03490665573333333,
+        "unattributed": 0.03228662219999998
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00022161299420986325,
+        "checkout_guard": 0.0008796230104053393,
+        "entry_import": 0.008483589,
+        "implementation_import": 0.20699824899202213,
+        "parser_build": 0.015509909004322253
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 5,
+      "latency_ms": 200,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 0.573225193991675,
+      "wall_p95": 0.5763428356003715,
+      "cpu_p50": 0.5671419999999999,
+      "cpu_p95": 0.5675648,
+      "peak_rss_kib_p95": 111284.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.515860203653574e-05,
+          "hold_p95": 0.48974501360207795,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 1.1908594751730562e-05,
+          "hold_p95": 0.27471816280158234,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.193763607,
+        "registry.parse": 0.15965272600000024,
+        "registry.read": 0.008455174999999038,
+        "registry.read_text": 0.10308249300000072,
+        "registry.validate": 0.003215543999999959,
+        "interpreter_startup": 0.033819835,
+        "unattributed": 0.02936462000000003
+      },
+      "components_mean": {
+        "import": 0.20204939579999998,
+        "registry.parse": 0.14315520300000006,
+        "registry.read": 0.008293144199999946,
+        "registry.read_text": 0.09641440659999997,
+        "registry.validate": 0.0031482467999999985,
+        "interpreter_startup": 0.030967700999999997,
+        "unattributed": 0.02949690259999997
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00020452500029932708,
+        "checkout_guard": 0.0008443980041192845,
+        "entry_import": 0.008308561,
+        "implementation_import": 0.18346747999021318,
+        "parser_build": 0.014834561006864533
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "merge-status",
+      "concurrency": 10,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 10,
+      "error_rate": 0.0,
+      "wall_p50": 0.7461738650017651,
+      "wall_p95": 0.7513541232561692,
+      "cpu_p50": 0.688761,
+      "cpu_p95": 0.7138172999999999,
+      "peak_rss_kib_p95": 111219.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 3.874314716085787e-05,
+          "hold_p95": 0.629613234900171,
+          "acquisitions_p50": 1.0
+        },
+        "registry:sh": {
+          "wait_p95": 2.775605680653823e-05,
+          "hold_p95": 0.34406443759507965,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.25088354099999993,
+        "registry.parse": 0.19597630900000013,
+        "registry.read": 0.011185629000000086,
+        "registry.read_text": 0.11827183899999977,
+        "registry.validate": 0.004252295000000017,
+        "interpreter_startup": 0.039417621,
+        "unattributed": 0.044931766000000053
+      },
+      "components_mean": {
+        "import": 0.2456078466,
+        "registry.parse": 0.18044769750000017,
+        "registry.read": 0.010619616199999904,
+        "registry.read_text": 0.1115712428999999,
+        "registry.validate": 0.00421332319999998,
+        "interpreter_startup": 0.04039001069999999,
+        "unattributed": 0.03752556289999999
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56452044.0,
+      "phases_p50": {
+        "argument_parse": 0.00026277598954038695,
+        "checkout_guard": 0.0011398509959690273,
+        "entry_import": 0.012197131,
+        "implementation_import": 0.2394712915047421,
+        "parser_build": 0.01681716600432992
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": false,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 5.805614871002035,
+      "wall_p95": 5.815333196995198,
+      "cpu_p50": 5.556573,
+      "cpu_p95": 5.5708695,
+      "peak_rss_kib_p95": 180421.6,
+      "peak_rss_source": "wait4"
+    },
+    {
+      "command": "register",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 5.981775745996856,
+      "wall_p95": 6.04095664099732,
+      "cpu_p50": 5.692106,
+      "cpu_p95": 5.7554362999999995,
+      "peak_rss_kib_p95": 181414.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 34.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.00016883481875993312,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.6049688565544783e-05,
+          "hold_p95": 4.31729929499852,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.4594908861909062e-05,
+          "hold_p95": 5.948378144705202,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 8.25370370876044e-06,
+          "hold_p95": 4.185858255390485,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 0.00014712972624693067,
+          "hold_p95": 5.047532347755623,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0007799709999982696,
+        "github.decode": 0.0002940119999981228,
+        "github.http": 0.043564260999992666,
+        "github.redact": 0.00738559000000405,
+        "import": 0.2048934770000021,
+        "registry.compare": 0.12090160199999855,
+        "registry.deepcopy": 0.36891461099999856,
+        "registry.parse": 2.704344598999985,
+        "registry.read": 0.17794196200001,
+        "registry.read_text": 1.4967181590000072,
+        "registry.save": 0.001732894000000318,
+        "registry.save_backup_read": 9.8797999999789e-05,
+        "registry.validate": 0.012071870000001095,
+        "state.serialize": 0.00045843700000003373,
+        "interpreter_startup": 0.032343495,
+        "unattributed": 0.5434352620000055
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0007780706666662788,
+        "github.decode": 0.00028100233333124464,
+        "github.http": 0.04305272533332912,
+        "github.redact": 0.0074398476666692375,
+        "import": 0.20191223933333394,
+        "registry.compare": 0.12151774899999934,
+        "registry.deepcopy": 0.3633990733333326,
+        "registry.parse": 2.677887596999993,
+        "registry.read": 0.17345112133333848,
+        "registry.read_text": 1.4586093246666687,
+        "registry.save": 0.001701281333333619,
+        "registry.save_backup_read": 0.00010047133333324076,
+        "registry.validate": 0.012054763000000801,
+        "state.serialize": 0.0003673366666666252,
+        "interpreter_startup": 0.032007954,
+        "unattributed": 0.5490147763333374
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353736758.0,
+      "phases_p50": {
+        "argument_parse": 0.00021789201127830893,
+        "checkout_guard": 0.0008057310042204335,
+        "entry_import": 0.008202378,
+        "implementation_import": 0.18720488400140312,
+        "parser_build": 0.01511384200421162
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 1,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 10.39145901799202,
+      "wall_p95": 10.487648192000051,
+      "cpu_p50": 7.740591,
+      "cpu_p95": 7.8702612,
+      "peak_rss_kib_p95": 181456.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 34.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.00023535456857644023,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 2.0020810188725592e-05,
+          "hold_p95": 6.933156833192333,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 2.047470334218815e-05,
+          "hold_p95": 10.348995137109886,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 1.020768831949681e-05,
+          "hold_p95": 6.73797445759701,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 0.00020545456936815754,
+          "hold_p95": 7.137679696817941,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0009570710000015303,
+        "github.decode": 0.0004290490000002922,
+        "github.http": 0.05799428800000572,
+        "github.redact": 0.010286849999999959,
+        "import": 0.27713484699999813,
+        "registry.compare": 0.15290706700000167,
+        "registry.deepcopy": 0.4949617579999991,
+        "registry.parse": 3.7822182829999993,
+        "registry.read": 0.23964237899999874,
+        "registry.read_text": 1.9934205370000047,
+        "registry.save": 0.0018348210000003196,
+        "registry.save_backup_read": 0.00012543799999997773,
+        "registry.validate": 0.01988779300000143,
+        "state.serialize": 0.0003683809999999177,
+        "interpreter_startup": 0.048225628,
+        "unattributed": 0.7340788099999909
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0009041529999997225,
+        "github.decode": 0.00039675666666483256,
+        "github.http": 0.05867168500000097,
+        "github.redact": 0.009902175000000568,
+        "import": 0.2519730349999996,
+        "registry.compare": 0.1424650923333343,
+        "registry.deepcopy": 0.4945910863333327,
+        "registry.parse": 3.5501437630000017,
+        "registry.read": 0.23324899433332114,
+        "registry.read_text": 1.881324429666676,
+        "registry.save": 0.001909229666666734,
+        "registry.save_backup_read": 0.00013907433333330368,
+        "registry.validate": 0.018400499666666292,
+        "state.serialize": 0.0004289756666666644,
+        "interpreter_startup": 0.04221867433333334,
+        "unattributed": 0.7333877093333357
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353736758.0,
+      "phases_p50": {
+        "argument_parse": 0.00032366100640501827,
+        "checkout_guard": 0.0010857090092031285,
+        "entry_import": 0.010178182,
+        "implementation_import": 0.2310385029995814,
+        "parser_build": 0.025296086008893326
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 5,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 26.562854763003998,
+      "wall_p95": 26.697094497995568,
+      "cpu_p50": 5.6940729999999995,
+      "cpu_p95": 5.881031,
+      "peak_rss_kib_p95": 181148.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 20.68603141863132,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.6184206469915807e-05,
+          "hold_p95": 20.718255598205722,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.4673187979497014e-05,
+          "hold_p95": 26.589352415397297,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 17.331886711600237,
+          "hold_p95": 4.751175570802298,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 3.5107189144415316,
+          "hold_p95": 5.335051631191163,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0007265910000000542,
+        "github.decode": 0.0003249239999998377,
+        "github.http": 0.04681477700000236,
+        "github.redact": 0.007124477999999379,
+        "import": 0.2304969949999977,
+        "registry.compare": 0.12408455200000013,
+        "registry.deepcopy": 0.38771158400000116,
+        "registry.parse": 2.7564099169999987,
+        "registry.read": 0.17331760500000665,
+        "registry.read_text": 1.4734948019999965,
+        "registry.save": 0.0016661409999998433,
+        "registry.save_backup_read": 9.57520000000045e-05,
+        "registry.validate": 0.013354449999999851,
+        "state.serialize": 0.0003287040000001795,
+        "interpreter_startup": 0.032076012,
+        "unattributed": 0.5827607159999967
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0008690885999997455,
+        "github.decode": 0.00022773339999930807,
+        "github.http": 0.02708253480000049,
+        "github.redact": 0.006429299600000693,
+        "import": 0.23813363179999864,
+        "registry.compare": 0.12091869660000018,
+        "registry.deepcopy": 0.3777656332000001,
+        "registry.parse": 2.799069646,
+        "registry.read": 0.17731545380000702,
+        "registry.read_text": 1.5181296905999937,
+        "registry.save": 0.0016693404000000633,
+        "registry.save_backup_read": 9.369580000000433e-05,
+        "registry.validate": 0.01275442920000014,
+        "state.serialize": 0.0003316340000000473,
+        "interpreter_startup": 0.032865459799999996,
+        "unattributed": 0.3827050324
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353798800.0,
+      "phases_p50": {
+        "argument_parse": 0.00028702299459837377,
+        "checkout_guard": 0.0008988689951365814,
+        "entry_import": 0.008580105,
+        "implementation_import": 0.22447198000736535,
+        "parser_build": 0.016074300001491793
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "cold",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 32.32899797501159,
+      "wall_p95": 32.6163401549973,
+      "cpu_p50": 6.136286999999999,
+      "cpu_p95": 6.305224399999999,
+      "peak_rss_kib_p95": 182512.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 24.711604443434044,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.6419001622125506e-05,
+          "hold_p95": 23.89733791499457,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.6256998060271143e-05,
+          "hold_p95": 32.4727294926066,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 20.216206363608944,
+          "hold_p95": 5.508649095796864,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 5.1444592750340234,
+          "hold_p95": 5.632938080173335,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.000773582000000772,
+        "github.decode": 0.0002918690000006663,
+        "github.http": 0.04937875300000105,
+        "github.redact": 0.008013114999998128,
+        "import": 0.40506771599999886,
+        "registry.compare": 0.12314704299999979,
+        "registry.deepcopy": 0.4599754970000015,
+        "registry.parse": 2.8603747819999863,
+        "registry.read": 0.17499106100001316,
+        "registry.read_text": 1.4985794789999995,
+        "registry.save": 0.001723587000000082,
+        "registry.save_backup_read": 7.51830000000897e-05,
+        "registry.validate": 0.01476305099999975,
+        "state.serialize": 0.0003198380000000167,
+        "interpreter_startup": 0.031759891,
+        "unattributed": 0.6004295530000007
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0008587599999995809,
+        "github.decode": 0.00022776639999970704,
+        "github.http": 0.029443830400000183,
+        "github.redact": 0.006803624599999036,
+        "import": 0.37252020679999975,
+        "registry.compare": 0.122657764599999,
+        "registry.deepcopy": 0.46971910360000024,
+        "registry.parse": 2.8933025465999966,
+        "registry.read": 0.18468237680000596,
+        "registry.read_text": 1.547507578999997,
+        "registry.save": 0.0016851461999998652,
+        "registry.save_backup_read": 8.308580000004895e-05,
+        "registry.validate": 0.016788322199999706,
+        "state.serialize": 0.000358568600000142,
+        "interpreter_startup": 0.0329312336,
+        "unattributed": 0.4138208848000036
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353798800.0,
+      "phases_p50": {
+        "argument_parse": 0.00021431499044410884,
+        "checkout_guard": 0.0008924759895307943,
+        "entry_import": 0.018722853,
+        "implementation_import": 0.34756059100618586,
+        "parser_build": 0.02104439798858948
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 15,
+      "error_rate": 0.0,
+      "wall_p50": 30.61968688899651,
+      "wall_p95": 31.770101682201492,
+      "cpu_p50": 5.6749030000000005,
+      "cpu_p95": 6.1372002,
+      "peak_rss_kib_p95": 181106.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 24.92659116389841,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.77724941750057e-05,
+          "hold_p95": 25.708532384902355,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.731770171318203e-05,
+          "hold_p95": 31.57357639590191,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 21.50411737819522,
+          "hold_p95": 5.709815295798762,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 3.5581214716265093,
+          "hold_p95": 5.6913003305046,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0007313000000006564,
+        "github.decode": 0.00027570700000112414,
+        "github.http": 0.050090114999995716,
+        "github.redact": 0.007644236000000415,
+        "import": 0.19979249100000393,
+        "registry.compare": 0.12559038500000008,
+        "registry.deepcopy": 0.3632633669999961,
+        "registry.parse": 2.864287037999992,
+        "registry.read": 0.190358099000002,
+        "registry.read_text": 1.5426405200000035,
+        "registry.save": 0.0015783660000003863,
+        "registry.save_backup_read": 8.211700000004818e-05,
+        "registry.validate": 0.012867708000000866,
+        "state.serialize": 0.00031411799999991885,
+        "interpreter_startup": 0.029190706,
+        "unattributed": 0.5865537270000024
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0008374266666664039,
+        "github.decode": 0.00023077579999998635,
+        "github.http": 0.030279534133332783,
+        "github.redact": 0.006844605933333455,
+        "import": 0.21581539966666613,
+        "registry.compare": 0.12597698686666664,
+        "registry.deepcopy": 0.3726343399333332,
+        "registry.parse": 2.8077392792666607,
+        "registry.read": 0.1873008185333415,
+        "registry.read_text": 1.5257756979333315,
+        "registry.save": 0.0016942088666666835,
+        "registry.save_backup_read": 8.837159999998493e-05,
+        "registry.validate": 0.012606993666666226,
+        "state.serialize": 0.0003546195333333557,
+        "interpreter_startup": 0.0318888196,
+        "unattributed": 0.38122378866666845
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353798800.0,
+      "phases_p50": {
+        "argument_parse": 0.00024585399660281837,
+        "checkout_guard": 0.0008645210036775097,
+        "entry_import": 0.008364474,
+        "implementation_import": 0.1930257560015889,
+        "parser_build": 0.015027868008473888
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 5,
+      "latency_ms": 200,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 44.35029879199283,
+      "wall_p95": 44.351449309990855,
+      "cpu_p50": 5.999316,
+      "cpu_p95": 6.121377000000001,
+      "peak_rss_kib_p95": 180276.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 34.44407140175754,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 3.378618275746703e-05,
+          "hold_p95": 35.36918072920234,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.2998405145481228e-05,
+          "hold_p95": 44.218080882006326,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 30.091554050997367,
+          "hold_p95": 8.282862402618047,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 4.824434023365029,
+          "hold_p95": 5.575870881619631,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0007265100000005686,
+        "github.decode": 0.0002660830000003056,
+        "github.http": 0.051388981000005995,
+        "github.redact": 0.007743442999997963,
+        "import": 0.21427987200000015,
+        "registry.compare": 0.11891954400000015,
+        "registry.deepcopy": 0.4681749280000003,
+        "registry.parse": 2.84674083900001,
+        "registry.read": 0.1901966519999892,
+        "registry.read_text": 1.5554512140000016,
+        "registry.save": 0.0016800819999998051,
+        "registry.save_backup_read": 9.015200000006551e-05,
+        "registry.validate": 0.016014971000000655,
+        "state.serialize": 0.00038128499999978693,
+        "interpreter_startup": 0.032414144,
+        "unattributed": 0.5754202999999928
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0008593936000001578,
+        "github.decode": 0.0002447302000001983,
+        "github.http": 0.030361669800000678,
+        "github.redact": 0.006766499799999592,
+        "import": 0.2230918865999994,
+        "registry.compare": 0.11936318579999954,
+        "registry.deepcopy": 0.46297784380000084,
+        "registry.parse": 2.8788117460000073,
+        "registry.read": 0.19291018939998167,
+        "registry.read_text": 1.5904535866000116,
+        "registry.save": 0.0016947073999999506,
+        "registry.save_backup_read": 0.00010916180000002385,
+        "registry.validate": 0.016594880200000127,
+        "state.serialize": 0.00038205219999998263,
+        "interpreter_startup": 0.0314161482,
+        "unattributed": 0.3975621185999981
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353798800.0,
+      "phases_p50": {
+        "argument_parse": 0.00027205399237573147,
+        "checkout_guard": 0.0008093189971987158,
+        "entry_import": 0.007942968,
+        "implementation_import": 0.19990550600050483,
+        "parser_build": 0.016218685006606393
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "register",
+      "concurrency": 10,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 10,
+      "error_rate": 0.0,
+      "wall_p50": 84.27109137100342,
+      "wall_p95": 84.284947462743,
+      "cpu_p50": 7.6679775,
+      "cpu_p95": 8.019761299999999,
+      "peak_rss_kib_p95": 181561.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 73.88842134377701,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 4.015644153696484e-05,
+          "hold_p95": 65.57435313708774,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 2.0525050058495253e-05,
+          "hold_p95": 83.96544585009687,
+          "acquisitions_p50": 1.0
+        },
+        "ownership:ex": {
+          "wait_p95": 67.29357524020743,
+          "hold_p95": 8.487161857952742,
+          "acquisitions_p50": 2.0
+        },
+        "registry:ex": {
+          "wait_p95": 9.00326247785706,
+          "hold_p95": 8.228068244154564,
+          "acquisitions_p50": 28.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0011165449999992472,
+        "github.decode": 0.00044165799999951183,
+        "github.http": 0.06288293000000134,
+        "github.redact": 0.01134340900000197,
+        "import": 0.3118531069999982,
+        "registry.compare": 0.16510695899999972,
+        "registry.deepcopy": 0.5034422649999992,
+        "registry.parse": 3.847669381999984,
+        "registry.read": 0.2612888790000214,
+        "registry.read_text": 2.0387487329999936,
+        "registry.save": 0.0023243480000003647,
+        "registry.save_backup_read": 0.00014605800000011548,
+        "registry.validate": 0.017760173999998408,
+        "state.serialize": 0.0004337549999997581,
+        "interpreter_startup": 0.045699826,
+        "unattributed": 0.7681819720000015
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0011737570000000196,
+        "github.decode": 0.00032150270000013136,
+        "github.http": 0.033552202499999885,
+        "github.redact": 0.009872105900000183,
+        "import": 0.2935044529000017,
+        "registry.compare": 0.15893412429999992,
+        "registry.deepcopy": 0.5088104428,
+        "registry.parse": 3.8193486656999953,
+        "registry.read": 0.26035362450000543,
+        "registry.read_text": 2.0204878894000005,
+        "registry.save": 0.0022125573999999927,
+        "registry.save_backup_read": 0.0001298052000000327,
+        "registry.validate": 0.01835756880000038,
+        "state.serialize": 0.0005083962999999914,
+        "interpreter_startup": 0.0430937408,
+        "unattributed": 0.4747602637999968
+      },
+      "registry_reads_p50": 48.0,
+      "registry_bytes_read_p50": 1353876352.5,
+      "phases_p50": {
+        "argument_parse": 0.0003657299967017025,
+        "checkout_guard": 0.0011758475011447445,
+        "entry_import": 0.0155802575,
+        "implementation_import": 0.5559947285000817,
+        "parser_build": 0.03929562200210057
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "review-request",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": false,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 10.250766728000599,
+      "wall_p95": 10.260495546211313,
+      "cpu_p50": 10.091406,
+      "cpu_p95": 10.103717099999999,
+      "peak_rss_kib_p95": 176046.4,
+      "peak_rss_source": "wait4"
+    },
+    {
+      "command": "review-request",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 10.457074252000893,
+      "wall_p95": 10.492161696097174,
+      "cpu_p50": 10.298362000000001,
+      "cpu_p95": 10.341551200000001,
+      "peak_rss_kib_p95": 175472.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0003055479915929027,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.4148690388537943e-05,
+          "hold_p95": 9.784617706194695,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.4161800208967179e-05,
+          "hold_p95": 10.403158057395194,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 0.0002920537895988673,
+          "hold_p95": 9.619738012553716,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0026878810000050546,
+        "github.decode": 0.0002487809999998092,
+        "github.http": 0.05308788399999753,
+        "github.redact": 0.005501653999994471,
+        "import": 0.2036633419999958,
+        "registry.compare": 0.3297558290000031,
+        "registry.deepcopy": 0.206556532999999,
+        "registry.parse": 5.536253474999992,
+        "registry.read": 0.36558881500002294,
+        "registry.read_text": 3.032559578999985,
+        "registry.save": 0.003281397999998603,
+        "registry.save_backup_read": 0.0002101090000001804,
+        "registry.validate": 0.005951790000002122,
+        "state.serialize": 0.0004288960000007336,
+        "subprocess.spawn": 0.0030418870000019638,
+        "subprocess.wait": 0.0005006939999976368,
+        "interpreter_startup": 0.032575526,
+        "unattributed": 0.4064729270000016
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0025834080000006754,
+        "github.decode": 0.0002601416666670649,
+        "github.http": 0.052925019999997436,
+        "github.redact": 0.005672739666664779,
+        "import": 0.20977277433332372,
+        "registry.compare": 0.3275759586666676,
+        "registry.deepcopy": 0.19550308133333263,
+        "registry.parse": 5.4990862120000275,
+        "registry.read": 0.36548192433330545,
+        "registry.read_text": 3.0215239746666653,
+        "registry.save": 0.003312229333333564,
+        "registry.save_backup_read": 0.00015558866666716872,
+        "registry.validate": 0.005450864666666204,
+        "state.serialize": 0.00045475666666601927,
+        "subprocess.spawn": 0.00297702133333407,
+        "subprocess.wait": 0.0004887796666661615,
+        "interpreter_startup": 0.03172803333333333,
+        "unattributed": 0.4050328250000132
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792056538.0,
+      "phases_p50": {
+        "argument_parse": 0.00038429499545600265,
+        "checkout_guard": 0.0008816329936962575,
+        "entry_import": 0.007732544,
+        "implementation_import": 0.19102152000414208,
+        "parser_build": 0.01480819699645508
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "review-request",
+      "concurrency": 1,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 22.416255283998908,
+      "wall_p95": 24.65539984129573,
+      "cpu_p50": 15.061779999999999,
+      "cpu_p95": 15.2067646,
+      "peak_rss_kib_p95": 175799.2,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0005559419660130516,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.619400136405602e-05,
+          "hold_p95": 23.123841773507593,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.9721600983757527e-05,
+          "hold_p95": 24.444007503110335,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 0.0005405787655035965,
+          "hold_p95": 20.451030933005676,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.00334799900000049,
+        "github.decode": 0.0004311419999956101,
+        "github.http": 0.07231577000000766,
+        "github.redact": 0.008144294999991697,
+        "import": 0.2888960610000034,
+        "registry.compare": 0.43154946899999636,
+        "registry.deepcopy": 0.28549889100000125,
+        "registry.parse": 8.229541415999945,
+        "registry.read": 0.5848049940000484,
+        "registry.read_text": 4.407349790000012,
+        "registry.save": 0.004790882999998303,
+        "registry.save_backup_read": 0.00022783300000028817,
+        "registry.validate": 0.007649343999999447,
+        "state.serialize": 0.0006668380000007801,
+        "subprocess.spawn": 0.003969222000002048,
+        "subprocess.wait": 0.0007246879999982525,
+        "interpreter_startup": 0.043302266,
+        "unattributed": 0.6197640989999953
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0034360026666629593,
+        "github.decode": 0.00041611633333456705,
+        "github.http": 0.07255418166666942,
+        "github.redact": 0.008103781333329415,
+        "import": 0.27563229599999034,
+        "registry.compare": 0.43658036100000275,
+        "registry.deepcopy": 0.2932865496666676,
+        "registry.parse": 8.161439062000001,
+        "registry.read": 0.5743228416666805,
+        "registry.read_text": 4.314180138999988,
+        "registry.save": 0.004499627333330499,
+        "registry.save_backup_read": 0.00020734733333386637,
+        "registry.validate": 0.008020529333333248,
+        "state.serialize": 0.0006433633333339609,
+        "subprocess.spawn": 0.003682435666669074,
+        "subprocess.wait": 0.0007878186666676612,
+        "interpreter_startup": 0.041917541333333336,
+        "unattributed": 0.6173316723333353
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792056538.0,
+      "phases_p50": {
+        "argument_parse": 0.0008208079962059855,
+        "checkout_guard": 0.0012374340003589168,
+        "entry_import": 0.015258832,
+        "implementation_import": 0.2825112129939953,
+        "parser_build": 0.01607517599768471
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "review-request",
+      "concurrency": 5,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 48.728069297998445,
+      "wall_p95": 48.95832570620114,
+      "cpu_p50": 10.423089000000001,
+      "cpu_p95": 10.4646682,
+      "peak_rss_kib_p95": 176067.2,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 38.37545029959292,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.572200271766633e-05,
+          "hold_p95": 48.193506479190546,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.4629604993388057e-05,
+          "hold_p95": 48.87054710019438,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 38.37543599601777,
+          "hold_p95": 9.728602178950677,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.002470875000007977,
+        "github.decode": 0.0002956730000039931,
+        "github.http": 0.05550034000000348,
+        "github.redact": 0.0058461129999990424,
+        "import": 0.21322585400000513,
+        "registry.compare": 0.32579265699999793,
+        "registry.deepcopy": 0.18850937500000053,
+        "registry.parse": 5.613747405000013,
+        "registry.read": 0.3764968159999371,
+        "registry.read_text": 3.067713659000051,
+        "registry.save": 0.003323825000000724,
+        "registry.save_backup_read": 0.0001761460000002657,
+        "registry.validate": 0.004996397999997404,
+        "state.serialize": 0.0004873870000006164,
+        "subprocess.spawn": 0.0029447269999973713,
+        "subprocess.wait": 0.0004879469999981012,
+        "interpreter_startup": 0.03313488,
+        "unattributed": 0.4141509229999909
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0025556026000055796,
+        "github.decode": 0.0002682118000007172,
+        "github.http": 0.05503664680000162,
+        "github.redact": 0.0058157651999994455,
+        "import": 0.21057839260000213,
+        "registry.compare": 0.32301829859999176,
+        "registry.deepcopy": 0.1953831800000005,
+        "registry.parse": 5.589525529200016,
+        "registry.read": 0.3756515685999666,
+        "registry.read_text": 3.0526537946000176,
+        "registry.save": 0.003338425000000811,
+        "registry.save_backup_read": 0.00015658219999963307,
+        "registry.validate": 0.0052404011999992225,
+        "state.serialize": 0.00044446139999987366,
+        "subprocess.spawn": 0.003052853799998445,
+        "subprocess.wait": 0.0005089854000015492,
+        "interpreter_startup": 0.031647549600000005,
+        "unattributed": 0.41141635139999827
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792122816.0,
+      "phases_p50": {
+        "argument_parse": 0.000431496009696275,
+        "checkout_guard": 0.0009331640030723065,
+        "entry_import": 0.008292014,
+        "implementation_import": 0.1921050069940975,
+        "parser_build": 0.014672808989416808
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "review-request",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "cold",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 55.50339689801331,
+      "wall_p95": 55.50455826300604,
+      "cpu_p50": 11.783353,
+      "cpu_p95": 11.865746600000001,
+      "peak_rss_kib_p95": 176633.6,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 41.13825583744911,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.4428989379666745e-05,
+          "hold_p95": 54.5604505423893,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 3.463540342636406e-05,
+          "hold_p95": 55.364407651193325,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 41.13824279285909,
+          "hold_p95": 11.014735012606252,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.00289598999999785,
+        "github.decode": 0.0002896919999981762,
+        "github.http": 0.06671640599999429,
+        "github.redact": 0.006549761000004262,
+        "import": 0.34346693399997996,
+        "registry.compare": 0.37968477100000264,
+        "registry.deepcopy": 0.19985150399999918,
+        "registry.parse": 6.342438158999982,
+        "registry.read": 0.40851688300006533,
+        "registry.read_text": 3.3633309559999547,
+        "registry.save": 0.0035557330000006715,
+        "registry.save_backup_read": 0.00017242700000075217,
+        "registry.validate": 0.005144611000001853,
+        "state.serialize": 0.00043900499999871556,
+        "subprocess.spawn": 0.003244217999998966,
+        "subprocess.wait": 0.0005306380000007493,
+        "interpreter_startup": 0.036072796,
+        "unattributed": 0.5426205160000235
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0028543955999993376,
+        "github.decode": 0.00033126280000033147,
+        "github.http": 0.06629792959999889,
+        "github.redact": 0.006775404599998725,
+        "import": 0.3610581519999994,
+        "registry.compare": 0.36567331379999707,
+        "registry.deepcopy": 0.20139917160000048,
+        "registry.parse": 6.283119348399984,
+        "registry.read": 0.4076621307999998,
+        "registry.read_text": 3.3415968090000163,
+        "registry.save": 0.0036502620000014472,
+        "registry.save_backup_read": 0.00018075720000005903,
+        "registry.validate": 0.005289538800000581,
+        "state.serialize": 0.00048491359999935923,
+        "subprocess.spawn": 0.0030942269999997053,
+        "subprocess.wait": 0.0005217227999985141,
+        "interpreter_startup": 0.0364245006,
+        "unattributed": 0.519564759800007
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792127574.0,
+      "phases_p50": {
+        "argument_parse": 0.00040493700362276286,
+        "checkout_guard": 0.0012349470052868128,
+        "entry_import": 0.019479686,
+        "implementation_import": 0.3349797600094462,
+        "parser_build": 0.020655854008509777
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "review-request",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 15,
+      "error_rate": 0.0,
+      "wall_p50": 50.065381691994844,
+      "wall_p95": 53.02516925830569,
+      "cpu_p50": 10.699147,
+      "cpu_p95": 11.280151199999999,
+      "peak_rss_kib_p95": 176076.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 39.180991659933355,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.6978591156657784e-05,
+          "hold_p95": 52.170861322604466,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.8400199769530443e-05,
+          "hold_p95": 52.8362495017951,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 39.180977280333174,
+          "hold_p95": 10.548284502423485,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0029979349999968985,
+        "github.decode": 0.0002771390000024798,
+        "github.http": 0.064335216999998,
+        "github.redact": 0.006432765999999535,
+        "import": 0.21107589400000498,
+        "registry.compare": 0.35377493399999227,
+        "registry.deepcopy": 0.227600013000003,
+        "registry.parse": 6.008387758000049,
+        "registry.read": 0.395017938999909,
+        "registry.read_text": 3.2324426020000376,
+        "registry.save": 0.004436054000001022,
+        "registry.save_backup_read": 0.00017433100000019408,
+        "registry.validate": 0.005705447999999114,
+        "state.serialize": 0.0006500360000005756,
+        "subprocess.spawn": 0.0036824499999994487,
+        "subprocess.wait": 0.0006548949999984899,
+        "interpreter_startup": 0.035484516,
+        "unattributed": 0.4906160730000092
+      },
+      "components_mean": {
+        "github.cache_copy": 0.002710292266668176,
+        "github.decode": 0.0002985175333332609,
+        "github.http": 0.06382309593333232,
+        "github.redact": 0.006232506266665346,
+        "import": 0.22883941886666878,
+        "registry.compare": 0.34305363839999947,
+        "registry.deepcopy": 0.2073848085999998,
+        "registry.parse": 5.798973257866668,
+        "registry.read": 0.38099800026665853,
+        "registry.read_text": 3.136766949800007,
+        "registry.save": 0.003771308066667108,
+        "registry.save_backup_read": 0.00017430573333333162,
+        "registry.validate": 0.005723719266666334,
+        "state.serialize": 0.000515849733333044,
+        "subprocess.spawn": 0.003238480133332781,
+        "subprocess.wait": 0.0005656165333340605,
+        "interpreter_startup": 0.034300215599999996,
+        "unattributed": 0.4549198191333337
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792122816.0,
+      "phases_p50": {
+        "argument_parse": 0.0003947950026486069,
+        "checkout_guard": 0.0009304860141128302,
+        "entry_import": 0.008710506,
+        "implementation_import": 0.20525601599365473,
+        "parser_build": 0.01675744699605275
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "review-request",
+      "concurrency": 5,
+      "latency_ms": 200,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 48.83122098300373,
+      "wall_p95": 48.83217053199478,
+      "cpu_p50": 10.405022,
+      "cpu_p95": 10.4496012,
+      "peak_rss_kib_p95": 175951.2,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 29.390764477427002,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 1.4514601207338274e-05,
+          "hold_p95": 48.04599974680459,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 1.4417193597182631e-05,
+          "hold_p95": 48.71436307499825,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 29.39075096263259,
+          "hold_p95": 9.678541202220368,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.002561360000004065,
+        "github.decode": 0.00033791399999871796,
+        "github.http": 0.06211110200000125,
+        "github.redact": 0.006237924999997757,
+        "import": 0.2291455989999934,
+        "registry.compare": 0.33366622900000564,
+        "registry.deepcopy": 0.19134548199999413,
+        "registry.parse": 5.58833339300001,
+        "registry.read": 0.3704255609999743,
+        "registry.read_text": 3.0334131770000203,
+        "registry.save": 0.003418679000001923,
+        "registry.save_backup_read": 0.00020606200000017338,
+        "registry.validate": 0.005524403999999428,
+        "state.serialize": 0.00040581200000033846,
+        "subprocess.spawn": 0.002892771000002625,
+        "subprocess.wait": 0.0005029270000012076,
+        "interpreter_startup": 0.031623222,
+        "unattributed": 0.4170283809999965
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0025097910000032365,
+        "github.decode": 0.0002879438000006118,
+        "github.http": 0.06226972540000568,
+        "github.redact": 0.006032585399997315,
+        "import": 0.22391497399998816,
+        "registry.compare": 0.32804008800000134,
+        "registry.deepcopy": 0.18911364780000062,
+        "registry.parse": 5.554110194400003,
+        "registry.read": 0.37104094159998,
+        "registry.read_text": 3.0297276302000156,
+        "registry.save": 0.003392406600000264,
+        "registry.save_backup_read": 0.0001780143999999595,
+        "registry.validate": 0.005214370399999624,
+        "state.serialize": 0.00041880180000006815,
+        "subprocess.spawn": 0.0030527941999999087,
+        "subprocess.wait": 0.0005228682000019802,
+        "interpreter_startup": 0.032860249599999995,
+        "unattributed": 0.4160267732000021
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792122816.0,
+      "phases_p50": {
+        "argument_parse": 0.00034722099371720105,
+        "checkout_guard": 0.0008260589966084808,
+        "entry_import": 0.008761811,
+        "implementation_import": 0.2086542970064329,
+        "parser_build": 0.014538292001816444
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "review-request",
+      "concurrency": 10,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 10,
+      "error_rate": 0.0,
+      "wall_p50": 110.25708876999852,
+      "wall_p95": 110.3724804033518,
+      "cpu_p50": 11.627888,
+      "cpu_p95": 11.8272074,
+      "peak_rss_kib_p95": 177344.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 95.99769575803876,
+      "locks": {
+        "operation:ex": {
+          "wait_p95": 2.5274847575929e-05,
+          "hold_p95": 109.31693033825141,
+          "acquisitions_p50": 3.0
+        },
+        "ops-code:sh": {
+          "wait_p95": 2.677005177247338e-05,
+          "hold_p95": 110.16617695744499,
+          "acquisitions_p50": 1.0
+        },
+        "registry:ex": {
+          "wait_p95": 95.99768090038852,
+          "hold_p95": 11.152810944215162,
+          "acquisitions_p50": 50.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0029865829999906612,
+        "github.decode": 0.0002809309999947107,
+        "github.http": 0.06623176100000538,
+        "github.redact": 0.006340845999992073,
+        "import": 0.24220252200000347,
+        "registry.compare": 0.39130024999999335,
+        "registry.deepcopy": 0.2099965230000007,
+        "registry.parse": 6.379768281000054,
+        "registry.read": 0.4307451989999801,
+        "registry.read_text": 3.3800121469999613,
+        "registry.save": 0.003898328000001783,
+        "registry.save_backup_read": 0.00017749799999933202,
+        "registry.validate": 0.005204917000000198,
+        "state.serialize": 0.0005746829999999647,
+        "subprocess.spawn": 0.003179433999999759,
+        "subprocess.wait": 0.0005479119999964865,
+        "interpreter_startup": 0.0431021,
+        "unattributed": 0.5271150850000255
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0027725513999985905,
+        "github.decode": 0.00030130870000040223,
+        "github.http": 0.06621688839999737,
+        "github.redact": 0.00666930569999954,
+        "import": 0.26561837130000066,
+        "registry.compare": 0.3827072322999979,
+        "registry.deepcopy": 0.21273538849999948,
+        "registry.parse": 6.240789858200008,
+        "registry.read": 0.4235432822999961,
+        "registry.read_text": 3.342994778699997,
+        "registry.save": 0.003951746399999401,
+        "registry.save_backup_read": 0.000193942900000188,
+        "registry.validate": 0.005978956800000273,
+        "state.serialize": 0.0005034276999998255,
+        "subprocess.spawn": 0.003316251600001685,
+        "subprocess.wait": 0.0005563552999991117,
+        "interpreter_startup": 0.040230233799999994,
+        "unattributed": 0.5030501200000038
+      },
+      "registry_reads_p50": 99.0,
+      "registry_bytes_read_p50": 2792210429.5,
+      "phases_p50": {
+        "argument_parse": 0.0004745290061691776,
+        "checkout_guard": 0.001157180500740651,
+        "entry_import": 0.011382559,
+        "implementation_import": 0.2541377640009159,
+        "parser_build": 0.021560553497693036
+      },
+      "subprocesses_p50": {
+        "git cat-file": 2.0,
+        "git diff": 1.0,
+        "git merge-base": 1.0,
+        "git rev-parse": 3.0,
+        "git status": 1.0,
+        "systemd-run": 1.0
+      }
+    },
+    {
+      "command": "status",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": false,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.6480634110048413,
+      "wall_p95": 0.6849791591972462,
+      "cpu_p50": 0.619221,
+      "cpu_p95": 0.6598559999999999,
+      "peak_rss_kib_p95": 146888.0,
+      "peak_rss_source": "wait4"
+    },
+    {
+      "command": "status",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.7051588089962024,
+      "wall_p95": 0.7794600603956496,
+      "cpu_p50": 0.666805,
+      "cpu_p95": 0.7457484999999999,
+      "peak_rss_kib_p95": 110748.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.5123699267860501e-05,
+          "hold_p95": 0.6868837520989473,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.000953577999999955,
+        "github.decode": 0.00012343499999989405,
+        "github.http": 0.017829188999999523,
+        "github.redact": 0.003031073000000273,
+        "import": 0.21772966499999954,
+        "registry.parse": 0.15905348400000036,
+        "registry.read": 0.009659762000000183,
+        "registry.read_text": 0.10622453699999945,
+        "registry.validate": 0.0031502600000000713,
+        "interpreter_startup": 0.032172275,
+        "unattributed": 0.1609437420000007
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0009297936666666043,
+        "github.decode": 0.00012451199999991003,
+        "github.http": 0.016948989333333293,
+        "github.redact": 0.0029119323333333855,
+        "import": 0.20483589033333335,
+        "registry.parse": 0.13855922099999995,
+        "registry.read": 0.008382755666667066,
+        "registry.read_text": 0.09461599599999965,
+        "registry.validate": 0.002673526333333361,
+        "interpreter_startup": 0.031684384,
+        "unattributed": 0.1503169993333334
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.00018102199828717858,
+        "checkout_guard": 0.0008027549920370802,
+        "entry_import": 0.007864141,
+        "implementation_import": 0.1816111709922552,
+        "parser_build": 0.0146831109886989
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "status",
+      "concurrency": 1,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 1.7750604820030276,
+      "wall_p95": 1.8238408249002531,
+      "cpu_p50": 0.770593,
+      "cpu_p95": 0.7809178,
+      "peak_rss_kib_p95": 110950.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.6165593115147205e-05,
+          "hold_p95": 1.709778747391829,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0011920300000000106,
+        "github.decode": 0.0001738180000001588,
+        "github.http": 0.027453137000000072,
+        "github.redact": 0.0034180270000004898,
+        "import": 0.23223106099999935,
+        "registry.parse": 0.1418682800000005,
+        "registry.read": 0.00889162599999943,
+        "registry.read_text": 0.09800373799999995,
+        "registry.validate": 0.0024219150000001077,
+        "interpreter_startup": 0.043483592,
+        "unattributed": 0.17473577599999984
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0012463666666668132,
+        "github.decode": 0.00017015600000010642,
+        "github.http": 0.027865096333333412,
+        "github.redact": 0.003485725666666791,
+        "import": 0.2365763813333327,
+        "registry.parse": 0.13941119633333346,
+        "registry.read": 0.008748326000000056,
+        "registry.read_text": 0.09538120166666646,
+        "registry.validate": 0.0026840126666667166,
+        "interpreter_startup": 0.036499095,
+        "unattributed": 0.1689837756666669
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.00018370698671787977,
+        "checkout_guard": 0.0008520159899489954,
+        "entry_import": 0.00908083,
+        "implementation_import": 0.21379830299702007,
+        "parser_build": 0.015379474003566429
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "status",
+      "concurrency": 5,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 0.8457539860100951,
+      "wall_p95": 0.8572419168020133,
+      "cpu_p50": 0.766429,
+      "cpu_p95": 0.793322,
+      "peak_rss_kib_p95": 110804.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.86073943041265e-05,
+          "hold_p95": 0.7509996535954997,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0010341229999999424,
+        "github.decode": 0.00013537800000007483,
+        "github.http": 0.019871875999999955,
+        "github.redact": 0.0032793770000001388,
+        "import": 0.2440495929999982,
+        "registry.parse": 0.15943448300000046,
+        "registry.read": 0.00981638800000001,
+        "registry.read_text": 0.09678537299999951,
+        "registry.validate": 0.0028120660000000575,
+        "interpreter_startup": 0.04095027,
+        "unattributed": 0.17033107300000166
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0010450082000002191,
+        "github.decode": 0.00013974320000020857,
+        "github.http": 0.021404033199999995,
+        "github.redact": 0.0033353176000001207,
+        "import": 0.22896280979999944,
+        "registry.parse": 0.15169208740000004,
+        "registry.read": 0.009658815600000304,
+        "registry.read_text": 0.09996696119999963,
+        "registry.validate": 0.002927727000000013,
+        "interpreter_startup": 0.0348316132,
+        "unattributed": 0.15841028359999995
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.00025027600349858403,
+        "checkout_guard": 0.0008944599976530299,
+        "entry_import": 0.008898722,
+        "implementation_import": 0.20378000600612722,
+        "parser_build": 0.017517144995508716
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "status",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "cold",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 1.9549279040074907,
+      "wall_p95": 1.9559609440097119,
+      "cpu_p50": 0.934143,
+      "cpu_p95": 0.9423524,
+      "peak_rss_kib_p95": 111746.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.505420368630439e-05,
+          "hold_p95": 1.8359311253967463,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0011343969999998427,
+        "github.decode": 0.00012918100000014476,
+        "github.http": 0.023722842999999494,
+        "github.redact": 0.003028759000000214,
+        "import": 0.4013088979999997,
+        "registry.parse": 0.14517624299999982,
+        "registry.read": 0.00846342200000122,
+        "registry.read_text": 0.092228707999999,
+        "registry.validate": 0.002691897000000054,
+        "interpreter_startup": 0.030815195,
+        "unattributed": 0.16952545700000052
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0010934168000000355,
+        "github.decode": 0.00013194880000018118,
+        "github.http": 0.0236819023999999,
+        "github.redact": 0.0032270597999999318,
+        "import": 0.4031848995999999,
+        "registry.parse": 0.14078079420000017,
+        "registry.read": 0.00852784759999987,
+        "registry.read_text": 0.0906600068,
+        "registry.validate": 0.0026993920000000227,
+        "interpreter_startup": 0.0302693286,
+        "unattributed": 0.16872940340000003
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.00019882500055246055,
+        "checkout_guard": 0.0008359119965462014,
+        "entry_import": 0.017702374,
+        "implementation_import": 0.34684022700821515,
+        "parser_build": 0.02083267900161445
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "status",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 15,
+      "error_rate": 0.0,
+      "wall_p50": 1.7749673540092772,
+      "wall_p95": 1.7994296807024512,
+      "cpu_p50": 0.753958,
+      "cpu_p95": 0.8015909999999999,
+      "peak_rss_kib_p95": 111077.2,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.3518502712249735e-05,
+          "hold_p95": 1.6823313238011905,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0011461750000004711,
+        "github.decode": 0.00011958600000017139,
+        "github.http": 0.02455719700000014,
+        "github.redact": 0.0030161680000002633,
+        "import": 0.2141292289999982,
+        "registry.parse": 0.15809644399999973,
+        "registry.read": 0.010216769000000514,
+        "registry.read_text": 0.1109630669999998,
+        "registry.validate": 0.00319362099999998,
+        "interpreter_startup": 0.03432541,
+        "unattributed": 0.1768183340000007
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0010651154666666033,
+        "github.decode": 0.00013232026666671153,
+        "github.http": 0.0242662892666666,
+        "github.redact": 0.0030303809999999414,
+        "import": 0.2191632301333328,
+        "registry.parse": 0.14600789806666664,
+        "registry.read": 0.009066551733333365,
+        "registry.read_text": 0.10163558946666663,
+        "registry.validate": 0.0029257466666666584,
+        "interpreter_startup": 0.0345079008,
+        "unattributed": 0.15952111046666728
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.00021344301057979465,
+        "checkout_guard": 0.0008120610000332817,
+        "entry_import": 0.008318327,
+        "implementation_import": 0.1999470129958354,
+        "parser_build": 0.015773056002217345
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "status",
+      "concurrency": 5,
+      "latency_ms": 200,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 4.572689505002927,
+      "wall_p95": 4.574783716205275,
+      "cpu_p50": 0.7319459999999999,
+      "cpu_p95": 0.7400516,
+      "peak_rss_kib_p95": 110720.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 1.4411800657398997e-05,
+          "hold_p95": 4.476367804204346,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0010358860000001524,
+        "github.decode": 0.00017430299999987575,
+        "github.http": 0.024849649999999335,
+        "github.redact": 0.0029627550000004277,
+        "import": 0.2061635559999994,
+        "registry.parse": 0.14461695400000005,
+        "registry.read": 0.00910488600000009,
+        "registry.read_text": 0.0949606329999999,
+        "registry.validate": 0.002777751999999911,
+        "interpreter_startup": 0.030904984,
+        "unattributed": 0.16286564100000092
+      },
+      "components_mean": {
+        "github.cache_copy": 0.0010755292000001026,
+        "github.decode": 0.00013801180000004852,
+        "github.http": 0.024432377199999876,
+        "github.redact": 0.0030063561999999376,
+        "import": 0.21216791999999923,
+        "registry.parse": 0.13751253419999998,
+        "registry.read": 0.00880513239999987,
+        "registry.read_text": 0.09454669040000016,
+        "registry.validate": 0.002758168399999983,
+        "interpreter_startup": 0.0309360666,
+        "unattributed": 0.15658581360000082
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.00020640899310819805,
+        "checkout_guard": 0.000840572000015527,
+        "entry_import": 0.007900684,
+        "implementation_import": 0.19090212100127246,
+        "parser_build": 0.01555756300513167
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "status",
+      "concurrency": 10,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 10,
+      "error_rate": 0.0,
+      "wall_p50": 3.341428002502653,
+      "wall_p95": 3.3568682807970616,
+      "cpu_p50": 1.0295869999999998,
+      "cpu_p95": 1.05475615,
+      "peak_rss_kib_p95": 111239.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 19.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 4.001964625786055e-05,
+          "hold_p95": 3.0709553879547458,
+          "acquisitions_p50": 1.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "github.cache_copy": 0.0014536770000004307,
+        "github.decode": 0.00020069300000002954,
+        "github.http": 0.03296434800000003,
+        "github.redact": 0.004558365000000286,
+        "import": 0.307952326,
+        "registry.parse": 0.19456976800000048,
+        "registry.read": 0.013514461999999228,
+        "registry.read_text": 0.12302243500000032,
+        "registry.validate": 0.004185938999999972,
+        "interpreter_startup": 0.047820438,
+        "unattributed": 0.24317354899999924
+      },
+      "components_mean": {
+        "github.cache_copy": 0.001489850300000095,
+        "github.decode": 0.00020008539999997189,
+        "github.http": 0.031470827199999905,
+        "github.redact": 0.004183019199999971,
+        "import": 0.31043985360000004,
+        "registry.parse": 0.18560447619999992,
+        "registry.read": 0.012693334499999948,
+        "registry.read_text": 0.1230243385000001,
+        "registry.validate": 0.004089299999999985,
+        "interpreter_startup": 0.0460174185,
+        "unattributed": 0.22055329659999998
+      },
+      "registry_reads_p50": 2.0,
+      "registry_bytes_read_p50": 56404456.0,
+      "phases_p50": {
+        "argument_parse": 0.0002683615020941943,
+        "checkout_guard": 0.0013021494960412383,
+        "entry_import": 0.033687451,
+        "implementation_import": 0.5760895870043896,
+        "parser_build": 0.03431471200019587
+      },
+      "subprocesses_p50": {}
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": false,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.8094082409952534,
+      "wall_p95": 0.8364882348003448,
+      "cpu_p50": 0.507891,
+      "cpu_p95": 0.5340890999999999,
+      "peak_rss_kib_p95": 146888.0,
+      "peak_rss_source": "wait4"
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 1,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 0.8850427580036921,
+      "wall_p95": 0.8938255187007599,
+      "cpu_p50": 0.5855299999999999,
+      "cpu_p95": 0.588176,
+      "peak_rss_kib_p95": 88442.4,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.6453688042238356e-05,
+          "hold_p95": 0.5151850676978939,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.19045104799999998,
+        "registry.parse": 0.17310050400000052,
+        "registry.read": 0.012267799999999773,
+        "registry.read_text": 0.10916936999999974,
+        "subprocess.spawn": 0.0007829369999999836,
+        "subprocess.wait": 0.00011535800000000984,
+        "interpreter_startup": 0.031505692,
+        "unattributed": 0.03006929099999986
+      },
+      "components_mean": {
+        "import": 0.18474522266666668,
+        "registry.parse": 0.17257533500000047,
+        "registry.read": 0.011716820666665934,
+        "registry.read_text": 0.10794806133333358,
+        "subprocess.spawn": 0.0007866879999999984,
+        "subprocess.wait": 0.0001061686666667024,
+        "interpreter_startup": 0.031089227,
+        "unattributed": 0.02949647666666658
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.00023542498820461333,
+        "checkout_guard": 0.0009164549992419779,
+        "entry_import": 0.007696838,
+        "implementation_import": 0.18312022100144532,
+        "parser_build": 0.014664379006717354
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 1,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 3,
+      "error_rate": 0.0,
+      "wall_p50": 1.0924380210053641,
+      "wall_p95": 1.1201660715028994,
+      "cpu_p50": 0.8415520000000001,
+      "cpu_p95": 0.8553939999999999,
+      "peak_rss_kib_p95": 88225.2,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 3.2977906812448055e-05,
+          "hold_p95": 0.7905524628018611,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.2770783960000001,
+        "registry.parse": 0.25096190199999974,
+        "registry.read": 0.01710186499999966,
+        "registry.read_text": 0.15892894200000057,
+        "subprocess.spawn": 0.0008617069999999893,
+        "subprocess.wait": 0.0001556040000001424,
+        "interpreter_startup": 0.040954069,
+        "unattributed": 0.04470751499999979
+      },
+      "components_mean": {
+        "import": 0.272837998,
+        "registry.parse": 0.2512661569999997,
+        "registry.read": 0.01677796566666706,
+        "registry.read_text": 0.15088421833333324,
+        "subprocess.spawn": 0.0009312903333333159,
+        "subprocess.wait": 0.00014299500000014564,
+        "interpreter_startup": 0.04374091733333333,
+        "unattributed": 0.04359945833333312
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.0003734740021172911,
+        "checkout_guard": 0.0011122379946755245,
+        "entry_import": 0.012335726,
+        "implementation_import": 0.28019864000089,
+        "parser_build": 0.021116083007655106
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 5,
+      "latency_ms": 0,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 0.9181488350004656,
+      "wall_p95": 0.9191834211960668,
+      "cpu_p50": 0.6432019999999999,
+      "cpu_p95": 0.6605896,
+      "peak_rss_kib_p95": 88532.8,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.168679784517735e-05,
+          "hold_p95": 0.5751310054096394,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.18751689300000005,
+        "registry.parse": 0.21803003000000012,
+        "registry.read": 0.01438309899999915,
+        "registry.read_text": 0.12261901000000058,
+        "subprocess.spawn": 0.0007370010000000704,
+        "subprocess.wait": 0.00012207100000005688,
+        "interpreter_startup": 0.030865916,
+        "unattributed": 0.03209497999999999
+      },
+      "components_mean": {
+        "import": 0.1964973448,
+        "registry.parse": 0.19805540879999992,
+        "registry.read": 0.01315835639999995,
+        "registry.read_text": 0.11677562160000007,
+        "subprocess.spawn": 0.0007961140000000366,
+        "subprocess.wait": 0.00010939340000004627,
+        "interpreter_startup": 0.030495097399999997,
+        "unattributed": 0.031535463599999994
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.00022619801166001707,
+        "checkout_guard": 0.0007643150020157918,
+        "entry_import": 0.007775245,
+        "implementation_import": 0.18738869800290558,
+        "parser_build": 0.015350859001046047
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "cold",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 1.1497192359965993,
+      "wall_p95": 1.150855769199552,
+      "cpu_p50": 0.832298,
+      "cpu_p95": 0.8587969999999999,
+      "peak_rss_kib_p95": 89328.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.7036602841690182e-05,
+          "hold_p95": 0.7772279338038061,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.33612071699999985,
+        "registry.parse": 0.22845973499999989,
+        "registry.read": 0.015052563000000185,
+        "registry.read_text": 0.12484863299999988,
+        "subprocess.spawn": 0.0007917910000001527,
+        "subprocess.wait": 0.00012024899999996119,
+        "interpreter_startup": 0.038484105,
+        "unattributed": 0.05985920700000013
+      },
+      "components_mean": {
+        "import": 0.34058607020000004,
+        "registry.parse": 0.21036073500000022,
+        "registry.read": 0.01507165080000008,
+        "registry.read_text": 0.12078558859999973,
+        "subprocess.spawn": 0.0007812244000000801,
+        "subprocess.wait": 0.00012754279999995787,
+        "interpreter_startup": 0.0372308762,
+        "unattributed": 0.05582531199999994
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.0002472560008754954,
+        "checkout_guard": 0.001019570991047658,
+        "entry_import": 0.019091729,
+        "implementation_import": 0.34405975400295574,
+        "parser_build": 0.021266923999064602
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 15,
+      "error_rate": 0.0,
+      "wall_p50": 1.0180687539977953,
+      "wall_p95": 1.0885864687064895,
+      "cpu_p50": 0.7251449999999999,
+      "cpu_p95": 0.8016021999999999,
+      "peak_rss_kib_p95": 88503.6,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 3.349800099385902e-05,
+          "hold_p95": 0.7240081831012504,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.257751259,
+        "registry.parse": 0.2336108429999999,
+        "registry.read": 0.016049497999999163,
+        "registry.read_text": 0.13204596700000082,
+        "subprocess.spawn": 0.0009284560000000219,
+        "subprocess.wait": 0.00018580099999987443,
+        "interpreter_startup": 0.044044023,
+        "unattributed": 0.04574815300000011
+      },
+      "components_mean": {
+        "import": 0.2325295666,
+        "registry.parse": 0.21791181319999994,
+        "registry.read": 0.015373667266666812,
+        "registry.read_text": 0.12884835233333322,
+        "subprocess.spawn": 0.0008701813333333197,
+        "subprocess.wait": 0.00012340859999994495,
+        "interpreter_startup": 0.039249954733333335,
+        "unattributed": 0.03946692260000008
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.00028922699857503176,
+        "checkout_guard": 0.001083565002772957,
+        "entry_import": 0.011845383,
+        "implementation_import": 0.2413346519897459,
+        "parser_build": 0.017705801990814507
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 5,
+      "latency_ms": 200,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 5,
+      "error_rate": 0.0,
+      "wall_p50": 0.9312089300074149,
+      "wall_p95": 0.9322015962039586,
+      "cpu_p50": 0.6448349999999999,
+      "cpu_p95": 0.6767326,
+      "peak_rss_kib_p95": 88464.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 2.4504191242158412e-05,
+          "hold_p95": 0.6073196521989302,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.21967750500000008,
+        "registry.parse": 0.21116863700000083,
+        "registry.read": 0.014068628999998722,
+        "registry.read_text": 0.12855009700000042,
+        "subprocess.spawn": 0.0007651350000000834,
+        "subprocess.wait": 0.00011490899999999638,
+        "interpreter_startup": 0.031040678,
+        "unattributed": 0.037095409999999815
+      },
+      "components_mean": {
+        "import": 0.19760703940000005,
+        "registry.parse": 0.19937634639999988,
+        "registry.read": 0.013001633199999757,
+        "registry.read_text": 0.11935761900000033,
+        "subprocess.spawn": 0.0008270738000000332,
+        "subprocess.wait": 0.00011273499999993053,
+        "interpreter_startup": 0.030309864400000004,
+        "unattributed": 0.03474428879999997
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.0002784829994197935,
+        "checkout_guard": 0.0008606589981354773,
+        "entry_import": 0.008110232,
+        "implementation_import": 0.18999271499342285,
+        "parser_build": 0.019555961000151
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    },
+    {
+      "command": "wait-worker",
+      "concurrency": 10,
+      "latency_ms": 50,
+      "cache": "warm",
+      "metrics_enabled": true,
+      "processes": 10,
+      "error_rate": 0.0,
+      "wall_p50": 1.0340506334978272,
+      "wall_p95": 1.0433908586499456,
+      "cpu_p50": 0.7971345,
+      "cpu_p95": 0.82417235,
+      "peak_rss_kib_p95": 88534.0,
+      "peak_rss_source": "VmHWM",
+      "github_requests_p50": 0.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 0.0,
+      "locks": {
+        "ops-code:sh": {
+          "wait_p95": 3.06620575429406e-05,
+          "hold_p95": 0.7610263334994669,
+          "acquisitions_p50": 2.0
+        }
+      },
+      "components_at_cpu_p95": {
+        "import": 0.23749342399999995,
+        "registry.parse": 0.272394186000001,
+        "registry.read": 0.018722218999998874,
+        "registry.read_text": 0.15347650900000004,
+        "subprocess.spawn": 0.000782757999999939,
+        "subprocess.wait": 0.0001256590000000557,
+        "interpreter_startup": 0.035662013,
+        "unattributed": 0.037859232000000013
+      },
+      "components_mean": {
+        "import": 0.23301981719999998,
+        "registry.parse": 0.2511714099,
+        "registry.read": 0.01755614550000013,
+        "registry.read_text": 0.14389709539999987,
+        "subprocess.spawn": 0.0009249543999999887,
+        "subprocess.wait": 0.00014465599999995414,
+        "interpreter_startup": 0.0376907858,
+        "unattributed": 0.041359835800000036
+      },
+      "registry_reads_p50": 3.0,
+      "registry_bytes_read_p50": 84606684.0,
+      "phases_p50": {
+        "argument_parse": 0.00037602999509545043,
+        "checkout_guard": 0.0010915754901361652,
+        "entry_import": 0.0110015615,
+        "implementation_import": 0.23019862300134264,
+        "parser_build": 0.02091688349901233
+      },
+      "subprocesses_p50": {
+        "git rev-parse": 2.0
+      }
+    }
+  ]
+}
