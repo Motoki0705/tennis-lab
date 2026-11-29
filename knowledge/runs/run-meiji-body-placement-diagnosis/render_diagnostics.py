@@ -11,9 +11,9 @@ import av
 import cv2
 import numpy as np
 from diagnose import principal_yaw
+from src.tennis_scene.evaluation.body_placement.replay import open_placement_clip
 from study import dump, read_json
 
-from src.tennis_scene.evaluation.body_placement.replay import open_placement_clip
 from src.tennis_scene.visualization.pose_comparison.rendering import (
     Poses,
     TrackMark,

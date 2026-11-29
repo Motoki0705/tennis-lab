@@ -33,6 +33,7 @@ mkdir -- "$output"
 cd "$implementation"
 export PYTHONPATH="$implementation"
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
 python=.venv/bin/python
 "$python" "$record_dir/study.py" pin \
     --benchmark "$v5" --v1 "$benchmarks/multiview-v1" --split "$record_dir/split.json" \
@@ -48,6 +49,8 @@ inputs=(--benchmark "$v5" --manifest "$output/manifest.json" --manifest-sha256 "
     --reuse-scan "$output/pilot" --first video_000/clip_000 --first video_000/clip_016 \
     --first video_000/clip_064 --output "$output/s0-69"
 "$python" "$record_dir/diagnose.py" "${inputs[@]}" --traces "$output/s0-69" --output "$output/review"
+"$python" "$record_dir/audit_replay.py" "${inputs[@]}" --traces "$output/s0-69" \
+    --review "$output/review" --output "$output/s0-audit.json"
 for windows in diagnostic-windows outage-window; do
     "$python" "$record_dir/render_diagnostics.py" "${inputs[@]}" --body-models "$body_models" \
         --windows "$record_dir/$windows.json" --traces "$output/s0-69" --output "$output/$windows"

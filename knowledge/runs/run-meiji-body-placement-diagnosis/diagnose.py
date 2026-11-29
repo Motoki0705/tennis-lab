@@ -9,10 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from study import dump, read_json
-
 from src.tennis_scene.evaluation.body_placement.metrics import distribution
 from src.tennis_scene.evaluation.body_placement.stages import rotation_distance
+from study import dump, read_json
 
 JUMP_DEG = 45.0
 LOCAL_DEG = 50.0

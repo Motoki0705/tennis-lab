@@ -23,23 +23,50 @@
 
 元の生成commitは `01421ac96bbf9472258a930d42c8688c1d546ae0`、比較用baseは `2f06668923c493c0b3899dcaa8305916bed3e42a` です。両者で時系列solver、mesh変換、renderer、SMPL-Xの幾何コードは同じです。関連差分の中心はFastHMR対応とランタイム・型の移動で、保存されたGVHMR v2の63次元body poseには同じ演算を適用します。本runの実装HEADは `3f81fda3a8c7055cfe440226a5e155e47cf00cda` です。[実装PR](https://github.com/Motoki0705/tennis-lab/pull/2823)
 
-clip_000のroot・heading・mesh maskと理由コードは完全一致し、位置の最大差は4.67 µmでした。clip_016はroot・heading maskと理由コードが一致し、ID 0のf646で40pxゲートを跨ぐmesh差が1行ありました。保存版39.996952px、CPU 40.004894pxです。rootの差は0.036 mmでした。保存版の幾何計算はCUDA、replayはCPUです。閾値を跨いだ数値差は確認済みで、その内訳は計算環境と停止点を切り分けていません。公開exportと採用配置のrenderer回転はclip_000で一致し、CPUのfit回転とrenderer復号の最大差は1.20e-7 rad未満でした。[pilot](pilot-metrics.json)
+全69本・184,912 player-frameで、rootとheadingのmask、理由コードが一致しました。共通有効180,968行のroot位置差は中央値0.49 µm、p95 2.07 µm、最大0.412 mmです。meshの判定差は次の2行です。rootとheadingはどちらの行も有効でした。
 
-## 回転の先行診断と動画
+| Clip・ID・frame | 保存版の最大胴体残差 | CPUの最大胴体残差 | Meshゲート |
+| --- | ---: | ---: | ---: |
+| 012・1・338 | 39.981190 px | 40.001423 px | 40 px |
+| 016・0・646 | 39.996952 px | 40.004894 px | 40 px |
+
+各行は40pxゲートを跨いで有効→無効になりました。保存版の幾何計算はCUDA、replayはCPUです。閾値を跨いだ数値差は確認済みで、その内訳は計算環境と停止点を切り分けていません。4人mesh有効は保存版41,949時刻、CPU版41,948時刻です。共通のbody・joint支持を持つ43,464時刻に限った場合も、各方式の有効時刻数は同じです。4人root・heading有効は両方式42,458時刻、新規の12m/s棄却は0でした。meshが1人以上欠けた連続区間は両方式で最長1,007フレーム、p95は保存版107.6、CPU版107.4フレームです。
+
+CPUで収束した区間は365/366です。365区間に記録されたnfevの合計は4,671で、失敗区間のnfevと全区間のnjevは記録されていません。公開exportと採用済み配置の回転・位置・mesh maskは全69本で一致し、CPUのfit回転とrenderer復号の最大差は1.23e-7 rad未満でした。[集計](s0-summary.json) · [照合明細とtraceのSHA-256](s0-audit.json) · [pilot](pilot-metrics.json)
+
+## 回転の診断と動画
+
+全69本のtraceから1,685行を抽出しました。隣接frameの最終rootが45°以上動いた95行の内訳は、GVHMR root段階81、配置段階12、三角測量の左右/ID対応の兆候2です。時間項の評価対象となる同一segment内で175°以上の隣接SO(3)角はsource・fit・最終rootとも0でした。最終rootのジャンプを含まない表現wrapや、fitの前だけに見える変化も、段階別候補に含みます。
+
+| 最初に変化が見えた段階 | 抽出行 |
+| --- | ---: |
+| 表現上のwrap | 1,567 |
+| GVHMR root | 85 |
+| 配置 | 12 |
+| 区間境界 | 7 |
+| 三角測量の左右・ID対応 | 5 |
+| Local pose / twist | 0 |
+| Export / renderer | 0 |
+| 判定不能 | 9 |
+
+測定した胸郭・骨盤・顔で符号を付けた方向がそれぞれ18°未満のまま、GVHMR root段階の45°以上の変化が最終fitに残った行は21件でした。GVHMR rootの45°以上の変化がfit後に45°未満となった行は4件です。segment境界の7行は、不連続を跨いだ角度を別に計測しています。
+
+- 代表急変のclip_008 ID 4 f523→524では、測定の胸郭が1.17°、骨盤が1.05°、顔で決めた参照が1.11°動きました。GVHMR rootに80.37°の急変が現れ、配置後は93.16°、exportも93.16°でした。補正yawの変化は13.67°です。動画のmeshと測定骨格にずれが見えます。
+- 代表旋回のclip_065 ID 0 f213–225では、測定胸郭が98.12°、配置meshの胸郭が同じ向きに112.46°回りました。sourceと最終rootの隣接ステップ最大は7.82°と7.69°です。clip_050 ID 2 f726は、肩相対の手首速度12.80 m/sで抽出したスイング候補です。通常区間は固定seedで6窓を抽出し、そのうちclip_021 ID 4 f208を描画しました。
 
 - clip_064 ID 4 f1018→1019は、GVHMR rootのSO(3)相対角87.89°、配置後87.14°、export 87.14°でした。測定の骨盤と胸郭は約1.47°と−0.01°、顔で向きを決めた参照は0.73°です。補正yawは約0.93°しか変化せず、観測がこの隣接pairで安定している間にsourceの急変が残りました。source回転のcourt水平成分は53.27°。直前のフレームでは胴体観測にも欠測と大きな変動があり、区間全体の原因帰属にはその影響が残ります。
 - clip_001 ID 0 f353–365は、測定胸郭の回転91.20°に対し、配置meshからの胸郭方向が同じ向きに80.19°回りました。sourceと最終rootの隣接ステップ最大は5.54°と5.69°です。4視点ではラケットを持つ選手の切り返しが見え、異常候補の単発ジャンプと区別して観察できました。
 - clip_000 ID 6 f140は肩相対の手首速度9.35 m/sをもつスイング候補です。観測点と動画を同じframeで参照できます。clip_016 ID 3 f1007は長区間失敗からrootとmeshが復帰した時刻です。
 
-図示例と数値は診断所見です。45°/frameなどの閾値はレビュー候補の抽出に使います。実動作の向き精度や誤反転率を示すラベルはありません。[事例の数値](example-metrics.json)
+上の分類は候補抽出です。独立した向きラベルは作成していないため、実動作の向き精度や誤反転率は未計測です。候補の全行は `outputs/body-placement-study/review/orientation_candidates.csv` にあり、[照合明細](s0-audit.json) にサイズとSHA-256を記録しました。[候補抽出設定・代表窓](review-windows.json) · [先行事例の数値](example-metrics.json)
 
-動画は元frameごとに4視点・測定3D骨格・公開mesh・source、補正、最終回転のグラフを表示します。H.264の全4本は73フレーム、29.970fpsの半速再生です。元MP4のSHAとPTSを各4視点で検証しました。動画本体は実装worktreeの `outputs/body-placement-study/{diagnostic-videos,preview}/` にあり、[3本の結果](diagnostic-videos.json) と [欠測境界](outage-video.json) がハッシュとframe範囲を記録します。
+代表動画5本は73フレーム、29.970fpsのH.264です。元frameごとに4視点・測定3D骨格・公開meshとsource・補正・最終回転のグラフを並べ、半速で再生します。元MP4のSHAとPTSを各4視点で検証しました。動画本体は実装worktreeの `outputs/body-placement-study/representatives/`、先行動画は同ディレクトリ群の `diagnostic-videos/` と `preview/` にあります。[代表動画のハッシュとframe範囲](representative-videos.json) · [先行3本](diagnostic-videos.json) · [欠測境界](outage-video.json)
 
 ## 費用と比較する順序
 
-clip_000（356フレーム）は配置・trace 12.12秒wall / 11.55 CPU秒、保存・照合まで18.96秒wall / 16.63 CPU秒、process peak RSS 1.31 GiB。clip_016は同じ範囲で117.21秒wall / 82.49 CPU秒、clip_064は145.13秒wall / 62.16 CPU秒でした。各条件のwall時間に同時実行の影響があり、CPU秒を予算の基準にします。
+clip_000（356フレーム）は配置・trace 12.12秒wall / 11.55 CPU秒、保存・照合まで18.96秒wall / 16.63 CPU秒、process peak RSS 1.31 GiB。全69本の配置・traceは29.99 CPU分、保存・照合まで36.20 CPU分、peak RSS 2.20 GiBでした。clipあたりのwall時間は全処理でp50 38.08秒・p95 110.85秒、配置・traceでp50 27.06秒・p95 97.18秒です。69本のjobは52.01分で完了し、pilotの再生結果を再利用しました。wall時間には同時実行の影響もあります。
 
-Pilotのfit CPUをフレーム数、その他をclip数で外挿すると、8本の単一条件は約5.4分、69本で約31分です。上限まで進む例があるため、clip_016のfit CPU単価を全体へ適用した例も約54分です。いずれもS0からの計画値です。
+実測のS0単価は固定8本で6.89 CPU分（validation 4.32分、test 2.57分）でした。pilotからの外挿は8本で5.4分、69本で約31分だったため、次の費用見積りには全体と各splitの実測を使います。
 
 | 条件 | 予算の見方 |
 | --- | --- |
@@ -52,7 +79,7 @@ Pilotのfit CPUをフレーム数、その他をclip数で外挿すると、8本
 
 S0–S3は元の目的関数で開始し、clip_016とvalidationで予備計測して、同じwall時間または残差評価量の上限を設けます。B/Rは位置項を固定します。今回のGVHMR rootの症例は最終回転を拘束する仮説に整合します。B/Rの因果比較は今後の測定で確認します。水平回転が残る場合はF1、再投影で残る肩腰の不整合にはF2/O1を検討します。Iは前後の競合解が残る場合に限ります。Kを検討するのは、身体区間の欠落が支配的で測定3Dだけで回復する価値を確認できる場合です。
 
-再投影指標は、GVHMR入力視点とfitに使った観測を除いた固定データ内で計算します。4台を使ったtracking・校正には依存が残ります。pilotはjoint単位の除外観測が558点あり、frame全体で3D fitに採用されなかった視点の点は0でした。
+再投影指標は、GVHMR入力視点とfitに使った観測を除いて計算しました。69本でjoint単位の除外観測65,540点と、そのうち対象人物・frameで3D fitに使われなかった視点の156点を確認しました。4台を使ったtracking・校正には依存が残ります。
 
 ## 再現
 
@@ -63,4 +90,4 @@ bash knowledge/runs/run-meiji-body-placement-diagnosis/repro.sh verify
 bash knowledge/runs/run-meiji-body-placement-diagnosis/repro.sh run IMPLEMENTATION_CHECKOUT BENCHMARKS ORIGINAL_RECORDING BODY_MODELS NEW_OUTPUT
 ```
 
-現在の記録は保存版69本の集計と先行動画までです。全69本のS0 replayと急変候補の集計が進行中です。
+全69本のtraceは `outputs/body-placement-study/s0-69/clip_*/stages.npz` に保存しました。別の解析で公開版E0を参照する場合は、`saved_*` と `exported_root_body_to_court` を使います。S0 CPU版の状態と姿勢は、それぞれCPU版のmaskと対応する列を使います。

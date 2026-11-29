@@ -17,7 +17,6 @@ from typing import Any
 import numpy as np
 import scipy
 import torch
-
 from src.tennis_scene.evaluation.body_placement.metrics import (
     coverage,
     distribution,
@@ -41,6 +40,7 @@ from src.tennis_scene.evaluation.body_placement.stages import (
     renderer_rotation,
     rotation_distance,
 )
+
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 
