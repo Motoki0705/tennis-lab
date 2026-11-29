@@ -23,7 +23,11 @@ from src.tennis_scene.evaluation.body_placement.replay import (
     PlacementClip,
     open_placement_clip,
 )
-from src.tennis_scene.evaluation.body_placement.stages import rotation_distance
+from src.tennis_scene.evaluation.body_placement.stages import (
+    face_signed_heading,
+    rotation_distance,
+    torso_direction,
+)
 from src.utils.checksum import dual_sha256
 
 REPLAY_HEAD = "3f81fda3a8c7055cfe440226a5e155e47cf00cda"
@@ -46,7 +50,12 @@ TRACE_FIELDS = (
     "triangulation_reprojection_px",
     "frame_ambiguous",
     "id_ambiguous",
+    "observed_pelvis_xy",
+    "observed_chest_xy",
+    "observed_lr_consistent",
     "geometry_heading_xy",
+    "geometry_heading_valid",
+    "geometry_heading_agrees_with_labels",
     "final_root_body_to_court",
     "root_valid",
     "exported_root_body_to_court",
@@ -103,6 +112,20 @@ def load_trace(
         "id_ambiguous": people.id_ambiguous,
     }
     for key, value in expected_arrays.items():
+        np.testing.assert_array_equal(
+            trace[key], value, err_msg=f"{clip.source.clip_id}: {key}"
+        )
+    torso = torso_direction(skeleton.positions, skeleton.valid)
+    legacy, valid = face_signed_heading(skeleton.positions, skeleton.valid, torso)
+    for key, value in {
+        "observed_pelvis_xy": torso.pelvis_xy,
+        "observed_chest_xy": torso.chest_xy,
+        "observed_lr_consistent": torso.labels_consistent,
+        "geometry_heading_xy": legacy,
+        "geometry_heading_valid": valid,
+        "geometry_heading_agrees_with_labels": valid
+        & ((legacy * torso.chest_xy).sum(-1) > 0),
+    }.items():
         np.testing.assert_array_equal(
             trace[key], value, err_msg=f"{clip.source.clip_id}: {key}"
         )
@@ -185,9 +208,12 @@ def mask_parity(new: np.ndarray, old: np.ndarray) -> dict[str, int]:
 def angle_parity(new: np.ndarray, old: np.ndarray) -> dict:
     new_valid, old_valid = np.isfinite(new), np.isfinite(old)
     shared = new_valid & old_valid
+    delta = abs_delta_deg(new[shared], old[shared])
     return {
         **mask_parity(new_valid, old_valid),
-        "difference_deg": distribution(abs_delta_deg(new[shared], old[shared])),
+        "difference_deg": distribution(delta),
+        "difference_over_0_001_deg": int((delta > 0.001).sum()),
+        "difference_at_least_135_deg": int((delta >= 135).sum()),
     }
 
 
@@ -224,6 +250,7 @@ def main() -> None:
 
     validations = []
     per_clip: dict[str, dict] = {}
+    legacy_opposite = []
     for ident in ids:
         record = pin["clips"][ident]
         clip = open_placement_clip(
@@ -248,6 +275,22 @@ def main() -> None:
         legacy = np.arctan2(
             trace["geometry_heading_xy"][..., 1], trace["geometry_heading_xy"][..., 0]
         )
+        for p, t in np.argwhere(abs_delta_deg(legacy, old["reference_rad"]) >= 135):
+            legacy_opposite.append(
+                {
+                    "clip_id": ident,
+                    "raw_player_id": int(trace["player_ids"][p]),
+                    "frame": int(trace["frame"][t]),
+                    "v1_deg": float(np.rad2deg(legacy[p, t])),
+                    "d0_deg": float(np.rad2deg(old["reference_rad"][p, t])),
+                    "d0_face_coco17": d0["reference_heading_face_keypoints"][
+                        p, t
+                    ].tolist(),
+                    "primary_reason": HeadingReason(
+                        int(primary["reference_heading_reason"][p, t])
+                    ).name,
+                }
+            )
         per_clip[ident] = {
             "trace_sha256": dual_sha256(path),
             "scene_sha256": record["scene"]["sha256"],
@@ -355,6 +398,8 @@ def main() -> None:
             primary["reference_heading_rad"], d0["reference_heading_rad"]
         ),
         "v1_vs_historical_d0": angle_parity(legacy, old["reference_rad"]),
+        "v1_vs_historical_d0_differences_at_least_135_deg": legacy_opposite,
+        "v1_geometry_identical": True,
         "d0_vs_historical_axis": mask_parity(
             d0["reference_torso_axis_valid"], old["axis_valid"]
         ),
