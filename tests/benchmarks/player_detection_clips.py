@@ -26,7 +26,9 @@ from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator

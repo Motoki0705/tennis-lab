@@ -37,10 +37,6 @@ from src.tasks.player_association.association.associate import (
     CameraTracks,
     associate,
 )
-from src.tennis_scene.pipeline.components.association_appearance import (
-    SavedAssociationAppearance,
-    camera_track_appearances,
-)
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
@@ -48,11 +44,17 @@ from src.tennis_scene.pipeline.components.court.court_side import (
     SIDE_PORT,
     CourtSideOutput,
 )
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.association_appearance import (
+    SavedAssociationAppearance,
+    camera_track_appearances,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     APPEARANCE_FEATURES_PORT,
     appearance_feature_settings,
 )
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.provenance.appearance_media import (
     APPEARANCE_MEDIA,

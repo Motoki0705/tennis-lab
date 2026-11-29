@@ -21,18 +21,18 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallPrediction,
 )
 from src.tasks.ball_detection.models.mdd import MDDDPTDetector
-from src.tennis_scene.pipeline.components import (
-    hmr2_features,
-    person_detection,
-    person_features,
-)
 from src.tennis_scene.pipeline.components.ball import ball_detection
 from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionInput,
     BallDetectionModule,
 )
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.body import hmr2_features
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.people import (
+    person_detection,
+    person_features,
+)
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionModule,
     PersonDetectionOutput,
 )

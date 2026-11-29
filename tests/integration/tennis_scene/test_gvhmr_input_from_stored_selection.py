@@ -15,13 +15,19 @@ import pytest
 import torch
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.components.body_placement import (
+from src.tennis_scene.pipeline.components.body.body_placement import (
     BodyPlacementInput,
     BodyPlacementModule,
 )
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
+)
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRInput, GVHMRModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
+    HMR2FeaturesInput,
+    HMR2FeaturesModule,
+    HMR2FeaturesOutput,
 )
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
@@ -29,13 +35,9 @@ from src.tennis_scene.pipeline.components.court.camera_alignment import (
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryResult,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMRInput, GVHMRModule
-from src.tennis_scene.pipeline.components.hmr2_features import (
-    HMR2FeaturesInput,
-    HMR2FeaturesModule,
-    HMR2FeaturesOutput,
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
 )
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
@@ -150,8 +152,8 @@ def body_plan(tmp_path: Path, clips: int) -> ExecutionPlan:
 def test_real_body_nodes_reuse_models_across_people_clips_and_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clips: int, cached_features: tuple[int, ...],
 ) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', FeatureMesh)
     events = []
     @contextmanager
     def recorder(action: Any, model: str, **attributes: Any) -> Iterator[None]:
@@ -193,8 +195,8 @@ def test_real_body_nodes_reuse_models_across_people_clips_and_cache(
 
 
 def test_body_target_does_not_run_unselected_clips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', FeatureMesh)
     plan = body_plan(tmp_path, 3)
     PlanExecutor(plan).run(targets=[('clip-0', 'gvhmr')])
     assert set(plan.references) == {('clip-0', name) for name in ('body_view_selection', 'hmr2_features', 'gvhmr')}
@@ -204,8 +206,8 @@ def test_current_gvhmr_output_can_be_opened_by_pose_review(tmp_path: Path, monke
     from src.submodules.visualization.review.store import PoseReviewStore
     from src.utils.io import json_value
 
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', FeatureMesh)
     clip = body_plan(tmp_path, 1).clips['clip-0']
     source = clip.nodes[0].context.source
     store = ClipStore(tmp_path / 'review-store', json_value(source), memory_entries=0)
@@ -220,7 +222,7 @@ def test_current_gvhmr_output_can_be_opened_by_pose_review(tmp_path: Path, monke
 
 @pytest.mark.parametrize('clips', [1, 3])
 def test_separated_features_preserve_body_parameters_placement_and_asset_loads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clips: int) -> None:
-    from src.tennis_scene.pipeline.body_types import BodyRecoveryRequest
+    from src.tennis_scene.pipeline.components.body.types import BodyRecoveryRequest
     from tests.unit.tennis_scene.pipeline.test_trace_player_placement import (
         FRAMES,
         _build_case,
@@ -241,12 +243,10 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
                 transl=np.column_stack((2 + .1 * frames, np.full(count, -.5), np.full(count, 3))).astype(np.float32))
             return SimpleNamespace(smpl_params_incam={name: torch.from_numpy(value) for name, value in params.items()})
     def geometry(config: Any) -> Any:
-        result = _build_case().geometry
-        result.load = lambda: None
-        return result
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', Frames)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', Mesh)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.body_placement.SmplGeometry', geometry)
+        return _build_case().geometry
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', Frames)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', Mesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry', geometry)
     cfg = make_people_config(tmp_path)
     case = _build_case()
     # Supply the camera matrices used by the placement step in this fixture.
@@ -295,8 +295,8 @@ def test_separated_features_preserve_body_parameters_placement_and_asset_loads(t
 
 
 def test_load_rejects_pre_separation_body_parameter_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', FeatureMesh)
     original = body_plan(tmp_path, 1)
     clip = original.clips['clip-0']
     legacy_nodes = tuple(replace(n, io=replace(n.io, version=1)) if n.name == 'gvhmr' else n for n in clip.nodes)
@@ -331,8 +331,8 @@ def test_standard_body_declarations_with_person_precision_cache_and_publication(
     class Mesh(FeatureMesh):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             factories.append(('gvhmr', kwargs['device']))
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', Features)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', Mesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', Features)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', Mesh)
     cfg = runtime(tmp_path, overrides=('device=cuda', 'gvhmr.enabled=true',
         f'people_models.runtime.dino_detector.precision={precision}',
         f'people_models.runtime.vitpose.precision={precision}'))
@@ -398,9 +398,9 @@ def test_body_failure_survives_measurement_suppression_without_publication(
         def predict(self, request: Any) -> Any:
             calls.append('predict')
             return FakeFeatures.predict(self, request) if stage == 'hmr2_features' else FeatureMesh.predict(self, request)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor',
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor',
         Failing if stage == 'hmr2_features' else FakeFeatures)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery',
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery',
         Failing if stage == 'gvhmr' else FeatureMesh)
     plan = body_plan(tmp_path, 1)
     @contextmanager
@@ -423,8 +423,8 @@ def test_body_failure_survives_measurement_suppression_without_publication(
 def test_body_model_declaration_mutation_is_rejected_before_cache_reuse(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str,
 ) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
-    monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
+    monkeypatch.setattr('src.tennis_scene.pipeline.components.body.gvhmr.GvhmrMeshRecovery', FeatureMesh)
     PlanExecutor(body_plan(tmp_path, 1)).run()
     fresh = body_plan(tmp_path, 1)
     module = fresh.nodes[('clip-0', stage)].component

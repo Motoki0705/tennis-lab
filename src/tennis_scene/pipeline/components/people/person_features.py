@@ -40,7 +40,9 @@ from src.tasks.person_tracking.features import (
 )
 from src.tasks.person_tracking.sequence import CLIP_ENCODER
 from src.tasks.player_association.appearance.encoders import AppearanceEncoder
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
 from src.tennis_scene.pipeline.provenance.appearance_media import (
     APPEARANCE_MEDIA,

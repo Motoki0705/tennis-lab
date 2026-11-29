@@ -15,19 +15,19 @@ import pytest
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256, FastHMRConfig
 from src.submodules.models.fasthmr.inference import FastHMRPrediction, SelectionRows
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.body_types import NativeSMPLParameters
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.fasthmr import (
+from src.tennis_scene.pipeline.components.body.fasthmr import (
     FastHMRBody,
     FastHMROutput,
     NativeSMPLSegment,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     reconstruct_player_bodies,
 )
+from src.tennis_scene.pipeline.components.body.types import NativeSMPLParameters
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
@@ -161,7 +161,7 @@ def test_only_the_exact_standard_recipe_patch_preserves_previous_source_identity
     people = json.loads(manifest.with_name("ecpose_recipe_cache_compatibility.json").read_text())["files"]
     pose = json.loads(manifest.with_name("multiview_pose_cache_compatibility.json").read_text())["files"]
     outside_recipes = {
-        "tennis_scene/pipeline/components/monocular_plcs.py": "e" * 64,
+        "tennis_scene/pipeline/components/scene/monocular_plcs.py": "e" * 64,
         **{path: entry["before"] for path, entry in pose.items()
            if path not in records and path not in people and entry["before"] is not None},
     }
@@ -276,8 +276,8 @@ def test_fast_recipe_publishes_and_reuses_native_lineage(
         def load(self) -> None:
             calls["geometry_load"] += 1
 
-    monkeypatch.setattr("src.tennis_scene.pipeline.components.fasthmr.FastHMR", Mesh)
-    monkeypatch.setattr("src.tennis_scene.pipeline.components.fasthmr.NativeSMPLGeometry", Geometry)
+    monkeypatch.setattr("src.tennis_scene.pipeline.components.body.fasthmr.FastHMR", Mesh)
+    monkeypatch.setattr("src.tennis_scene.pipeline.components.body.fasthmr.NativeSMPLGeometry", Geometry)
     fast = TennisSceneOrchestrator(cfg, components=stages)
     result = run_video_batch(dataset, "video_000", fast, pipeline_config_yaml="recipe: fasthmr\n")
     marker = result.outcomes[0].annotation_path

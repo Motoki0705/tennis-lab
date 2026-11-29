@@ -7,11 +7,11 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.body_types import BodyRecoveryRequest
+from src.tennis_scene.pipeline.components.body.types import BodyRecoveryRequest
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
-from src.tennis_scene.pipeline.components.identity import IDENTITIES_PORT
+from src.tennis_scene.pipeline.components.people.identity import IDENTITIES_PORT
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.observation_types import (

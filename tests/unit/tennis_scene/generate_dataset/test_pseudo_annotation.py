@@ -22,21 +22,26 @@ IDENTITY = {"checkpoint": "sha-one"}
 def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
     import numpy as np
 
-    from src.tennis_scene.pipeline.body_types import BodyParameters, BodyRecoveryRequest
-    from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
-    from src.tennis_scene.pipeline.components.body_view_selection import (
+    from src.tennis_scene.pipeline.components.body.body_placement import (
+        BodyPlacementOutput,
+    )
+    from src.tennis_scene.pipeline.components.body.body_view_selection import (
         BodySelection,
         BodyViewSelectionOutput,
     )
-    from src.tennis_scene.pipeline.components.gvhmr import (
+    from src.tennis_scene.pipeline.components.body.gvhmr import (
         GVHMROutput,
         RecoveredBody,
         RecoveredBodySegment,
     )
-    from src.tennis_scene.pipeline.components.hmr2_features import (
+    from src.tennis_scene.pipeline.components.body.hmr2_features import (
         HMR2BodyFeatures,
         HMR2FeatureSegment,
         HMR2FeaturesOutput,
+    )
+    from src.tennis_scene.pipeline.components.body.types import (
+        BodyParameters,
+        BodyRecoveryRequest,
     )
     from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore

@@ -13,7 +13,9 @@ from src.tasks.player_association.evaluation.labels import (
 )
 from src.tasks.player_detection.evaluation.far_archive import DetectionArchive
 from src.tasks.player_detection.evaluation.far_report import summarize_report
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.utils.checksum import dual_sha256
 
 

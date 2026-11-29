@@ -10,7 +10,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
 from src.tennis_scene.pipeline.storage.codec import encode_value
 from src.utils.checksum import dual_sha256
 

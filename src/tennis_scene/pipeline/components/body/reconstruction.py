@@ -1,4 +1,4 @@
-"""Triangulate identified people, then place independently recovered bodies."""
+"""Place recovered player bodies using triangulated skeletons."""
 
 from __future__ import annotations
 
@@ -19,22 +19,21 @@ from src.tennis_scene.motion_alignment.temporal import (
     TemporalPlacementConfig,
     fit_supported_track,
 )
-from src.tennis_scene.pipeline.body_types import (
+from src.tennis_scene.pipeline.components.body.fasthmr import FastHMROutput
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput, RecoveredBody
+from src.tennis_scene.pipeline.components.body.types import (
     BodyGeometry,
     BodyParameters,
 )
-from src.tennis_scene.pipeline.components.fasthmr import FastHMROutput
-from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput, RecoveredBody
+from src.tennis_scene.pipeline.components.people import triangulation
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
 )
 from src.utils.geometry.triangulation import (
     PinholeCamera,
-    PointTriangulationConfig,
     TriangulatedPoints,
     reject_excessive_speed,
-    triangulate_points,
 )
 
 
@@ -43,15 +42,6 @@ class BodyGeometryModel(Protocol):
     def root_regressor(self) -> NDArray[np.float64]: ...
     def reconstruct(self, parameters: BodyParameters) -> BodyGeometry: ...
     def unload(self) -> None: ...
-
-
-@dataclass(frozen=True)
-class PlayerSkeleton:
-    positions: NDArray[np.float32]  # (P,T,17,3)
-    valid: NDArray[np.bool_]
-    reasons: NDArray[np.uint8]
-    inliers: NDArray[np.bool_]  # (P,V,T,17)
-    reprojection_px: NDArray[np.float32]
 
 
 @dataclass(frozen=True)
@@ -131,48 +121,9 @@ class ReconstructedPlayers:
     diagnostics: dict[str, Any]
 
 
-def triangulate_players(
-    grouped: GroupedObservations,
-    cameras: tuple[PinholeCamera, ...],
-    *,
-    reprojection_px: float,
-    joint_confidence: float = 0.3,
-) -> PlayerSkeleton:
-    players, views, frames, joints, _ = grouped.uv_px.shape
-    if joints != 17:
-        raise ValueError("Player triangulation requires COCO17")
-    results = [
-        triangulate_points(
-            grouped.uv_px[p],
-            grouped.visibility[p] & (grouped.confidence[p] >= joint_confidence),
-            cameras,
-            config=PointTriangulationConfig(reprojection_px, (-0.5, 4.0)),
-            confidence=grouped.confidence[p],
-        )
-        for p in range(players)
-    ]
-    return PlayerSkeleton(
-        np.stack([r.positions for r in results])
-        if results
-        else np.zeros((0, frames, 17, 3), np.float32),
-        np.stack([r.valid for r in results])
-        if results
-        else np.zeros((0, frames, 17), bool),
-        np.stack([r.reasons for r in results])
-        if results
-        else np.zeros((0, frames, 17), np.uint8),
-        np.stack([r.inliers for r in results])
-        if results
-        else np.zeros((0, views, frames, 17), bool),
-        np.stack([r.reprojection_px for r in results])
-        if results
-        else np.zeros((0, views, frames, 17), np.float32),
-    )
-
-
 def trace_player_placement(
     recovered_person: RecoveredBody,
-    skeleton: PlayerSkeleton,
+    skeleton: triangulation.PlayerSkeleton,
     grouped: GroupedObservations,
     cameras: tuple[PinholeCamera, ...],
     *,
@@ -245,7 +196,7 @@ def _empty_player_placement(
 
 def _place_player(
     recovered_person: RecoveredBody,
-    skeleton: PlayerSkeleton,
+    skeleton: triangulation.PlayerSkeleton,
     grouped: GroupedObservations,
     cameras: tuple[PinholeCamera, ...],
     *,
@@ -484,7 +435,7 @@ def _place_player(
 def reconstruct_player_bodies(
     grouped: GroupedObservations,
     raw: ObjectObservations,
-    skeleton: PlayerSkeleton,
+    skeleton: triangulation.PlayerSkeleton,
     cameras: tuple[PinholeCamera, ...],
     recovered: GVHMROutput | FastHMROutput,
     *,
@@ -613,7 +564,7 @@ def reconstruct_player_bodies(
 
 
 def placement_weights(
-    skeleton: PlayerSkeleton,
+    skeleton: triangulation.PlayerSkeleton,
     grouped: GroupedObservations,
     player: int,
     config: TemporalPlacementConfig,
