@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
@@ -491,7 +492,9 @@ def reconstruct_player_bodies(
     body: BodyGeometryModel | None,
     reprojection_px: float,
     placement_config: TemporalPlacementConfig,
+    trace_sink: Callable[[int, PlacementTrace], None] | None = None,
 ) -> ReconstructedPlayers:
+    """Place all bodies, optionally delivering each trace once in player-axis order."""
     players, views, frames = grouped.raw_indices.shape
     position = np.zeros((players, frames, 3), np.float32)
     yaw = np.zeros((players, frames), np.float32)
@@ -538,6 +541,8 @@ def reconstruct_player_bodies(
             )
             if not isinstance(placement, _PlayerPlacement):
                 raise TypeError("Placement trace is missing production arrays")
+            if trace_sink is not None:
+                trace_sink(player, placement)
             diagnostics["source_cameras"][str(int(identity))] = (
                 placement.source_camera
             )

@@ -297,8 +297,20 @@ def test_trace_recovers_known_transform(camera_quarter_turn: bool) -> None:
 
 def test_reconstruction_preserves_known_body_and_renderer_transform() -> None:
     case = _build_case()
-    trace = _trace(case)
-    players = _reconstruct(case)
+    traces: dict[int, PlacementTrace] = {}
+    players = reconstruct_player_bodies(
+        case.grouped,
+        case.raw,
+        case.skeleton,
+        case.cameras,
+        case.recovered,
+        body=case.geometry,
+        reprojection_px=REPROJECTION_PX,
+        placement_config=case.config,
+        trace_sink=traces.__setitem__,
+    )
+    assert list(traces) == [0]
+    trace = traces[0]
     expected_valid: NDArray[np.bool_] = np.zeros(FRAMES, bool)
     expected_valid[[0, 1, 2, 4, 5]] = True
     for mask in (
