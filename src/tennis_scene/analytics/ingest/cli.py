@@ -60,7 +60,9 @@ def add_commands(
         ("ingest", "store checked V4 annotation and score inputs in PostgreSQL"),
     ):
         parser = commands.add_parser(name, help=help_text)
-        parser.add_argument("--v4-root", required=True, type=Path)
+        parser.add_argument(
+            "--release-root", "--v4-root", dest="v4_root", required=True, type=Path
+        )
         parser.add_argument("--projects", required=True, type=Path)
         parser.add_argument(
             "--data-root",
@@ -71,7 +73,7 @@ def add_commands(
         parser.add_argument("--manual-supplement", type=Path)
         parser.add_argument(
             "--manifest-sha256",
-            help="expected manifest SHA-256 for an alternate release (default: frozen Meiji V4)",
+            help="expected release manifest SHA-256 (required for v5, defaults to frozen Meiji V4)",
         )
         parser.add_argument("--projects-sha256", help="expected projects.json SHA-256")
         if name == "ingest":
@@ -111,7 +113,9 @@ def run(args: argparse.Namespace) -> None:
         values, resolver=resolver, independent_artifact_inputs=True
     )
     release = read_v4(
-        paths.declared("v4_root").path, manifest_sha256=args.manifest_sha256
+        paths.declared("v4_root").path,
+        manifest_sha256=args.manifest_sha256,
+        allow_scene_v5=True,
     )
     video = read_scores(
         release,

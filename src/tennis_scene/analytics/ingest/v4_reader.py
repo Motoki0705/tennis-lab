@@ -78,6 +78,7 @@ class V4Release:
     verified_files: int
     listed_files: int
     clips: tuple[V4Clip, ...]
+    scene_schema_version: int = 4
 
 
 def _relative(value: str) -> Path:
@@ -250,7 +251,7 @@ def _event_rows(
     return tuple(result)
 
 
-def _validate_coverage(
+def validate_annotation_coverage(
     coverage: NDArray[np.bool_], intervals: list[dict[str, Any]]
 ) -> None:
     expected: NDArray[np.bool_] = np.ones(len(coverage), dtype=np.bool_)
@@ -272,12 +273,15 @@ def _read_scene_columns(
     archive_path: Path,
     metadata: dict[str, Any],
     clip: ClipManifest,
+    scene_schema_version: int,
 ) -> dict[str, NDArray[Any]]:
     if (
-        metadata.get("scene_schema_version") != 4
+        metadata.get("scene_schema_version") != scene_schema_version
         or metadata.get("dataset_clip_id") != clip.clip_id
     ):
-        raise ValueError("Scene metadata is not the expected clip's SceneResult v4")
+        raise ValueError(
+            "Scene metadata disagrees with the expected clip and scene version"
+        )
     if metadata["camera_ids"] != list(clip.camera_ids):
         raise ValueError("Scene metadata cameras differ from clip.json")
     with files.path(archive_path).open("rb") as handle:
@@ -293,7 +297,9 @@ def _read_scene_columns(
                 for name in BALL_EVENT_FIELDS
                 if name in archive.files
             }
-    validate_ball_event_columns(metadata, clip.num_frames, arrays, version=4)
+    validate_ball_event_columns(
+        metadata, clip.num_frames, arrays, version=scene_schema_version
+    )
     return arrays
 
 
@@ -359,6 +365,7 @@ def _read_clip(
     dataset_id: str,
     *,
     verify_scene_exports: bool,
+    scene_schema_version: int,
 ) -> V4Clip:
     video_id, clip_name = split_clip_id(row["clip_id"])
     directory = Path("videos") / video_id / "clips" / clip_name
@@ -401,10 +408,12 @@ def _read_clip(
     annotation = row["ball_events"]
     export = index["exports"]["scene"]
     component_ref = annotation["component"]
+    component_version = component_ref["version"]
     if (
         component_ref != index["artifacts"]["event_detection"]
         or export["inputs"].get("event_detection") != component_ref
-        or (component_ref["schema"], component_ref["version"]) != ("scene_result", 4)
+        or component_ref["schema"] != "scene_result"
+        or component_version not in (4, scene_schema_version)
     ):
         raise ValueError("Scene export does not use the manifest's V4 event component")
     component_path = files.reference(component_ref, directory=index_path.parent)
@@ -417,7 +426,7 @@ def _read_clip(
         or component["execution_key"] != component_ref["execution_key"]
         or component["source_sha256"] != index["source_sha256"]
         or (component["output_schema"], component["output_version"])
-        != ("scene_result", 4)
+        != ("scene_result", component_version)
     ):
         raise ValueError("V4 event component identity disagrees with the scene index")
 
@@ -441,7 +450,14 @@ def _read_clip(
         raise ValueError("Invalid scene NPZ or metadata sidecar path")
     metadata = files.json(metadata_path)
     payload = component["payload"]
-    if metadata != payload["metadata"] or any(
+    expected_metadata = payload["metadata"]
+    if scene_schema_version == 5 and component_version == 4:
+        expected_metadata = {
+            **expected_metadata,
+            "scene_schema_version": 5,
+            "player_identities": metadata.get("player_identities"),
+        }
+    if metadata != expected_metadata or any(
         payload[key] != getattr(clip, key)
         for key in ("fps", "num_frames", "width", "height")
     ):
@@ -450,14 +466,18 @@ def _read_clip(
         files, component, component_path.parent, tuple(BALL_EVENT_FIELDS)
     )
     if verify_scene_exports:
-        exported = _read_scene_columns(files, archive_path, metadata, clip)
+        exported = _read_scene_columns(
+            files, archive_path, metadata, clip, scene_schema_version
+        )
         if arrays.keys() != exported.keys() or any(
             arrays[name].dtype != value.dtype or not np.array_equal(arrays[name], value)
             for name, value in exported.items()
         ):
             raise ValueError("Component event arrays differ from the export")
     else:
-        validate_ball_event_columns(metadata, clip.num_frames, arrays, version=4)
+        validate_ball_event_columns(
+            metadata, clip.num_frames, arrays, version=scene_schema_version
+        )
     labels = metadata["ball_events"]
     provenance = labels["provenance"]
     for key in ("annotation_sha256", "source_v1_annotation_sha256"):
@@ -468,7 +488,7 @@ def _read_clip(
         raise ValueError("Component and manifest court side references differ")
     events = _event_rows(evidence, _decoded_events(arrays, labels), clip.num_frames)
     coverage = arrays["ball_event_coverage"]
-    _validate_coverage(coverage, evidence["unlabelable"])
+    validate_annotation_coverage(coverage, evidence["unlabelable"])
     sources = {
         "clip_json": row["clip_json"],
         "source_media": row["cameras"],
@@ -524,8 +544,9 @@ def read_v4(
     *,
     manifest_sha256: str | None = None,
     verify_scene_exports: bool = True,
+    allow_scene_v5: bool = False,
 ) -> V4Release:
-    """Verify V4 evidence, optionally omitting reads of the redundant scene NPZs."""
+    """Verify detailed annotations in a V4 or explicitly pinned V5 scene release."""
     expected_manifest = (
         MEIJI_V4_MANIFEST_SHA256
         if manifest_sha256 is None
@@ -550,7 +571,11 @@ def read_v4(
     manifest = json_object(raw_manifest, manifest_path.as_posix())
     try:
         return _read_release(
-            manifest, files, sums_digest, verify_scene_exports=verify_scene_exports
+            manifest,
+            files,
+            sums_digest,
+            verify_scene_exports=verify_scene_exports,
+            allow_scene_v5=allow_scene_v5 and manifest_sha256 is not None,
         )
     except (KeyError, TypeError, BadZipFile, EOFError) as error:
         raise ValueError(f"Invalid V4 release {root}: {error}") from error
@@ -562,14 +587,14 @@ def _read_release(
     sums_hash: str,
     *,
     verify_scene_exports: bool,
+    allow_scene_v5: bool,
 ) -> V4Release:
     benchmark_id = manifest["benchmark_id"]
     dataset_id, version = split_clip_id(benchmark_id)
-    if (
-        version != "multiview-v4"
-        or manifest["schema"] != "tennis_multiview_benchmark_v1"
-        or manifest["scene_schema_version"] != 4
-    ):
+    scene_schema_version = manifest["scene_schema_version"]
+    is_v4 = version == "multiview-v4" and scene_schema_version == 4
+    is_v5 = allow_scene_v5 and scene_schema_version == 5
+    if manifest["schema"] != "tennis_multiview_benchmark_v1" or not (is_v4 or is_v5):
         raise ValueError("Expected a multiview-v4 benchmark")
     rows = manifest["clips"]
     ids = [row["clip_id"] for row in rows]
@@ -589,6 +614,7 @@ def _read_release(
                 assignments[clip_id],
                 dataset_id,
                 verify_scene_exports=verify_scene_exports,
+                scene_schema_version=scene_schema_version,
             )
             counts = _event_counts((clip,))
             if any(row["ball_events"][key] != value for key, value in counts.items()):
@@ -610,4 +636,5 @@ def _read_release(
         len(files.verified),
         len(files.digests),
         result,
+        scene_schema_version,
     )
