@@ -549,8 +549,8 @@ SQLiteや投稿の公開出力へruntimeの所在を保存しない。受信記�
 
 [agyの手動親ランチャー](../herdr_labels/README.md#agyの手動起動と表示)が `PreInvocation` を有効にする。
 ターンの最初のinvocationで、入力と環境の会話IDを単一の前景TUIが保持する会話ロックと照合する。
-担当登録済みのactiveなルート会話に未読があれば、未読件数と `parent board inbox --unread` の案内を会話へ渡す。
-本文の取得と既読は `parent board read` / `thread` などの通常操作で行う。hookは配送記録・本文・既読を更新しない。
+担当登録済みのactiveなルート会話に未読があれば、未読件数と `tl parent board inbox --unread` の案内を会話へ渡す。
+本文の取得と既読は `tl parent board read` / `thread` などの通常操作で行う。hookは配送記録・本文・既読を更新しない。
 想定内の対象外や旧会話のイベントは空応答にし、照合異常は診断と非ゼロ終了値を返す。
 
 直接配送の試行は行わず、`delivery_state: pending` / `delivery_reason: awaiting_hook` を返す。

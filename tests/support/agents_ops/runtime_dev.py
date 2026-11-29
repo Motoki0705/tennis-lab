@@ -32,6 +32,9 @@ ROOT = Path(__file__).resolve().parents[3]
 SUPPORT = ROOT / "tests/support"
 # Present only in a test environment that must reach the entry without a launch.
 UNMANAGED = "AGENTS_TEST_NO_DEV_LAUNCH"
+# Directories the fake launcher puts first on the launched entry's path, for a
+# test that instruments the entry process (e.g. with a ``sitecustomize``).
+INJECTED = "AGENTS_TEST_LAUNCH_PYTHONPATH"
 
 FAKE_TL = '''#!{python}
 """Test double for ``tl --dev <source_root> <entry>`` (see runtime_dev.py)."""
@@ -66,7 +69,11 @@ else:
 if not os.path.isabs(repo):
     fail("config_missing", "TL_REPO_ROOT must name the repository under test")
 caller = os.environ.get("PYTHONPATH")
+# Like the installed launcher, drop the caller's path, except test support code
+# and the directories a test injects explicitly (see INJECTED).
 kept = [
+    item for item in os.environ.get({injected!r}, "").split(os.pathsep) if item
+] + [
     item for item in (caller or "").split(os.pathsep)
     if item and Path(item).resolve().is_relative_to(SUPPORT)
 ]
@@ -100,7 +107,8 @@ def create_home(directory: Path, repo: Path | None = None) -> Path:
     launcher = directory / "bin/tl"
     launcher.parent.mkdir(parents=True)
     launcher.write_text(
-        FAKE_TL.format(python=sys.executable, support=str(SUPPORT)), encoding="utf-8"
+        FAKE_TL.format(python=sys.executable, support=str(SUPPORT), injected=INJECTED),
+        encoding="utf-8",
     )
     launcher.chmod(0o755)
     if repo is not None:

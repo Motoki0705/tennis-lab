@@ -258,11 +258,12 @@ fn supervisor_rejects_verifier_absent_from_selected_tree() {
     commit(&fixture.publisher);
 
     // Model a shared Python installation with an additional installed search path.
+    // The bytecode precompile also runs this Python; only verifier starts count.
     let wrapper = fixture.base().join("python-wrapper");
     write_executable(
         &wrapper,
         &format!(
-            "#!/bin/sh\nprintf 'started\\n' >> \"$TL_RUNTIME_HOME/verify-wrapper-calls\"\nexport PYTHONPATH=\"$PYTHONPATH:$TEST_EXTERNAL_PYTHON\"\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\ncase \"$*\" in *runtime.verify*) printf 'started\\n' >> \"$TL_RUNTIME_HOME/verify-wrapper-calls\";; esac\nexport PYTHONPATH=\"$PYTHONPATH:$TEST_EXTERNAL_PYTHON\"\nexec '{}' \"$@\"\n",
             fixture.python.display()
         ),
     );

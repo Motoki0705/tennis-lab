@@ -1351,9 +1351,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 subprocess.SubprocessError,
             ) as exc:
                 destination_repair = (
-                    "専用ランチャーで同じ会話を開き、parent register を再実行してから、"
+                    "専用ランチャーで同じ会話を開き、tl parent register を再実行してから、"
                     if identity is not None and identity.startswith("agy:")
-                    else "自分のpaneを確認して parent display bind を行ってから、"
+                    else "自分のpaneを確認して tl parent display bind を行ってから、"
                 )
                 display = {
                     "status": "error",

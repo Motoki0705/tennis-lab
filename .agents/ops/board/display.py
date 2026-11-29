@@ -249,7 +249,7 @@ def _publish_name(
             or tokens.get("tl_topic") != summary
         ):
             raise BoardError(
-                "confirmed parent label changed; synchronize parent display"
+                "confirmed parent label changed; run tl parent display sync"
             )
         result = client.publish(
             pane,
@@ -413,7 +413,7 @@ def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
     tui.require_conversation(conversation)
     count = state["unread_count"] if state else 0
     board = (
-        f"[board] 未読:{count}。作業の区切りで parent board inbox --unread を確認。"
+        f"[board] 未読:{count}。作業の区切りで tl parent board inbox --unread を確認。"
         if count
         else ""
     )
@@ -427,7 +427,7 @@ def context(env: Mapping[str, str]) -> str:
     board = (
         f"[board] {state['name']}（#{state['parent']}）宛て未読:{state['unread_count']}、"
         f"配送保留:{state['held_count']}、配送失敗:{state['delivery_failed_count']}。"
-        "parent board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
+        "tl parent board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
         "投稿は人間の合意・承認・レビュー指示・merge許可を代行しない。"
     )
     return "\n".join(filter(None, (board, progression)))
