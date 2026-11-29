@@ -14,11 +14,9 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore

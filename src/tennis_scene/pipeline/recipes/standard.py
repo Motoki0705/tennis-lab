@@ -1,23 +1,14 @@
-"""The standard recipe: explicit bindings, replaceable components and input builders."""
+"""Standard-family clip graphs with explicit recipe and override bindings."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.submodules.models.ecpose.inference import require_weight
-from src.submodules.models.fasthmr.assets import require_checkpoint_sha256
-from src.submodules.smpl_assets import require_smpl_asset
 from src.tasks.court_side.hypothesis import PlayerCourtSideConfig
 from src.tasks.person_tracking.court_linking import LinkingConfig
-from src.tasks.player_association.appearance.encoders import build_encoder
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
-from src.tennis_scene.pipeline.components.ball.ball_annotations import (
-    ImportedBallAnnotationModule,
-)
-from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
 from src.tennis_scene.pipeline.components.ball.selection.candidates import (
     BallCandidateDecoder,
@@ -25,25 +16,15 @@ from src.tennis_scene.pipeline.components.ball.selection.candidates import (
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationModule,
 )
-from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementModule
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionModule,
 )
-from src.tennis_scene.pipeline.components.body.ecpose import (
-    ECPoseDetectionsModule,
-    ECPoseFeaturesModule,
-    ECPoseModule,
-)
-from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRModule
-from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
-from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentModule,
 )
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationModule,
 )
-from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideModule,
     PlayerCourtSideModule,
@@ -57,21 +38,12 @@ from src.tennis_scene.pipeline.components.people.identity import (
     PLAYER_ASSOCIATION,
     PlayerAssociationModule,
 )
-from src.tennis_scene.pipeline.components.people.person_detection import (
-    PersonDetectionModule,
-)
 from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesModule,
     PersonPoseFeaturesModule,
 )
 from src.tennis_scene.pipeline.components.people.person_tracking import (
     PersonTrackingModule,
-)
-from src.tennis_scene.pipeline.components.people.player_selection import (
-    PlayerSelectionModule,
-)
-from src.tennis_scene.pipeline.components.people.pose_estimation import (
-    PoseEstimationModule,
 )
 from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerTriangulationModule,
@@ -132,7 +104,19 @@ from src.tennis_scene.pipeline.provenance.appearance_media import (
     APPEARANCE_MEDIA,
     appearance_media_identity,
 )
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.assets import (
+    body_placement_settings,
+    bound_assets,
+    court_detection_settings,
+    declared_model_identities,
+    gvhmr_settings,
+    hmr2_feature_settings,
+    person_detection_settings,
+    person_pose_feature_settings,
+    person_tracking_settings,
+    standard_model_components,
+)
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
@@ -143,7 +127,6 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     model_identities,
 )
-from src.tennis_scene.pipeline.runtime.model_resources import appearance_model
 from src.tennis_scene.pipeline.video_court.component import (
     SharedCourtAssembler,
     SharedCourtModule,
@@ -158,113 +141,9 @@ from src.tennis_scene.pipeline.video_court_side.prepare import (
 from src.utils.io import json_value
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-    from src.submodules.configuration import (
-        DinoDetectorRuntimeConfig,
-        RFDetrRuntimeConfig,
-        RTMPoseRuntimeConfig,
-        ViTPoseRuntimeConfig,
-    )
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 
 _SCENE_ASSEMBLY = "scene_assembly"
-
-
-def standard_model_components(cfg: PipelineRuntimeConfig, ids: tuple[str, ...]) -> dict[str, Any]:
-    """One set of model constructors for node identities and publication markers.
-
-    Construction is CPU-only. Only the selected, non-overridden node's settings
-    bind required assets; no model is loaded while planning or publishing.
-    """
-    people, body = cfg.enabled["person_observations"], cfg.enabled["gvhmr"]
-    association = cfg.player_association
-    name = None if association.appearance is None else association.appearance.encoder
-
-    def appearance(profile: str, checkpoint: Path) -> Any:
-        return appearance_model(profile, checkpoint, cfg.device,
-            partial(build_encoder, profile, checkpoint=checkpoint, checkpoint_root=cfg.roots.checkpoint_root,
-                external_root=cfg.roots.external_asset_root, device=cfg.device),
-            repository=cfg.roots.external_asset_root / "dinov3" if profile.startswith("dinov3_") else None,
-            clip=cfg.people.runtime.clip_reid)
-
-    encoder = None if not people or name is None or cfg.association_encoder_weights is None else appearance(name, cfg.association_encoder_weights)
-    tracking = None if not people else appearance(cfg.tracking.encoder, cfg.tracking_encoder_weights)
-    if cfg.ecpose is None:
-        pose = PersonPoseFeaturesModule(cfg.people, cfg.tracking.features, enabled=people)
-        pose_spec, pose_preprocessing = pose.model_specs().get("pose"), None
-        people_inference: dict[str, Any] = {
-            "person_detection": PersonDetectionModule(cfg.people, enabled=people, merge_duplicates=cfg.merge_duplicate_person_boxes),
-            "person_pose_features": pose,
-        }
-    else:
-        ecpose = ECPoseModule(cfg.ecpose)
-        pose_spec, pose_preprocessing = ecpose.spec, ecpose.cache_identity()
-        people_inference = {
-            ECPOSE_RECIPE: ecpose,
-            "person_detection": ECPoseDetectionsModule(),
-            "person_pose_features": ECPoseFeaturesModule(),
-        }
-    selection, sampling = LinkingConfig(max_candidates=cfg.max_tracks_per_camera), CropSamplingConfig()
-    body_inference = ({
-        "hmr2_features": HMR2FeaturesModule(cfg.people, enabled=body),
-        "gvhmr": GVHMRModule(cfg.people, enabled=body),
-    } if cfg.fasthmr is None else {FASTHMR_RECIPE: FastHMRModule(cfg.fasthmr)})
-    return {
-        "court_detection": CourtKPModule(cfg.court_kp),
-        **({"ball_detection": ImportedBallAnnotationModule() if cfg.ball_detection is None else BallDetectionModule(cfg.ball_detection)}
-           if not cfg.omit_ball_components else {}),
-        **people_inference,
-        "person_appearance_features": PersonAppearanceFeaturesModule(tracking, cfg.tracking.features, enabled=people,
-            capture_frame_sha256=cfg.reuse_clip_embeddings),
-        "person_tracking": PersonTrackingModule(cfg.tracking, aflink_checkpoint=cfg.aflink_checkpoint, enabled=people,
-            expected_pose=pose_spec, expected_encoder=tracking, pose_preprocessing=pose_preprocessing),
-        "player_selection": PlayerSelectionModule(selection, footpoints=association.footpoints, sampling=sampling,
-            encoder=encoder, encoder_name=name if encoder is not None else None, device=cfg.device, enabled=people),
-        "pose_estimation": PoseEstimationModule(cfg.people, require_evidence=people, enabled=people),
-        PLAYER_ASSOCIATION: PlayerAssociationModule(ids, association, sampling=sampling, device=cfg.device, enabled=people, encoder=encoder,
-            reuse_clip_embeddings=cfg.reuse_clip_embeddings, feature_config=cfg.tracking.features),
-        **body_inference,
-        "body_placement": BodyPlacementModule(ids, cfg.people, cfg.player_placement,
-            reprojection_px=cfg.player_reprojection_px, enabled=body, fasthmr=cfg.fasthmr),
-    }
-
-
-def declared_model_identities(cfg: PipelineRuntimeConfig, stage: str, component: Any) -> dict[str, Any]:
-    # Shared/imported Court and disabled pose consume persisted observations.
-    # Standalone PoseEstimationModule keeps its optional inference API, but the
-    # disabled standard recipe has no person tracks and no model demand.
-    if (stage == "court_detection" and (cfg.direct_annotation is not None or cfg.video_court is not None)
-            or stage == "pose_estimation" and not cfg.enabled["person_observations"]
-            or not isinstance(component, InferenceComponent)):
-        return {}
-    specs = component.model_specs()
-    file_identity = cfg.court_kp.asset_catalog.file_identity
-    if cfg.fasthmr is None or stage not in {FASTHMR_RECIPE, "body_placement"}:
-        identities = dict(model_identities(specs, file_identity))
-        if cfg.ecpose is not None and stage == ECPOSE_RECIPE:
-            checkpoint_identity = identities[ECPOSE_RECIPE]["assets"]["checkpoint"]
-            require_weight(cfg.ecpose.checkpoint, cfg.ecpose.release, sha256=checkpoint_identity["sha256"])
-        return identities
-    pins = {path: name for name, path in cfg.fasthmr.pinned_weights.items()}
-
-    def bind_pinned_asset(path: Path) -> dict[str, Any]:
-        identity: dict[str, Any] = file_identity(path)
-        name = pins.get(path)
-        if name is not None:
-            require_checkpoint_sha256(name, path, identity["sha256"])
-        return identity
-
-    return dict(model_identities(specs, bind_pinned_asset))
-
-
-def publication_model_identities(cfg: PipelineRuntimeConfig) -> dict[str, Any]:
-    identities = {stage: declared_model_identities(cfg, stage, component)
-                  for stage, component in standard_model_components(cfg, ()).items()}
-    identities[EVENT_DETECTION] = model_identities(
-        cfg.require_event_detection().model_specs(), cfg.court_kp.asset_catalog.file_identity,
-    )
-    return identities
 
 
 def binds_appearance_media(cfg: PipelineRuntimeConfig, overrides: Mapping[str, Any]) -> bool:
@@ -303,42 +182,6 @@ def validate_override_names(overrides: Mapping[str, Any], recipe: RecipeName = S
     unknown = {name for name in overrides if name.split('/')[0] not in stages}
     if unknown:
         raise ValueError(f'Unknown component override: {sorted(unknown)}')
-
-
-def _person_runtime_identity(
-                             runtime: DinoDetectorRuntimeConfig | ViTPoseRuntimeConfig | RFDetrRuntimeConfig | RTMPoseRuntimeConfig,
-                             device: str, *, key: str = "runtime") -> dict[str, Any]:
-    options = json_value(runtime)
-    del options["engines"]
-    if options.get("batch_size") == 1 and "confidence" in options:
-        del options["batch_size"]
-    if runtime.precision == "fp32":
-        del options["precision"]
-        return {key: options}
-    return {key: options, "device": device}
-
-
-def _bound_assets(cfg: PipelineRuntimeConfig, enabled: bool, paths: Mapping[str, Path]) -> dict[str, Any]:
-    return {name: cfg.court_kp.asset_catalog.file_identity(path) for name, path in paths.items()} if enabled else {"enabled": False}
-
-
-def person_detection_settings(cfg: PipelineRuntimeConfig) -> dict[str, Any]:
-    enabled = cfg.enabled["person_observations"]
-    return {
-        "detector": cfg.people.detector,
-        "assets": _bound_assets(cfg, enabled, cfg.people.detection_assets()),
-        **_person_runtime_identity(cfg.people.detector_runtime, cfg.people.runtime.device),
-        "scope": "full_frame", "enabled": enabled, "merge_duplicates": cfg.merge_duplicate_person_boxes,
-        "merge_rule": "greedy_iou_ge_0.8_score_desc_source_row_asc",
-    }
-
-
-def person_pose_feature_settings(cfg: PipelineRuntimeConfig, component: PersonPoseFeaturesModule) -> dict[str, Any]:
-    return {
-        **component.cache_identity(),
-        **_person_runtime_identity(cfg.people.pose_runtime, cfg.people.runtime.device),
-        "assets": _bound_assets(cfg, cfg.enabled["person_observations"], cfg.people.pose_assets()),
-    }
 
 
 def check_shared_side_execution(cfg: PipelineRuntimeConfig, overrides: Mapping[str, Any] | None) -> None:
@@ -394,7 +237,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     appearance_media = appearance_media_identity(ids, source.paths) if binds_appearance_media(cfg, overrides) else None
     decoders = {} if appearance_media is None else appearance_media["decoders"]
 
-    bound_assets = partial(_bound_assets, cfg)
+    bind_assets = partial(bound_assets, cfg)
 
     def add(name: str, component: Any, assembler: Any, bindings: dict[str, str], settings: Callable[[], Any],
             *, camera: str | None = None, require_component: Callable[[], None] | None = None,
@@ -428,48 +271,58 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     tracking_encoder = components["person_appearance_features"].encoder
     encoder_assets = {} if encoder is None else {"encoder" if name == "checkpoint" else name: path for name, path in encoder.weights.items()}
 
-    def body_assets() -> dict[str, Any]:
-        if body_enabled:
-            cfg.people.smpl_assets.require_files()
-        return bound_assets(body_enabled, cfg.people.body_assets())
-
-    def hmr2_assets() -> dict[str, Any]:
-        if body_enabled:
-            require_smpl_asset(cfg.people.smpl_assets.hmr2_mean_params, "hmr2_mean_params")
-        return bound_assets(body_enabled, {
-            "checkpoint": cfg.people.hmr2_checkpoint, "mean_params": cfg.people.smpl_assets.hmr2_mean_params})
-
-    def placement_settings() -> dict[str, Any]:
-        body = {"assets": body_assets()} if cfg.fasthmr is None else {"recipe": cfg.recipe}
-        return {"config": cfg.player_placement, **body}
-
     def shared_settings(camera_id: str) -> dict[str, Any]:
         assert video_court is not None
         return {'mode': 'video_shared', 'camera_artifact_digest': video_court.camera_digest(camera_id),
                 'unobservable_policy': cfg.video_court_unobservable_policy,
                 'drift_artifact_digest': drift_identity(video_court).get('camera_digests', {}).get(camera_id)}
 
-    def court_settings() -> dict[str, Any]:
-        court = CourtKPModule(cfg.court_kp)
-        assets = court.asset_identities()
-        checkpoint = assets.pop("checkpoint")
-        return {"config": cfg.processing_settings["court_kp"], "model": court.model_identity(), "checkpoint": checkpoint, "external_assets": assets}
+    def recipe_settings() -> dict[str, str]:
+        return {"recipe": cfg.recipe}
 
-    def tracking_settings(module: PersonTrackingModule) -> dict[str, Any]:
-        specs = {}
-        if people_enabled:
-            assert module.expected_pose is not None and module.expected_encoder is not None
-            specs = {'pose': module.expected_pose, 'encoder': module.expected_encoder}
-        return {'profile': cfg.tracking.identity(), 'expected_features': {
-            'models': model_identities(specs, cfg.court_kp.asset_catalog.file_identity),
-            'pose_preprocessing': module.pose_preprocessing, 'appearance_preprocessing': module.appearance_preprocessing},
-            'assets': bound_assets(people_enabled, {'aflink': cfg.aflink_checkpoint}),
-            'boxes': 'raw_detection_rows', 'enabled': people_enabled}
+    def add_people_observation_nodes(camera: str) -> None:
+        detection_node = f"person_detection/{camera}"
+        pose_node = f"person_pose_features/{camera}"
+        if cfg.ecpose is not None:
+            # Both standard output stages consume the same joint inference.
+            joint_node = f"{ECPOSE_RECIPE}/{camera}"
+            add(joint_node, components[ECPOSE_RECIPE], PersonDetectionInputAssembler(),
+                {}, recipe_settings, camera=camera, component_origin_only=True)
+            add(detection_node, components["person_detection"], ECPoseDetectionsAssembler(),
+                {"joint": joint_node}, recipe_settings, camera=camera, component_origin_only=True)
+            add(pose_node, components["person_pose_features"], ECPoseFeaturesAssembler(),
+                {"joint": joint_node, "detections": detection_node}, recipe_settings,
+                camera=camera, component_origin_only=True)
+            return
+
+        add(detection_node, components["person_detection"], PersonDetectionInputAssembler(),
+            {}, partial(person_detection_settings, cfg), camera=camera,
+            component_origin_only=cfg.people.uses_alternative_models)
+        add(pose_node, components["person_pose_features"], PersonPoseFeaturesInputAssembler(),
+            {"detections": detection_node},
+            partial(person_pose_feature_settings, cfg, components["person_pose_features"]),
+            camera=camera, after_components=("person_detection",),
+            component_origin_only=cfg.people.uses_alternative_models)
+
+    def add_body_recovery_nodes() -> str:
+        # The selected recovery stage supplies the recovered port of placement.
+        selection_binding = {"selection": "body_view_selection"}
+        if cfg.fasthmr is not None:
+            recovery_node: str = FASTHMR_RECIPE
+            add(recovery_node, components[recovery_node], FastHMRInputAssembler(),
+                selection_binding, recipe_settings, component_origin_only=True)
+            return recovery_node
+
+        add("hmr2_features", components["hmr2_features"], HMR2FeaturesInputAssembler(),
+            selection_binding, partial(hmr2_feature_settings, cfg))
+        add("gvhmr", components["gvhmr"], GVHMRInputAssembler(),
+            {**selection_binding, "features": "hmr2_features"}, partial(gvhmr_settings, cfg))
+        return "gvhmr"
 
     for camera in ids:
         if video_court is None:
             add(f"court_detection/{camera}", components["court_detection"], CourtDetectionInputAssembler(), {},
-                court_settings, camera=camera)
+                partial(court_detection_settings, cfg), camera=camera)
         else:
             add(f"court_detection/{camera}", SharedCourtModule(cfg.video_court_unobservable_policy), SharedCourtAssembler(video_court), {},
                 partial(shared_settings, camera), camera=camera)
@@ -501,29 +354,11 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         court_schema_version=3 if video_court is not None else 2), CourtCalibrationInputAssembler(),
         {c: f"court_detection/{c}" for c in ids}, lambda: {"geometry": cfg.camera_geometry, "roi": cfg.person_roi_margins, "enabled": people_enabled})
     for camera in ids:
-        detection_node = f"person_detection/{camera}"
-        if cfg.ecpose is None:
-            add(detection_node, components["person_detection"], PersonDetectionInputAssembler(),
-                {}, partial(person_detection_settings, cfg), camera=camera,
-                component_origin_only=cfg.people.uses_alternative_models)
-            add(f"person_pose_features/{camera}", components["person_pose_features"],
-                PersonPoseFeaturesInputAssembler(), {"detections": detection_node},
-                partial(person_pose_feature_settings, cfg, components['person_pose_features']), camera=camera,
-                after_components=('person_detection',), component_origin_only=cfg.people.uses_alternative_models)
-        else:
-            joint_node = f"{ECPOSE_RECIPE}/{camera}"
-            ecpose_module = components[ECPOSE_RECIPE]
-            add(joint_node, ecpose_module, PersonDetectionInputAssembler(),
-                {}, lambda: {"recipe": cfg.recipe}, camera=camera, component_origin_only=True)
-            add(detection_node, components["person_detection"], ECPoseDetectionsAssembler(),
-                {"joint": joint_node}, lambda: {"recipe": cfg.recipe}, camera=camera, component_origin_only=True)
-            add(f"person_pose_features/{camera}", components["person_pose_features"], ECPoseFeaturesAssembler(),
-                {"joint": joint_node, "detections": detection_node}, lambda: {"recipe": cfg.recipe},
-                camera=camera, component_origin_only=True)
+        add_people_observation_nodes(camera)
         add(f"person_appearance_features/{camera}", components["person_appearance_features"],
             PersonAppearanceFeaturesInputAssembler(expected_decoder=decoders.get(camera)), {"detections": f"person_detection/{camera}"},
             lambda: {**components['person_appearance_features'].cache_identity(), "encoder": cfg.tracking.encoder,
-                "assets": bound_assets(people_enabled, {} if tracking_encoder is None else dict(tracking_encoder.weights)),
+                "assets": bind_assets(people_enabled, {} if tracking_encoder is None else dict(tracking_encoder.weights)),
                 "enabled": people_enabled}, camera=camera, after_components=('person_detection', 'person_pose_features'))
         pose_component = overrides.get(f'person_pose_features/{camera}', components['person_pose_features'])
         appearance_component = overrides.get(f'person_appearance_features/{camera}', components['person_appearance_features'])
@@ -534,11 +369,11 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
                 pose_preprocessing=pose_component.cache_identity(), appearance_preprocessing=appearance_component.preprocessing_settings())
         add(f"person_tracking/{camera}", tracker, PersonTrackingInputAssembler(),
             {"detections": f"person_detection/{camera}", "poses": f"person_pose_features/{camera}",
-             "appearance": f"person_appearance_features/{camera}"}, partial(tracking_settings, tracker), camera=camera)
+             "appearance": f"person_appearance_features/{camera}"}, partial(person_tracking_settings, cfg, tracker), camera=camera)
         add(f"player_selection/{camera}", components["player_selection"],
             PlayerSelectionInputAssembler(), {"tracks": f"person_tracking/{camera}", "calibration": "court_calibration"},
             lambda: {"rule": selection, "footpoints": association.footpoints, "sampling": sampling, "encoder": encoder_name,
-                "enabled": people_enabled, "assets": bound_assets(people_enabled and weights is not None,
+                "enabled": people_enabled, "assets": bind_assets(people_enabled and weights is not None,
                     encoder_assets)}, camera=camera)
         add(f"pose_estimation/{camera}", components["pose_estimation"], PoseEstimationInputAssembler(),
             {"selection": f"player_selection/{camera}"}, lambda: components['pose_estimation'].cache_identity(), camera=camera)
@@ -586,7 +421,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             association_bindings.update({f"appearance_{c}": f"person_appearance_features/{c}" for c in ids})
     add(PLAYER_ASSOCIATION, components[PLAYER_ASSOCIATION], association_assembler,
         association_bindings, lambda: {**components[PLAYER_ASSOCIATION].cache_identity(),
-                                       "assets": bound_assets(people_enabled and weights is not None, encoder_assets)})
+                                       "assets": bind_assets(people_enabled and weights is not None, encoder_assets)})
     identified = {**observations, "identities": "player_association"}
     ball_threshold = 0.0 if include_ball else None
     alignment_override = overrides.get("camera_alignment")
@@ -619,26 +454,15 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     add("body_view_selection", BodyViewSelectionModule(ids, max_frames=cfg.sampling_max_frames, enabled=body_enabled),
         BodyViewSelectionInputAssembler(cfg.human_vis_threshold), reconstructed,
         lambda: {"policy": "coverage_confidence_camera_id", "visibility": cfg.human_vis_threshold, "max_frames": cfg.sampling_max_frames, "enabled": body_enabled})
-    if cfg.fasthmr is None:
-        add("hmr2_features", components["hmr2_features"], HMR2FeaturesInputAssembler(),
-            {"selection": "body_view_selection"}, lambda: {
-                "assets": hmr2_assets(),
-                "runtime": {"batch_size": cfg.people.runtime.hmr2.batch_size}, "enabled": body_enabled})
-        add("gvhmr", components["gvhmr"], GVHMRInputAssembler(),
-            {"selection": "body_view_selection", "features": "hmr2_features"},
-            lambda: {"assets": body_assets(), "static_cam": cfg.people.runtime.static_cam, "enabled": body_enabled})
-        recovery = "gvhmr"
-    else:
-        add(FASTHMR_RECIPE, components[FASTHMR_RECIPE], FastHMRInputAssembler(),
-            {"selection": "body_view_selection"}, lambda: {"recipe": cfg.recipe}, component_origin_only=True)
-        recovery = FASTHMR_RECIPE
+    recovery = add_body_recovery_nodes()
     if isinstance(overrides.get("body_placement"), SkeletonOnlyPlacementModule):
         placement_assembler: Any = SkeletonOnlyPlacementInputAssembler()
         placement_bindings: dict[str, str] = {"skeleton": "player_triangulation"}
     else:
         placement_assembler = BodyPlacementInputAssembler(cfg.human_vis_threshold)
         placement_bindings = {**reconstructed, "skeleton": "player_triangulation", "recovered": recovery}
-    add("body_placement", components["body_placement"], placement_assembler, placement_bindings, placement_settings)
+    add("body_placement", components["body_placement"], placement_assembler, placement_bindings,
+        partial(body_placement_settings, cfg))
     add(_SCENE_ASSEMBLY, SceneAssemblyModule(ids, require_people=cfg.enabled["player_reconstruction"],
         require_ball=cfg.enabled["ball_reconstruction"], require_body=body_enabled, include_ball=include_ball),
         SceneAssemblyInputAssembler(cfg.human_vis_threshold, include_ball=include_ball),
@@ -653,29 +477,3 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     if unknown:
         raise ValueError(f'Unknown component override: {sorted(unknown)}')
     return tuple(nodes)
-
-
-def enabled_model_assets(cfg: PipelineRuntimeConfig) -> dict[str, Path]:
-    """Checkpoint inputs for preflight (including non-model AFLink).
-
-    Complete model/implementation inventories are bound by the ModelSpec-based
-    ``publication_model_identities`` and ``declared_model_identities`` helpers.
-    """
-    people, body = cfg.enabled["person_observations"], cfg.enabled["gvhmr"]
-    body_assets = (cfg.people.body_assets() if cfg.fasthmr is None else
-                   {f"fasthmr_{name}": path for name, path in
-                    {**cfg.fasthmr.inference_weights, **cfg.fasthmr.geometry_weights}.items()})
-    person_assets = ({
-        "detector" if cfg.people.detector == "dino" else cfg.people.detector: cfg.people.detection_assets()["checkpoint"],
-        "vitpose" if cfg.people.pose == "vitpose-h" else cfg.people.pose: cfg.people.pose_assets()["pose"],
-    } if cfg.ecpose is None else {"ecpose": cfg.ecpose.checkpoint})
-    event_checkpoint = None if cfg.event_detection is None else cfg.event_detection.checkpoint
-    return {
-        **({"court": cfg.court_kp.checkpoint} if cfg.direct_annotation is None and cfg.video_court is None else {}),
-        **({"ball": cfg.ball_detection.checkpoint} if cfg.ball_detection is not None and not cfg.omit_ball_components else {}),
-        **({"ball_event_refiner": event_checkpoint} if event_checkpoint is not None else {}),
-        **(person_assets if people else {}),
-        **({"association_encoder": cfg.association_encoder_weights} if people and cfg.association_encoder_weights is not None else {}),
-        **({"tracking_encoder": cfg.tracking_encoder_weights, "aflink": cfg.aflink_checkpoint} if people else {}),
-        **(body_assets if body else {}),
-    }

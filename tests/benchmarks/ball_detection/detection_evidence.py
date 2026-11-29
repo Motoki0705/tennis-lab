@@ -21,9 +21,9 @@ from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.io import json_value, write_json_atomic

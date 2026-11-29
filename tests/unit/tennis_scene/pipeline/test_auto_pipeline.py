@@ -301,7 +301,7 @@ def test_no_ball_observations_stop_at_the_side_decision(tmp_path: Path, monkeypa
 def test_player_side_scene_plans_the_requested_ball_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include_ball: bool,
 ) -> None:
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 
     court, people, balls = inputs()
     stages: dict[str, Any] = {name: stage for name, stage in camera_stages(court, people, balls).items()
@@ -509,9 +509,9 @@ def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
     from src.tennis_scene.pipeline.components.ball.selection.contracts import (
         SelectionReason,
     )
-    from src.tennis_scene.pipeline.definition import standard_definition
     from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
     from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.utils.io import json_value

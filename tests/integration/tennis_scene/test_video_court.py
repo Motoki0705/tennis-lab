@@ -15,11 +15,6 @@ import pytest
 
 from src.tennis_scene.evaluation.ball3d.court import court_views_from_diagnostics
 from src.tennis_scene.generate_dataset.manifest import register_exported_clip
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-    standard_scene_node,
-)
 from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     prepare_clip_source,
@@ -29,6 +24,11 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
     publish_annotation,
+)
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import (
+    standard_definition,
+    standard_scene_node,
 )
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (

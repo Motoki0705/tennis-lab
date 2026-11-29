@@ -33,7 +33,7 @@ from src.tennis_scene.pipeline.components.people.person_features import (
 )
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort, SourceVideo
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.recipes import ECPOSE_RECIPE
+from src.tennis_scene.pipeline.recipes.registry import ECPOSE_RECIPE
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,

@@ -28,12 +28,10 @@ from src.tennis_scene.pipeline.components.people.player_selection import (
 from src.tennis_scene.pipeline.components.people.pose_estimation import (
     PoseEstimationModule,
 )
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.checksum import dual_sha256
@@ -263,6 +261,9 @@ def test_exact_multiview_pose_patch_preserves_the_standard_recipe_identity() -> 
     manifest = Path(source_identity.__file__).with_name("multiview_pose_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
     current = source_identity.source_digests(PROJECT_ROOT / "src")
+    current = source_identity._compatible_patch(
+        current, "multiview_tracking_cache_compatibility.json", files_key="reassignment_files",
+    )
     outside_patch = {path: digest for path, digest in current.items() if path not in files}
     # Test the reviewed snapshot even when this checkout changes a patch file.
     reviewed = outside_patch | {path: pair["after"] for path, pair in files.items()}
@@ -320,6 +321,28 @@ def test_exact_multiview_tracking_patch_preserves_the_standard_recipe_identity(
 
     pose_edit = {"tennis_scene/multiview_pose/inputs.py": "0" * 64}
     assert source_identity.compatible_source_digests(current | pose_edit, tensorrt=True) == baseline | pose_edit
+
+
+@pytest.mark.parametrize("tensorrt", [False, True], ids=["torch", "tensorrt"])
+def test_live_tracking_reassignment_preserves_standard_recipe_code_sha256(tensorrt: bool) -> None:
+    from src.tennis_scene.pipeline.provenance import source_identity
+
+    live = source_identity.source_digests(PROJECT_ROOT / "src")
+    manifest = Path(source_identity.__file__).with_name("multiview_tracking_cache_compatibility.json")
+    guarded = json.loads(manifest.read_text(encoding="utf-8"))["reassignment_files"]
+    assert live.keys() >= guarded.keys()
+    baseline = {path: digest for path, digest in live.items() if path not in guarded}
+    baseline.update({
+        path: pair["before"] for path, pair in guarded.items() if pair["before"] is not None
+    })
+
+    flags = dict(standard_recipe=True, standard_people=True, tensorrt=tensorrt)
+    expected = source_identity.compatible_source_digests(baseline, **flags)
+    assert document_digest(live) != document_digest(expected)
+    assert document_digest(source_identity.compatible_source_digests(live, **flags)) == document_digest(expected)
+    tracking = "tennis_scene/multiview_tracking/reassignment.py"
+    edited = {**live, tracking: "0" * 64}
+    assert source_identity.compatible_source_digests(edited, **flags)[tracking] == edited[tracking]
 
 
 def test_multiview_integration_preserves_main_source_identity() -> None:

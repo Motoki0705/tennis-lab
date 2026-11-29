@@ -81,7 +81,7 @@ from src.tennis_scene.pipeline.orchestration.feature_flags import (
     validate_requested_features,
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
-from src.tennis_scene.pipeline.recipes import (
+from src.tennis_scene.pipeline.recipes.registry import (
     ECPOSE_RECIPE,
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
