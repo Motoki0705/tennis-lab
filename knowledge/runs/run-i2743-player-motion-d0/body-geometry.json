@@ -1,0 +1,53 @@
+{
+  "body_assets_sha256": {
+    "body_model": "376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992",
+    "smpl_hmr2_mean_params": "6fd6dd687800da946d0a0492383f973b92ec20f166a0b829775882868c35fcdd",
+    "smpl_smpl_coco17_regressor": "bacdaf756629493994cc869f4c27d179f5e4a5d06b8797ee3dcb94571522079f",
+    "smpl_smpl_neutral_joint_regressor": "70e3213bd30fe8d8ce37b54675282745e406f915a51511a003aeff99b6da04cf",
+    "smpl_smplx_to_smpl": "0fc821a9e79ec3e76d6a9796b96d5bef8cd67055e18497bbe370d8aed9e07e06",
+    "smpl_smplx_verts437": "ef0ea64c470a1fea80adb5e4b866c78a792a04f5f98744c9367b15e57bfb4a4d"
+  },
+  "body_pose_widths": {
+    "archive": 63,
+    "gvhmr_smplx": 63,
+    "native_smpl_api": 69
+  },
+  "clip_id": "video_000/clip_024",
+  "converted_smpl_topology": {
+    "faces": 13776,
+    "vertices": 6890
+  },
+  "device": "cpu",
+  "fps": 59.94005994005994,
+  "geometry_forward_s": 0.3833818870043615,
+  "joint_map": "SMPL-X vertices -> pinned 6890x10475 conversion -> pinned 17x6890 COCO17 regressor",
+  "max_coco17_mesh_vs_direct_error_m": 0.0003324725905835161,
+  "max_vertex_error_m": 4.654415572501394e-06,
+  "peak_rss_kib": 1347464,
+  "rms_vertex_error_m": 6.44957017312525e-07,
+  "root_centering": "row 0 of the pinned SMPL joint regressor",
+  "sample_player_frames": 128,
+  "sample_track_ids": [
+    0,
+    1,
+    3,
+    7
+  ],
+  "scales": {
+    "0": 0.9421679856929783,
+    "1": 1.08963552215925,
+    "3": 0.9719077894026606,
+    "7": 1.0695024392169612
+  },
+  "setup_s": 4.588179122991278,
+  "smpl_faces_sha256": "a60a7e29d33f09ef1a6352907e2f485e161f471330ca40592764374063e751df",
+  "smplx_topology": {
+    "faces": 20908,
+    "vertices": 10475
+  },
+  "stored_vertex_array_bytes": 131295840,
+  "stored_vertex_verification": "sampled against hash-pinned placement metadata; no full vertex-array checksum pass",
+  "torch_threads": 2,
+  "total_s": 5.397303429999738,
+  "transform_and_compare_s": 0.25125558700528927
+}

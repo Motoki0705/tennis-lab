@@ -1,0 +1,3483 @@
+{
+  "artifacts_sha256": {
+    "episodes.json": "31b4b6a2d0b436e01b745245d0c088d0ac1bf17c4ad98d530483797b3fbf3360",
+    "per-clip.csv": "8b4a000614d0da8fbf027100f75567cd975b1e2921756a157c9a214ab7aedbea",
+    "player-frames.npz": "119b49eeac31061bfc5c98a6ff2d8fb98c0956fb12ab92f6ea407e6d18628e13",
+    "windows.json": "bd6a82c9b90e6f2b164dea9d01c41b2b2be745ef0289fd5aa46148a06b05d320"
+  },
+  "clip_count": 11,
+  "clips": [
+    {
+      "artificial_heading_windows": 88,
+      "artificial_windows": 114,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 4,
+          "frames": 4,
+          "lengths_by_frames": {
+            "1": 4
+          },
+          "seconds": 0.06673333333333334
+        },
+        "05_placement_rejected": {
+          "episodes": 6,
+          "frames": 12,
+          "lengths_by_frames": {
+            "1": 3,
+            "2": 1,
+            "3": 1,
+            "4": 1
+          },
+          "seconds": 0.20020000000000002
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_002",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 6,
+        "050": 6
+      },
+      "eligible_gap_frames": {
+        "020": 12,
+        "050": 12
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 1516,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 6048,
+          "p05_p50_p95": [
+            0.008959404012612261,
+            0.20831076984161068,
+            1.3576285261325503
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 6048,
+          "p05_p50_p95": [
+            -90.64668929720563,
+            -89.94199594456775,
+            -88.7912794605313
+          ]
+        },
+        "axis_frames": 5848,
+        "circular_error_deg_all_signed": {
+          "n": 5353,
+          "p05_p50_p95": [
+            0.4601369430922528,
+            4.6252811469696065,
+            23.463958907792314
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 4501,
+          "p05_p50_p95": [
+            0.42786677629483366,
+            4.205216376899961,
+            17.07317461276816
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 7,
+        "ear_frames": 5352,
+        "eye_frames": 1225,
+        "face_conflict_frames": 1,
+        "face_sign_against_labels_frames": 99,
+        "face_signed_frames": 5361,
+        "mesh_valid_frames": 6048,
+        "observed_frames": 6064,
+        "out_of_pair_inliers_swap_suspects": 45,
+        "out_of_pair_inliers_swap_tests": 89,
+        "physical_forward_frames": 6048,
+        "placement_torso_reprojection_max_px": {
+          "n": 6059,
+          "p05_p50_p95": [
+            5.099540424346924,
+            9.632853507995605,
+            17.57817516326904
+          ]
+        },
+        "player_frames": 6064,
+        "strong_signed_frames": 4504,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            100,
+            10,
+            0,
+            1
+          ],
+          [
+            63,
+            52,
+            0,
+            7
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            5167,
+            4811,
+            727,
+            4605
+          ],
+          [
+            4730,
+            4425,
+            46,
+            4445
+          ],
+          [
+            5779,
+            5620,
+            399,
+            5299
+          ],
+          [
+            5542,
+            5411,
+            891,
+            5185
+          ]
+        ],
+        "torso_axis_disagreement_frames": 59,
+        "torso_opposed_lr_frames": 3,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 405839,
+          "p05_p50_p95": [
+            0.7403671394350925,
+            3.0578069654133744,
+            11.516681879653722
+          ]
+        }
+      },
+      "internal_gaps": 6,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 32,
+          "seconds": 0.5338666666666667
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 2,
+          "seconds": 0.31698333333333334
+        }
+      },
+      "mesh_gap_count": 10,
+      "mesh_gap_frames": 16,
+      "mesh_gap_lengths_by_frames": {
+        "1": 7,
+        "2": 1,
+        "3": 1,
+        "4": 1
+      },
+      "mesh_gap_seconds": 0.2669333333333333,
+      "near_low_score_gap_frames": 0,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 11,
+        "root_rejection_codes": {
+          "101": 1
+        }
+      },
+      "plausible_by_length_only": {
+        "020": 6,
+        "050": 6
+      },
+      "seconds_d0": 15.563866598007735,
+      "v5_endpoint_same": 6,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            78,
+            1
+          ],
+          [
+            659,
+            1
+          ],
+          [
+            745,
+            -1
+          ],
+          [
+            820,
+            1
+          ],
+          [
+            875,
+            -1
+          ],
+          [
+            967,
+            1
+          ],
+          [
+            1014,
+            -1
+          ],
+          [
+            1053,
+            1
+          ],
+          [
+            1144,
+            -1
+          ],
+          [
+            1191,
+            1
+          ],
+          [
+            1270,
+            -1
+          ],
+          [
+            1323,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 49,
+      "artificial_windows": 72,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 1,
+          "frames": 1,
+          "lengths_by_frames": {
+            "1": 1
+          },
+          "seconds": 0.016683333333333335
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 6,
+          "frames": 6,
+          "lengths_by_frames": {
+            "1": 6
+          },
+          "seconds": 0.10010000000000001
+        },
+        "05_placement_rejected": {
+          "episodes": 4,
+          "frames": 20,
+          "lengths_by_frames": {
+            "1": 1,
+            "5": 1,
+            "7": 2
+          },
+          "seconds": 0.33366666666666667
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_012",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 4,
+        "050": 4
+      },
+      "eligible_gap_frames": {
+        "020": 20,
+        "050": 20
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 1017,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 4041,
+          "p05_p50_p95": [
+            0.00667612524314268,
+            0.1430549559730929,
+            1.1774144239658846
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 4041,
+          "p05_p50_p95": [
+            -90.54972241707648,
+            -89.95177473661154,
+            -89.3164530845139
+          ]
+        },
+        "axis_frames": 3735,
+        "circular_error_deg_all_signed": {
+          "n": 3453,
+          "p05_p50_p95": [
+            0.4844207187429373,
+            5.52462572880899,
+            39.920987528385304
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 2612,
+          "p05_p50_p95": [
+            0.4185021747261553,
+            4.617614401892242,
+            17.87956050751593
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 8,
+        "ear_frames": 3464,
+        "eye_frames": 855,
+        "face_conflict_frames": 1,
+        "face_sign_against_labels_frames": 171,
+        "face_signed_frames": 3473,
+        "mesh_valid_frames": 4041,
+        "observed_frames": 4067,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 0,
+        "physical_forward_frames": 4041,
+        "placement_torso_reprojection_max_px": {
+          "n": 4059,
+          "p05_p50_p95": [
+            6.2702401638031,
+            11.85683536529541,
+            24.407094573974607
+          ]
+        },
+        "player_frames": 4068,
+        "strong_signed_frames": 2615,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            182,
+            115,
+            0,
+            70
+          ],
+          [
+            143,
+            36,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            3387,
+            3156,
+            555,
+            2928
+          ],
+          [
+            3233,
+            3074,
+            675,
+            3052
+          ],
+          [
+            3339,
+            3008,
+            612,
+            2867
+          ],
+          [
+            2936,
+            2663,
+            61,
+            2728
+          ]
+        ],
+        "torso_axis_disagreement_frames": 23,
+        "torso_opposed_lr_frames": 3,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 267668,
+          "p05_p50_p95": [
+            0.9237929267539408,
+            3.6664897202141904,
+            14.31127943823601
+          ]
+        }
+      },
+      "internal_gaps": 5,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 43,
+          "seconds": 0.7173833333333339
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 4,
+          "seconds": 0.65065
+        }
+      },
+      "mesh_gap_count": 9,
+      "mesh_gap_frames": 27,
+      "mesh_gap_lengths_by_frames": {
+        "1": 5,
+        "3": 1,
+        "5": 1,
+        "7": 2
+      },
+      "mesh_gap_seconds": 0.45045,
+      "near_low_score_gap_frames": 1,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 18,
+        "root_rejection_codes": {
+          "101": 2
+        }
+      },
+      "plausible_by_length_only": {
+        "020": 5,
+        "050": 5
+      },
+      "seconds_d0": 6.603769541005022,
+      "v5_endpoint_same": 5,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            110,
+            1
+          ],
+          [
+            615,
+            1
+          ],
+          [
+            689,
+            -1
+          ],
+          [
+            774,
+            1
+          ],
+          [
+            874,
+            -1
+          ],
+          [
+            903,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 63,
+      "artificial_windows": 76,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 1,
+          "frames": 5,
+          "lengths_by_frames": {
+            "5": 1
+          },
+          "seconds": 0.08341666666666667
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 1,
+          "frames": 1,
+          "lengths_by_frames": {
+            "1": 1
+          },
+          "seconds": 0.016683333333333335
+        },
+        "05_placement_rejected": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 1,
+          "frames": 314,
+          "lengths_by_frames": {
+            "314": 1
+          },
+          "seconds": 5.238566666666666
+        }
+      },
+      "clip_id": "video_000/clip_022",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 0,
+        "050": 0
+      },
+      "eligible_gap_frames": {
+        "020": 0,
+        "050": 0
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 1044,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 3856,
+          "p05_p50_p95": [
+            0.0048371620771903105,
+            0.1353505952746783,
+            0.8351133961259539
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 3856,
+          "p05_p50_p95": [
+            -90.51482208177379,
+            -89.99017929201932,
+            -89.32878120809056
+          ]
+        },
+        "axis_frames": 3601,
+        "circular_error_deg_all_signed": {
+          "n": 3408,
+          "p05_p50_p95": [
+            0.4950013599805628,
+            4.702121071481786,
+            21.322190717606958
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 3228,
+          "p05_p50_p95": [
+            0.486310529328154,
+            4.522119129298764,
+            18.35522192382999
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 8,
+        "ear_frames": 3406,
+        "eye_frames": 617,
+        "face_conflict_frames": 1,
+        "face_sign_against_labels_frames": 39,
+        "face_signed_frames": 3409,
+        "mesh_valid_frames": 3856,
+        "observed_frames": 3857,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 2,
+        "physical_forward_frames": 3856,
+        "placement_torso_reprojection_max_px": {
+          "n": 3856,
+          "p05_p50_p95": [
+            5.037086248397827,
+            9.6229887008667,
+            15.736130237579346
+          ]
+        },
+        "player_frames": 4176,
+        "strong_signed_frames": 3228,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            40,
+            17,
+            0,
+            1
+          ],
+          [
+            72,
+            51,
+            0,
+            24
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            3224,
+            3012,
+            818,
+            2941
+          ],
+          [
+            3364,
+            3238,
+            405,
+            3259
+          ],
+          [
+            3387,
+            3111,
+            343,
+            3086
+          ],
+          [
+            3430,
+            3345,
+            293,
+            3313
+          ]
+        ],
+        "torso_axis_disagreement_frames": 32,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 257934,
+          "p05_p50_p95": [
+            0.742460054055679,
+            2.9560267553340376,
+            9.69995798043705
+          ]
+        }
+      },
+      "internal_gaps": 0,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 22,
+          "seconds": 0.36703333333333327
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 0,
+          "seconds": 0
+        }
+      },
+      "mesh_gap_count": 1,
+      "mesh_gap_frames": 320,
+      "mesh_gap_lengths_by_frames": {
+        "320": 1
+      },
+      "mesh_gap_seconds": 5.338666666666667,
+      "near_low_score_gap_frames": 5,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 0,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 0,
+        "050": 0
+      },
+      "seconds_d0": 2.42433387300116,
+      "v5_endpoint_same": 0,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            155,
+            -1
+          ],
+          [
+            598,
+            -1
+          ],
+          [
+            688,
+            1
+          ],
+          [
+            754,
+            -1
+          ],
+          [
+            803,
+            1
+          ],
+          [
+            915,
+            -1
+          ],
+          [
+            966,
+            1
+          ],
+          [
+            988,
+            -1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 111,
+      "artificial_windows": 123,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 3,
+          "frames": 4,
+          "lengths_by_frames": {
+            "1": 2,
+            "2": 1
+          },
+          "seconds": 0.06673333333333334
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 7,
+          "frames": 7,
+          "lengths_by_frames": {
+            "1": 7
+          },
+          "seconds": 0.11678333333333334
+        },
+        "05_placement_rejected": {
+          "episodes": 3,
+          "frames": 14,
+          "lengths_by_frames": {
+            "3": 1,
+            "4": 1,
+            "7": 1
+          },
+          "seconds": 0.23356666666666667
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_023",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 3,
+        "050": 3
+      },
+      "eligible_gap_frames": {
+        "020": 14,
+        "050": 14
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 1736,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 6919,
+          "p05_p50_p95": [
+            0.008824548946561194,
+            0.16645156977453046,
+            1.4171228098999957
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 6919,
+          "p05_p50_p95": [
+            -90.6262876448609,
+            -89.98976093384962,
+            -88.89952205252156
+          ]
+        },
+        "axis_frames": 6842,
+        "circular_error_deg_all_signed": {
+          "n": 6497,
+          "p05_p50_p95": [
+            0.5299959018626949,
+            4.908021538826763,
+            18.775555155988663
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 6000,
+          "p05_p50_p95": [
+            0.49940141676528954,
+            4.71225678305335,
+            17.13336259526995
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 9,
+        "ear_frames": 6488,
+        "eye_frames": 1844,
+        "face_conflict_frames": 6,
+        "face_sign_against_labels_frames": 7,
+        "face_signed_frames": 6518,
+        "mesh_valid_frames": 6919,
+        "observed_frames": 6940,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 3,
+        "physical_forward_frames": 6919,
+        "placement_torso_reprojection_max_px": {
+          "n": 6933,
+          "p05_p50_p95": [
+            3.5884947776794434,
+            8.079089164733887,
+            18.111666870117187
+          ]
+        },
+        "player_frames": 6944,
+        "strong_signed_frames": 6004,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            1,
+            0,
+            0
+          ],
+          [
+            3,
+            1,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            6560,
+            6338,
+            915,
+            6113
+          ],
+          [
+            6447,
+            6248,
+            78,
+            6059
+          ],
+          [
+            6218,
+            5869,
+            354,
+            5366
+          ],
+          [
+            5894,
+            5573,
+            209,
+            5387
+          ]
+        ],
+        "torso_axis_disagreement_frames": 70,
+        "torso_opposed_lr_frames": 1,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 464962,
+          "p05_p50_p95": [
+            0.6463515876942807,
+            2.339030782564061,
+            8.659582245604593
+          ]
+        }
+      },
+      "internal_gaps": 4,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 60,
+          "seconds": 1.0010000000000014
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 4,
+          "seconds": 0.7007000000000001
+        }
+      },
+      "mesh_gap_count": 8,
+      "mesh_gap_frames": 25,
+      "mesh_gap_lengths_by_frames": {
+        "1": 4,
+        "3": 1,
+        "4": 1,
+        "7": 2
+      },
+      "mesh_gap_seconds": 0.41708333333333336,
+      "near_low_score_gap_frames": 0,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 14,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 4,
+        "050": 4
+      },
+      "seconds_d0": 7.5427731160016265,
+      "v5_endpoint_same": 4,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            127,
+            -1
+          ],
+          [
+            395,
+            -1
+          ],
+          [
+            916,
+            -1
+          ],
+          [
+            996,
+            1
+          ],
+          [
+            1068,
+            -1
+          ],
+          [
+            1225,
+            1
+          ],
+          [
+            1315,
+            -1
+          ],
+          [
+            1464,
+            -1
+          ],
+          [
+            1564,
+            1
+          ],
+          [
+            1587,
+            -1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 28,
+      "artificial_windows": 30,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "05_placement_rejected": {
+          "episodes": 6,
+          "frames": 20,
+          "lengths_by_frames": {
+            "1": 2,
+            "3": 2,
+            "5": 1,
+            "7": 1
+          },
+          "seconds": 0.33366666666666667
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_024",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 6,
+        "050": 6
+      },
+      "eligible_gap_frames": {
+        "020": 20,
+        "050": 20
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 397,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 1568,
+          "p05_p50_p95": [
+            0.005766783349724951,
+            0.1426359878486415,
+            0.7788735963449472
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 1568,
+          "p05_p50_p95": [
+            -90.48018037638774,
+            -90.00424233122564,
+            -89.32830063630783
+          ]
+        },
+        "axis_frames": 1576,
+        "circular_error_deg_all_signed": {
+          "n": 1447,
+          "p05_p50_p95": [
+            0.5203342682819179,
+            5.285597424182152,
+            17.02881037207249
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 1303,
+          "p05_p50_p95": [
+            0.48199448113992316,
+            5.075850596997993,
+            13.588742432748766
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 0,
+        "ear_frames": 1457,
+        "eye_frames": 157,
+        "face_conflict_frames": 0,
+        "face_sign_against_labels_frames": 4,
+        "face_signed_frames": 1463,
+        "mesh_valid_frames": 1568,
+        "observed_frames": 1588,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 10,
+        "physical_forward_frames": 1568,
+        "placement_torso_reprojection_max_px": {
+          "n": 1587,
+          "p05_p50_p95": [
+            3.920598912239075,
+            7.548282623291016,
+            21.46054916381835
+          ]
+        },
+        "player_frames": 1588,
+        "strong_signed_frames": 1303,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            1466,
+            1418,
+            12,
+            1318
+          ],
+          [
+            1449,
+            1428,
+            146,
+            1374
+          ],
+          [
+            1492,
+            1326,
+            263,
+            1111
+          ],
+          [
+            1315,
+            1263,
+            249,
+            1231
+          ]
+        ],
+        "torso_axis_disagreement_frames": 1,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 106422,
+          "p05_p50_p95": [
+            0.6967343716783562,
+            2.2584130452831896,
+            8.99949014071986
+          ]
+        }
+      },
+      "internal_gaps": 6,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 15,
+          "seconds": 0.25025
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 1,
+          "seconds": 0.16683333333333333
+        }
+      },
+      "mesh_gap_count": 6,
+      "mesh_gap_frames": 20,
+      "mesh_gap_lengths_by_frames": {
+        "1": 2,
+        "3": 2,
+        "5": 1,
+        "7": 1
+      },
+      "mesh_gap_seconds": 0.33366666666666667,
+      "near_low_score_gap_frames": 3,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 19,
+        "root_rejection_codes": {
+          "101": 1
+        }
+      },
+      "plausible_by_length_only": {
+        "020": 6,
+        "050": 6
+      },
+      "seconds_d0": 4.9194510290108155,
+      "v5_endpoint_same": 6,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            238,
+            -1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 61,
+      "artificial_windows": 75,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 2,
+          "frames": 6,
+          "lengths_by_frames": {
+            "1": 1,
+            "5": 1
+          },
+          "seconds": 0.10010000000000001
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "05_placement_rejected": {
+          "episodes": 1,
+          "frames": 1,
+          "lengths_by_frames": {
+            "1": 1
+          },
+          "seconds": 0.016683333333333335
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 1,
+          "frames": 257,
+          "lengths_by_frames": {
+            "257": 1
+          },
+          "seconds": 4.287616666666667
+        }
+      },
+      "clip_id": "video_000/clip_029",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 1,
+        "050": 1
+      },
+      "eligible_gap_frames": {
+        "020": 1,
+        "050": 1
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 990,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 3696,
+          "p05_p50_p95": [
+            0.008481331241788763,
+            0.15519512913699057,
+            1.2811610569456346
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 3696,
+          "p05_p50_p95": [
+            -90.62305747817831,
+            -89.99234782786087,
+            -89.1730613295673
+          ]
+        },
+        "axis_frames": 3584,
+        "circular_error_deg_all_signed": {
+          "n": 3187,
+          "p05_p50_p95": [
+            0.712462095627131,
+            5.189801469598158,
+            23.033981170388838
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 3025,
+          "p05_p50_p95": [
+            0.6953279209482311,
+            4.992020868866718,
+            20.2954209715671
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 12,
+        "ear_frames": 3173,
+        "eye_frames": 733,
+        "face_conflict_frames": 1,
+        "face_sign_against_labels_frames": 17,
+        "face_signed_frames": 3188,
+        "mesh_valid_frames": 3696,
+        "observed_frames": 3697,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 0,
+        "physical_forward_frames": 3696,
+        "placement_torso_reprojection_max_px": {
+          "n": 3696,
+          "p05_p50_p95": [
+            3.847430109977722,
+            8.794321060180664,
+            15.186071395874023
+          ]
+        },
+        "player_frames": 3960,
+        "strong_signed_frames": 3025,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            5,
+            3,
+            0,
+            1
+          ],
+          [
+            23,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            3409,
+            3328,
+            179,
+            3109
+          ],
+          [
+            3387,
+            3300,
+            759,
+            3162
+          ],
+          [
+            3234,
+            3069,
+            341,
+            2834
+          ],
+          [
+            2985,
+            2908,
+            40,
+            2681
+          ]
+        ],
+        "torso_axis_disagreement_frames": 49,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 250037,
+          "p05_p50_p95": [
+            0.7273079772722417,
+            2.670666521143671,
+            9.26814353322845
+          ]
+        }
+      },
+      "internal_gaps": 2,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 31,
+          "seconds": 0.5171833333333333
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 1,
+          "seconds": 0.20020000000000002
+        }
+      },
+      "mesh_gap_count": 3,
+      "mesh_gap_frames": 264,
+      "mesh_gap_lengths_by_frames": {
+        "1": 2,
+        "262": 1
+      },
+      "mesh_gap_seconds": 4.4044,
+      "near_low_score_gap_frames": 6,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 0,
+        "root_rejection_codes": {
+          "101": 1
+        }
+      },
+      "plausible_by_length_only": {
+        "020": 2,
+        "050": 2
+      },
+      "seconds_d0": 3.271011424003518,
+      "v5_endpoint_same": 2,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            145,
+            -1
+          ],
+          [
+            435,
+            -1
+          ],
+          [
+            529,
+            1
+          ],
+          [
+            615,
+            -1
+          ],
+          [
+            679,
+            1
+          ],
+          [
+            774,
+            -1
+          ],
+          [
+            854,
+            1
+          ],
+          [
+            899,
+            -1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 30,
+      "artificial_windows": 34,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "05_placement_rejected": {
+          "episodes": 1,
+          "frames": 7,
+          "lengths_by_frames": {
+            "7": 1
+          },
+          "seconds": 0.11678333333333334
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_032",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 1,
+        "050": 1
+      },
+      "eligible_gap_frames": {
+        "020": 7,
+        "050": 7
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 451,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 1797,
+          "p05_p50_p95": [
+            0.00346701491398865,
+            0.16307392418333055,
+            1.6832117218316065
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 1797,
+          "p05_p50_p95": [
+            -90.73360847330544,
+            -89.9994345951076,
+            -88.33573278586995
+          ]
+        },
+        "axis_frames": 1764,
+        "circular_error_deg_all_signed": {
+          "n": 1716,
+          "p05_p50_p95": [
+            0.5183888379538975,
+            6.107993301220695,
+            21.80871623202254
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 1481,
+          "p05_p50_p95": [
+            0.5088638517550517,
+            6.2245736305956045,
+            18.223653933876733
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 0,
+        "ear_frames": 1719,
+        "eye_frames": 346,
+        "face_conflict_frames": 0,
+        "face_sign_against_labels_frames": 0,
+        "face_signed_frames": 1722,
+        "mesh_valid_frames": 1797,
+        "observed_frames": 1804,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 0,
+        "physical_forward_frames": 1797,
+        "placement_torso_reprojection_max_px": {
+          "n": 1804,
+          "p05_p50_p95": [
+            3.8231247782707216,
+            8.096970558166504,
+            17.728514194488522
+          ]
+        },
+        "player_frames": 1804,
+        "strong_signed_frames": 1481,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            1581,
+            1551,
+            6,
+            1525
+          ],
+          [
+            1706,
+            1680,
+            131,
+            1590
+          ],
+          [
+            1695,
+            1581,
+            92,
+            1322
+          ],
+          [
+            1573,
+            1590,
+            222,
+            1482
+          ]
+        ],
+        "torso_axis_disagreement_frames": 31,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 122470,
+          "p05_p50_p95": [
+            0.7226134553388556,
+            2.2732191620142337,
+            10.02135486795751
+          ]
+        }
+      },
+      "internal_gaps": 1,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 14,
+          "seconds": 0.23356666666666662
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 0,
+          "seconds": 0
+        }
+      },
+      "mesh_gap_count": 1,
+      "mesh_gap_frames": 7,
+      "mesh_gap_lengths_by_frames": {
+        "7": 1
+      },
+      "mesh_gap_seconds": 0.11678333333333334,
+      "near_low_score_gap_frames": 0,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 7,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 1,
+        "050": 1
+      },
+      "seconds_d0": 6.6361435080034425,
+      "v5_endpoint_same": 1,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            135,
+            -1
+          ],
+          [
+            217,
+            1
+          ],
+          [
+            329,
+            -1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 25,
+      "artificial_windows": 30,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "05_placement_rejected": {
+          "episodes": 1,
+          "frames": 8,
+          "lengths_by_frames": {
+            "8": 1
+          },
+          "seconds": 0.13346666666666668
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_033",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 1,
+        "050": 1
+      },
+      "eligible_gap_frames": {
+        "020": 8,
+        "050": 8
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 415,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 1652,
+          "p05_p50_p95": [
+            0.008304542061792966,
+            0.17789761701591034,
+            1.4283840278659836
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 1652,
+          "p05_p50_p95": [
+            -90.77438558373106,
+            -89.9941808558307,
+            -89.02099571170042
+          ]
+        },
+        "axis_frames": 1622,
+        "circular_error_deg_all_signed": {
+          "n": 1384,
+          "p05_p50_p95": [
+            0.5217137344430188,
+            4.645778304514967,
+            18.631699137804414
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 1342,
+          "p05_p50_p95": [
+            0.5213754053105254,
+            4.538717933921818,
+            17.9805044688778
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 0,
+        "ear_frames": 1390,
+        "eye_frames": 288,
+        "face_conflict_frames": 2,
+        "face_sign_against_labels_frames": 1,
+        "face_signed_frames": 1392,
+        "mesh_valid_frames": 1652,
+        "observed_frames": 1660,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 0,
+        "physical_forward_frames": 1652,
+        "placement_torso_reprojection_max_px": {
+          "n": 1660,
+          "p05_p50_p95": [
+            3.6392881274223328,
+            9.290784358978271,
+            16.536501121520995
+          ]
+        },
+        "player_frames": 1660,
+        "strong_signed_frames": 1342,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            1539,
+            1500,
+            10,
+            1426
+          ],
+          [
+            1541,
+            1510,
+            365,
+            1446
+          ],
+          [
+            1487,
+            1473,
+            109,
+            1367
+          ],
+          [
+            1365,
+            1342,
+            19,
+            1282
+          ]
+        ],
+        "torso_axis_disagreement_frames": 25,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 109788,
+          "p05_p50_p95": [
+            0.6934951232260277,
+            2.6050971914113044,
+            8.311620017999811
+          ]
+        }
+      },
+      "internal_gaps": 1,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 12,
+          "seconds": 0.20019999999999996
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 0,
+          "seconds": 0
+        }
+      },
+      "mesh_gap_count": 1,
+      "mesh_gap_frames": 8,
+      "mesh_gap_lengths_by_frames": {
+        "8": 1
+      },
+      "mesh_gap_seconds": 0.13346666666666668,
+      "near_low_score_gap_frames": 0,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 8,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 1,
+        "050": 1
+      },
+      "seconds_d0": 1.603036369997426,
+      "v5_endpoint_same": 1,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            106,
+            -1
+          ],
+          [
+            175,
+            1
+          ],
+          [
+            250,
+            -1
+          ],
+          [
+            338,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 22,
+      "artificial_windows": 25,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 2,
+          "frames": 5,
+          "lengths_by_frames": {
+            "2": 1,
+            "3": 1
+          },
+          "seconds": 0.08341666666666667
+        },
+        "04_body_segment": {
+          "episodes": 3,
+          "frames": 3,
+          "lengths_by_frames": {
+            "1": 3
+          },
+          "seconds": 0.050050000000000004
+        },
+        "05_placement_rejected": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_045",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 0,
+        "050": 0
+      },
+      "eligible_gap_frames": {
+        "020": 0,
+        "050": 0
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 343,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 1357,
+          "p05_p50_p95": [
+            0.018838051050250628,
+            0.3169597306180565,
+            3.893564381749557
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 1357,
+          "p05_p50_p95": [
+            -90.79041701085467,
+            -90.01924447443041,
+            -88.31072633927437
+          ]
+        },
+        "axis_frames": 1343,
+        "circular_error_deg_all_signed": {
+          "n": 1236,
+          "p05_p50_p95": [
+            0.5710690393491095,
+            3.9439651005796703,
+            30.084303506678133
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 1112,
+          "p05_p50_p95": [
+            0.5546284806978253,
+            3.8618784710180725,
+            17.799341986184317
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 11,
+        "ear_frames": 1203,
+        "eye_frames": 381,
+        "face_conflict_frames": 1,
+        "face_sign_against_labels_frames": 3,
+        "face_signed_frames": 1244,
+        "mesh_valid_frames": 1364,
+        "observed_frames": 1367,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 0,
+        "physical_forward_frames": 1357,
+        "placement_torso_reprojection_max_px": {
+          "n": 1364,
+          "p05_p50_p95": [
+            3.9096946597099302,
+            7.797041654586792,
+            15.593833160400386
+          ]
+        },
+        "player_frames": 1372,
+        "strong_signed_frames": 1114,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            9,
+            6,
+            0,
+            4
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            1204,
+            1172,
+            58,
+            1112
+          ],
+          [
+            1259,
+            1219,
+            34,
+            1199
+          ],
+          [
+            1148,
+            1028,
+            33,
+            1008
+          ],
+          [
+            1113,
+            981,
+            22,
+            1007
+          ]
+        ],
+        "torso_axis_disagreement_frames": 8,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 87162,
+          "p05_p50_p95": [
+            0.697557623226411,
+            2.369361675337521,
+            8.668348228971611
+          ]
+        }
+      },
+      "internal_gaps": 2,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 3,
+          "seconds": 0.050050000000000004
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 0,
+          "seconds": 0
+        }
+      },
+      "mesh_gap_count": 2,
+      "mesh_gap_frames": 8,
+      "mesh_gap_lengths_by_frames": {
+        "3": 1,
+        "5": 1
+      },
+      "mesh_gap_seconds": 0.13346666666666668,
+      "near_low_score_gap_frames": 6,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 0,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 2,
+        "050": 2
+      },
+      "seconds_d0": 3.028475080995122,
+      "v5_endpoint_same": 2,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            185,
+            -1
+          ],
+          [
+            239,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 55,
+      "artificial_windows": 66,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 4,
+          "frames": 4,
+          "lengths_by_frames": {
+            "1": 4
+          },
+          "seconds": 0.06673333333333334
+        },
+        "05_placement_rejected": {
+          "episodes": 1,
+          "frames": 1,
+          "lengths_by_frames": {
+            "1": 1
+          },
+          "seconds": 0.016683333333333335
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_047",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 1,
+        "050": 1
+      },
+      "eligible_gap_frames": {
+        "020": 1,
+        "050": 1
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 845,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 3375,
+          "p05_p50_p95": [
+            0.005321040247666909,
+            0.14688646076158093,
+            0.7185957376042592
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 3375,
+          "p05_p50_p95": [
+            -90.48800663886112,
+            -89.99707154232468,
+            -89.49071514357568
+          ]
+        },
+        "axis_frames": 3267,
+        "circular_error_deg_all_signed": {
+          "n": 3058,
+          "p05_p50_p95": [
+            0.3941622206685647,
+            4.985180903392051,
+            24.41584214910011
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 2844,
+          "p05_p50_p95": [
+            0.37065889484603043,
+            4.590229925057805,
+            15.694603843724181
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 1,
+        "ear_frames": 3088,
+        "eye_frames": 978,
+        "face_conflict_frames": 30,
+        "face_sign_against_labels_frames": 24,
+        "face_signed_frames": 3062,
+        "mesh_valid_frames": 3375,
+        "observed_frames": 3380,
+        "out_of_pair_inliers_swap_suspects": 4,
+        "out_of_pair_inliers_swap_tests": 7,
+        "physical_forward_frames": 3375,
+        "placement_torso_reprojection_max_px": {
+          "n": 3376,
+          "p05_p50_p95": [
+            4.1190491914749146,
+            8.569965362548828,
+            14.671823263168335
+          ]
+        },
+        "player_frames": 3380,
+        "strong_signed_frames": 2847,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            53,
+            30,
+            0,
+            9
+          ],
+          [
+            61,
+            11,
+            0,
+            9
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            3229,
+            3160,
+            179,
+            2900
+          ],
+          [
+            3340,
+            3262,
+            604,
+            3200
+          ],
+          [
+            2757,
+            2482,
+            105,
+            2386
+          ],
+          [
+            2666,
+            2416,
+            52,
+            2371
+          ]
+        ],
+        "torso_axis_disagreement_frames": 7,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 228614,
+          "p05_p50_p95": [
+            0.7788323994225314,
+            2.5733694699116265,
+            9.460167992590124
+          ]
+        }
+      },
+      "internal_gaps": 1,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 14,
+          "seconds": 0.23356666666666662
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 0,
+          "seconds": 0
+        }
+      },
+      "mesh_gap_count": 5,
+      "mesh_gap_frames": 5,
+      "mesh_gap_lengths_by_frames": {
+        "1": 5
+      },
+      "mesh_gap_seconds": 0.08341666666666667,
+      "near_low_score_gap_frames": 0,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 1,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 1,
+        "050": 1
+      },
+      "seconds_d0": 6.1531570949882735,
+      "v5_endpoint_same": 1,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            94,
+            -1
+          ],
+          [
+            633,
+            -1
+          ],
+          [
+            719,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "artificial_heading_windows": 22,
+      "artificial_windows": 27,
+      "cause": {
+        "01_detector_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "02_identity_association": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "03_triangulation_support": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "04_body_segment": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "05_placement_rejected": {
+          "episodes": 1,
+          "frames": 3,
+          "lengths_by_frames": {
+            "3": 1
+          },
+          "seconds": 0.050050000000000004
+        },
+        "06_scene_or_display": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        },
+        "unresolved_upstream": {
+          "episodes": 0,
+          "frames": 0,
+          "lengths_by_frames": {},
+          "seconds": 0.0
+        }
+      },
+      "clip_id": "video_000/clip_063",
+      "effective_seconds_020_050": [
+        0.20020000000000002,
+        0.5005000000000001
+      ],
+      "eligible_gap_counts": {
+        "020": 1,
+        "050": 1
+      },
+      "eligible_gap_frames": {
+        "020": 3,
+        "050": 3
+      },
+      "exit_proxy_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 341,
+      "geometry": {
+        "abs_error_from_fixed_minus_90deg_deg": {
+          "n": 1361,
+          "p05_p50_p95": [
+            0.015979427462035282,
+            0.23938529984361945,
+            1.5605244504033116
+          ]
+        },
+        "angle_from_archived_yaw_to_forward_deg": {
+          "n": 1361,
+          "p05_p50_p95": [
+            -91.03413546462453,
+            -89.98585609154559,
+            -89.14199777506016
+          ]
+        },
+        "axis_frames": 1332,
+        "circular_error_deg_all_signed": {
+          "n": 1160,
+          "p05_p50_p95": [
+            0.44284997697580075,
+            3.8277536878262577,
+            18.140579184014744
+          ]
+        },
+        "circular_error_deg_strong": {
+          "n": 1077,
+          "p05_p50_p95": [
+            0.4207109560233855,
+            3.6520549672894562,
+            15.77264108351915
+          ]
+        },
+        "circular_error_deg_strong_at_least_135": 0,
+        "ear_frames": 1162,
+        "eye_frames": 271,
+        "face_conflict_frames": 0,
+        "face_sign_against_labels_frames": 12,
+        "face_signed_frames": 1163,
+        "mesh_valid_frames": 1361,
+        "observed_frames": 1364,
+        "out_of_pair_inliers_swap_suspects": 0,
+        "out_of_pair_inliers_swap_tests": 7,
+        "physical_forward_frames": 1361,
+        "placement_torso_reprojection_max_px": {
+          "n": 1364,
+          "p05_p50_p95": [
+            3.4652459502220156,
+            10.72045612335205,
+            18.723778343200667
+          ]
+        },
+        "player_frames": 1364,
+        "strong_signed_frames": 1077,
+        "swap_pairs_order": [
+          [
+            5,
+            6
+          ],
+          [
+            11,
+            12
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ],
+        "swap_suspects_by_view_and_pair": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0
+          ],
+          [
+            17,
+            11,
+            0,
+            0
+          ]
+        ],
+        "swap_tests_by_view_and_pair": [
+          [
+            1220,
+            1220,
+            16,
+            1177
+          ],
+          [
+            1279,
+            1235,
+            304,
+            1160
+          ],
+          [
+            1165,
+            1106,
+            190,
+            1097
+          ],
+          [
+            1119,
+            1090,
+            0,
+            1000
+          ]
+        ],
+        "torso_axis_disagreement_frames": 3,
+        "torso_opposed_lr_frames": 0,
+        "triangulated_fixed_point_reprojection_px": {
+          "n": 90941,
+          "p05_p50_p95": [
+            0.9200112948925453,
+            2.5133654926571016,
+            9.003745179266078
+          ]
+        }
+      },
+      "internal_gaps": 1,
+      "jump_cause": {
+        "01_wrap_only": {
+          "n": 6,
+          "seconds": 0.1001
+        },
+        "02_reversal_candidate": {
+          "n": 0,
+          "seconds": 0
+        },
+        "03_segment_or_identity": {
+          "n": 0,
+          "seconds": 0
+        },
+        "04_geometry_supported_turn": {
+          "n": 0,
+          "seconds": 0
+        },
+        "unresolved_heading": {
+          "n": 0,
+          "seconds": 0
+        }
+      },
+      "mesh_gap_count": 1,
+      "mesh_gap_frames": 3,
+      "mesh_gap_lengths_by_frames": {
+        "3": 1
+      },
+      "mesh_gap_seconds": 0.050050000000000004,
+      "near_low_score_gap_frames": 0,
+      "nmax_020_050": [
+        12,
+        30
+      ],
+      "placement_loss_detail": {
+        "heading_invalid_given_root": 0,
+        "mesh_reprojection_above_gate_with_heading": 3,
+        "root_rejection_codes": {}
+      },
+      "plausible_by_length_only": {
+        "020": 1,
+        "050": 1
+      },
+      "seconds_d0": 4.903750226003467,
+      "v5_endpoint_same": 1,
+      "v5_track_identity_status": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "body_parameters_and_trace": {
+          "R_source": null,
+          "final_rotation": "archive_render_decode_where_mesh_valid",
+          "missing_reason": "not persisted in SceneResult or placed_bodies; use #2742 stage trace",
+          "psi": null
+        },
+        "court_calibration_mode": "approximate single-plane pinhole; no distortion correction",
+        "detector_score_gates_by_camera": [
+          0.3,
+          0.3,
+          0.3,
+          0.3
+        ],
+        "min_joints_placement": 5,
+        "native_body_pose_widths": [
+          63
+        ],
+        "placement_mesh_gate_px": 40.0,
+        "shot_frames": [
+          [
+            172,
+            -1
+          ],
+          [
+            240,
+            1
+          ]
+        ]
+      }
+    }
+  ],
+  "diagnostic_source_sha256": {
+    "diagnose.py": "4a999e30c3ddaacacb17bad088ace71332b984458cec846998af36acfdc57460",
+    "episodes.py": "dcb4a170ec20def728493122df235a71e9b83e2773790279689cc0746396f300",
+    "geometry.py": "ece8cf75c620d195f1c0be6e6d23d3b729bc2ab1e0c05e119ccb29a0e320db94",
+    "inputs.py": "a7025b87d7eb324e7fbaae99656ec2e7d8feeec4d4c62d642b0e7a34553f6517",
+    "observations.py": "ab91fc90bf54b04c1641ab29d764c8441ed42f0158027f4782e3305deeec1585"
+  },
+  "elapsed_per_clip_quantiles_s": {
+    "n": 11,
+    "p05_p50_p95": [
+      2.013685121499293,
+      4.9194510290108155,
+      11.55331985700468
+    ]
+  },
+  "evaluation_manifest_sha256": "6cd26882b242cdce2a3473e3261e6b52736b0e0083f530c6a9a7aa42cb4a2609",
+  "geometry_total": {
+    "abs_error_from_fixed_minus_90deg_deg": {
+      "n": 35670,
+      "p05_p50_p95": [
+        0.007052804101625284,
+        0.16703045315701665,
+        1.3021175260951126
+      ]
+    },
+    "angle_from_archived_yaw_to_forward_deg": {
+      "n": 35670,
+      "p05_p50_p95": [
+        -90.6284825474149,
+        -89.98483185137715,
+        -88.98471377995254
+      ]
+    },
+    "axis_frames": 34514,
+    "circular_error_deg_all_signed": {
+      "n": 31899,
+      "p05_p50_p95": [
+        0.5006031766023771,
+        4.908021538826763,
+        23.16225574747296
+      ]
+    },
+    "circular_error_deg_strong": {
+      "n": 28525,
+      "p05_p50_p95": [
+        0.4738237427132908,
+        4.5903417886030065,
+        17.450581822513463
+      ]
+    },
+    "circular_error_deg_strong_at_least_135": 56,
+    "ear_frames": 31902,
+    "eye_frames": 7695,
+    "face_conflict_frames": 43,
+    "face_sign_against_labels_frames": 377,
+    "face_signed_frames": 31995,
+    "mesh_valid_frames": 35677,
+    "observed_frames": 35788,
+    "out_of_pair_inliers_swap_suspects": 49,
+    "out_of_pair_inliers_swap_tests": 118,
+    "physical_forward_frames": 35670,
+    "placement_torso_reprojection_max_px": {
+      "n": 35758,
+      "p05_p50_p95": [
+        3.975095844268799,
+        9.228970050811768,
+        17.420217323303223
+      ]
+    },
+    "player_frames": 36380,
+    "strong_signed_frames": 28540,
+    "swap_pairs_order": [
+      [
+        5,
+        6
+      ],
+      [
+        11,
+        12
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "swap_suspects_by_view_and_pair": [
+      [
+        242,
+        148,
+        0,
+        80
+      ],
+      [
+        231,
+        47,
+        0,
+        9
+      ],
+      [
+        159,
+        34,
+        0,
+        6
+      ],
+      [
+        166,
+        115,
+        0,
+        31
+      ]
+    ],
+    "swap_tests_by_view_and_pair": [
+      [
+        31986,
+        30666,
+        3475,
+        29154
+      ],
+      [
+        31735,
+        30619,
+        3547,
+        29946
+      ],
+      [
+        31701,
+        29673,
+        2841,
+        27743
+      ],
+      [
+        29938,
+        28582,
+        2058,
+        27667
+      ]
+    ],
+    "torso_axis_disagreement_frames": 308,
+    "torso_opposed_lr_frames": 7,
+    "triangulated_fixed_point_reprojection_px": {
+      "n": 2391837,
+      "p05_p50_p95": [
+        0.7336906943271564,
+        2.6720944801222264,
+        10.419743588613636
+      ]
+    }
+  },
+  "peak_rss_kib": 850284,
+  "source_head": "628a9e5af8c6ae4f64d37e68d2c0c1e09f21ba1a"
+}

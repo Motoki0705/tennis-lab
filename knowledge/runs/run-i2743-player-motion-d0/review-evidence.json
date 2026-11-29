@@ -1,0 +1,146 @@
+[
+  {
+    "camera_media_sha256": {
+      "cam0": "34561f77ef94f8ac9a4efb47da7ddbc1e324b16ad0d2d4c42d543a6c4d50a8df",
+      "cam1": "95ea538d98f168ca880e70fbf1e62c08ab1ac0729cdd4eaf4f454c0feba6ae1d",
+      "cam2": "24ad0dcc2dcfb5cc5942c1f8753cb70b390939c151237904dc6fc7040041f45b",
+      "cam3": "265dd79fa1ba1892a8fe898d406a52d631285140f23f661aabb074da4567395e"
+    },
+    "clip_frames": [
+      363,
+      367,
+      372
+    ],
+    "clip_id": "video_000/clip_033",
+    "file": "mesh_gap_reappearance-clip_033-p5.jpg",
+    "kind": "mesh_gap_reappearance",
+    "player": 5,
+    "sha256": "335b4fe1c67961799bdb13d50bd8fc403b816aa2bcd97c9cdf5603aaf26405e0"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "b4b83f758fdec2dbab217044aca164e7a7978b11f809d4fb182954aa2367176f",
+      "cam1": "dca2c1c04e340b86f24a61ba19a7593614b296204e4b47457edbada79af8aa51",
+      "cam2": "0de314dcaf6d8208ae3d6c6c88d317587a104d296be8bda66a3d5a702834323a",
+      "cam3": "4792393a78685f9536c67cb9f2e8154c8976959dbdabf5d9814b4ae300262e46"
+    },
+    "clip_frames": [
+      779,
+      781,
+      787
+    ],
+    "clip_id": "video_000/clip_012",
+    "file": "reversal_or_unresolved-clip_012-p3.jpg",
+    "kind": "reversal_or_unresolved",
+    "player": 3,
+    "sha256": "fc01ccc28a58e80d890e772b3e4b8266eee7acae2f464fb328fb8fa16b09cdba"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "a171cc01ba975235689ee9e142830e139154723169599caab83e53096438f259",
+      "cam1": "7b95d134decd32593143566e630996599bc0030ba1abda58ee99bdf9ee3325ec",
+      "cam2": "65074af03a897b3717d922f2f850d8a7c3c51ff8ff2a98a0b719f72f3019841a",
+      "cam3": "4b7238a4c4e61d4d038437dc1ca597a093800952e8fec86af47190e3e500d3cd"
+    },
+    "clip_frames": [
+      1333,
+      1342,
+      1352
+    ],
+    "clip_id": "video_000/clip_023",
+    "file": "geometry_turn-clip_023-p6.jpg",
+    "kind": "geometry_turn",
+    "player": 6,
+    "sha256": "d64b33cf833e85838abcc1e2fb250e3dad93b7c93c91afb49e6b23ae7434db1c"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "a171cc01ba975235689ee9e142830e139154723169599caab83e53096438f259",
+      "cam1": "7b95d134decd32593143566e630996599bc0030ba1abda58ee99bdf9ee3325ec",
+      "cam2": "65074af03a897b3717d922f2f850d8a7c3c51ff8ff2a98a0b719f72f3019841a",
+      "cam3": "4b7238a4c4e61d4d038437dc1ca597a093800952e8fec86af47190e3e500d3cd"
+    },
+    "clip_frames": [
+      1290,
+      1299,
+      1309
+    ],
+    "clip_id": "video_000/clip_023",
+    "file": "lateral-clip_023-p0.jpg",
+    "kind": "lateral",
+    "player": 0,
+    "sha256": "d5744e48fe5805ebd314b72c101927f161da079f45ca4fbdc8b4b05cc5dbffda"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "bff413d8f9084fa42512f8335b4511b1ea2d51ef06ce61cac7218060ffdc4224",
+      "cam1": "61a14c8cdde6330ff83bd567036eee56d01509296fc048f4ad83850f95b35ab0",
+      "cam2": "0bbf0028e06a476a04b0236adc047a36c90b86e84fe818ed9e6f48d0d55ba8e3",
+      "cam3": "5a9a8e4a9a4b32a973cf25843dae9098ed707e4195b7c1d170eded2eae18fdf3"
+    },
+    "clip_frames": [
+      318,
+      320,
+      322
+    ],
+    "clip_id": "video_000/clip_022",
+    "file": "clip_or_body_boundary-clip_022-p20.jpg",
+    "kind": "clip_or_body_boundary",
+    "player": 20,
+    "sha256": "70cec03d5d407129067f40e89e3a40b41c8d45604cdf8069789296d4448691fe"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "4fea78f63d33e68f451d555fe2c5f11709e3be71f8615c95ab1f6d183cd57b7e",
+      "cam1": "2307495e0d5da698567f1ce6763148c4888b8adb849d11bb733a2b09d3c28721",
+      "cam2": "6a1801cfe728b6975f54e2334f9f414b2e5a3e5c2983a35e87d35f712a9f61a0",
+      "cam3": "960a9a05ed095c0eeacd3b52bbd1323baa24092e646fbf6034bc356937d8b786"
+    },
+    "clip_frames": [
+      118,
+      127,
+      137
+    ],
+    "clip_id": "video_000/clip_024",
+    "file": "stationary-clip_024-p3.jpg",
+    "kind": "stationary",
+    "player": 3,
+    "sha256": "5c4177a5c36c42d82a8737b27facb8ec5bb5f768f3843b3e00e7ab69c7d88113"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "467f44f38104b4134b9c1425f0022515c9f2b2fa3b8309116ebd1bee35585113",
+      "cam1": "bcb1df13e99605297a427e77db5e59bd53744b87146d31156e17b7a727787fc7",
+      "cam2": "f4a216010f607157ea14d3ab62f617460452c175c5ffcc697a79f63a19114a5d",
+      "cam3": "2de4983837d196d0aa8bc2d92f86b9f4642db36fa020d7eada34a318691ca274"
+    },
+    "clip_frames": [
+      866,
+      875,
+      885
+    ],
+    "clip_id": "video_000/clip_002",
+    "file": "shot-clip_002-p2.jpg",
+    "kind": "shot",
+    "player": 2,
+    "sha256": "f98fb92739b58a594d2dd2afe952264fce12988c0f61d7b3a2cb9f7336cdfd10"
+  },
+  {
+    "camera_media_sha256": {
+      "cam0": "467f44f38104b4134b9c1425f0022515c9f2b2fa3b8309116ebd1bee35585113",
+      "cam1": "bcb1df13e99605297a427e77db5e59bd53744b87146d31156e17b7a727787fc7",
+      "cam2": "f4a216010f607157ea14d3ab62f617460452c175c5ffcc697a79f63a19114a5d",
+      "cam3": "2de4983837d196d0aa8bc2d92f86b9f4642db36fa020d7eada34a318691ca274"
+    },
+    "clip_frames": [
+      578,
+      579,
+      580
+    ],
+    "clip_id": "video_000/clip_002",
+    "file": "storage_wrap-clip_002-p0.jpg",
+    "kind": "storage_wrap",
+    "player": 0,
+    "sha256": "74a841204a4cb9eb2f0f3e8912092774fbd5a025872866c6d125f18dec62256e"
+  }
+]
