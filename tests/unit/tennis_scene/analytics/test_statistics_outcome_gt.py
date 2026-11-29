@@ -449,6 +449,65 @@ def test_gt_terminal_event_window_bounds_the_rally_like_the_derived_path(
     assert route["draft_unit_ids"] == [point["id"]]
 
 
+@pytest.mark.parametrize("policy", ["none", "default"])
+def test_a_gt_attempt_that_releases_an_s3_hold_marks_the_contact_on_fixed_routes(
+    policy: str,
+) -> None:
+    """Fixed routes never read the GT, but the GT admitted the held serve.
+
+    A's serve is held by S3 (``serve_restart_interrupted``) and B's is not. GT
+    attempts call both in. Only A's serve enters through the GT.
+    """
+    fixture = MatchFixture(outcome_gt=POLICIES[policy])
+    fixture.gt_release()
+    serves = {}
+    for server, side, reason in (("A", -1, "serve_restart_interrupted"), ("B", 1, None)):
+        point = fixture.point(fixture.clip(), server=server, winner=server)
+        serve = fixture.event(point, 8, "serve_overhead", side)
+        fixture.attribute_to(serve, server)
+        fixture.geometry(
+            serve,
+            bins_json={"landing_lane": "center"},
+            landing_source_kind="observed",
+            landing_result="in",
+            landing_missing_reason=None,
+            line_margin_m=0.8,
+        )
+        fixture.attempt(point, serve, 1, "unknown").update(
+            source_kind="derived_v4_score",
+            evidence_json={"point_context_reason": reason} if reason else {},
+        )
+        label = fixture.gt_label(point, "unreturned", serve, detail="serve_ace")
+        fixture.gt_attempt(label, serve, 1, "in")
+        serves[server] = serve
+    _, cells = fixture.aggregate()
+    for server, released in (("A", policy == "default"), ("B", False)):
+        count = _cell(cells, "shot.count", server)
+        candidate = _cell(
+            cells,
+            "conditional.landing_geometry_out_rate",
+            server,
+            bins={"landing_lane": "center"},
+        )
+        for record, route in (
+            (count, "confirmed_contact"),
+            (candidate, "geometry_line_call_candidate"),
+        ):
+            group = _routes(record).get(route, {})
+            if server == "A" and policy == "none":
+                assert record.denominator == 0
+                assert group == {}
+                continue
+            assert record.denominator == 1
+            if released:
+                assert group["outcome_gt_sources"] == {
+                    "ai_draft": {"candidates": 1, "adopted": 1}
+                }
+                assert group["draft_unit_ids"] == [serves[server]["id"]]
+            else:
+                assert "outcome_gt_sources" not in group
+
+
 @pytest.mark.parametrize(
     ("landing", "reason"),
     [

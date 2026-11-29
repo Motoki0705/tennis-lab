@@ -28,7 +28,8 @@ def serve_context_hold(attempt: Row) -> str | None:
     if attempt["source_kind"] in REVIEWED_ATTEMPT_SOURCES:
         return None
     if "outcome_gt_conflict" in evidence:
-        return SERVE_GT_CONFLICT
+        conflict: str = SERVE_GT_CONFLICT
+        return conflict
     if "source_time" in evidence.get("overlapping_conflicts", ()):
         return "ambiguous_serve_time_match"
     for key in ("point_context_reason", "result_reason"):
@@ -36,6 +37,14 @@ def serve_context_hold(attempt: Row) -> str | None:
         if reason in _CONTEXT_HOLDS:
             return str(reason)
     return None
+
+
+def gt_released_context_hold(attempt: Row) -> str | None:
+    """The S3 context hold that an admitted GT attempt replaced, else None."""
+    if attempt["source_kind"] != OUTCOME_GT_ATTEMPT_SOURCE:
+        return None
+    observed = attempt["evidence_json"]["s3_observation"]["source_kind"]
+    return serve_context_hold({**attempt, "source_kind": observed})
 
 
 def serve_outcome_route(attempt: Row) -> ConfirmationRoute:

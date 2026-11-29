@@ -36,7 +36,11 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     bind_point,
     unassigned_shot,
 )
-from src.tennis_scene.analytics.statistics_serves import serve_context_hold, serve_views
+from src.tennis_scene.analytics.statistics_serves import (
+    gt_released_context_hold,
+    serve_context_hold,
+    serve_views,
+)
 from src.utils.tennis_scoring import Side
 
 _T = TypeVar("_T")
@@ -57,7 +61,8 @@ class Contact:
 
     @property
     def id(self) -> int:
-        return self.views[0].id
+        event_id: int = self.views[0].id
+        return event_id
 
     @property
     def outcome_gt(self) -> tuple[GtRef, ...]:
@@ -66,6 +71,17 @@ class Contact:
         refs.update(
             ref for attempt in self.attempts if (ref := attempt_gt_ref(attempt))
         )
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def context_gt(self) -> tuple[GtRef, ...]:
+        """GT labels whose serve attempt released S3's context hold on this contact."""
+        refs = {
+            ref
+            for attempt in self.attempts
+            if gt_released_context_hold(attempt) is not None
+            and (ref := attempt_gt_ref(attempt)) is not None
+        }
         return tuple(sorted(refs, key=lambda ref: ref.label_id))
 
     @property

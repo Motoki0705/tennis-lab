@@ -187,7 +187,8 @@ def _apply_confirmation(sample: Sample, policy: ConfirmationPolicy) -> Sample:
 
 def _sample_route(sample: Sample) -> str:
     if sample.route is not None:
-        return sample.route.value
+        route: str = sample.route.value
+        return route
     return "outside_population" if sample.excluded else "unconfirmed"
 
 
@@ -832,16 +833,24 @@ def _shot_sample(
     if (hold := _shot_population(shot, subject, metric_id, filters)) is not None:
         return hold
     if metric_id == "shot.count":
-        return _result(shot.id, True)
-    if metric_id == "shot.type_share":
-        if shot.subtype is None:
-            return _unknown(shot.id, "shot_subtype_unknown")
-        return _result(shot.id, shot.subtype == filters["shot_subtype"])
-    attempts = tuple(row["id"] for row in shot.attempts)
-    policy = CONFIRMATION_POLICIES[metric_id]
-    return _with_outcome_gt(
-        _shot_result(metric_id, shot, filters, attempts, policy), shot.outcome_gt
-    )
+        sample = _result(shot.id, True)
+    elif metric_id == "shot.type_share":
+        sample = (
+            _unknown(shot.id, "shot_subtype_unknown")
+            if shot.subtype is None
+            else _result(shot.id, shot.subtype == filters["shot_subtype"])
+        )
+    else:
+        attempts = tuple(row["id"] for row in shot.attempts)
+        policy = CONFIRMATION_POLICIES[metric_id]
+        sample = _with_outcome_gt(
+            _shot_result(metric_id, shot, filters, attempts, policy), shot.outcome_gt
+        )
+    if shot.context_gt:
+        # S3 held this serve's context and a GT attempt released it, so the
+        # contact reached the population through the GT on any route.
+        return _with_outcome_gt(sample, (*sample.outcome_gt, *shot.context_gt), used=True)
+    return sample
 
 
 def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
