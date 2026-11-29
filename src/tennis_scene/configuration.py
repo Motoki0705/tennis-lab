@@ -73,6 +73,10 @@ from src.tennis_scene.pipeline.runtime.model_assets import (
 from src.tennis_scene.pipeline.video_court.diagnostics import DriftReference
 from src.tennis_scene.pipeline.video_court.policy import validate_unobservable_policy
 from src.tennis_scene.pipeline.video_court.prepare import VideoCourtConfig
+from src.tennis_scene.player_identity.linking_config import (
+    LINKING_SCHEMA,
+    PlayerIdentityLinkingConfig,
+)
 from src.tennis_scene.visualization.blender.export.bundle import BlenderBundleConfig
 from src.tennis_scene.visualization.blender.export.placement import (
     PlacementExportConfig,
@@ -359,6 +363,7 @@ _PIPELINE_SCHEMA = StrictConfigSchema(name="tennis_scene.pipeline", fields={
     "ball_smoothing": ConfigField.mapping(_BALL_SMOOTHING_SCHEMA),
     "frame_sampling": ConfigField.mapping(_FRAME_SAMPLING_SCHEMA), "camera_geometry": ConfigField.mapping(_GEOMETRY_SCHEMA),
     "court_side": ConfigField.mapping(_COURT_SIDE_SCHEMA), "player_association": ConfigField.mapping(_PLAYER_ASSOCIATION_SCHEMA),
+    "player_identity_linking": ConfigField.mapping(LINKING_SCHEMA, required=False),
     "player_reconstruction": ConfigField.mapping(_PLAYER_RECONSTRUCTION_SCHEMA), "ball_reconstruction": ConfigField.mapping(_BALL_RECONSTRUCTION_SCHEMA),
     "event_detection": ConfigField.mapping(_EVENT_DETECTION_SCHEMA, required=False),
     "gvhmr": ConfigField.mapping(_FLAG_SCHEMA), "cache": ConfigField.mapping(_CACHE_SCHEMA),
@@ -470,6 +475,7 @@ class PipelineRuntimeConfig:
     fasthmr: FastHMRConfig | None
     ecpose: ECPoseConfig | None
     event_detection: EventDetectionConfig | None
+    player_identity_linking: PlayerIdentityLinkingConfig | None = None
 
     def __post_init__(self) -> None:
         parse_recipe(self.recipe)
@@ -731,7 +737,9 @@ class PipelineRuntimeConfig:
             if cache_source == "load" and direct_config is not None and direct_config.resume != "publication":
                 raise SemanticConfigurationError("Use direct_annotation.resume=publication for publication-only recovery")
         settings = {key: item for key, item in value.items() if key not in {"paths", "video_paths", "camera_ids",
-            "output_name", "output_directory", "cache", "max_frames", "recipe"}}
+            "output_name", "output_directory", "cache", "max_frames", "recipe", "player_identity_linking"}}
+        linking = (PlayerIdentityLinkingConfig.from_mapping(_mapping(value["player_identity_linking"], name="player_identity_linking"), resolver)
+                   if "player_identity_linking" in value else None)
         if isinstance(court_side, PlayerCourtSideConfig):
             settings["court_side"] = {"evidence": "player", "player": side["player"]}
         else:
@@ -763,7 +771,7 @@ class PipelineRuntimeConfig:
             cache_directory, cache_source, cast(bool, cache["overwrite"]), enabled, settings, component_sources,
             tracking, tracking_weights, aflink_checkpoint, cast(bool, models['merge_duplicate_person_boxes']), ball_smoothing,
             ball_method, direct_config, cast(str | None, value["clip_id"]), video_court, video_court_drift, unobservable_policy,
-            video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection)
+            video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection, linking)
 
 
 _EXPORT_SCHEMA = StrictConfigSchema(

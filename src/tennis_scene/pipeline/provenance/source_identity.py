@@ -30,6 +30,7 @@ def compatible_source_digests(
     standard_recipe: bool = False, standard_people: bool = False, alternative_people: bool = False,
 ) -> dict[str, str]:
     """Keep the baseline identity for exact, compatible source changes."""
+    sources = _compatible_patch(sources, "player_identity_linking_cache_compatibility.json")
     if not alternative_people:
         sources = compatible_people_model_source_digests(sources)
     sources = _compatible_patch(sources, "multiview_scene_cache_compatibility.json")

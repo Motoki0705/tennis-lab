@@ -153,6 +153,66 @@ stage・node・モデル別の集計、横断バッチの充填率、モデルlo
 再開時は新しい進捗記録を作り、component storeから状態を照合します。
 datasetの完成判定にはclipごとの`annotation.json`と採用中scene exportを使います。
 
+### 動画内の匿名選手ID連結
+
+`run_video_batch` の `pipeline_overrides` に `player_identity_linking.enabled=true` を足すと、
+全クリップの再構成と特徴が揃った後に、動画内で一貫した匿名 ID を CPU で割り当てます。
+連結の既定は無効です。現行の SceneResult v5 は詳細イベント注釈を要求するため、
+入力は `event_detection.method=annotation` と v2 の詳細注釈から作る SceneResult v4 です。
+meiji_4cam では、`player_association.players_per_side=2` を指定する上の例の
+`pipeline_overrides` に以下の設定を組み込みます。
+
+```text
+event_detection.method=annotation
+event_detection.annotation_directory=<v2の詳細イベント注釈ディレクトリ>
+event_detection.annotation_benchmark_manifest=tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3/manifest.json
+player_identity_linking.enabled=true
+player_identity_linking.preset=match_default
+```
+
+| プリセット | 特徴と照合 | ギャラリー | 最小スコア / 最小マージン |
+| --- | --- | --- | --- |
+| `match_default` | `clip_reid_cached`、閉集合 | 高確信の照合で因果更新 | 0.70 / 0.00 |
+| `match_high_occlusion` | `kpr_2d_prompted`、閉集合 | 固定 | −0.20 / 0.02 |
+| `open_set_safe` | `clip_reid_cached`、厳格開集合 | 固定 | 0.84 / 0.02 |
+
+各プリセットは `swap_margin`、`auto_warmup_quality`、`clip_hungarian` から始まります。
+以下の各キーに値を指定すると、その軸のプリセット選択を上書きします。
+
+| `player_identity_linking` 配下のキー | 選択肢 |
+| --- | --- |
+| `appearance.encoder` | `clip_reid_cached`、`kpr_2d_prompted` |
+| `matching.regime` | `closed_set`、`open_set_strict`。厳格ゲートは CLIP コサインスコア専用 |
+| `matching.margin_mode` | `swap_margin` は選んだ辺を禁じたときの割当全体の得点差。`row_margin` は同じ選手の候補間の得点差 |
+| `gallery.update_mode` | `causal_high_confidence` は照合後にギャラリーへ追加し、登録時のサンプルを含めて ID・カメラごとに最大8件。`fixed_anchor` は登録時の特徴を使い続ける |
+| `gallery.init_mode` | `auto_warmup_quality` は時系列先頭5本から、選手・カメラの観測と品質でアンカーを選ぶ。`explicit_clip` は `gallery.clip_id=<video_id>/<clip_name>` を指定する。`external_registry` は保存済みギャラリーを読み込む |
+| `solver.scope_mode` | `clip_hungarian` は未割当枠を持つクリップ内1対1照合。`window_clustering_greedy` は6クリップ、重複1クリップの窓で同時出現を排除し、アンカーを含むクラスタの外観を照合に使う。固定 CLIP 閉集合専用。窓は登録選手を含めて最大32ノード |
+
+CLIP は `person_appearance_features` の1280次元特徴を使います。上流の選手対応・選手選別を通じて
+シーンの各 P 行を検出行に照合し、各カメラの実観測から最大4フレームを等間隔で抽出します。
+検出箱の高さ、画面端、他の検出との IoU、COCO17 の可視性と信頼度で重み付けします。
+保存済み特徴は検出箱から生成されるため、キーポイント由来の枠とぼけ量を使った
+[#2746 の実験用 CLIP キャッシュ](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/README.md)とは抽出条件が異なります。
+この連結段は動画のデコードや GPU 推論を追加しません。KPR は専用 component がフレームを読み、
+キーポイント由来の crop と対象・他者の COCO17 プロンプトでパート特徴を抽出します。
+`ckpt/player_association/kpr/kpr_market_SOLIDER_93.25_96.59_41453430.pth.tar` を使用します。
+
+連結時は対象動画の全登録クリップを要求し、`clip.json` の `global_start_sec` 順に照合します。
+入力が欠けた場合は理由を `progress.json` に記録して、動画の連結結果の公開を止めます。
+完了時は各クリップで [SceneResult v5](#sceneresult-v5) を採用し、`source=auto_link` を記録します。
+動画の `annotations/tennis_scene/player_identity/<links SHA-256>/` に
+`player_identity_links.json`、`identity_registry.json`、`identity_gallery.json` を置きます。
+recipe や人物モデルを選んだ場合は対応するサブディレクトリ内に保存します。
+`progress.json` の `player_identity_linking` には出力パス、ハッシュ、各クリップの結果が入ります。
+閾値を通過した行は `accepted`、照合を保留した行は `unresolved` です。
+
+`identity_gallery.json` のスキーマは `tennis_scene.player_identity_gallery.v1` です。
+`identity_scope`、`registry_version`、順序付き `registry_ids`、`encoder`、`feature_identity`、
+`shape`（part 数、特徴次元）、`samples`（ID 順のカメラ別サンプル列）を持ちます。
+各サンプルは単位ベクトルの `values` と `visible` を保存し、不可視パートはゼロです。
+`external_registry` では ARTIFACT root からのパスを `gallery.external_registry`、
+SHA-256 を `gallery.external_registry_sha256` に指定します。動画スコープと特徴の互換性を検証します。
+
 ## 座標・対応
 
 観測の正本はpixel座標、sceneの2D座標はpixel/(width,height)です。

@@ -177,7 +177,18 @@ class TennisSceneOrchestrator:
                 "person_detection": person_detection_settings(cfg),
                 "person_pose_features": person_pose_feature_settings(cfg, pose),
             })
-        self._publication_assets = ModelAssetSnapshot.capture(identity)
+        asset_identity = identity
+        if cfg.player_identity_linking is not None:
+            from src.tennis_scene.player_identity.linking_config import KPR_PROMPTED
+
+            if cfg.player_identity_linking.encoder == KPR_PROMPTED:
+                from src.tennis_scene.pipeline.components.kpr_identity_features import (
+                    KPR_CHECKPOINT,
+                )
+
+                checkpoint = cfg.resolver.resolve(PathRole.CHECKPOINT, KPR_CHECKPOINT)
+                asset_identity = {**identity, "kpr": cfg.court_kp.asset_catalog.file_identity(checkpoint)}
+        self._publication_assets = ModelAssetSnapshot.capture(asset_identity)
         self._publication_assets.assert_unchanged()
         return identity
 
@@ -192,6 +203,12 @@ class TennisSceneOrchestrator:
                       video_court: VideoCourtArtifact | None, video_court_side: VideoCourtSideArtifact | None,
                       memory: SourceMemory | None = None) -> tuple[SceneResult, Path]:
         """Verify the exact inputs/shared products of this plan immediately before export."""
+        self.verify_clip_inputs(snapshot, video_court=video_court, video_court_side=video_court_side)
+        scene, archive = executor.finalize_clip(clip_id, memory=memory)
+        return scene, archive
+
+    def verify_clip_inputs(self, snapshot: InputSnapshot, *, video_court: VideoCourtArtifact | None,
+                           video_court_side: VideoCourtSideArtifact | None) -> None:
         snapshot.assert_unchanged()
         if video_court is not None:
             video_court.verify()
@@ -199,8 +216,6 @@ class TennisSceneOrchestrator:
             video_court_side.verify()
         if self._publication_assets is not None:
             self._publication_assets.assert_unchanged()
-        scene, archive = executor.finalize_clip(clip_id, memory=memory)
-        return scene, archive
 
     def prepare_video_court(self) -> VideoCourtArtifact | None:
         from src.tennis_scene.pipeline.video_court import prepare_video_court
@@ -257,6 +272,8 @@ class TennisSceneOrchestrator:
         the shape of the video paths. The recipe and people models determine
         the store within that root.
         """
+        if self.config.player_identity_linking is not None:
+            raise ValueError("player_identity_linking requires run_video_batch")
         event_config = self.config.require_event_detection()
         self._scene_export = None
         paths = tuple(self.config.resolver.validate(video_role, Path(p)) for p in video_paths)

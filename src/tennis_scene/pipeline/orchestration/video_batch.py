@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from time import process_time
 from typing import Any, Literal
 from uuid import uuid4
 
-from src.tennis_scene.generate_dataset.manifest import validate_id_component
+from src.tennis_scene.generate_dataset.manifest import (
+    load_dataset_manifest,
+    validate_id_component,
+)
 from src.tennis_scene.pipeline.definition import (
     standard_definition,
     standard_scene_node,
@@ -162,6 +167,7 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                     synchronize_cuda: bool = True) -> VideoBatchResult:
     """Preflight the fixed inputs, then drain the plan using explicit batch limits."""
     cfg = orchestrator.config
+    linking = cfg.player_identity_linking
     batching = BatchConfig() if batching is None else batching
     if batching.enabled and (cfg.people.uses_tensorrt or cfg.people.uses_alternative_models):
         runtime = cfg.people.runtime
@@ -181,6 +187,8 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
     store_cache = ClipStoreCache(batching.store_cache_bytes)
     if cfg.max_frames is not None or cfg.direct_annotation is not None:
         raise ValueError("Video batches require complete clips and the model pipeline")
+    if linking is not None and not (cfg.enabled["person_observations"] and cfg.enabled["player_reconstruction"]):
+        raise ValueError("player_identity_linking requires person observations and player reconstruction")
     cfg.resolver.validate(PathRole.DATA, dataset_directory)
     validate_id_component(video_id, field_name="video_id")
     directory = (recipe_directory(dataset_directory / "videos" / video_id / "annotations" / "tennis_scene", cfg.recipe,
@@ -192,11 +200,17 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
         record_preflight_failure=progress_directory is not None)
     bound: dict[str, PreparedDatasetClip] = {}
     clips = []
+    link_state: dict[str, Any] = {}
+    if linking is not None:
+        progress.document["player_identity_linking"] = link_state
+        link_state.update(status="pending", settings=json_value(linking), clips={})
 
     def failed(clip_id: str, error: Exception) -> None:
         clip = bound[clip_id]
         message = record_annotation_failure(clip.inputs.clip_dir, clip_id, error, publication_identity=identity)
         progress.outcome(VideoClipOutcome(clip_id, "failed", error=message))
+        if linking is not None:
+            link_state["clips"][clip_id] = {"status": "failed", "error": message}
         if isinstance(error, ReconstructionUnavailable):
             progress.document["clips"][clip_id].update(reason=error.reason, diagnostics=json_value(error.diagnostics))
             progress.flush()
@@ -205,12 +219,42 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
         with progress.recorder:
             progress.document["active_stage"] = "prepare_video_inputs"
             with span("preprocess", operation="prepare_video_inputs"):
+                if linking is not None and clip_ids is not None:
+                    dataset = load_dataset_manifest(dataset_directory)
+                    all_ids = {key for key, record in dataset.clips.items() if record.video_id == video_id}
+                    if set(clip_ids) != all_ids:
+                        raise ValueError("player_identity_linking requires every registered clip of the video")
                 dataset_id, prepared = prepare_video_inputs(dataset_directory, video_id, clip_ids)
                 for clip in prepared:
                     for video in clip.media.source.videos:
                         cfg.resolver.validate(PathRole.DATA, video.path)
             bound = {clip.inputs.record.clip_id: clip for clip in prepared}
             progress.bind_inputs(dataset_id, prepared)
+            scope = f"{dataset_id}/{video_id}"
+            starts: dict[str, float] = {}
+            external = None
+            if linking is not None:
+                from src.tennis_scene.player_identity.gallery import (
+                    load_identity_gallery,
+                )
+                from src.tennis_scene.player_identity.linking_config import (
+                    EXPLICIT_CLIP,
+                )
+                from src.utils.inference_benchmark_inputs import read_pinned_json
+
+                for key, clip in bound.items():
+                    manifest = read_pinned_json(clip.inputs.manifest_path, clip.inputs.manifest_sha256)
+                    start = manifest["global_start_sec"]
+                    if type(start) not in (int, float) or not math.isfinite(start) or start < 0:
+                        raise ValueError(f"{key}: player_identity_linking requires a finite nonnegative global_start_sec")
+                    starts[key] = float(start)
+                if linking.init_mode == EXPLICIT_CLIP and linking.clip_id not in bound:
+                    raise ValueError(f"Explicit identity anchor clip does not belong to this video: {linking.clip_id}")
+                if linking.external_registry is not None:
+                    assert linking.external_registry_sha256 is not None
+                    external = load_identity_gallery(linking.external_registry, linking.external_registry_sha256,
+                                                     identity_scope=scope, encoder=linking.encoder)
+                link_state.update(identity_scope=scope, clips={key: {"status": "pending"} for key in bound})
             progress.document["active_stage"] = "prepare_video_court"
             with span("preprocess", operation="prepare_video_court"):
                 if cfg.video_court is not None and (cfg.video_court.dataset_id, cfg.video_court.video_id) != (dataset_id, video_id):
@@ -247,10 +291,18 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                 inputs, source = clip.inputs, clip.media.source
                 key = inputs.record.clip_id
                 try:
-                    marker = completed_annotation(inputs, identity, overwrite=overwrite)
-                    if marker is not None:
-                        progress.outcome(VideoClipOutcome(key, "skipped", marker))
-                        continue
+                    root = annotation_root(inputs.clip_dir, identity)
+                    if linking is None:
+                        marker = completed_annotation(inputs, identity, overwrite=overwrite)
+                        if marker is not None:
+                            progress.outcome(VideoClipOutcome(key, "skipped", marker))
+                            continue
+                    elif root.is_dir():
+                        from src.tennis_scene.pipeline.orchestration.identity_publication import (
+                            recover_linked_pointers,
+                        )
+
+                        recover_linked_pointers(root)
                     reference = cfg.camera_geometry.reference_camera
                     if reference is not None and reference not in source.camera_ids:
                         raise ValueError("Reference camera is not a source camera")
@@ -258,8 +310,13 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                                                 overrides=orchestrator.components, video_court=video_court,
                                                 video_court_side=video_court_side)
                     orchestrator.validate_plan_assets(nodes)
-                    store = ClipStore(annotation_root(inputs.clip_dir, identity), json_value(source),
+                    store = ClipStore(root, json_value(source),
                                       memory_entries=0, shared_cache=store_cache)
+                    if linking is not None:
+                        active = store.references()
+                        missing = [node.name for node in nodes if node.source == "load" and node.name not in active]
+                        if missing:
+                            raise FileNotFoundError(f"{key}: missing load-only component artifacts: {', '.join(missing)}")
                     clips.append(ClipExecution(
                         key, nodes, store, overwrite=cfg.cache_overwrite, scene_node=standard_scene_node(cfg),
                     ))
@@ -286,30 +343,75 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                         memory.close()
                 progress.outcome(VideoClipOutcome(clip_id, "generated", marker))
 
-            pass_size = batching.clips_per_pass or max(1, len(clips))
+            runnable = [] if linking is not None and progress.outcomes else clips
+            pass_size = batching.clips_per_pass or max(1, len(runnable))
             progress.recorder.metadata["passes"] = progress.document["passes"]
             try:
-                for offset in range(0, len(clips), pass_size):
-                    clip_group = {spec.clip_id for spec in clips[offset:offset + pass_size]}
+                for offset in range(0, len(runnable), pass_size):
+                    clip_group = {spec.clip_id for spec in runnable[offset:offset + pass_size]}
                     pass_index = len(progress.document["passes"])
                     progress.document["passes"].append({"index": pass_index, "clips": [key for key in bound if key in clip_group]})
                     targets = [key for key in plan.order if key in plan.required and key[0] in clip_group]
                     with recording_context(video_pass=pass_index), span("video_pass", clip_count=len(clip_group)):
-                        executor.run(targets=targets, on_clip_complete=publish,
+                        executor.run(targets=targets, on_clip_complete=publish if linking is None else None,
                                      continue_on_error=continue_on_error, on_clip_error=failed)
             finally:
                 budget = {"working_peak_bytes": executor.working_memory.peak, "store_cache_peak_bytes": store_cache.peak_bytes}
                 progress.recorder.metadata["budget"] = progress.document["budget"] = budget
+            if linking is not None:
+                progress.document["active_stage"] = "player_identity_linking"
+                if progress.outcomes:
+                    link_state.update(status="blocked", error="At least one clip failed before video identity linking")
+                    for key in bound.keys() - progress.outcomes.keys():
+                        link_state["clips"][key] = {"status": "blocked"}
+                        progress.outcome(VideoClipOutcome(key, "blocked", error=link_state["error"]))
+                else:
+                    from src.tennis_scene.pipeline.components.player_identity_features import (
+                        IDENTITY_FEATURES_NODE,
+                    )
+                    from src.tennis_scene.pipeline.orchestration.identity_publication import (
+                        publish_linked_video,
+                    )
+                    from src.tennis_scene.player_identity.linking import (
+                        ClipDescriptors,
+                        link_players,
+                    )
+
+                    progress.flush()
+                    descriptors = []
+                    for key, clip in bound.items():
+                        if not plan.clip_complete(key):
+                            raise ValueError(f"Cannot link an incomplete clip: {key}")
+                        orchestrator.verify_clip_inputs(clip.media.snapshot, video_court=video_court, video_court_side=video_court_side)
+                        features = executor.output((key, IDENTITY_FEATURES_NODE))
+                        descriptors.append(ClipDescriptors(key, starts[key], features))
+                    start_cpu = process_time()
+                    with span("postprocess", operation="player_identity_linking"):
+                        linked = link_players(descriptors, linking, identity_scope=scope, external=external)
+                    link_state["solver_cpu_ms"] = (process_time() - start_cpu) * 1000.0
+                    destination = recipe_directory(dataset_directory / "videos" / video_id / "annotations" / "tennis_scene",
+                                                   cfg.recipe, people_models=cfg.people.selection) / "player_identity"
+                    link_state.update(publish_linked_video(
+                        destination, executor, bound, linked, linking, identity=identity, pipeline_yaml=pipeline_config_yaml,
+                    ))
+                    for key, record in link_state["clips"].items():
+                        progress.outcome(VideoClipOutcome(key, "skipped" if record["status"] == "reused" else "generated",
+                                                          Path(record["annotation_path"])))
+                progress.document["active_stage"] = None
             progress.recorder.metadata["outcomes"] = json_value(progress.outcomes)
     except BaseException as error:
         progress.document.update(status="interrupted" if not isinstance(error, Exception) else "failed",
                                  error=str(error), error_type=type(error).__name__)
+        if linking is not None:
+            link_state.update(status="failed", error=str(error))
         if progress.plan is not None:
             for clip_id in progress.plan.clips:
                 if clip_id not in progress.outcomes:
                     progress.plan.block_clip(clip_id)
         for clip_id in bound:
             if clip_id not in progress.outcomes:
+                if linking is not None and clip_id in link_state["clips"]:
+                    link_state["clips"][clip_id] = {"status": "blocked"}
                 progress.outcome(VideoClipOutcome(clip_id, "blocked", error=str(error)))
         raise
     else:

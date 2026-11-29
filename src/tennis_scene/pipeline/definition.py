@@ -140,6 +140,7 @@ from src.tennis_scene.pipeline.video_court_side.component import SharedCourtSide
 from src.tennis_scene.pipeline.video_court_side.prepare import (
     verify_prepared_court_side,
 )
+from src.utils.configuration import PathRole
 from src.utils.io import json_value
 
 if TYPE_CHECKING:
@@ -628,6 +629,45 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         add(EVENT_DETECTION, events, EventDetectionInputAssembler(), {"scene": _SCENE_ASSEMBLY},
             events.cache_identity, require_component=None if EVENT_DETECTION in overrides else events.require_inputs,
             component_origin_only=True)
+    if cfg.player_identity_linking is not None:
+        from src.tennis_scene.pipeline.components.player_identity_features import (
+            IDENTITY_FEATURES_NODE,
+            CachedClipIdentityFeatures,
+            IdentityFeaturesAssembler,
+        )
+        from src.tennis_scene.player_identity.linking_config import CLIP_CACHED
+
+        scene_node = standard_scene_node(cfg)
+        scene_version = next(node.io.version for node in nodes if node.name == scene_node)
+        if scene_version != 4:
+            raise ValueError("player_identity_linking requires SceneResult v4 detailed event annotations for the v5 export")
+        cached = cfg.player_identity_linking.encoder == CLIP_CACHED
+        identity_features: Any
+        if cached:
+            identity_features = CachedClipIdentityFeatures(ids, scene_version)
+        else:
+            from src.tennis_scene.pipeline.components.kpr_identity_features import (
+                KPR_CHECKPOINT,
+                KprIdentityFeatures,
+            )
+
+            identity_features = KprIdentityFeatures(ids, scene_version,
+                checkpoint=cfg.resolver.resolve(PathRole.CHECKPOINT, KPR_CHECKPOINT), device=cfg.device,
+                feature_config=cfg.tracking.features)
+        feature_bindings = {"scene": scene_node, "identities": PLAYER_ASSOCIATION, **tracks}
+        for camera in ids:
+            feature_bindings[f"detections_{camera}"] = f"person_detection/{camera}"
+            feature_bindings[f"poses_{camera}"] = f"person_pose_features/{camera}"
+            if cached:
+                feature_bindings[f"appearance_{camera}"] = f"person_appearance_features/{camera}"
+        feature_settings: dict[str, Any] = {"encoder": cfg.player_identity_linking.encoder}
+        if not cached:
+            feature_settings["models"] = declared_model_identities(cfg, IDENTITY_FEATURES_NODE, identity_features)
+        nodes.append(ComponentNode(
+            IDENTITY_FEATURES_NODE, identity_features, identity_features.io, IdentityFeaturesAssembler(cached),
+            feature_bindings, AssemblyContext(source), json_value(feature_settings), code_identity,
+            "execute" if cached else cfg.cache_source, component_origin_only=True,
+        ))
     unknown = set(overrides) - {node.name for node in nodes}
     if unknown:
         raise ValueError(f'Unknown component override: {sorted(unknown)}')

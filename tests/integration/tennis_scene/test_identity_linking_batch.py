@@ -1,0 +1,195 @@
+"""Video-batch adoption through typed clip artifacts and published scene pointers."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+
+from src.tasks.person_tracking.sequence import TrackEvidence
+from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.ball_event_schema import ball_event_metadata
+from src.tennis_scene.pipeline.components.event_detection import EventDetectionInput
+from src.tennis_scene.pipeline.components.person_tracking import (
+    PersonTrackingInput,
+    PersonTrackingOutput,
+)
+from src.tennis_scene.pipeline.components.player_identity_features import (
+    IDENTITY_FEATURES_NODE,
+)
+from src.tennis_scene.pipeline.components.player_selection import (
+    PlayerSelectionInput,
+    PlayerSelectionOutput,
+)
+from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
+from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
+from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
+from src.tennis_scene.player_identity_schema import (
+    PLAYER_IDENTITY_FIELDS,
+    validate_scene_player_identities,
+)
+from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
+from tests.integration.tennis_scene.test_video_batch import execute, harness
+from tests.support.tennis_scene.annotations import with_fixture_ball_events
+from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+    _camera,
+    camera_stages,
+    inputs,
+)
+
+
+class DetailedEventFixture:
+    io = ComponentIO("event_detection", EventDetectionInput, SceneResult, {"scene": InputPort("scene_result", 2)},
+                     "scene_result", 4)
+
+    def cache_identity(self) -> dict[str, str]:
+        return {"fixture": "detailed_annotation"}
+
+    def process(self, inputs: EventDetectionInput) -> SceneResult:
+        scene = with_fixture_ball_events(inputs.scene)
+        provenance = scene.metadata["ball_events"]["provenance"]
+        return replace(
+            scene, metadata={**scene.metadata, "scene_schema_version": 4,
+                             "ball_events": ball_event_metadata("annotation", provenance, scene_version=4)},
+            ball_event_in_point=None, ball_event_subtype=np.array([11], np.uint8),
+        )
+
+
+@pytest.fixture
+def linked_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    pipeline, dataset, clips, stages, _ = harness(tmp_path, monkeypatch)
+    court, one_player, balls = inputs()
+    cameras = [_camera("cam0", [-8., -16., 9.]), _camera("cam1", [8., -16., 9.]), _camera("cam2", [5., 16., 9.])]
+    frames = one_player.num_frames
+    far = np.empty((frames, 17, 3))
+    far[..., 0], far[..., 1], far[..., 2] = np.linspace(-.3, .3, 17), 4., np.linspace(.4, 1.85, 17)
+    second = np.stack([camera.project(far)[0] for camera in cameras]).astype(np.float32)[:, :, None]
+    people = replace(
+        one_player, uv_px=np.concatenate((one_player.uv_px, second), axis=2),
+        confidence=np.repeat(one_player.confidence, 2, axis=2),
+        observed=np.repeat(one_player.observed, 2, axis=2), local_track_ids=np.tile([0, 1], (3, 1)),
+    )
+    stages.update(camera_stages(court, people, balls))
+    stages["event_detection"] = DetailedEventFixture()
+
+    for v, camera in enumerate(cameras):
+        name = camera.camera_id
+        det = stages[f"person_detection/{name}"]
+        points = people.uv_px[v].reshape(-1, 17, 2)
+        boxes = np.concatenate((points.min(axis=1) - 4, points.max(axis=1) + 4), axis=1)
+        det.result = replace(det.result, boxes_xyxy=boxes)
+        pose = stages[f"person_pose_features/{name}"]
+        pose.result = replace(pose.result, keypoints=np.concatenate(
+            (people.uv_px[v], people.confidence[v, ..., None]), axis=-1).reshape(-1, 17, 3))
+        app = stages[f"person_appearance_features/{name}"]
+        vectors = np.zeros((frames, 2, 1280), np.float32)
+        vectors[:, 0, 0] = vectors[:, 1, 1] = 1
+        app.result = replace(app.result, embeddings=vectors.reshape(-1, 1280), appearance_valid=np.ones(frames * 2, bool))
+
+        def appearance(request, stage=app):
+            # Same court-local rows after the change of ends, opposite people.
+            stored = stage.result
+            if request.video.path.parent.name == "clip_001":
+                stored = replace(stored, embeddings=stored.embeddings.reshape(frames, 2, 1280)[:, ::-1].reshape(-1, 1280))
+            return stored
+
+        def tracking(request: PersonTrackingInput) -> PersonTrackingOutput:
+            det, pose, app = request.detections, request.poses, request.appearance
+            assert det.source_rows is not None
+            evidence = TrackEvidence(
+                det.source_rows.reshape(frames, 2).T, pose.keypoints.reshape(frames, 2, 17, 3).transpose(1, 0, 2, 3),
+                app.embeddings.reshape(frames, 2, 1280).transpose(1, 0, 2), app.appearance_valid.reshape(frames, 2).T,
+                app.encoder, app.encoder_identity,
+            )
+            return PersonTrackingOutput(request.video.camera_id, np.array([0, 1], np.int64),
+                det.boxes_xyxy.reshape(frames, 2, 4).transpose(1, 0, 2), np.ones((2, frames), bool), ((0,), (1,)), (), evidence)
+
+        def selection(request: PlayerSelectionInput) -> PlayerSelectionOutput:
+            tracks = request.tracks
+            return PlayerSelectionOutput(request.video.camera_id, tracks.track_ids, tracks.observed, tracks,
+                np.broadcast_to(np.arange(2, dtype=np.int64)[:, None], (2, frames)), {})
+
+        monkeypatch.setattr(app, "process", appearance)
+        monkeypatch.setattr(stages[f"person_tracking/{name}"], "process", tracking)
+        monkeypatch.setattr(stages[f"player_selection/{name}"], "process", selection)
+
+    return pipeline, dataset, clips, stages
+
+
+def _published(clip: Path) -> Path:
+    root = clip / "annotations" / "tennis_scene"
+    archive: Path = annotation_scene_path(root, json.loads((root / "annotation.json").read_text()))
+    return archive
+
+
+def test_batch_links_swapped_players_and_publishes_exact_v5(linked_batch) -> None:
+    pipeline, dataset, clips, _ = linked_batch
+    baseline = execute(pipeline, dataset)
+    assert baseline.exit_code == 0
+    v4 = [_published(clip) for clip in clips]
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
+    linked = execute(pipeline, dataset)
+    assert linked.exit_code == 0
+    progress = json.loads(linked.progress_path.read_text())
+    record = progress["player_identity_linking"]
+    assert record["status"] == "complete"
+    assert record["anchor_clip_id"] == "video_000/clip_000"
+    assert set(record["clips"]) == {"video_000/clip_000", "video_000/clip_001"}
+    assert all(outcome.status == "generated" for outcome in linked.outcomes)
+    for outcomes in progress["nodes"].values():
+        assert outcomes[IDENTITY_FEATURES_NODE]["status"] == "executed"
+        assert not any(name.startswith("person_appearance_features") and entry["status"] != "cached"
+                       for name, entry in outcomes.items())
+    registry, links = record["identity_registry"], record["player_identity_links"]
+    sidecars = load_player_identity_sidecars(
+        Path(registry["path"]), Path(links["path"]), registry_sha256=registry["sha256"], links_sha256=links["sha256"],
+    )
+    for i, (before, clip) in enumerate(zip(v4, clips, strict=True)):
+        published = _published(clip)
+        assert linked.plan.exports[f"video_000/clip_{i:03d}"] == published
+        scene = load_scene_result(published)
+        assert scene.metadata["player_identities"]["source"] == "auto_link"
+        assert scene.metadata["ball_events"] == load_scene_result(before).metadata["ball_events"]
+        validate_scene_result_arrays(scene)
+        validate_scene_player_identities(scene, version=5)
+        sidecars.validate_scene(f"video_000/clip_{i:03d}", scene)
+        np.testing.assert_array_equal(scene.player_global_id_index, [i, 1 - i])
+        with ZipFile(before) as base, ZipFile(published) as adopted:
+            assert set(adopted.namelist()) - set(base.namelist()) == {f"{name}.npy" for name in PLAYER_IDENTITY_FIELDS}
+            assert all(adopted.read(name) == base.read(name) for name in base.namelist())
+    assert [outcome.status for outcome in execute(pipeline, dataset).outcomes] == ["skipped", "skipped"]
+
+
+def test_failed_clip_blocks_video_publication(linked_batch, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline, dataset, clips, stages = linked_batch
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
+    stage = stages["person_appearance_features/cam0"]
+    original = stage.process
+
+    def fail_second(request):
+        if request.video.path.parent.name == "clip_001":
+            raise ReconstructionUnavailable("fixture_missing_features", "synthetic failed clip")
+        return original(request)
+
+    monkeypatch.setattr(stage, "process", fail_second)
+    result = execute(pipeline, dataset)
+    assert [outcome.status for outcome in result.outcomes] == ["blocked", "failed"]
+    progress = json.loads(result.progress_path.read_text())
+    assert progress["player_identity_linking"]["status"] == "blocked"
+    assert not list(dataset.rglob("player_identity_links.json"))
+    assert not any((clip / "annotations" / "tennis_scene" / "annotation.json").exists() for clip in clips)
+
+
+def test_rule_event_scene_is_rejected_before_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline, dataset, _, stages, events = harness(tmp_path, monkeypatch)
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
+    with pytest.raises(ValueError, match="requires SceneResult v4 detailed event annotations"):
+        execute(pipeline, dataset, continue_on_error=False)
+    assert not events
+    assert stages["court_detection/cam0"].calls == 0
