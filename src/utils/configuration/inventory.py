@@ -582,6 +582,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.rule_ball_events",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.scripts.build_loco_geometry": (
+        "tennis_scene.ball_loco_geometry",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.scripts.build_meiji_event_benchmark": (
         "tennis_scene.meiji_event_benchmark",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -889,6 +893,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _non_hydra_boundary(
         "src.tennis_scene.ball_events.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_loco_geometry",
         "main",
         domain="tennis_scene",
         executable_module=True,
