@@ -10,11 +10,12 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.pipeline.observation_types import inside_image
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.physics.ball.events import event_detection_report, match_event_offsets
 
 from .contracts import readonly_arrays
-from .loco import FixedCourtGeometry, LocoRun, ModelEvidence, inside_image
+from .loco import FixedCourtGeometry, LocoRun, ModelEvidence
 from .loco_geometry import GeometryInventory
 from .loco_reference import (
     EVENT_KINDS,
@@ -81,6 +82,7 @@ def _gross(
 def _score_2d(
     error: NDArray[np.float64],
     selected: NDArray[np.bool_],
+    out_of_frame: NDArray[np.bool_],
     raw_selected: NDArray[np.bool_],
     raw_error: NDArray[np.float64],
     present: NDArray[np.bool_],
@@ -106,6 +108,7 @@ def _score_2d(
         "positives": positives,
         "camera_frames": present.shape[0] * int(included.sum()),
         "outputs_all": int((selected & included).sum()),
+        "out_of_frame": int((out_of_frame & included).sum()),
         "present_missing": int((present & ~selected).sum()),
         "raw_wrong_present": int(raw_wrong.sum()),
         "raw_correct": int(raw_hit.sum()),
@@ -246,27 +249,35 @@ def score_loco(
             raise ValueError("Fold camera evidence digests disagree")
     scale = math.hypot(*identity.source_size_wh) / math.hypot(1920, 1080)
     threshold = LOCO_FAILURE_FHD_PX * scale
-    raw_uv = np.stack([row.raw_uv_px for row in evidence.views]).astype(np.float64)
-    raw_valid = np.stack([row.raw_valid for row in evidence.views])
-    raw_error = np.linalg.norm(raw_uv - reference.uv_px, axis=-1)
     full = run.folds[0]
     selected = np.stack([row.observed for row in full.selected])
-    readouts = {"raw": (raw_error, raw_valid)}
-    pixels = np.stack([row.uv_px for row in full.selected]).astype(np.float64)
-    readouts["selected"] = (np.linalg.norm(pixels - reference.uv_px, axis=-1), selected)
-    if all(row.before_loess_uv_px is not None for row in full.selected):
-        readouts["before_loess"] = (
-            np.linalg.norm(
-                np.stack([row.before_loess_uv_px for row in full.selected]).astype(
-                    np.float64
-                )
-                - reference.uv_px,
-                axis=-1,
-            ),
-            selected,
+    readout_uv = {
+        "raw": (
+            np.stack([row.raw_uv_px for row in evidence.views]),
+            np.stack([row.raw_valid for row in evidence.views]),
+        ),
+        "selected": (np.stack([row.uv_px for row in full.selected]), selected),
+    }
+    before_loess = [
+        row.before_loess_uv_px
+        for row in full.selected
+        if row.before_loess_uv_px is not None
+    ]
+    if before_loess:
+        if len(before_loess) != len(full.selected):
+            raise ValueError("Before-LOESS readout must cover all cameras when supplied")
+        readout_uv["before_loess"] = (np.stack(before_loess), selected)
+
+    readouts = {}
+    out_of_frame = {}
+    for name, (pixels, observed) in readout_uv.items():
+        inside = inside_image(pixels, identity.source_size_wh)
+        readouts[name] = (
+            np.linalg.norm(pixels - reference.uv_px, axis=-1),
+            observed & inside,
         )
-    elif any(row.before_loess_uv_px is not None for row in full.selected):
-        raise ValueError("Before-LOESS readout must cover all cameras when supplied")
+        out_of_frame[name] = observed & ~inside
+    raw_error, raw_valid = readouts["raw"]
     loco_error = np.full(raw_valid.shape, np.nan, np.float64)
     fold_valid = np.stack([fold.result.valid for fold in run.folds[1:]])
     for i, (camera, fold) in enumerate(
@@ -295,6 +306,7 @@ def score_loco(
                     key: _score_2d(
                         error,
                         observed,
+                        out_of_frame[key],
                         raw_valid,
                         raw_error,
                         present,

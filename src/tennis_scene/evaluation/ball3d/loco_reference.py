@@ -22,11 +22,12 @@ from src.tennis_scene.pipeline.imports.external_ball_positions import (
     STATUSES,
     read_external_ball_positions,
 )
+from src.tennis_scene.pipeline.observation_types import inside_image
 from src.tennis_scene.pipeline.storage.codec import restore_type
 from src.utils.checksum import dual_sha256
 
 from .contracts import readonly_arrays
-from .loco import _require_sha256, inside_image
+from .loco import _require_sha256
 from .storage import checked_path, read_json
 
 EVENT_KINDS = ("shot", "bounce", "net")

@@ -106,10 +106,14 @@ these metrics per clip, with `None` for an empty denominator.
 
 - 2D matching uses a strictly less than 4 source-pixel Euclidean distance,
   following the default `BallDetectionMetrics` rule. A wrong location on a
-  visible frame counts as one FP and one FN. Overall output rate uses all
-  camera-frames in the scope. Scored output rate uses known positions and
-  confirmed absences. Recovery, false rejection and regression use visible
-  frames with wrong or correct raw output as the relevant denominator.
+  visible frame counts as one FP and one FN. Triangulation, candidate validation
+  and the 2D readouts use native bounds `0 <= x < W` and `0 <= y < H`. Outside
+  positions count as missing in both pre- and post-LOESS readouts. Each readout's
+  `out_of_frame` counts observed positions outside those bounds in the scope.
+  Overall output rate uses all camera-frames in the scope. Scored output rate
+  uses known positions and confirmed absences. Recovery, false rejection and
+  regression use visible frames with wrong or correct raw output as the relevant
+  denominator.
 - The oracle uses the fixed available/eligible candidate masks. Optional
   missing candidate columns yield unavailable oracle counts for those views.
   The same predictions yield gross rates above 10/20/40 FHD-equivalent px,

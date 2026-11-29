@@ -443,6 +443,123 @@ def _run_raw(geometry: FixedCourtGeometry, evidence: ModelEvidence) -> LocoRun:
     )
 
 
+def test_2d_scoring_uses_native_image_bounds_before_and_after_loess(
+    tmp_path: Path,
+) -> None:
+    geometry, views, _ = make_clip(frames=10, size=(320, 240))
+    # Each row holds the reference, before-LOESS and after-LOESS coordinates.
+    samples = np.array(
+        [
+            ((1, 120), (0, 120), (-1, 120)),
+            ((1, 120), (-0.25, 120), (0, 120)),
+            ((318, 120), (320, 120), (319.75, 120)),
+            ((318, 120), (319.75, 120), (320, 120)),
+            ((120, 1), (120, -0.25), (120, 0)),
+            ((120, 238), (120, 240), (120, 239.75)),
+            ((120, 238), (120, 239.75), (120, 240.25)),
+            ((160, 120), (160, 120), (180, 120)),
+            ((160, 120), (160, 120), (0, -1)),  # Confirmed absent.
+            ((160, 120), (0, -1), (0, -1)),  # Unreported coordinates.
+        ],
+        np.float32,
+    )
+    target = np.stack([view.raw_uv_px for view in views]).astype(np.float64)
+    target[0] = samples[:, 0]
+    raw = samples[:, 0].copy()
+    raw[0] = (12, 120)
+    pool_pixels: NDArray[np.float32] = np.zeros((len(raw), 8, 2), np.float32)
+    pool_pixels[:, 0] = raw
+    pool_pixels[[0, 2], 1] = [(0, 120), (319.75, 120)]
+    available = np.zeros(pool_pixels.shape[:2], bool)
+    available[:, 0] = True
+    available[[0, 2], 1] = True
+    pool = BallCandidatePool(pool_pixels, available, available)
+    view = replace(views[0], raw_uv_px=raw, candidates=pool)
+    evidence = pin_views(tmp_path / "evidence", geometry, (view, *views[1:]))
+
+    before, after = samples[:, 1], samples[:, 2]
+    observed = np.array([True] * 9 + [False])
+
+    def select(inputs: LocoMethodInput) -> tuple[SelectedBall2D, ...]:
+        return tuple(
+            replace(row, uv_px=after, observed=observed, before_loess_uv_px=before)
+            if row.camera_id == view.camera_id
+            else replace(row, before_loess_uv_px=row.uv_px)
+            for row in raw_argmax(inputs)
+        )
+
+    run = run_loco(
+        geometry,
+        evidence,
+        lambda: select,
+        method="boundary",
+        method_config={},
+        code_commit=CODE,
+    )
+    present = np.zeros(target.shape[:2], bool)
+    present[0, :8] = True
+    absent = np.zeros_like(present)
+    absent[0, 8] = True
+    reference = Ball2DReference(
+        geometry.identity,
+        AUDIT_REFERENCE,
+        "1" * 64,
+        target,
+        {"observed": present},
+        absent,
+    )
+    events = EventReference(
+        geometry.identity,
+        "2" * 64,
+        np.ones(len(raw), bool),
+        {
+            "shot": np.array([0]),
+            "bounce": np.empty(0, np.int64),
+            "net": np.empty(0, np.int64),
+        },
+    )
+    score = score_loco(geometry, evidence, run, reference, events)
+    np.testing.assert_array_equal(
+        score.readouts["selected"][1][0],
+        [False, True, True, False, True, True, False, True, False, False],
+    )
+    np.testing.assert_array_equal(
+        score.readouts["before_loess"][1][0],
+        [True, False, False, True, False, False, True, True, True, False],
+    )
+    stratum = score.report["strata"]["observed"]
+    counts = stratum["scopes"]["all_frames"]["readouts_2d"]
+    keys = (
+        "tp",
+        "fp",
+        "fn",
+        "outputs",
+        "present_missing",
+        "recovered",
+        "false_rejected",
+        "regressed",
+        "out_of_frame",
+    )
+    assert [counts["selected"][key] for key in keys] == [4, 1, 4, 5, 3, 0, 2, 1, 4]
+    assert [counts["before_loess"][key] for key in keys] == [4, 1, 4, 5, 4, 1, 4, 0, 4]
+    assert counts["selected"]["output_rate"] == pytest.approx(35 / 40)
+    assert counts["selected"]["recovery_rate"] == 0.0
+    assert counts["before_loess"]["recovery_rate"] == 1.0
+    shot = stratum["scopes"]["shot"]["readouts_2d"]
+    assert shot["selected"]["out_of_frame"] == shot["before_loess"]["out_of_frame"] == 2
+    assert stratum["candidate_oracle"]["top8_after"] == {
+        "hits": 8,
+        "eligible": 8,
+        "rate": 1.0,
+    }
+
+    off_image = pool.uv_px.copy()
+    off_image[2, 1, 0] = 320
+    invalid = replace(view, candidates=replace(pool, uv_px=off_image))
+    with pytest.raises(ValueError, match="valid candidate is outside the source image"):
+        invalid.validate_for(geometry.identity, view.camera_id)
+
+
 def test_paired_bootstrap_resamples_whole_clips_with_their_support(
     tmp_path: Path,
 ) -> None:

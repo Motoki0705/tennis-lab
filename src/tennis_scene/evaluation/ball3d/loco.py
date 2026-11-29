@@ -19,7 +19,7 @@ from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     reconstruct_ball,
     single_ball_observations,
 )
-from src.tennis_scene.pipeline.observation_types import ObjectObservations
+from src.tennis_scene.pipeline.observation_types import ObjectObservations, inside_image
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.geometry.triangulation import PinholeCamera
 
@@ -34,12 +34,6 @@ RUN_SCHEMA = "tennis_lab_ball_loco_run.v1"
 def _require_sha256(*values: str) -> None:
     if any(not re.fullmatch(r"[a-f0-9]{64}", value) for value in values):
         raise ValueError("Expected a full SHA-256 digest")
-
-
-def inside_image(
-    uv_px: NDArray[np.floating], size_wh: tuple[int, int]
-) -> NDArray[np.bool_]:
-    return ((uv_px >= 0) & (uv_px < size_wh)).all(axis=-1)
 
 
 @dataclass(frozen=True)
