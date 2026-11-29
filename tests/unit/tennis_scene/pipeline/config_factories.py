@@ -20,12 +20,12 @@ from src.submodules.configuration import (
 from src.submodules.vendor.gvhmr.vitpose.heatmap_head import ViTPoseHeadConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
+from src.tasks.court_detection.geometry.hybrid_homography import HybridHomographyConfig
 from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
     CourtKPModule,
-    CourtKPPostprocessConfig,
 )
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
@@ -144,7 +144,7 @@ def make_court_kp_config(root: Path) -> CourtKPConfig:
         checkpoint=resolver.resolve(PathRole.CHECKPOINT, "court.ckpt"),
         device="cpu",
         subpixel_refine=False,
-        postprocess=CourtKPPostprocessConfig(),
+        postprocess=HybridHomographyConfig(),
         region_search=CourtRegionSearchConfig(),
         resolver=resolver,
     )

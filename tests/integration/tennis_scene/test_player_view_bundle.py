@@ -18,12 +18,12 @@ from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SCENE_MASK_FIELDS, SCENE_REASON_FIELDS, SceneResult
 from src.tennis_scene.scripts.export_player_view_cameras import main as camera_main
 from src.tennis_scene.visualization.blender.export.pointcache import read_pc2
-from src.tennis_scene.visualization.player_view import (
+from src.tennis_scene.visualization.player_view.__main__ import main
+from src.tennis_scene.visualization.player_view.bundle import (
     BUNDLE_SCHEMA,
     PlayerViewBundleConfig,
     export_player_view_bundle,
 )
-from src.tennis_scene.visualization.player_view.__main__ import main
 from src.tennis_scene.visualization.player_view.camera_bundle import (
     CAMERA_SCHEMA,
     export_head_cameras,

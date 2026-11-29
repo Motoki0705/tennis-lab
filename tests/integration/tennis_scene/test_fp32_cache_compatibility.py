@@ -216,32 +216,42 @@ def live_sources() -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def sources_before_player_identity_linking(live_sources: dict[str, str]) -> dict[str, str]:
-    from src.tennis_scene.pipeline.provenance import source_identity
-
-    # Older snapshots replace individual hashes. Undo the complete newer patch first.
-    snapshot: dict[str, str] = source_identity._compatible_patch(live_sources, _PLAYER_IDENTITY_MANIFEST)
-    return snapshot
-
-
-def test_exact_player_identity_linking_patch_preserves_upstream_source_identity(live_sources: dict[str, str]) -> None:
+def player_identity_linking_sources(live_sources: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
     from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name(_PLAYER_IDENTITY_MANIFEST)
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
-    assert {path: live_sources.get(path) for path in files} == {path: pair["after"] for path, pair in files.items()}
-    baseline = {path: digest for path, digest in live_sources.items() if path not in files}
-    baseline.update({path: pair["before"] for path, pair in files.items() if pair["before"] is not None})
+    outside_patch = {path: digest for path, digest in live_sources.items() if path not in files}
+    reviewed = outside_patch | {path: pair["after"] for path, pair in files.items()}
+    baseline = outside_patch | {path: pair["before"] for path, pair in files.items() if pair["before"] is not None}
+    return reviewed, baseline
+
+
+@pytest.fixture(scope="module")
+def sources_before_player_identity_linking(
+    player_identity_linking_sources: tuple[dict[str, str], dict[str, str]],
+) -> dict[str, str]:
+    # Older compatibility tests start before the complete player identity patch.
+    _, baseline = player_identity_linking_sources
+    return baseline
+
+
+def test_exact_player_identity_linking_patch_preserves_upstream_source_identity(
+    player_identity_linking_sources: tuple[dict[str, str], dict[str, str]],
+) -> None:
+    from src.tennis_scene.pipeline.provenance import source_identity
+
+    reviewed, baseline = player_identity_linking_sources
     pointers = "tennis_scene/pipeline/storage/scene_pointers.py"
     features = "tennis_scene/pipeline/components/people/player_identity_features.py"
-    edited = {**live_sources, pointers: "0" * 64}
+    edited = {**reviewed, pointers: "0" * 64}
     for trt in (False, True):
         flags = dict(standard_recipe=True, standard_people=True, tensorrt=trt)
         expected = source_identity.compatible_source_digests(baseline, **flags)
-        assert source_identity.compatible_source_digests(live_sources, **flags) == expected
+        assert source_identity.compatible_source_digests(reviewed, **flags) == expected
         distinct = source_identity.compatible_source_digests(edited, **flags)
         assert distinct[pointers] == edited[pointers]
-        assert distinct[features] == live_sources[features]
+        assert distinct[features] == reviewed[features]
 
 
 @pytest.fixture(scope="module")

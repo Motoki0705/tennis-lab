@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.imports import (
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import (
     BallAnnotationImporter,
-    FixedGeometryImporter,
 )
 from src.tennis_scene.pipeline.orchestration.body_artifacts import (
     require_current_body_artifacts,

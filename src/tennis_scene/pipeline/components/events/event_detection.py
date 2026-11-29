@@ -12,9 +12,11 @@ from typing import Any
 import numpy as np
 
 from src.tasks.ball_refiner_3d.events import EVENT_CLASSES
-from src.tennis_scene.ball_event_schema import (
+from src.tennis_scene.ball_event_labels import (
     EVENT_SOURCES,
     EventSource,
+)
+from src.tennis_scene.ball_event_schema import (
     ball_event_metadata,
     event_classes_for_version,
     validate_scene_ball_events,

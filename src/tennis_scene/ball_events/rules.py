@@ -9,14 +9,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.ball_events.observations import (
-    PLAYER_LANDMARKS,
-    landmark_distances,
-    side_velocities,
-)
-from src.tennis_scene.ball_events.observations import (
-    PlayerEvidence as PlayerEvidence,
-)
+from src.tennis_scene.ball_events import observations
 from src.utils.schema.court import (
     HALF_DOUBLES_WIDTH,
     NET_POST_OFFSET_X,
@@ -274,12 +267,12 @@ def _net(
 
 
 def _player_support(
-    motion: _Motion, players: PlayerEvidence | None, rules: RuleThresholds
+    motion: _Motion, players: observations.PlayerEvidence | None, rules: RuleThresholds
 ) -> tuple[dict[str, FeatureValue], str | None]:
     if players is None or not players.valid[:, motion.frame].any():
         return {}, "player_unavailable"
     radii = np.array((rules.root_reach_m, rules.wrist_reach_m, rules.wrist_reach_m))
-    distances = landmark_distances(
+    distances = observations.landmark_distances(
         players.positions[:, motion.frame],
         players.valid[:, motion.frame],
         motion.position,
@@ -291,13 +284,13 @@ def _player_support(
         "player_track_id": int(players.track_ids[player])
         if players.track_ids is not None
         else None,
-        "player_landmark": PLAYER_LANDMARKS[landmark],
+        "player_landmark": observations.PLAYER_LANDMARKS[landmark],
         "player_distance_m": float(distances[player, landmark]),
     }, ("player_far" if relative[player, landmark] > 1 else None)
 
 
 def _shot(
-    motion: _Motion, fps: float, players: PlayerEvidence | None, rules: RuleThresholds
+    motion: _Motion, fps: float, players: observations.PlayerEvidence | None, rules: RuleThresholds
 ) -> BallEvent | None:
     before, after = motion.incoming[:2], motion.outgoing[:2]
     delta = hypot(after[0] - before[0], after[1] - before[1])
@@ -346,7 +339,7 @@ def detect_ball_events(
     valid: NDArray[np.bool_],
     fps: float,
     *,
-    players: PlayerEvidence | None = None,
+    players: observations.PlayerEvidence | None = None,
     thresholds: RuleThresholds = DEFAULT_THRESHOLDS,
 ) -> list[BallEvent]:
     """Return time-ordered contact candidates on the input's zero-based timeline."""
@@ -360,7 +353,7 @@ def analyze_ball_events(
     valid: NDArray[np.bool_],
     fps: float,
     *,
-    players: PlayerEvidence | None = None,
+    players: observations.PlayerEvidence | None = None,
     thresholds: RuleThresholds = DEFAULT_THRESHOLDS,
 ) -> tuple[list[BallEvent], NDArray[np.bool_]]:
     """Return candidates and frames where the rules evaluated supported motion."""
@@ -396,7 +389,7 @@ def analyze_ball_events(
     if np.count_nonzero(valid) < 3:
         return [], coverage
 
-    incoming, outgoing = side_velocities(
+    incoming, outgoing = observations.side_velocities(
         xyz, valid, fps, max(1, round(thresholds.velocity_window_s * fps))
     )
     from src.utils.rendering.trajectory_analysis import detect_bounces

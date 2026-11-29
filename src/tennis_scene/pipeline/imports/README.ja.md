@@ -63,7 +63,8 @@ shape・dtype・bytesが元配列checksumと一致する場合だけ復元する
 自動fallback・コート再推論は行わない。
 
 ```python
-from src.tennis_scene.pipeline.imports import BallAnnotationImporter, FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import BallAnnotationImporter
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 
 # source/store/nodesは呼出元のclip recipeで構築する。
@@ -120,7 +121,7 @@ SHA-256に結び付けます。画面内の4ステータスを等重みで三角
 CPUで読み込んだ固定成果物を使い、通常runnerのキャッシュ照合は標準経路で引き続き有効です。
 
 完成markerのSceneResult版は、保存済みのmetadataと採用成果物の系譜に照合します。
-v2のexportは `scene_assembly` を参照します。イベント注釈付きのv3では同じ映像・時間軸・幾何で
+v2のexportは `scene_assembly` を参照します。イベント注釈付きのv3・v4では同じ映像・時間軸・幾何で
 イベント列、coverage、根拠を引き継ぎ、新しい `scene_assembly` に依存する `event_detection` をexportします。
 推定イベント付きのclipを更新するには新しい軌道でのイベント推定が必要なため、このコマンドは参照の切替前に停止します。
 

@@ -43,13 +43,19 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 
 ## モジュールと成果物
 
-componentのIO宣言、入力組立、runner、clip store、保存形式とexecute/loadの正本は
-[pipeline/README.md](pipeline/README.md)です。
-storeの採用済みartifactは、推論もstoreへの書き込みもせずにHTML galleryで確認できます。
+| 場所 | 責務 |
+|---|---|
+| [scripts/](scripts/) | 単一clip・video batch・dataset生成、モデル資産の [preflight](scripts/preflight.py)、アプリ操作のCLI |
+| [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Clip Studioは [`clip_studio`](configuration/clip_studio.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
+| [pipeline/](pipeline/README.md) | `standard`、`fasthmr`、`ecpose` のrecipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
+| [schema.py](schema.py)・[archive.py](archive.py) | `SceneResult` の定義と保存・読み込み。`load_scene_result` は archive、`scene.json`、clip storeを受け付ける |
+| [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | v5の選手同一性サイドカー、明治4カメラ派生版の生成・検証、SceneResultの同一性フィールドの検証 |
 
-全人物の3D再構成を試すCPU入口は、[フレーム別の候補生成](multiview_pose/README.md)と
-[時間追跡・選手選別](multiview_tracking/README.md)にあります。
-統合済みの3D IDから身体とSceneResultを生成するrecipeは [multiview_scene](multiview_scene/README.md) を参照してください。
+保存済み観測から出発する多視点経路は [候補生成](multiview_pose/README.md) →
+[時間追跡・選手選別](multiview_tracking/README.md) → [身体とSceneResultの生成](multiview_scene/README.md) の順に実行します。
+候補生成と追跡はCPUで動き、最終段は検証済みのカメラとボールを固定して身体を再構成します。
+
+storeの採用済みartifactは読み取り専用のHTML galleryで確認できます。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.visualize_component_store --store <clip>/annotations/tennis_scene --output <dir> [--videos]
@@ -297,7 +303,7 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 
 ### 明治4カメラのイベント注釈版
 
-固定した `multiview-v2`（v3生成）または `multiview-v3`（v4生成）と69クリップの注釈からCPUで派生版を作ります。
+[注釈版ごとの固定manifest](pipeline/README.md#ボールイベントの設定)と69クリップの注釈からCPUで派生版を作ります。
 動画、既存のコンポーネント、既存のexportはhard linkで共有し、クリップごとのscene indexで新しいexportを採用します。
 
 ```bash
@@ -391,7 +397,7 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 [`MultiviewSceneRenderer`](visualization/rendering/multiview.py)は、3〜5台の同期済み入力を左、
 既存rendererの3D表示を右に並べ、全パネルを同じ元frame番号で描画します。
 camera IDと動画を明示的に対応付け、sceneと動画の解像度・FPS・frame数が異なる場合は拒否します。
-SceneResult v2・v3の有効性maskを既存rendererへそのまま渡します。
+保存済みSceneResultの有効性maskを既存rendererへそのまま渡します。
 README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 [LOESS導入後の再生成・比較記録](../../knowledge/nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md)を参照してください。
 
@@ -424,7 +430,7 @@ README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 `manifest.json` にclipの選定、表示した `scene_assembly`、候補と追跡のartifact IDと版、動画SHA-256、元フレームでの指標を保存します。
 `--clip clip_012` などを指定すると、選定済みのclipだけを描画できます。複数指定も可能です。
 
-旧経路は各clipの `annotations/tennis_scene/scene.json` で採用したSceneResult v2・v3の系譜をたどり、
+旧経路は各clipの `annotations/tennis_scene/scene.json` で採用したSceneResult v2〜v4の系譜をたどり、
 exportと描画に使う `scene_assembly`・カメラの版を照合します。
 3D関節がなければ残存する2Dトラックと初回の停止理由を表示します。
 採用中のシーンに有効なボール3Dがある場合は、カメラ行列を照合して同じ球を両側に表示します。
@@ -446,17 +452,16 @@ exportと描画に使う `scene_assembly`・カメラの版を照合します。
 
 ## Blenderアニメーション
 
-保存済みSceneResult v2・v3と元動画から、入力映像がコート・選手・ボールの3Dシーンへ
+有効性maskを持つ保存済みSceneResultと元動画から、入力映像がコート・選手・ボールの3Dシーンへ
 切り替わるアニメーションを生成できます。書き出し・Blenderでの撮影・動画化は
 [visualization/blender/export](visualization/blender/export/README.md)を参照してください。
 
 ## 他の入口
 
 - PostgreSQL の分析用スキーマ、指標辞書、照会・エクスポート CLI は [analytics](analytics/README.md) を参照してください。
-- [multiview_pose](multiview_pose/README.md): 全人物のDINO・ViTPoseと固定した動画共有sideから、フレーム別3D骨格と排他的な観測割当を作るCPU入口。
-- [player_view](visualization/player_view/README.ja.md): 元動画なしで保存済みv2の人物・球・時刻・mask・頭部姿勢用資産を共通bundleへ書き出す。
+- [player_view](visualization/player_view/README.ja.md): 保存済みsceneの人物・球・時刻・mask・頭部姿勢用資産を共通bundleへ書き出す。
 - [evaluation](evaluation/README.md): 固定入力でのball 3D CPU replay・LOVO採点・比較可視化。
-- [ball_events](ball_events/README.md): 保存済みSceneResult v2・v3から打球・バウンド・ネット接触を規則で検出。
+- [ball_events](ball_events/README.md): 保存済みsceneから打球・バウンド・ネット接触を規則で検出。
 - [player pose evaluation](evaluation/player_pose/README.md): 固定SMPL再射影データによる人物検出・2D pose採点。
 - [ground_truth](ground_truth/README.md): 人間提供の評価用正解の厳格な reader（再構成入力への接続なし）。
 - [generate_dataset](generate_dataset/README.md): 構造化clipへの増分疑似アノテーション。

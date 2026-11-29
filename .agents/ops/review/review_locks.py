@@ -54,10 +54,16 @@ def targets(directory: Path, state: dict[str, Any]) -> Iterator[None]:
                 previous = read(receipt)["progression"]
                 if previous != state["id"]:
                     prior = read(directory / "progressions" / previous / "state.json")
-                    old_stage = prior["targets"][str(target["number"])]["stage"]
-                    confirmation = (
-                        state["request"].get("kind") == "post_merge_confirmation"
-                        and old_stage == "completed"
+                    old = prior["targets"][str(target["number"])]
+                    old_stage = old["stage"]
+                    confirmation = state["request"].get(
+                        "kind"
+                    ) == "post_merge_confirmation" and (
+                        old_stage == "completed"
+                        or (
+                            old_stage == "transferred"
+                            and old.get("transferred_to") == state["id"]
+                        )
                     )
                     transferred = (
                         prior["request"].get("kind") == KNOWLEDGE_MERGE

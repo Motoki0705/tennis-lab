@@ -17,8 +17,8 @@ from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
-from src.tennis_scene.pipeline.video_court_side import (
-    PinnedSideInputs,
+from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
+from src.tennis_scene.pipeline.video_court_side.prepare import (
     build_video_court_side,
     prepare_video_court_side,
 )

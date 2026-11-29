@@ -13,7 +13,7 @@ import pytest
 
 from src.tasks.ball_refiner_3d.post_training.labels import Annotations
 from src.tennis_scene.archive import load_scene_result, save_scene_result
-from src.tennis_scene.ball_event_schema import EventSource
+from src.tennis_scene.ball_event_labels import EventSource
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_FIELDS,
     validate_scene_player_identities,
