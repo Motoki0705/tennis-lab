@@ -14,7 +14,7 @@ import torch
 from src.submodules.models.ecpose.releases import RELEASES
 from src.submodules.models.ecpose.runtime import ECPoseConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.components import ecpose
+from src.tennis_scene.pipeline.components.body import ecpose
 from src.tennis_scene.pipeline.components.people import person_features
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.definition import (

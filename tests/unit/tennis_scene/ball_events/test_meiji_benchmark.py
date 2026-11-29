@@ -16,7 +16,9 @@ from src.tennis_scene.ball_events.meiji_benchmark import (
     BenchmarkInputs,
     make_splits,
 )
-from src.tennis_scene.pipeline.components.event_detection import EventDetectionConfig
+from src.tennis_scene.pipeline.components.events.event_detection import (
+    EventDetectionConfig,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.imports.scene_events import (
     replay_scene_events,

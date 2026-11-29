@@ -13,19 +13,19 @@ from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
 )
-from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-from src.tennis_scene.pipeline.components.gvhmr import (
+from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMROutput,
     RecoveredBody,
     RecoveredBodySegment,
 )
-from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     PlacementTrace,
     ReconstructedPlayers,
     reconstruct_player_bodies,
     trace_player_placement,
 )
+from src.tennis_scene.pipeline.components.body.types import BodyGeometry, BodyParameters
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,

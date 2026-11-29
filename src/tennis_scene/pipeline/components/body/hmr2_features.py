@@ -16,7 +16,7 @@ from src.submodules.models import (
     ImageFeatureRequest,
     iter_frame_person_crops,
 )
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionOutput,
 )
 from src.tennis_scene.pipeline.contracts import (

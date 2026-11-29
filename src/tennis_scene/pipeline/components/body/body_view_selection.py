@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.body_types import BodyRecoveryRequest
+from src.tennis_scene.pipeline.components.body.types import BodyRecoveryRequest
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )

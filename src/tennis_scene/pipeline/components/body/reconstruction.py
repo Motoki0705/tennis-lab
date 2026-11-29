@@ -19,12 +19,12 @@ from src.tennis_scene.motion_alignment.temporal import (
     TemporalPlacementConfig,
     fit_supported_track,
 )
-from src.tennis_scene.pipeline.body_types import (
+from src.tennis_scene.pipeline.components.body.fasthmr import FastHMROutput
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput, RecoveredBody
+from src.tennis_scene.pipeline.components.body.types import (
     BodyGeometry,
     BodyParameters,
 )
-from src.tennis_scene.pipeline.components.fasthmr import FastHMROutput
-from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput, RecoveredBody
 from src.tennis_scene.pipeline.components.people import triangulation
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,

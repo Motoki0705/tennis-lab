@@ -11,14 +11,14 @@ import torch
 from numpy.typing import NDArray
 
 from src.submodules.models import GvhmrMeshRecovery, GvhmrRequest
-from src.tennis_scene.pipeline.body_types import BodyParameters
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.hmr2_features import (
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
     HMR2FeaturesOutput,
     validate_body_selection,
 )
+from src.tennis_scene.pipeline.components.body.types import BodyParameters
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,

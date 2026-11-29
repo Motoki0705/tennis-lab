@@ -18,7 +18,7 @@ from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationModule,
     BallTriangulationOutput,
 )
-from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
@@ -38,7 +38,9 @@ from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerTriangulationModule,
     PlayerTriangulationOutput,
 )
-from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
+from src.tennis_scene.pipeline.components.scene.scene_assembly import (
+    SceneAssemblyModule,
+)
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,

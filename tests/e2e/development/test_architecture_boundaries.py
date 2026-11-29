@@ -412,6 +412,19 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.components.association_appearance",
     "src.tennis_scene.pipeline.components.identity",
     "src.tennis_scene.pipeline.components.triangulation",
+    # Modules relocated into the body, events, and scene components.
+    "src.tennis_scene.pipeline.body_types",
+    "src.tennis_scene.pipeline.components.body_view_selection",
+    "src.tennis_scene.pipeline.components.hmr2_features",
+    "src.tennis_scene.pipeline.components.gvhmr",
+    "src.tennis_scene.pipeline.components.fasthmr",
+    "src.tennis_scene.pipeline.components.ecpose",
+    "src.tennis_scene.pipeline.components.player_reconstruction",
+    "src.tennis_scene.pipeline.components.body_placement",
+    "src.tennis_scene.pipeline.components.event_detection",
+    "src.tennis_scene.pipeline.assembly",
+    "src.tennis_scene.pipeline.components.scene_assembly",
+    "src.tennis_scene.pipeline.components.monocular_plcs",
     "src.tennis_scene.clip_studio.migration",
     "src.tennis_scene.dataset_pipeline",
     "src.tennis_scene.dataset_pipeline.assemble",
@@ -1806,6 +1819,11 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
             if pattern.search(text):
                 stale.append(f"{path.relative_to(REPOSITORY_ROOT)}: {module}")
     assert not stale, "stale removed-module references:\n" + "\n".join(stale)
+
+
+def test_tennis_scene_components_are_grouped_by_domain() -> None:
+    components = REPOSITORY_ROOT / "src/tennis_scene/pipeline/components"
+    assert sorted(path.name for path in components.glob("*.py")) == ["__init__.py"]
 
 
 def test_task_local_generation_and_chunk_consumers_remain_supported() -> None:
