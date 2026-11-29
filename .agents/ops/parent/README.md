@@ -45,6 +45,30 @@ PYTHONPATH=.agents/ops .venv/bin/python -m parent evidence-close --apply
 registry lock と読み書きは同じディレクトリに固定し、名前が別の実体を指したら処理を中止する。
 v2 の更新は索引と親レコードの新しい内容を先に準備する。置換に失敗した場合は、同じロックの内側で置換済みの親レコードを元に戻す。
 
+## 計測（PARENT_METRICS_FILE）
+
+`PARENT_METRICS_FILE=<path>` を指定した場合に限り、コマンド1回ごとに1行のJSONを追記する（`0600`、`O_NOFOLLOW`）。
+指定がなければ計測用のhookを入れず、行も書かない。
+本文・URL・Issue/PR番号・repo名・path・引数・session IDは記録しない。endpointとsubprocessは形だけを残す。
+schema 2（[metrics.py](metrics.py)）は、v1の項目（`elapsed_seconds`・`github_seconds`・`github_requests`・
+`lock_wait_seconds`・`cache_hits`・`conflicts`・`attempt` など）をそのまま残し、次の項目を追加する。
+GETの送信数とstatus別の件数は [条件付きGET](../issues/README.md#条件付きgetとjobログ明示利用する追加api) を参照する。
+
+| 区分 | 項目 | 内容 |
+|---|---|---|
+| T0 | `launch_seconds`・`launch_source`・`startup_cpu_seconds` | 起動から入口の最初の文までの時間と、その間のCPU時間（interpreterの起動）。`TL_RUNTIME_LAUNCH_NS`（CLOCK_MONOTONICのns）があれば `tl_runtime`。なければ `/proc/self/stat` の開始時刻から求め、`proc_stat` とする（10 ms単位）。値が不正なら計測を始める前に失敗する |
+| T1–T3 | `phases` | `entry_import`・`checkout_guard`（`ops-code.lock` の共有待ちを含む）・`metrics_import`・`implementation_import`・`parser_build`・`argument_parse` の各区間の壁時計とCPU。metrics moduleは、guardがlockを取った後に `run_cli` がimportする |
+| T2–T8 | `components`・`unattributed_cpu_seconds` | 名前付き区間（`import`・`registry.*`・`github.*`・`state.serialize`・`subprocess.*`）ごとの回数・壁時計・CPU。入れ子の区間では、内側の時間は内側の区間だけに数える。残りはプロセスのCPUから区間と起動の分を引いた値 |
+| T4・T8 | `files` | state fileの読取を種類別（`registry_index`・`registry_record`・`progression_state`・`other.<拡張子>`）に記録する。件数・bytes・秒・最大bytesと、256 KiB以上の件数・bytes |
+| T5 | `locks` | `<lock名>:ex`・`<lock名>:sh` ごとの取得回数、待ちと保持の時間（合計と最大）、終了時に保持していた数。registry・操作・ownershipのlockと、checkoutの `ops-code.lock` を含む。v1の `lock_wait_seconds` は従来どおり状態lockの排他待ちの合計 |
+| T6 | `github_endpoints` | `"<METHOD> <template>"` ごとの要求数・秒・bytes・status別の件数・rate limitの件数と、応答が告げた待ち秒。templateでは repo・番号・名前を `:repo`・`:n`・`:x` に置き換える。署名付きログは `GET download` とする |
+| T7 | `subprocesses` | program名（`git <subcommand>`・`python -m <module>` など）ごとの件数、生存秒、回収した子のCPU |
+| T9 | `resources` | `peak_rss_kib`（VmHWM）、自身と子のgetrusage（user・system・max RSS・context switch・fault・block I/O）、開始時と終了時のCPU PSI |
+
+テストなどで `main()` を直接呼ぶと、入口からの時間軸がないので `entry` が `false` になり、T0〜T2は `null` になる。
+並行した複数の親による負荷の計測と、cProfileによる関数単位の内訳は [parent_profile.py](../../../tests/benchmarks/agents_ops/parent_profile.py) で行う。
+fake GitHubに対して各コマンドを実行し、条件ごとのp50/p95と部品別のCPU時間を集計する。
+
 ## 実装の入口
 
 - [session.py](session.py) と [execution.py](execution.py) が担当と実行根拠を照合する。
