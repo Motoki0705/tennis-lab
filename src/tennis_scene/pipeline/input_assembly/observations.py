@@ -7,8 +7,8 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.ball_points import BallPointsOutput
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,

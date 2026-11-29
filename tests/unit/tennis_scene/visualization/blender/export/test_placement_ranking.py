@@ -13,16 +13,16 @@ from numpy.typing import NDArray
 
 from src.submodules.configuration import SmplAssetPaths
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-from src.tennis_scene.pipeline.components.gvhmr import (
+from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMROutput,
     RecoveredBody,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     PlacementTrace,
-    PlayerSkeleton,
     ReconstructedPlayers,
 )
+from src.tennis_scene.pipeline.components.body.types import BodyGeometry, BodyParameters
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.tennis_scene.visualization.blender.export import placement_ranking

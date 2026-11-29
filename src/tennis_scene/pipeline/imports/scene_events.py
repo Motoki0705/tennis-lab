@@ -12,7 +12,7 @@ import numpy as np
 
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
     EventDetectionInput,
@@ -51,7 +51,10 @@ def _save_extension(scene: SceneResult, path: Path, *, base: Path) -> None:
 
 def verify_archive_extension(base: Path, derived: Path) -> int:
     """Check that every original NPY member has identical bytes."""
-    return verify_scene_archive_extension(base, derived, added_fields=BALL_EVENT_FIELDS, require_all=False)
+    member_count: int = verify_scene_archive_extension(
+        base, derived, added_fields=BALL_EVENT_FIELDS, require_all=False
+    )
+    return member_count
 
 
 def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> Path:

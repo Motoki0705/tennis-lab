@@ -389,6 +389,42 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.people_artifacts",
     "src.tennis_scene.pipeline.source",
     "src.tennis_scene.pipeline.video_batch",
+    # Modules relocated into the court and ball components.
+    "src.tennis_scene.pipeline.court_assets",
+    "src.tennis_scene.pipeline.components.court_kp",
+    "src.tennis_scene.pipeline.components.camera_geometry",
+    "src.tennis_scene.pipeline.components.court_calibration",
+    "src.tennis_scene.pipeline.components.court_side",
+    "src.tennis_scene.pipeline.components.camera_alignment",
+    "src.tennis_scene.pipeline.components.ball_detection",
+    "src.tennis_scene.pipeline.components.ball_evidence",
+    "src.tennis_scene.pipeline.components.ball_annotations",
+    "src.tennis_scene.pipeline.components.ball_points",
+    "src.tennis_scene.pipeline.components.ball_reconstruction",
+    "src.tennis_scene.pipeline.components.annotation_triangulation",
+    # Modules relocated into the people components.
+    "src.tennis_scene.pipeline.components.person_detection",
+    "src.tennis_scene.pipeline.components.person_features",
+    "src.tennis_scene.pipeline.components.tracking_identity",
+    "src.tennis_scene.pipeline.components.person_tracking",
+    "src.tennis_scene.pipeline.components.player_selection",
+    "src.tennis_scene.pipeline.components.pose_estimation",
+    "src.tennis_scene.pipeline.components.association_appearance",
+    "src.tennis_scene.pipeline.components.identity",
+    "src.tennis_scene.pipeline.components.triangulation",
+    # Modules relocated into the body, events, and scene components.
+    "src.tennis_scene.pipeline.body_types",
+    "src.tennis_scene.pipeline.components.body_view_selection",
+    "src.tennis_scene.pipeline.components.hmr2_features",
+    "src.tennis_scene.pipeline.components.gvhmr",
+    "src.tennis_scene.pipeline.components.fasthmr",
+    "src.tennis_scene.pipeline.components.ecpose",
+    "src.tennis_scene.pipeline.components.player_reconstruction",
+    "src.tennis_scene.pipeline.components.body_placement",
+    "src.tennis_scene.pipeline.components.event_detection",
+    "src.tennis_scene.pipeline.assembly",
+    "src.tennis_scene.pipeline.components.scene_assembly",
+    "src.tennis_scene.pipeline.components.monocular_plcs",
     "src.tennis_scene.clip_studio.migration",
     "src.tennis_scene.dataset_pipeline",
     "src.tennis_scene.dataset_pipeline.assemble",
@@ -1785,6 +1821,11 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
     assert not stale, "stale removed-module references:\n" + "\n".join(stale)
 
 
+def test_tennis_scene_components_are_grouped_by_domain() -> None:
+    components = REPOSITORY_ROOT / "src/tennis_scene/pipeline/components"
+    assert sorted(path.name for path in components.glob("*.py")) == ["__init__.py"]
+
+
 def test_task_local_generation_and_chunk_consumers_remain_supported() -> None:
     missing = sorted(
         module
@@ -1956,6 +1997,100 @@ def test_static_src_import_modules_exist(
                 if _module_path(module) is None:
                     missing.append(f"{_source_reference(path, node)}: {module}")
     assert not missing, "unresolved repository imports:\n" + "\n".join(missing)
+
+
+_SCENE_CONFIGURATION = "src.tennis_scene.configuration"
+
+
+def _configuration_owned_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            # A bare name or attribute on the right-hand side aliases a binding.
+            if node.value is None or isinstance(node.value, (ast.Name, ast.Attribute)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                names.update(_assigned_names(target))
+    return names
+
+
+def _configuration_import_violations(
+    trees: Mapping[Path, ast.Module], paths: Iterable[Path]
+) -> list[str]:
+    directory = REPOSITORY_ROOT.joinpath(*_SCENE_CONFIGURATION.split("."))
+    owned_names = {
+        _source_module_name(path): _configuration_owned_names(tree)
+        for path, tree in trees.items()
+        if path.parent == directory and path.name != "__init__.py"
+    }
+    violations: list[str] = []
+    for path in paths:
+        module = _source_module_name(path)
+        for node in ast.walk(trees[path]):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            target = _absolute_import_module(
+                current_module=module,
+                current_path=path,
+                imported_module=node.module,
+                level=node.level,
+            )
+            if target == _SCENE_CONFIGURATION:
+                violations.append(f"{_source_reference(path, node)}: {target}")
+            elif target.startswith(f"{_SCENE_CONFIGURATION}."):
+                defined = owned_names.get(target, set())
+                violations.extend(
+                    f"{_source_reference(path, node)}: {target}.{alias.name} is not defined there"
+                    for alias in node.names
+                    if alias.name not in defined
+                )
+    return violations
+
+
+def test_tennis_scene_configuration_consumers_import_from_domain_modules(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    former_file = REPOSITORY_ROOT.joinpath(*_SCENE_CONFIGURATION.split(".")).with_suffix(
+        ".py"
+    )
+    assert not former_file.exists(), "the monolithic configuration module still exists"
+    violations = _configuration_import_violations(
+        repository_snapshot.trees, repository_snapshot.reference_python_files
+    )
+    assert not violations, (
+        "import tennis-scene configuration symbols from their owning modules:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_configuration_consumer_rejects_a_forwarded_paths_schema(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    consumer = (
+        REPOSITORY_ROOT
+        / "src/tennis_scene/visualization/blender/export/rays_configuration.py"
+    )
+    source = repository_snapshot.texts[consumer]
+    direct_import = f"from {_SCENE_CONFIGURATION}.common import PATHS_SCHEMA"
+    forwarded_import = f"from {_SCENE_CONFIGURATION}.pipeline import PATHS_SCHEMA"
+    assert source.count(direct_import) == 1
+    mutated = ast.parse(source.replace(direct_import, forwarded_import))
+    violations = _configuration_import_violations(
+        {**repository_snapshot.trees, consumer: mutated}, (consumer,)
+    )
+    line = next(
+        node.lineno
+        for node in mutated.body
+        if isinstance(node, ast.ImportFrom)
+        and node.module == f"{_SCENE_CONFIGURATION}.pipeline"
+    )
+    assert violations == [
+        f"{consumer.relative_to(REPOSITORY_ROOT)}:{line}: "
+        f"{_SCENE_CONFIGURATION}.pipeline.PATHS_SCHEMA is not defined there"
+    ]
 
 
 def test_repository_cli_and_dynamic_target_modules_exist(

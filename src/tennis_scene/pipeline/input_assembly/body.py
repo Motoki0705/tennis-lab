@@ -6,16 +6,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from src.tennis_scene.pipeline.components.body_placement import BodyPlacementInput
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementInput
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionInput,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRInput
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRInput
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesInput
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.fasthmr import FastHMRInput
-from src.tennis_scene.pipeline.components.gvhmr import GVHMRInput
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesInput
 from src.tennis_scene.pipeline.contracts import AssemblyContext
 from src.tennis_scene.pipeline.input_assembly.observations import (
     gather_people,

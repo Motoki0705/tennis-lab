@@ -27,16 +27,18 @@ from src.tennis_scene.multiview_scene.inputs import (
     read_payload,
 )
 from src.tennis_scene.multiview_scene.recipe import body_placement_bindings
-from src.tennis_scene.pipeline.components.body_placement import (
+from src.tennis_scene.pipeline.components.body.body_placement import (
     BodyPlacementOutput,
     SmplGeometry,
 )
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
-from src.tennis_scene.pipeline.components.hmr2_features import validate_body_selection
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
+    validate_body_selection,
+)
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     BodyGeometryModel,
     PlacementTrace,
     ReconstructedPlayers,

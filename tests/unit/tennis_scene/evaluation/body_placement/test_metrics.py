@@ -13,7 +13,7 @@ from src.tennis_scene.evaluation.body_placement.metrics import (
     missing_counts,
     solver_effort,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     ReconstructedPlayers,
 )
 from src.tennis_scene.pipeline.observation_types import GroupedObservations

@@ -21,18 +21,18 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallPrediction,
 )
 from src.tasks.ball_detection.models.mdd import MDDDPTDetector
-from src.tennis_scene.pipeline.components import (
-    ball_detection,
-    hmr2_features,
-    person_detection,
-    person_features,
-)
-from src.tennis_scene.pipeline.components.ball_detection import (
+from src.tennis_scene.pipeline.components.ball import ball_detection
+from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionInput,
     BallDetectionModule,
 )
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.body import hmr2_features
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.people import (
+    person_detection,
+    person_features,
+)
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionModule,
     PersonDetectionOutput,
 )
@@ -227,7 +227,7 @@ def test_court_reads_frame_zero_and_writes_source_camera_geometry(
 ) -> None:
     from src.tasks.court_detection.geometry.quality import CourtQuality
     from src.tasks.court_detection.inference import regions
-    from src.tennis_scene.pipeline.components import court_kp
+    from src.tennis_scene.pipeline.components.court import court_kp
     from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
         geometry_prediction,
     )
@@ -298,7 +298,7 @@ def test_court_publishes_valid_row_when_another_clip_has_nonfinite_output(
         CourtModelSpec,
         CourtRawPoseOutput,
     )
-    from src.tennis_scene.pipeline.components import court_kp
+    from src.tennis_scene.pipeline.components.court import court_kp
     from src.tennis_scene.pipeline.runtime.model_assets import file_identity
     from src.utils.schema.court import GROUND_COURT_KP_NAMES
     from tests.unit.tasks.court_detection.inference.test_pose_output_predictors import (

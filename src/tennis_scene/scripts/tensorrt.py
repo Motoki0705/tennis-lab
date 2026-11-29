@@ -22,7 +22,7 @@ from src.tasks.player_association.appearance.encoders import (
     ClipReIDEncoder,
     encoder_weights,
 )
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.runtime.model_resources import (
     clip_tensorrt,
     dino_tensorrt,

@@ -9,7 +9,7 @@ from omegaconf import DictConfig
 from yaml import YAMLError
 
 from src.submodules.models.rfdetr.person_detector import require_rf_detr_version
-from src.tennis_scene.configuration import (
+from src.tennis_scene.configuration.pipeline import (
     PipelineRuntimeConfig,
     pipeline_asset_configuration,
 )

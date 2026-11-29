@@ -14,42 +14,66 @@ from src.tasks.court_side.hypothesis import PlayerCourtSideConfig
 from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.player_association.appearance.encoders import build_encoder
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
-from src.tennis_scene.pipeline.components.ball_annotations import (
+from src.tennis_scene.pipeline.components.ball.ball_annotations import (
     ImportedBallAnnotationModule,
 )
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
-from src.tennis_scene.pipeline.components.ball_points import BallPointsModule
-from src.tennis_scene.pipeline.components.body_placement import BodyPlacementModule
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationModule,
+)
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementModule
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionModule,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentModule
-from src.tennis_scene.pipeline.components.court_calibration import (
-    CourtCalibrationModule,
-)
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
-from src.tennis_scene.pipeline.components.court_side import (
-    CourtSideModule,
-    PlayerCourtSideModule,
-)
-from src.tennis_scene.pipeline.components.ecpose import (
+from src.tennis_scene.pipeline.components.body.ecpose import (
     ECPoseDetectionsModule,
     ECPoseFeaturesModule,
     ECPoseModule,
 )
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRModule
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentModule,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
+    CourtCalibrationModule,
+)
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.court.court_side import (
+    CourtSideModule,
+    PlayerCourtSideModule,
+)
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionInputAssembler,
     EventDetectionModule,
 )
-from src.tennis_scene.pipeline.components.fasthmr import FastHMRModule
-from src.tennis_scene.pipeline.components.gvhmr import GVHMRModule
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.identity import (
+from src.tennis_scene.pipeline.components.people.identity import (
     PLAYER_ASSOCIATION,
     PlayerAssociationModule,
 )
-from src.tennis_scene.pipeline.components.monocular_plcs import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionModule,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
+    PersonAppearanceFeaturesModule,
+    PersonPoseFeaturesModule,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingModule,
+)
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationModule,
+)
+from src.tennis_scene.pipeline.components.scene.monocular_plcs import (
     MonocularPLCSInputAssembler,
     MonocularPLCSReconstructionModule,
     SingleViewCameraAlignmentInputAssembler,
@@ -59,20 +83,8 @@ from src.tennis_scene.pipeline.components.monocular_plcs import (
     SkeletonOnlyPlacementInputAssembler,
     SkeletonOnlyPlacementModule,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
-from src.tennis_scene.pipeline.components.person_features import (
-    PersonAppearanceFeaturesModule,
-    PersonPoseFeaturesModule,
-)
-from src.tennis_scene.pipeline.components.person_tracking import (
-    PersonTrackingModule,
-)
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
-from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
-from src.tennis_scene.pipeline.components.triangulation import (
-    BallTriangulationModule,
-    PlayerTriangulationModule,
+from src.tennis_scene.pipeline.components.scene.scene_assembly import (
+    SceneAssemblyModule,
 )
 from src.tennis_scene.pipeline.contracts import (
     STANDARD_COMPONENTS,
@@ -151,7 +163,7 @@ if TYPE_CHECKING:
         RTMPoseRuntimeConfig,
         ViTPoseRuntimeConfig,
     )
-    from src.tennis_scene.configuration import PipelineRuntimeConfig
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 
 _SCENE_ASSEMBLY = "scene_assembly"
 

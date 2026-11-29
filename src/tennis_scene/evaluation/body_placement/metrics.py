@@ -13,7 +13,7 @@ from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     ReconstructedPlayers,
     placement_weights,
 )

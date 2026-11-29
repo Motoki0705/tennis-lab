@@ -29,8 +29,10 @@ from src.tasks.player_association.appearance.encoders import (
     build_encoder,
     encoder_weights,
 )
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256

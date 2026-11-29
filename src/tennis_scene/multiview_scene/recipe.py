@@ -9,24 +9,26 @@ from typing import Any
 
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
-from src.tennis_scene.pipeline.components.body_placement import (
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.body.body_placement import (
     BodyPlacementInput,
     BodyPlacementModule,
 )
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionInput,
     BodyViewSelectionModule,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMRModule
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.scene_assembly import (
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.scene.scene_assembly import (
     SceneAssemblyInput,
     SceneAssemblyModule,
-)
-from src.tennis_scene.pipeline.components.triangulation import (
-    BallTriangulationOutput,
-    PlayerTriangulationOutput,
 )
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
