@@ -1,0 +1,746 @@
+mod support;
+
+use serde_json::{Value, json};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::Write;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
+use std::process::{Command, Stdio};
+use std::sync::Barrier;
+use std::time::{Duration, Instant};
+use support::*;
+
+#[test]
+fn launcher_preserves_argv_cwd_and_selected_environment() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let id = fixture.active();
+    let root = fixture.generation(&id);
+    let launched = parse(&success({
+        let mut command = fixture.cmd(TL, &["parent", "two words", "--generation", "--", "日本語"]);
+        command
+            .env("PYTHONPATH", "from-caller")
+            .env("PYTHONHOME", "/does/not/exist")
+            .env("TL_RUNTIME_ROOT", &fixture.caller)
+            .env("TL_REPO_ROOT", &fixture.caller)
+            .env("TL_RUNTIME_GENERATION", "stale")
+            .env("TL_RUNTIME_SOURCE_SHA", "stale");
+        command
+    }));
+    assert_eq!(
+        launched["argv"],
+        json!(["two words", "--generation", "--", "日本語"])
+    );
+    assert_eq!(launched["cwd"], text(&fixture.caller));
+    assert_eq!(launched["version"], "first");
+    assert_eq!(launched["safe_path"], true);
+    assert_eq!(launched["env"]["TL_RUNTIME_GENERATION"], id);
+    assert_eq!(
+        launched["env"]["TL_RUNTIME_SOURCE_SHA"],
+        fixture.original_sha
+    );
+    assert_eq!(launched["env"]["TL_RUNTIME_ROOT"], text(&root));
+    assert_eq!(launched["env"]["TL_REPO_ROOT"], text(&fixture.repo));
+    assert_eq!(launched["env"]["TL_RUNTIME_HOME"], text(&fixture.home));
+    assert_eq!(
+        launched["env"]["PYTHONPATH"],
+        format!("{}/.agents/ops:{}", root.display(), root.display())
+    );
+    assert_eq!(
+        launched["env"]["TL_RUNTIME_CALLER_PYTHONPATH"],
+        "from-caller"
+    );
+    assert_eq!(launched["env"]["PYTHONHOME"], Value::Null);
+    assert!(
+        launched["env"]["TL_RUNTIME_LAUNCH_NS"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+    assert!(launched["locks"].as_array().unwrap().iter().all(|link| {
+        link.as_str()
+            .is_none_or(|link| !link.ends_with("/locks/gc.lock"))
+    }));
+
+    fixture.publish("second", 0);
+    fixture.runtime(&["update"]);
+    assert_eq!(fixture.launch(&["parent"])["version"], "second");
+    assert_eq!(
+        fixture.launch(&["--generation", &id, "parent"])["version"],
+        "first"
+    );
+
+    let worktree = fixture.base().join("explicit developer checkout");
+    write_source(&worktree, "dev", 0);
+    let dev = parse(&success({
+        let mut command = fixture.cmd(TL, &["--dev", text(&worktree), "parent", "--arg"]);
+        command
+            .env("TL_RUNTIME_GENERATION", &id)
+            .env("TL_RUNTIME_SOURCE_SHA", &fixture.original_sha)
+            .env("TL_RUNTIME_CALLER_PYTHONPATH", "stale");
+        command
+    }));
+    assert_eq!(dev["version"], "dev");
+    assert_eq!(dev["env"]["TL_RUNTIME_ROOT"], text(&worktree));
+    assert_eq!(dev["env"]["TL_RUNTIME_GENERATION"], Value::Null);
+    assert_eq!(dev["env"]["TL_RUNTIME_SOURCE_SHA"], Value::Null);
+    assert_eq!(dev["env"]["TL_RUNTIME_CALLER_PYTHONPATH"], Value::Null);
+    assert_eq!(dev["cwd"], text(&fixture.caller));
+    assert_eq!(dev["argv"], json!(["--arg"]));
+}
+
+#[test]
+fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
+    let fixture = Fixture::new();
+    let failure = |args: &[&str], code: &str| {
+        let result = output(fixture.cmd(TL, args));
+        assert_eq!(result.status.code(), Some(78));
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(error.lines().count(), 1, "{error}");
+        let record: Value = serde_json::from_str(&error).unwrap();
+        assert_eq!(record["error"], "tl_launch_failed");
+        assert_eq!(record["code"], code, "{record}");
+        assert!(!record["detail"].as_str().unwrap().is_empty());
+    };
+    let config = fixture.home.join("config.json");
+    let original = fs::read(&config).unwrap();
+    fs::remove_file(&config).unwrap();
+    failure(&["parent"], "config_missing");
+    fs::write(&config, b"garbage").unwrap();
+    failure(&["parent"], "config_missing");
+    fs::write(&config, original).unwrap();
+
+    failure(&["parent"], "no_active_generation");
+    symlink("/old-worktree", fixture.home.join("active")).unwrap();
+    failure(&["parent"], "active_generation_invalid");
+    fs::remove_file(fixture.home.join("active")).unwrap();
+    symlink(
+        "generations/000001-000000000000",
+        fixture.home.join("active"),
+    )
+    .unwrap();
+    failure(&["parent"], "active_generation_invalid");
+    fs::remove_file(fixture.home.join("active")).unwrap();
+
+    fixture.runtime(&["update"]);
+    let id = fixture.active();
+    let manifest_path = fixture.generation(&id).join(".tl-generation.json");
+    let original = fixture.manifest(&id);
+    fs::set_permissions(&manifest_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut changed = original.clone();
+    changed["launch_protocol"] = json!(2);
+    fs::write(&manifest_path, changed.to_string()).unwrap();
+    failure(&["parent"], "launch_protocol_mismatch");
+    changed = original.clone();
+    changed["verification"]["status"] = json!("held");
+    fs::write(&manifest_path, changed.to_string()).unwrap();
+    failure(
+        &["--generation", &id, "parent"],
+        "active_generation_invalid",
+    );
+    changed = original.clone();
+    changed["id"] = json!("000001-001122334455");
+    fs::write(&manifest_path, changed.to_string()).unwrap();
+    failure(&["parent"], "active_generation_invalid");
+    fs::write(&manifest_path, original.to_string()).unwrap();
+
+    failure(&["unknown"], "entry_missing");
+    let entries_path = fixture
+        .generation(&id)
+        .join(".agents/ops/runtime/entries.json");
+    let original = fs::read(&entries_path).unwrap();
+    fs::set_permissions(&entries_path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        &entries_path,
+        r#"{"schema_version":1,"entries":{"parent":{"module":"../outside"}}}"#,
+    )
+    .unwrap();
+    failure(&["parent"], "entry_missing");
+    fs::write(&entries_path, original).unwrap();
+
+    let mut altered = read(&config);
+    let invalid_python = fixture.base().join("invalid-python");
+    write_executable(&invalid_python, "echo unexpected-shell-fallback");
+    altered["python"] = json!(invalid_python);
+    fs::write(&config, altered.to_string()).unwrap();
+    failure(&["parent"], "exec_failed");
+}
+
+#[test]
+fn verifies_new_candidates_rechecks_holds_and_compares_tree_ids() {
+    let fixture = Fixture::new();
+    let first = fixture.runtime(&["update"]);
+    let first_id = fixture.active();
+    assert_eq!(first["detected_sha"], fixture.original_sha);
+    assert_eq!(first["local_main_sha"], fixture.original_sha);
+    assert_eq!(first["candidate_state"], "active");
+    let root = fixture.generation(&first_id);
+    assert!(!root.join(".git").exists());
+    assert_eq!(fs::metadata(&root).unwrap().mode() & 0o222, 0);
+    assert_eq!(
+        fs::metadata(root.join(".agents/ops/demo.py"))
+            .unwrap()
+            .mode()
+            & 0o222,
+        0
+    );
+    assert_eq!(
+        fixture.manifest(&first_id)["verification"]["checks"]["version"],
+        "first"
+    );
+
+    write(&fixture.repo, ".agents/ops/version", "local dirty edit");
+    let rejected_sha = fixture.publish("broken", 1);
+    let rejected_result = output(fixture.cmd(SUPERVISOR, &["update"]));
+    assert_eq!(rejected_result.status.code(), Some(1));
+    let rejected = parse(&rejected_result);
+    assert_eq!(rejected["outcome"], "rejected");
+    assert_eq!(rejected["pending"]["reason"], "verification_failed");
+    assert_eq!(rejected["detected_sha"], rejected_sha);
+    assert_eq!(fixture.active(), first_id);
+    assert_eq!(fixture.verify_count(), 2);
+    assert_eq!(
+        parse(&output(fixture.cmd(SUPERVISOR, &["update", "--recheck"])))["outcome"],
+        "rejected"
+    );
+    assert_eq!(fixture.verify_count(), 2);
+    assert_eq!(
+        read(&fixture.home.join("status.json"))["outcome"],
+        "rejected"
+    );
+
+    let held_sha = fixture.publish("needs state", 3);
+    let held = fixture.runtime(&["update"]);
+    let held_id = held["candidate_id"].as_str().unwrap();
+    assert_eq!(held["candidate_state"], "held");
+    assert_eq!(held["pending"]["reason"], "state_incompatible");
+    assert_eq!(held["detected_sha"], held_sha);
+    assert_eq!(fixture.active(), first_id);
+    assert_eq!(fixture.verify_count(), 3);
+    assert_eq!(
+        fixture.runtime(&["update"])["pending"]["reason"],
+        "state_incompatible"
+    );
+    assert_eq!(fixture.verify_count(), 3);
+
+    write(&fixture.home, "verify-exit", "4");
+    let held = fixture.runtime(&["update", "--recheck"]);
+    assert_eq!(held["pending"]["reason"], "dependency_mismatch");
+    assert_eq!(held["pending"]["detail"], "fixture verify mode 4");
+    assert_eq!(held["candidate_id"], held_id);
+    assert_eq!(fixture.active(), first_id);
+    assert_eq!(fixture.verify_count(), 4);
+
+    write(&fixture.home, "verify-exit", "0");
+    let index_path = fixture.home.join("index.json");
+    let mut index = read(&index_path);
+    index["generations"][held_id]["checked_at"] = json!(1);
+    fs::write(index_path, index.to_string()).unwrap();
+    let activated = fixture.runtime(&["update"]);
+    assert_eq!(activated["outcome"], "activated");
+    assert_eq!(fixture.active(), held_id);
+    assert_eq!(fixture.verify_count(), 5);
+    assert_eq!(
+        fixture.manifest(held_id)["verification"]["status"],
+        "passed"
+    );
+
+    write(&fixture.publisher, "unrelated.txt", "not in paths");
+    let equivalent_sha = commit(&fixture.publisher);
+    let equivalent = fixture.runtime(&["update"]);
+    assert_eq!(equivalent["outcome"], "equivalent");
+    assert_eq!(equivalent["detected_sha"], equivalent_sha);
+    assert_eq!(equivalent["local_main_sha"], fixture.original_sha);
+    assert_eq!(fixture.active(), held_id);
+    assert_eq!(fixture.verify_count(), 5);
+    assert_eq!(
+        git(&fixture.repo, ["rev-parse", "HEAD"]),
+        fixture.original_sha
+    );
+    assert_eq!(
+        git(&fixture.repo, ["rev-parse", "refs/remotes/origin/main"]),
+        fixture.original_sha
+    );
+    assert_eq!(
+        git(
+            &fixture.repo,
+            ["rev-parse", "refs/tennis-lab/runtime/candidate"]
+        ),
+        equivalent_sha
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.repo.join(".agents/ops/version")).unwrap(),
+        "local dirty edit"
+    );
+}
+
+#[test]
+fn update_contention_leaves_the_previous_cycle_and_active_untouched() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let active = fixture.active();
+    let previous = fs::read(fixture.home.join("status.json")).unwrap();
+    let guard = File::open(fixture.home.join("locks/update.lock")).unwrap();
+    guard.lock().unwrap();
+    fixture.publish("incoming", 0);
+    let busy = success(fixture.cmd(SUPERVISOR, &["update"]));
+    assert!(busy.stdout.is_empty() && busy.stderr.is_empty());
+    assert_eq!(fixture.active(), active);
+    assert_eq!(
+        fs::read(fixture.home.join("status.json")).unwrap(),
+        previous
+    );
+    drop(guard);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+}
+
+#[test]
+fn native_artifacts_build_offline_reuse_the_workspace_tree_and_reject_bad_builds() {
+    let fixture = Fixture::new();
+    let wrapper = fixture.base().join("record-cargo");
+    write_executable(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TL_RUNTIME_HOME/cargo-calls\"\nexec '{}' \"$@\"\n",
+            env!("CARGO")
+        ),
+    );
+    fs::remove_file(fixture.home.join("config.json")).unwrap();
+    fixture.init(&wrapper);
+    add_native(&fixture.publisher);
+    commit(&fixture.publisher);
+    fixture.runtime(&["update"]);
+    let first = fixture.active();
+    let executable = fixture.generation(&first).join(".native/bin/stub-native");
+    assert_eq!(success(Command::new(&executable)).stdout, b"from native\n");
+    let independent_sha = String::from_utf8(
+        success({
+            let mut command = Command::new("sha256sum");
+            command.arg(&executable);
+            command
+        })
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        fixture.manifest(&first)["native"]["stub-native"]["sha256"],
+        independent_sha.split_whitespace().next().unwrap()
+    );
+    let calls = fixture.home.join("cargo-calls");
+    let first_call = fs::read_to_string(&calls).unwrap();
+    assert!(first_call.starts_with("build --release --locked --offline "));
+
+    fixture.publish("new Python, same native workspace", 0);
+    fixture.runtime(&["update"]);
+    let second = fixture.active();
+    assert_ne!(first, second);
+    assert_eq!(
+        fixture.manifest(&first)["native"],
+        fixture.manifest(&second)["native"]
+    );
+    assert_eq!(fs::read_to_string(&calls).unwrap(), first_call);
+    let tree = git(&fixture.publisher, ["rev-parse", "HEAD:component"]);
+    assert!(
+        fixture
+            .home
+            .join("native-cache")
+            .join(tree)
+            .join("stub-native")
+            .is_file()
+    );
+
+    write(&fixture.publisher, "component/src/main.rs", "broken rust");
+    commit(&fixture.publisher);
+    let failed = output(fixture.cmd(SUPERVISOR, &["update"]));
+    assert_eq!(failed.status.code(), Some(1));
+    let failed = parse(&failed);
+    assert_eq!(failed["outcome"], "rejected");
+    assert_eq!(failed["pending"]["reason"], "prepare_failed");
+    assert!(
+        failed["pending"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("native cargo build")
+    );
+    assert_eq!(fixture.active(), second);
+    assert_eq!(fs::read_to_string(calls).unwrap().lines().count(), 2);
+}
+
+#[test]
+fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
+    let fixture = Fixture::new();
+    assert_eq!(
+        output(fixture.cmd(SUPERVISOR, &["doctor"])).status.code(),
+        Some(1)
+    );
+    fixture.runtime(&["update"]);
+    let first = fixture.active();
+    fixture.publish("later", 0);
+    fixture.runtime(&["update"]);
+    let later = fixture.active();
+    assert_eq!(fixture.runtime(&["doctor"])["healthy"], true);
+
+    write(&fixture.home, "verify-exit", "3");
+    assert_eq!(
+        output(fixture.cmd(SUPERVISOR, &["pin", &first]))
+            .status
+            .code(),
+        Some(1)
+    );
+    assert_eq!(fixture.active(), later);
+    write(&fixture.home, "verify-exit", "0");
+    success(fixture.cmd(SUPERVISOR, &["pin", &first]));
+    assert_eq!(fixture.active(), first);
+    assert_eq!(fixture.runtime(&["update"])["pending"]["reason"], "pinned");
+    assert_eq!(fixture.runtime(&["status"])["pin"], first);
+
+    success(fixture.cmd(SUPERVISOR, &["disable"]));
+    success(fixture.cmd(SUPERVISOR, &["disable"]));
+    let launch_error = output(fixture.cmd(TL, &["parent"]));
+    assert_eq!(launch_error.status.code(), Some(78));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&launch_error.stderr).unwrap()["code"],
+        "no_active_generation"
+    );
+    assert!(!fixture.home.join("index.json").exists());
+    assert!(fixture.home.join("index.disabled.json").is_file());
+    assert_eq!(fixture.runtime(&["status"])["parked"]["id"], first);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "disabled");
+    fixture.runtime(&["gc"]);
+    write(&fixture.home, "verify-exit", "3");
+    assert_eq!(
+        output(fixture.cmd(SUPERVISOR, &["enable"])).status.code(),
+        Some(1)
+    );
+    assert!(!fixture.home.join("active").exists());
+    assert!(fixture.home.join("index.disabled.json").is_file());
+    write(&fixture.home, "verify-exit", "0");
+    success(fixture.cmd(SUPERVISOR, &["enable"]));
+    success(fixture.cmd(SUPERVISOR, &["enable"]));
+    assert_eq!(fixture.active(), first);
+
+    fs::write(fixture.home.join("index.json"), "corrupt").unwrap();
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.runtime(&["status"])["active"]["id"], first);
+    assert_eq!(
+        output(fixture.cmd(SUPERVISOR, &["doctor"])).status.code(),
+        Some(1)
+    );
+    assert_eq!(fixture.runtime(&["repair"])["index_rebuilt"], true);
+    let status = fixture.runtime(&["status"]);
+    assert_eq!(status["index"]["generations"][&first]["state"], "active");
+    assert_eq!(status["index"]["generations"][&later]["state"], "retired");
+    success(fixture.cmd(SUPERVISOR, &["pin", "--clear"]));
+    assert_eq!(fixture.runtime(&["status"])["pin"], Value::Null);
+    fixture.runtime(&["update"]);
+    assert_eq!(fixture.launch(&["parent"])["version"], "later");
+    let verified = fixture.active();
+    fs::remove_file(fixture.home.join("active")).unwrap();
+    let missing = output(fixture.cmd(SUPERVISOR, &["update"]));
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(parse(&missing)["outcome"], "failed");
+    assert!(!fixture.home.join("active").exists());
+    success(fixture.cmd(SUPERVISOR, &["pin", &verified]));
+    assert_eq!(fixture.active(), verified);
+}
+
+#[test]
+fn install_switches_versioned_binaries_and_only_links_units() {
+    let fixture = Fixture::new();
+    let binaries = fixture.base().join("release");
+    fs::create_dir(&binaries).unwrap();
+    write_executable(&binaries.join("tl"), "#!/bin/sh\necho initial-launcher\n");
+    write_executable(
+        &binaries.join("tl-runtime"),
+        "#!/bin/sh\necho initial-supervisor\n",
+    );
+    let links = fixture.base().join("public-bin");
+    let args = [
+        "install",
+        "--from",
+        text(&binaries),
+        "--link-dir",
+        text(&links),
+        "--version",
+        "before",
+    ];
+    fixture.runtime(&args);
+    let bin = fixture.home.join("bin");
+    let before = bin.join("tl-before");
+    let inode = fs::metadata(&before).unwrap().ino();
+    assert_eq!(
+        fs::read_link(bin.join("tl")).unwrap(),
+        std::path::Path::new("tl-before")
+    );
+    assert_eq!(fs::read_link(links.join("tl")).unwrap(), bin.join("tl"));
+    fixture.runtime(&args);
+    assert_eq!(fs::metadata(&before).unwrap().ino(), inode);
+
+    let replacement = fixture.base().join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    write_executable(&replacement.join("tl"), "#!/bin/sh\necho replacement\n");
+    write_executable(
+        &replacement.join("tl-runtime"),
+        "#!/bin/sh\necho replacement-supervisor\n",
+    );
+    let collision = output(fixture.cmd(
+        SUPERVISOR,
+        &[
+            "install",
+            "--from",
+            text(&replacement),
+            "--version",
+            "before",
+        ],
+    ));
+    assert_eq!(collision.status.code(), Some(1));
+    assert_eq!(fs::metadata(&before).unwrap().ino(), inode);
+    fixture.runtime(&[
+        "install",
+        "--from",
+        text(&replacement),
+        "--version",
+        "after",
+    ]);
+    assert_eq!(
+        success(Command::new(links.join("tl"))).stdout,
+        b"replacement\n"
+    );
+    assert_eq!(fs::metadata(&before).unwrap().ino(), inode);
+
+    write(
+        &fixture.repo,
+        ".agents/ops/install_units.sh",
+        include_str!("../../../install_units.sh"),
+    );
+    write(
+        &fixture.repo,
+        ".agents/ops/native/systemd/tennis-lab-runtime-update.service",
+        include_str!("../../systemd/tennis-lab-runtime-update.service"),
+    );
+    write(
+        &fixture.repo,
+        ".agents/ops/native/systemd/tennis-lab-runtime-update.timer",
+        include_str!("../../systemd/tennis-lab-runtime-update.timer"),
+    );
+    write_executable(
+        &links.join("systemctl"),
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TL_RUNTIME_HOME/systemctl-calls\"\n",
+    );
+    let config = fixture.base().join("xdg-config");
+    success({
+        let mut command = fixture.cmd(SUPERVISOR, &["install", "--units"]);
+        command.env("XDG_CONFIG_HOME", &config).env(
+            "PATH",
+            std::env::join_paths(
+                std::iter::once(links)
+                    .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+            )
+            .unwrap(),
+        );
+        command
+    });
+    for suffix in ["service", "timer"] {
+        let name = format!("tennis-lab-runtime-update.{suffix}");
+        assert_eq!(
+            fs::read_link(config.join("systemd/user").join(&name)).unwrap(),
+            fixture.repo.join(".agents/ops/native/systemd").join(name)
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(fixture.home.join("systemctl-calls")).unwrap(),
+        "--user daemon-reload\n"
+    );
+}
+
+#[test]
+fn gc_protects_active_newest_two_and_readable_proc_references() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let first = fixture.active();
+    let process_args = ["-c", "print('ready', flush=True); input()"];
+    let mut by_environment = HeldProcess::start(
+        fixture
+            .cmd(text(&fixture.python), &process_args)
+            .env("TL_RUNTIME_GENERATION", &first),
+    );
+    assert_eq!(by_environment.line(), "ready");
+    fixture.publish("cwd", 0);
+    fixture.runtime(&["update"]);
+    let cwd_id = fixture.active();
+    let mut by_cwd = HeldProcess::start(
+        fixture
+            .cmd(text(&fixture.python), &process_args)
+            .env_remove("TL_RUNTIME_GENERATION")
+            .current_dir(fixture.generation(&cwd_id).join(".agents")),
+    );
+    assert_eq!(by_cwd.line(), "ready");
+    fixture.publish("retained", 0);
+    fixture.runtime(&["update"]);
+    let previous = fixture.active();
+    fixture.publish("newest", 0);
+    fixture.runtime(&["update"]);
+    let latest = fixture.active();
+
+    // Both older generations were eligible during the update but had separate /proc references.
+    assert!(fixture.generation(&first).exists());
+    assert!(fixture.generation(&cwd_id).exists());
+    success(fixture.cmd(SUPERVISOR, &["pin", &first]));
+    by_environment.finish();
+    by_cwd.finish();
+    let gc = fixture.runtime(&["gc"]);
+    assert_eq!(gc["removed"], json!([cwd_id]));
+    assert!(fixture.generation(&first).exists());
+    assert!(fixture.generation(&previous).exists());
+    assert!(fixture.generation(&latest).exists());
+    assert!(!fixture.generation(&cwd_id).exists());
+    assert_eq!(
+        fixture.runtime(&["status"])["index"]["generations"][&cwd_id]["state"],
+        "removed"
+    );
+}
+
+fn until<T>(mut value: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(value) = value() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out synchronizing processes"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn selection_survives_active_switch_and_gc_between_resolution_and_exec() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let old = fixture.active();
+    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold"]));
+    holder.line();
+    for name in ["second", "third"] {
+        fixture.publish(name, 0);
+        fixture.runtime(&["update"]);
+    }
+    success(fixture.cmd(SUPERVISOR, &["pin", &old]));
+    success(fixture.cmd(SUPERVISOR, &["pin", "--clear"]));
+    holder.finish();
+
+    // The FIFO makes the launcher pause after reading active, with gc.lock held.
+    let table = fixture
+        .generation(&old)
+        .join(".agents/ops/runtime/entries.json");
+    let original = fs::read(&table).unwrap();
+    fs::set_permissions(table.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_file(&table).unwrap();
+    success({
+        let mut command = Command::new("mkfifo");
+        command.arg(&table);
+        command
+    });
+    let mut launcher = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold", "--private"]));
+    let mut writer = until(|| {
+        match OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&table)
+        {
+            Ok(file) => Some(file),
+            Err(error) if error.raw_os_error() == Some(libc::ENXIO) => None,
+            Err(error) => panic!("{error}"),
+        }
+    });
+    assert!(matches!(
+        File::open(fixture.home.join("locks/gc.lock"))
+            .unwrap()
+            .try_lock(),
+        Err(TryLockError::WouldBlock)
+    ));
+
+    let update = fixture
+        .cmd(SUPERVISOR, &["update"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let new = until(|| {
+        let id = fixture.active();
+        (id != old).then_some(id)
+    });
+    assert!(fixture.generation(&old).is_dir());
+    writer.write_all(&original).unwrap();
+    drop(writer);
+    let launched: Value = serde_json::from_str(&launcher.line()).unwrap();
+    assert_eq!(launched["pid"], launcher.child.id()); // exec replaced tl in the same process.
+    assert_eq!(launched["env"]["TL_RUNTIME_GENERATION"], old);
+    assert_eq!(launched["version"], "first");
+    let result = update.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    fixture.runtime(&["gc"]);
+    assert!(fixture.generation(&old).is_dir());
+    assert_eq!(launcher.finish().as_deref(), Some("first"));
+    let gc = fixture.runtime(&["update"]);
+    assert_eq!(gc["outcome"], "unchanged");
+    assert!(gc["removed"].as_array().unwrap().contains(&json!(old)));
+    assert_eq!(
+        fixture.launch(&["parent"])["env"]["TL_RUNTIME_GENERATION"],
+        new
+    );
+}
+
+#[test]
+fn parallel_launchers_see_complete_generations_during_repeated_update_and_gc() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let barrier = Barrier::new(6);
+    std::thread::scope(|tasks| {
+        for index in 0..5 {
+            let fixture = &fixture;
+            let barrier = &barrier;
+            tasks.spawn(move || {
+                let worktree = fixture
+                    .base()
+                    .join(format!("parallel old worktree {index}"));
+                fs::create_dir(&worktree).unwrap();
+                write(
+                    &worktree,
+                    "demo.py",
+                    "raise RuntimeError('caller code was selected')",
+                );
+                barrier.wait();
+                for _ in 0..8 {
+                    let mut command = fixture.cmd(TL, &["parent", "parallel"]);
+                    command.current_dir(&worktree);
+                    let result = parse(&success(command));
+                    let id = result["env"]["TL_RUNTIME_GENERATION"].as_str().unwrap();
+                    let sha = result["env"]["TL_RUNTIME_SOURCE_SHA"].as_str().unwrap();
+                    assert_eq!(
+                        result["env"]["TL_RUNTIME_ROOT"],
+                        text(&fixture.generation(id))
+                    );
+                    assert!(id.ends_with(&sha[..12]));
+                    assert!(matches!(
+                        result["version"].as_str(),
+                        Some("first" | "B" | "C" | "D")
+                    ));
+                    assert_eq!(result["cwd"], text(&worktree));
+                }
+            });
+        }
+        barrier.wait();
+        for name in ["B", "C", "D"] {
+            fixture.publish(name, 0);
+            assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+            fixture.runtime(&["gc"]);
+        }
+    });
+    assert_eq!(fixture.launch(&["parent"])["version"], "D");
+}
