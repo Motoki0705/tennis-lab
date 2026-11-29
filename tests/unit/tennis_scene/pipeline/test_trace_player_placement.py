@@ -299,30 +299,10 @@ def test_trace_recovers_known_transform(camera_quarter_turn: bool) -> None:
         np.testing.assert_allclose(world, expected_world, atol=2e-6)
 
 
-@pytest.mark.parametrize("window_final_rotation", [False, True])
-def test_reconstruction_preserves_known_body_and_renderer_transform(
-    tmp_path: Path,
-    window_final_rotation: bool,
-) -> None:
-    case = _build_case(camera_quarter_turn=window_final_rotation)
-    if window_final_rotation:
-        case = replace(
-            case,
-            config=replace(
-                case.config,
-                orientation_mode="final_rotation",
-                solver_method="window_then_whole",
-                window_seconds=2 / 30,
-                window_overlap_seconds=1 / 30,
-            ),
-        )
+def test_reconstruction_preserves_known_body_and_renderer_transform() -> None:
+    case = _build_case()
     trace = _trace(case)
-    codec = ArtifactCodec(BodyPlacementOutput)
-    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
-    players = codec.load(
-        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
-    ).players
-    assert players is not None
+    players = _reconstruct(case)
     expected_valid: NDArray[np.bool_] = np.zeros(FRAMES, bool)
     expected_valid[[0, 1, 2, 4, 5]] = True
     for mask in (
@@ -546,6 +526,48 @@ def test_placement_artifact_keeps_rejected_interval_diagnostics(tmp_path: Path) 
         loaded.root_reasons[0, :3], PlacementRejection.SOLVER_FAILED
     )
     assert second["validity"]["mesh_valid_frames"] == 2
+
+
+def test_windowed_final_rotation_preserves_geometry_after_reload(
+    tmp_path: Path,
+) -> None:
+    # The baseline court transform has independent expectations in
+    # test_reconstruction_preserves_known_body_and_renderer_transform.
+    baseline = _reconstruct(_build_case())
+    case = _build_case(camera_quarter_turn=True)
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            orientation_mode="final_rotation",
+            solver_method="window_then_whole",
+            window_seconds=2 / 30,
+            window_overlap_seconds=1 / 30,
+        ),
+    )
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    loaded = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert loaded is not None
+    for name in ("root_valid", "heading_valid", "smpl_valid", "root_reasons"):
+        np.testing.assert_array_equal(getattr(loaded, name), getattr(baseline, name))
+    for name in (
+        "position",
+        "yaw",
+        "global_orient",
+        "vertices_local",
+        "body_pose",
+        "betas",
+    ):
+        np.testing.assert_allclose(
+            getattr(loaded, name), getattr(baseline, name), atol=2e-6
+        )
+    np.testing.assert_allclose(loaded.mesh_reprojection_px, 0, atol=1e-3)
+    first = loaded.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
+    assert first["orientation_mode"] == "final_rotation"
+    assert first["attempts"][0]["windows"]
 
 
 def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
