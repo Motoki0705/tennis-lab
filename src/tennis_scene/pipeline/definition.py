@@ -591,7 +591,12 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     )
     add("player_triangulation", PlayerTriangulationModule(ids, reprojection_px=cfg.player_reprojection_px,
         joint_confidence=cfg.joint_confidence, enabled=cfg.enabled["player_reconstruction"]),
-        player_tri_assembler, reconstructed, lambda: cfg.processing_settings["player_reconstruction"])
+        player_tri_assembler, reconstructed, lambda: {
+            "enabled": cfg.enabled["player_reconstruction"],
+            "reprojection_px": cfg.player_reprojection_px,
+            "joint_confidence": cfg.joint_confidence,
+            "visibility": cfg.human_vis_threshold,
+        })
     if include_ball:
         add("ball_triangulation", BallTriangulationModule(ids, reprojection_px=cfg.ball_reprojection_px,
             min_frames=cfg.ball_min_frames, enabled=cfg.enabled["ball_reconstruction"]),

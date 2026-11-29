@@ -16,6 +16,7 @@
 `T−2`で、位置項はさらに3成分で割ります。解析的な疎Jacobianを用いるfloat64 CPU最小二乗です。
 
 設定の唯一の入口は`configs/pipeline.yaml`の`player_reconstruction.placement`です。
+この節の設定は`body_placement`の実行識別に反映します。
 `data_sigma_m`、加速度のsigmaと各時間項の係数が目的関数、`min_joints`がframe支持、
 `min_scale_pairs`とscale上下限が体格推定を制御します。
 再投影の閾値と重みsigmaは1920×1080を基準とし、画像対角長の比で変換します。
@@ -43,6 +44,11 @@ hips自体が欠けても、他の十分な17点から位置・yawが観測可�
 `R[t] = Rz(psi[t]) @ R_source[t]`を使い、`Log(R[t+1] @ R[t].T)`の回転ベクトルを
 `dt`で割ってコート基底の角速度を得ます。その差を再度`dt`で割った角加速度の二乗ノルムを、
 tripletで平均し、`yaw_acceleration_sigma`の二乗で割ります。初期値と変数`q, psi`は全条件で共通です。
+
+カメラ回転の許容範囲は`PinholeCamera`が検査します。回転項と回転診断では、受理済みのカメラと
+身体回転の積を特異値分解し、極分解の回転因子`U @ Vt`を使います。合成後の直交誤差には
+別の許容値を設けません。この射影は関節・hip offset・meshを変換するカメラ行列に影響しません。
+補正yawと位置の目的関数は回転診断に依存しません。回転が利用できない場合は回転診断をnullにします。
 
 SO(3)の主値対数は四元数経由で計算します。解析Jacobianは逆左・右Jacobianを用い、角度0付近では
 テイラー展開を使います。πでは軸の符号に曖昧さがあり、Jacobianは選択された枝上の値です。
@@ -84,7 +90,10 @@ SciPy status、message、optimality、非有限フラグ、nfev/njevを記録し
 一度ずつ数えて保存します。
 
 `work`には再試行を含むwall time、評価回数、`Σ(評価対象frame数 × nfev)`を保存します。
-窓の評価対象frame数にはhaloを含みます。`residual_values`は初期cost計測を含めて評価した残差要素数です。
+窓の評価対象frame数にはhaloを含みます。`solve_residual_values`は各solveで評価した残差要素数で、
+各solveの初期cost評価を含みます。`diagnostic_residual_values`には追加の全区間初期cost評価と、
+境界costを抽出するために評価した全時間残差を含みます。同一作業量の対照では両者の合計
+`work.residual_values`を使います。
 最終系列に既存のroot速度、heading、mesh再投影判定を適用し、区間内の有効frame数を`validity`に保存します。
 
 ## SMPLとrendererの境界

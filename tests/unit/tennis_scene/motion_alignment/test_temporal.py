@@ -525,6 +525,73 @@ def test_whole_then_window_retries_only_failure_and_requires_final_convergence(
         )
 
 
+@pytest.mark.parametrize("method", ["window_then_whole", "whole_then_window"])
+def test_residual_work_includes_boundary_diagnostics_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+    method: Literal["window_then_whole", "whole_then_window"],
+) -> None:
+    source = source_points(7)
+    target = source.copy()
+    target[3, :, 2] += 0.05
+    objective_calls: list[int] = []
+    boundary_calls: list[int] = []
+    inside_objective = False
+    original_residual, original_smooth = (
+        PlacementObjective.residual,
+        PlacementObjective.smooth_residual,
+    )
+
+    def residual(objective: PlacementObjective, parameters: np.ndarray) -> np.ndarray:
+        nonlocal inside_objective
+        inside_objective = True
+        try:
+            result = original_residual(objective, parameters)
+        finally:
+            inside_objective = False
+        assert isinstance(result, np.ndarray)
+        objective_calls.append(result.size)
+        return result
+
+    def smooth(objective: PlacementObjective, parameters: np.ndarray) -> np.ndarray:
+        result = original_smooth(objective, parameters)
+        assert isinstance(result, np.ndarray)
+        if not inside_objective:
+            boundary_calls.append(result.size)
+        return result
+
+    monkeypatch.setattr(PlacementObjective, "residual", residual)
+    monkeypatch.setattr(PlacementObjective, "smooth_residual", smooth)
+    track = fit_supported_track(
+        source,
+        target,
+        np.ones(source.shape[:2]),
+        np.zeros(7, np.int64),
+        fps=10.0,
+        config=TemporalPlacementConfig(
+            solver_method=method,
+            max_nfev=1,
+            window_seconds=0.4,
+            window_overlap_seconds=0.1,
+        ),
+    )
+    solver = track.intervals[0]["solver"]
+    if method == "whole_then_window":
+        assert len(solver["attempts"]) == 2
+        assert solver["attempts"][0]["final_solve"]["status"] == 0
+    assert boundary_calls == [
+        20,
+        20,
+        20,
+    ]  # Three evaluations of five four-component triplets.
+    assert solver["attempts"][-1]["boundary"]["residual_values"] == sum(boundary_calls)
+    work = solver["work"]
+    assert work["residual_values"] == sum(objective_calls) + sum(boundary_calls)
+    extra_initial_cost = 3 * 7 * 17 + 20 if method == "window_then_whole" else 0
+    assert (
+        work["diagnostic_residual_values"] == sum(boundary_calls) + extra_initial_cost
+    )
+
+
 def test_scale_failure_and_zero_joint_support_are_explicit() -> None:
     source = source_points(5)
     cfg = TemporalPlacementConfig()

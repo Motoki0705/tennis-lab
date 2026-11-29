@@ -189,6 +189,29 @@ def _validate_rotation_shape(
         raise ValueError("Source body-to-court rotations must have shape (T,3,3)")
 
 
+def _project_source_rotations(
+    rotations: FloatArray | None,
+    *,
+    required: bool,
+) -> FloatArray | None:
+    if rotations is None:
+        return None
+    if np.isfinite(rotations).all() and (np.linalg.slogdet(rotations)[0] > 0).all():
+        # PinholeCamera owns calibration validation. Its accepted matrix can be
+        # slightly nonorthogonal, and composition rotates the Gram error.
+        # The polar factor is the closest proper rotation for det > 0.
+        try:
+            left, _, right = np.linalg.svd(rotations)
+        except np.linalg.LinAlgError:
+            if required:
+                raise
+        else:
+            return left @ right
+    elif required:
+        raise ValueError("final_rotation requires finite right-handed source matrices")
+    return None
+
+
 def initial_placement(
     source: FloatArray,
     target: FloatArray,
@@ -276,16 +299,10 @@ def fit_temporal_placement(
             "Nonempty placement and positive finite fps/scale are required"
         )
     _validate_rotation_shape(source_rotations, len(source), config)
-    if source_rotations is not None and (
-        not np.isfinite(source_rotations).all()
-        or not np.allclose(
-            source_rotations.transpose(0, 2, 1) @ source_rotations, np.eye(3), atol=1e-5
-        )
-        or not np.allclose(np.linalg.det(source_rotations), 1, atol=1e-5)
-    ):
-        raise ValueError(
-            "Supported frames require proper source body-to-court rotations"
-        )
+    rotation_for_objective = _project_source_rotations(
+        source_rotations,
+        required=config.orientation_mode == "final_rotation",
+    )
     if config.solver_method != "whole":
         config.window_frames(fps)
     scaled = source * scale
@@ -297,7 +314,7 @@ def fit_temporal_placement(
         )
     yaw = np.asarray(np.unwrap(yaw), np.float64)
     objective = PlacementObjective(
-        scaled, target, weights, fps, config, source_rotations=source_rotations
+        scaled, target, weights, fps, config, source_rotations=rotation_for_objective
     )
     initial = np.column_stack((yaw, root)).ravel()
     result, diagnostics = solve_placement(objective, scaled, target, weights, initial)

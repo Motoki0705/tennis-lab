@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from scipy.spatial.transform import Rotation
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
+    fit_supported_track,
 )
 from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
 from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
@@ -568,6 +570,72 @@ def test_windowed_final_rotation_preserves_geometry_after_reload(
     first = loaded.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
     assert first["orientation_mode"] == "final_rotation"
     assert first["attempts"][0]["windows"]
+
+
+@pytest.mark.parametrize(
+    "orientation_weight", [None, 0.05, 0.20], ids=["B0", "R1", "R2"]
+)
+def test_placement_accepts_calibration_tolerance_after_body_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+    orientation_weight: float | None,
+) -> None:
+    case = _build_case()
+    stretch = 1.8e-5
+    camera = replace(
+        case.cameras[0], rotation=np.diag(np.sqrt([1 + stretch, 1 - stretch, 1]))
+    )
+    turn = Rotation.from_euler("z", np.pi / 4).as_matrix()
+    composed = camera.rotation.T @ turn
+    assert abs((composed.T @ composed)[0, 1]) > 1e-5
+    recovered = case.recovered.bodies[0]
+    segments = tuple(
+        replace(
+            segment,
+            parameters=replace(
+                segment.parameters,
+                global_orient=np.tile(
+                    np.array([0, 0, np.pi / 4], np.float32),
+                    (len(segment.source_frames), 1),
+                ),
+            ),
+        )
+        for segment in recovered.segments
+    )
+    config = (
+        case.config
+        if orientation_weight is None
+        else replace(
+            case.config,
+            orientation_mode="final_rotation",
+            orientation_weight=orientation_weight,
+        )
+    )
+    case = replace(
+        case,
+        cameras=(camera, case.cameras[1]),
+        config=config,
+        recovered=GVHMROutput((replace(recovered, segments=segments),)),
+    )
+    result = _reconstruct(case)
+    assert result.root_valid[0, [0, 1, 2, 4, 5]].all()
+    assert result.smpl_valid[0, [0, 1, 2, 4, 5]].all()
+    first = result.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
+    assert first["attempts"][0]["final_rotation"]["step_count"] == 2
+    if orientation_weight is None:
+
+        def without_rotation_diagnostics(*args: Any, **kwargs: Any) -> Any:
+            return fit_supported_track(*args, **{**kwargs, "source_rotations": None})
+
+        monkeypatch.setattr(
+            "src.tennis_scene.pipeline.components.player_reconstruction.fit_supported_track",
+            without_rotation_diagnostics,
+        )
+        unprojected = _reconstruct(case)
+        for name, value in vars(result).items():
+            if isinstance(value, np.ndarray):
+                np.testing.assert_array_equal(
+                    value, getattr(unprojected, name), err_msg=name
+                )
 
 
 def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:

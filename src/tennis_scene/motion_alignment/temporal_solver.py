@@ -89,17 +89,17 @@ def _solve(
     max_nfev: int,
 ) -> _Solve:
     started = perf_counter()
-    residual_calls = jacobian_calls = 0
+    residual_calls = jacobian_calls = residual_values = 0
     nonfinite = False
 
     def residual(parameters: FloatArray) -> FloatArray:
-        nonlocal residual_calls, nonfinite
+        nonlocal residual_calls, residual_values, nonfinite
         residual_calls += 1
-        values = (
-            objective.residual(parameters)
-            if np.isfinite(parameters).all()
-            else np.full(objective.residual_count, np.nan)
-        )
+        if not np.isfinite(parameters).all():
+            nonfinite = True
+            return np.full(objective.residual_count, np.nan)
+        values = objective.residual(parameters)
+        residual_values += values.size
         nonfinite |= not np.isfinite(values).all()
         return values
 
@@ -170,6 +170,7 @@ def _solve(
             "variable_count": len(initial),
             "frame_count": objective.count,  # includes halo for a window
             "residual_calls": residual_calls,
+            "residual_values": residual_values,
             "wall_seconds": perf_counter() - started,
         },
     )
@@ -217,6 +218,7 @@ def _boundary_diagnostics(
         }
     )
     phases: dict[str, dict[str, float | None] | None] = {}
+    evaluated_values = 0
     for name, parameters in (
         ("initial", initial),
         ("warmed", warmed),
@@ -225,7 +227,9 @@ def _boundary_diagnostics(
         if parameters is None or not np.isfinite(parameters).all():
             phases[name] = None
             continue
-        residual = objective.smooth_residual(parameters)[triplets]
+        smooth = objective.smooth_residual(parameters)
+        evaluated_values += smooth.size
+        residual = smooth[triplets]
         phases[name] = {
             "orientation_cost": _cost(residual[:, :-3].ravel()),
             "position_cost": _cost(residual[:, -3:].ravel()),
@@ -233,6 +237,7 @@ def _boundary_diagnostics(
     return {
         "frames": boundaries,
         "triplets": len(triplets),
+        "residual_values": evaluated_values,
         **phases,
         "wall_seconds": perf_counter() - started,
     }
@@ -342,12 +347,18 @@ def solve_placement(
         for solve in [*attempt["windows"], attempt["final_solve"]]
     ]
     initial_cost = attempts[0]["final_solve"]["initial_cost"]
-    extra_residual_values = 0
+    diagnostic_residual_values = sum(
+        attempt["boundary"]["residual_values"]
+        for attempt in attempts
+        if "boundary" in attempt
+    )
     if config.solver_method == "window_then_whole":
         initial_cost = None
         if np.isfinite(initial).all():
-            initial_cost = _cost(objective.residual(initial))
-            extra_residual_values = objective.residual_count
+            residual = objective.residual(initial)
+            initial_cost = _cost(residual)
+            diagnostic_residual_values += residual.size
+    solve_residual_values = sum(solve["residual_values"] for solve in solves)
     joint_counts = np.count_nonzero(weights, axis=1)
     diagnostics = {
         "method": config.solver_method,
@@ -378,10 +389,9 @@ def solve_placement(
             "frame_evaluations": sum(
                 solve["frame_count"] * solve["nfev"] for solve in solves
             ),
-            "residual_values": extra_residual_values
-            + sum(
-                solve["residual_count"] * solve["residual_calls"] for solve in solves
-            ),
+            "solve_residual_values": solve_residual_values,
+            "diagnostic_residual_values": diagnostic_residual_values,
+            "residual_values": solve_residual_values + diagnostic_residual_values,
             "wall_seconds": perf_counter() - started,
         },
     }

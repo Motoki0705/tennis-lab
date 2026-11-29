@@ -26,6 +26,7 @@ from src.tennis_scene.pipeline.components.court.court_kp import (
 from src.tennis_scene.pipeline.contracts import ComponentIO
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import PathRole
 from src.utils.geometry.triangulation import PinholeCamera
@@ -280,6 +281,41 @@ def test_headless_declared_pipeline_and_disk_resume(tmp_path: Path, monkeypatch:
     output = tmp_path / "roundtrip.npz"
     save_scene_result(again, output)
     np.testing.assert_array_equal(load_scene_result(output).ball_3d, scene.ball_3d)
+
+
+def test_placement_conditions_load_the_same_standard_player_triangulation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
+    options = {"video_role": PathRole.DATA, "camera_ids": ("cam0", "cam1", "cam2"), "store_root": None}
+    pipeline.run(paths, **options)
+    baseline = pipeline.last_runner
+    assert baseline is not None and baseline.statuses["player_triangulation"] == "executed"
+    source = baseline.nodes["player_triangulation"].context.source
+    key = (source.clip_id, "player_triangulation")
+    fixed_nodes = baseline.plan.target_nodes([key])
+    expected = {node: document_digest(baseline.plan.decisions[node].identity) for node in fixed_nodes}
+    assert expected[key] == baseline.references["player_triangulation"].execution_key
+    assert set(baseline.plan.decisions[key].identity["settings"]) == {
+        "enabled", "reprojection_px", "joint_confidence", "visibility",
+    }
+
+    placement_keys = {baseline.references["body_placement"].execution_key}
+    for setting in ("orientation_mode=off", "solver_method=window_then_whole"):
+        pipeline.config = runtime(tmp_path, overrides=(
+            "execution.player_triangulation=load", f"player_reconstruction.placement.{setting}",
+        ))
+        pipeline.run(paths, **options)
+        runner = pipeline.last_runner
+        assert runner is not None
+        assert runner.statuses["player_triangulation"] == "loaded"
+        assert runner.references["player_triangulation"] == baseline.references["player_triangulation"]
+        assert {node: document_digest(runner.plan.decisions[node].identity) for node in fixed_nodes} == expected
+        assert all(runner.plan.decisions[node].action == "cached" for node in fixed_nodes - {key})
+        assert runner.statuses["body_placement"] == "executed"
+        placement_keys.add(runner.references["body_placement"].execution_key)
+    assert len(placement_keys) == 3
+    assert all(stage.calls == 1 for stage in stages.values())
 
 
 def test_no_ball_observations_stop_at_the_side_decision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
