@@ -350,10 +350,15 @@ def _rally(
         or point["completeness"] in ("truncated_end", "truncated_both")
     ):
         return None, None
-    tail = [e for e in events if e["frame"] >= start.event["frame"]]
-    if not _certain_sequence(clip, tail, end_frame=end_frame):
+    start_frame = start.event["frame"]
+    rally_events = [
+        event for event in events if start_frame <= event["frame"] <= end_frame
+    ]
+    if not _certain_sequence(clip, rally_events, end_frame=end_frame):
         return None, None
-    contacts = [shot for shot in shots if shot.event["frame"] >= start.event["frame"]]
+    contacts = [
+        shot for shot in shots if start_frame <= shot.event["frame"] <= end_frame
+    ]
     if any(
         shot.excluded or shot.role is None or shot.role == "serve"
         for shot in contacts[1:]

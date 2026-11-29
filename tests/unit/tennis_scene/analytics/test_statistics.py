@@ -127,7 +127,7 @@ class MatchFixture:
         self,
         point: Row,
         frame: int,
-        subtype: str,
+        subtype: str | None,
         side: int = 0,
         *,
         kind: str = "shot",
@@ -762,6 +762,18 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
     fixture.attempt(point, serve, 1, "in")
     returned = fixture.event(point, 22, "groundstroke_backhand", 1)
     net = fixture.event(point, 35, "net_fault", kind="net")
+    for frame, kind in ((42, "bounce"), (58, "shot")):
+        fixture.event(
+            point,
+            frame,
+            None,
+            kind=kind,
+            point_id=None,
+            adopted_in_v4=False,
+            in_point=False,
+            status=None,
+            excluded_reason="after_terminal_net",
+        )
     clip["metadata_json"]["terminal_v4_evidence"] = {
         "cause": "net_error",
         "clip_id": clip["clip_id"],
