@@ -13,7 +13,6 @@ import numpy as np
 
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.components.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
@@ -22,6 +21,7 @@ from src.tennis_scene.pipeline.components.event_detection import (
     EventDetectionResult,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_export import (
@@ -142,7 +142,7 @@ def replay_scene_events(
         verify_archive_extension(base_archive, path)
         validate_scene_export(scene, path)
 
-    derived = export_scene(store, result, reference, save=save_verified)
+    derived = export_scene(store, result, reference, node=EVENT_DETECTION, save=save_verified)
     adopted = json.loads(index_path.read_text(encoding="utf-8"))
     return result, derived, adopted
 

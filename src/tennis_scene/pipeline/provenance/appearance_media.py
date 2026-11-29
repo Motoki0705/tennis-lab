@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 import cv2
 import numpy as np
 
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
 from src.utils.video.reader import OpenCVDecodeIdentity, probe_video_decoder
 
 APPEARANCE_MEDIA = "appearance_media"

@@ -22,7 +22,6 @@ IDENTITY = {"checkpoint": "sha-one"}
 def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
     import numpy as np
 
-    from src.tennis_scene.pipeline.artifacts import json_value
     from src.tennis_scene.pipeline.body_types import BodyParameters, BodyRecoveryRequest
     from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
     from src.tennis_scene.pipeline.components.body_view_selection import (
@@ -40,6 +39,7 @@ def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
         HMR2FeaturesOutput,
     )
     from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+    from src.tennis_scene.pipeline.provenance.artifacts import json_value
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.pipeline.storage.scene_export import export_scene
@@ -68,7 +68,7 @@ def _body_scene(clip: Path, scene: SceneResult, mode: str = 'current'):
     mesh = publish('gvhmr', recovered, 'body_parameters', 1 if mode == 'legacy' else 2, dependencies)
     placement = publish('body_placement', BodyPlacementOutput(None), 'placed_bodies', 1, {'recovered': mesh})
     ref = publish('scene_assembly', scene, 'scene_result', 2, {'placement': placement})
-    archive = export_scene(store, scene, ref)
+    archive = export_scene(store, scene, ref, node='scene_assembly')
     if mode == 'corrupt_features':
         path = next((store.root / images.path).parent.glob('*.npy'))
         with path.open('ab') as stream:
@@ -86,7 +86,8 @@ def test_current_marker_rejects_incompatible_body_lineage(
         return valid_scene_result
     outcome = generate_pseudo_annotations(structured_dataset, runner, pipeline_config_yaml='test: true',
         publication_identity={'schema': 'declared_component_pipeline_v1'})[0]
-    assert outcome.status == 'failed' and message in outcome.error
+    assert outcome.status == 'failed'
+    assert outcome.error is not None and message in outcome.error
     assert not (_clip(structured_dataset) / 'annotations/tennis_scene/annotation.json').exists()
 
 

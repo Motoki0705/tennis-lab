@@ -9,17 +9,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.pipeline.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
-from src.tennis_scene.pipeline.body_artifacts import require_current_body_artifacts
 from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.imports import (
     BallAnnotationImporter,
     FixedGeometryImporter,
+)
+from src.tennis_scene.pipeline.orchestration.body_artifacts import (
+    require_current_body_artifacts,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import (
+    document_digest,
+    json_value,
+    write_json_atomic,
 )
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path

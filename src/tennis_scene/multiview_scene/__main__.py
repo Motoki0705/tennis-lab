@@ -28,16 +28,24 @@ from src.tennis_scene.multiview_scene.report import (
     scene_fields,
     write_csv,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
 )
-from src.tennis_scene.pipeline.dataset_publication import ANNOTATION_RELATIVE_DIR
-from src.tennis_scene.pipeline.errors import is_clip_failure
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.runner import PlanExecutor
-from src.tennis_scene.pipeline.source_identity import source_digests
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import (
+    document_digest,
+    write_json_atomic,
+)
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
+from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import clip_store_lock
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
@@ -160,7 +168,7 @@ def run_recipe(
         media.assert_unchanged()
         if dual_sha256(selected.legacy_index) != selected.pins["legacy_index_sha256"]:
             raise ValueError(f"{key}: legacy scene changed during reconstruction")
-        scene = executor.output((key, "scene_assembly"))
+        scene = executor.output(plan.scene_key(key))
         old_ball = scene_fields(StoreReader(selected.legacy_index), BALL_FIELDS)
         if any(
             not np.array_equal(getattr(scene, name), value)

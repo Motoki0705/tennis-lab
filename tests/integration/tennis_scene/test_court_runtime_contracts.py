@@ -1,16 +1,16 @@
 """Court binding, cache cost and node provenance with CPU-only model fakes."""
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.components.court_kp import (
     CourtImagePrediction,
     CourtKPModule,
@@ -21,18 +21,23 @@ from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
 )
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.input_assembly.preprocessing import (
+    CourtDetectionInputAssembler,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.inference_runtime import InferenceRuntime
-from src.tennis_scene.pipeline.input_assembly.preprocessing import (
-    CourtDetectionInputAssembler,
+from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
+from src.tennis_scene.pipeline.runtime.model_resources import model_identities
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
+from src.tennis_scene.pipeline.storage.clip_store import (
+    ArtifactReader,
+    ArtifactRef,
+    ClipStore,
 )
-from src.tennis_scene.pipeline.model_resources import model_identities
-from src.tennis_scene.pipeline.runner import PlanExecutor
-from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from tests.unit.tennis_scene.pipeline.components.test_court_resources import (
     external_court_pair,
 )
@@ -40,6 +45,8 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
     runtime,
 )
+
+OutputT = TypeVar("OutputT")
 
 
 class CachedCourtStore(ClipStore):
@@ -50,8 +57,11 @@ class CachedCourtStore(ClipStore):
         self.refs: dict[str, ArtifactRef] = {}
     def active(self, node: str) -> ArtifactRef | None:
         return self.refs.get(node)
-    def load(self, reference: Any, codec: Any) -> CourtKPResult:
-        return CourtKPResult(np.zeros((1, 1, 14, 2), np.float32), np.zeros((1, 1, 14), np.float32), np.array([0], np.int32))
+    def load(self, reference: ArtifactRef, codec: ArtifactReader[OutputT], *,
+             reserve: Callable[[int], None] | None = None) -> OutputT:
+        assert codec.output_type is CourtKPResult
+        result = CourtKPResult(np.zeros((1, 1, 14, 2), np.float32), np.zeros((1, 1, 14), np.float32), np.array([0], np.int32))
+        return cast(OutputT, result)
 
 
 def source(root: Path, clip: str, cameras: int) -> ClipSource:
@@ -128,8 +138,8 @@ def test_disabled_dinov3_appearance_does_not_require_its_repository(tmp_path: Pa
 @pytest.mark.parametrize("clips,cameras", [(1, 1), (1, 4), (69, 4)])
 def test_all_cached_court_reads_metadata_and_hashes_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clips: int, cameras: int) -> None:
     import src.tasks.court_detection.inference.checkpoint as checkpoint
-    import src.tennis_scene.pipeline.inference_runtime as inference
-    import src.tennis_scene.pipeline.model_assets as assets
+    import src.tennis_scene.pipeline.runtime.inference_runtime as inference
+    import src.tennis_scene.pipeline.runtime.model_assets as assets
     cfg = runtime(tmp_path, overrides=("person_observations.enabled=false", "player_reconstruction.enabled=false"))
     materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)
     # Exceed the process-wide digest LRU: the planning catalog must retain

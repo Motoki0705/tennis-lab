@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from src.submodules.models.rtmpose.pose2d import SCORE_KIND
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
 from src.tennis_scene.pipeline.components.person_features import (
     PersonPoseFeaturesModule,
 )
-from src.tennis_scene.pipeline.model_assets import (
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.model_assets import (
     DetectorName,
     PoseName,
     people_model_names,

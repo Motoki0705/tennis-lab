@@ -15,15 +15,15 @@ from src.tasks.court_side.hypothesis import (
     evidence_kind,
     judge_side_evidence,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.provenance.video_artifact import load_document
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.storage.codec import restore_type
-from src.tennis_scene.pipeline.video_artifact import load_document
 from src.tennis_scene.pipeline.video_court.diagnostics import (
     clip_report,
     drift_identity,

@@ -6,12 +6,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.tennis_scene.pipeline.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
-from src.tennis_scene.pipeline.clip_inputs import InputSnapshot, prepare_clip_source
 from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.event_detection import (
     EVENT_DETECTION,
@@ -30,22 +24,32 @@ from src.tennis_scene.pipeline.definition import (
     person_pose_feature_settings,
     publication_model_identities,
     standard_definition,
+    standard_scene_node,
     validate_override_names,
 )
 from src.tennis_scene.pipeline.direct_annotation import saved_scene, scene_receipt
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.imports import BallAnnotationImporter
-from src.tennis_scene.pipeline.inference_runtime import ModelEventHook
-from src.tennis_scene.pipeline.model_assets import ModelAssetSnapshot
-from src.tennis_scene.pipeline.recipes import STANDARD_RECIPE, recipe_directory
-from src.tennis_scene.pipeline.runner import (
-    ComponentNode,
-    ComponentRunner,
-    PlanExecutor,
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    InputSnapshot,
+    prepare_clip_source,
 )
-from src.tennis_scene.pipeline.source_identity import (
+from src.tennis_scene.pipeline.provenance.artifacts import (
+    document_digest,
+    json_value,
+    write_json_atomic,
+)
+from src.tennis_scene.pipeline.provenance.source_identity import (
     compatible_source_digests,
     source_digests,
+)
+from src.tennis_scene.pipeline.recipes import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelEventHook
+from src.tennis_scene.pipeline.runtime.model_assets import ModelAssetSnapshot
+from src.tennis_scene.pipeline.runtime.runner import (
+    ComponentRunner,
+    PlanExecutor,
 )
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.video_court.diagnostics import (
@@ -64,7 +68,7 @@ if TYPE_CHECKING:
     from src.tasks.annotation.local_controller import LocalAnnotationController
     from src.tasks.base.annotation.paths import AnnotationLayout
     from src.tennis_scene.configuration import PipelineRuntimeConfig
-    from src.tennis_scene.pipeline.batching import SourceMemory
+    from src.tennis_scene.pipeline.runtime.batching import SourceMemory
     from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
     from src.tennis_scene.pipeline.video_court_side import VideoCourtSideArtifact
 
@@ -340,7 +344,8 @@ class TennisSceneOrchestrator:
                                             video_court=shared, video_court_side=side)
             if direct is None or direct.resume != "publication":
                 self.validate_plan_assets(nodes)
-                runner = ComponentRunner(nodes, store, overwrite=self.config.cache_overwrite, model_event=self.model_event)
+                runner = ComponentRunner(nodes, store, overwrite=self.config.cache_overwrite,
+                                         scene_node=standard_scene_node(self.config), model_event=self.model_event)
                 self.last_runner = runner
                 runner.run()
                 scene, archive = self.finalize_clip(runner.executor, runner.clip_id, inputs.snapshot,

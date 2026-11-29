@@ -27,9 +27,12 @@ from src.tennis_scene.pipeline.components.court_kp import (
     CourtKPModule,
     CourtKPPostprocessConfig,
 )
-from src.tennis_scene.pipeline.execution_plan import ComponentNode
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent, ModelSpec
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelSpec,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
 
 ComponentT = TypeVar("ComponentT", bound=InferenceComponent[Any, Any])

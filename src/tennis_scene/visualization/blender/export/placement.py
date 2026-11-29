@@ -980,7 +980,7 @@ def _validate_plate_video(
 
 def _cpu_body_model(inputs: PlacementInputs) -> BodyGeometryModel:
     """Build the CPU SMPL reconstructor bound to the saved store assets."""
-    from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
+    from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 
     binding = _BodyModelBinding(
         inputs.body_models_dir,

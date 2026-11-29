@@ -29,9 +29,9 @@ from src.tennis_scene.pipeline.components.court_calibration import (
 )
 from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 
 COURT_SIDE = "court_side"
 # Version 3 records every hypothesis' score and the decided half-turns.

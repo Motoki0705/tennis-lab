@@ -16,9 +16,9 @@ from src.tennis_scene.multiview_pose.storage import read_candidates
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACKING_NODE
 from src.tennis_scene.multiview_tracking.schema import PoseTracks
 from src.tennis_scene.multiview_tracking.storage import read_tracks
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import restore_type, unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.visualization.review.store import StoreReader

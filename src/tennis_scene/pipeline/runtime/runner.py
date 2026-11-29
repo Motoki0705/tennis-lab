@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from src.tennis_scene.pipeline.batching import (
+from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchConfig,
     BatchJob,
@@ -18,22 +18,21 @@ from src.tennis_scene.pipeline.batching import (
     WorkingMemory,
     drain_batch_jobs,
 )
-from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
-from src.tennis_scene.pipeline.errors import is_clip_failure
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
+    ComponentNode,
     ExecutionPlan,
     NodeDecision,
     NodeKey,
 )
-from src.tennis_scene.pipeline.execution_plan import ComponentNode as ComponentNode
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     InferenceRuntime,
     ModelBorrower,
     ModelEventHook,
 )
-from src.tennis_scene.pipeline.model_assets import asset_hashes
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.storage.clip_store import (
     ArtifactRef,
     ClipStore,
@@ -345,18 +344,18 @@ class PlanExecutor:
     def finalize_clip(self, clip_id: str, *, memory: SourceMemory | None = None) -> tuple[SceneResult, Path]:
         """Export a completed clip independently of any other clip's outcome."""
         plan = self.plan
-        key = (clip_id, EVENT_DETECTION)
-        if key not in plan.nodes:
-            key = (clip_id, "scene_assembly")
+        key = plan.scene_key(clip_id)
         if not plan.clip_complete(clip_id) or key not in plan.references:
             raise ValueError(f"Cannot finalize an incomplete clip: {clip_id}")
-        scene = self._read_artifact(plan.clips[clip_id].store, plan.references[key], plan.nodes[key].io.output_type, memory)
+        store = plan.clips[clip_id].store
+        reference = plan.references[key]
+        scene = self._read_artifact(store, reference, plan.nodes[key].io.output_type, memory)
         if not isinstance(scene, SceneResult):
             raise TypeError(f"{key[1]} must produce a SceneResult")
         if memory is not None:
             memory.reserve(artifact_memory_bytes(scene))
         if clip_id not in plan.exports:
-            plan.exports[clip_id] = export_scene(plan.clips[clip_id].store, scene, plan.references[key])
+            plan.exports[clip_id] = export_scene(store, scene, reference, node=key[1])
         return scene, plan.exports[clip_id]
 
 
@@ -364,11 +363,12 @@ class ComponentRunner:
     """Existing single-clip API, backed by the same plan as multi-clip callers."""
 
     def __init__(self, nodes: Sequence[ComponentNode], store: ClipStore, *, overwrite: bool = False,
+                 scene_node: str | None = None,
                  select_ready: ReadySelector | None = None, model_event: ModelEventHook | None = None) -> None:
         self.nodes = {node.name: node for node in nodes}
         self.store, self.overwrite = store, overwrite
         self.clip_id = nodes[0].context.source.clip_id if nodes else "standalone"
-        self.plan = ExecutionPlan([ClipExecution(self.clip_id, tuple(nodes), store, overwrite)])
+        self.plan = ExecutionPlan([ClipExecution(self.clip_id, tuple(nodes), store, overwrite=overwrite, scene_node=scene_node)])
         self.executor = PlanExecutor(self.plan, select_ready=select_ready, model_event=model_event)
         self.order = tuple(name for _, name in self.plan.order)
         self._statuses: dict[str, str] = {}

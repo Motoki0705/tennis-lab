@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
-from src.tennis_scene.pipeline.runner import ComponentNode
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.checksum import dual_sha256
 

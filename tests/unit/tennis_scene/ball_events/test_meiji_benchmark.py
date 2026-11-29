@@ -16,13 +16,13 @@ from src.tennis_scene.ball_events.meiji_benchmark import (
     BenchmarkInputs,
     make_splits,
 )
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.components.event_detection import EventDetectionConfig
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.imports.scene_events import (
     replay_scene_events,
     verify_replayed_scene,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
@@ -89,7 +89,7 @@ def test_saved_scene_replay_shares_inputs_and_publishes_only_v3_index(tmp_path: 
     base = ClipStore(old, json_value(source))
     ref = base.publish("scene_assembly", v2_scene, ArtifactCodec(SceneResult), schema="scene_result", version=2,
         identity={"assembly": "past checkpoint"}, dependencies={}, provenance={"origin": "component"})
-    archive = export_scene(base, v2_scene, ref)
+    archive = export_scene(base, v2_scene, ref, node="scene_assembly")
     original = base.index_path.read_bytes()
     files = {path.relative_to(old): sha256(path.read_bytes()).hexdigest() for path in old.rglob("*") if path.is_file()}
     shared = BenchmarkInputs(old, {}, files).stage(new, {Path("scene.json")})
@@ -134,7 +134,7 @@ def test_saved_v3_scene_replay_produces_v4_with_bit_identical_v2_arrays(
         schema="scene_result", version=2,
         identity={"assembly": "past checkpoint"}, dependencies={}, provenance={"origin": "component"},
     )
-    export_scene(base, v2_scene, ref)
+    export_scene(base, v2_scene, ref, node="scene_assembly")
 
     # Stage v2 -> v3
     v2_files = {p.relative_to(old): sha256(p.read_bytes()).hexdigest() for p in old.rglob("*") if p.is_file()}

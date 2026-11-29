@@ -69,12 +69,6 @@ from src.tennis_scene.pipeline.contracts import (
     ComponentIO,
     InputPort,
 )
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.inference_runtime import (
-    InferenceComponent,
-    ModelBorrower,
-    ModelSpec,
-)
 from src.tennis_scene.pipeline.input_assembly.observations import (
     gather_people,
     identified_people,
@@ -83,6 +77,12 @@ from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
     group_observations,
+)
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelBorrower,
+    ModelSpec,
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathResolver, PathRole

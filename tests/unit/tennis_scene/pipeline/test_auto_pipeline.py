@@ -21,9 +21,9 @@ from src.tennis_scene.pipeline.components.ball_detection import (
 )
 from src.tennis_scene.pipeline.components.court_kp import CourtKPModule, CourtKPResult
 from src.tennis_scene.pipeline.contracts import ComponentIO
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import PathRole
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.schema.court import CourtConfig, court_keypoints_3d
@@ -80,7 +80,10 @@ class FixedStage:
         self.calls += 1
         return self.result
     def cache_identity(self) -> dict[str, Any]:
-        from src.tennis_scene.pipeline.artifacts import document_digest, json_value
+        from src.tennis_scene.pipeline.provenance.artifacts import (
+            document_digest,
+            json_value,
+        )
         return {'result': document_digest(json_value(self.result))}
     def unload(self) -> None:
         pass
@@ -188,7 +191,7 @@ def patch_video_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, frames: i
     paths = tuple(tmp_path / f"cam{i}.mp4" for i in range(3))
     for path in paths:
         path.write_bytes(b"video fixture")
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, frames))
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, frames))
     return paths
 
 

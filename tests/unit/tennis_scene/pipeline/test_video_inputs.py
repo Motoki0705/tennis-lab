@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from src.tennis_scene.pipeline.clip_inputs import prepare_video_inputs
+from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_video_inputs
 from src.utils.video import VideoInfo
 from tests.support.tennis_scene.video_dataset import add_clip
 
@@ -17,7 +17,7 @@ def dataset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "dataset"
     for key in ("video_000/clip_000", "video_000/clip_001", "video_001/clip_000"):
         add_clip(root, key)
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 24))
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 24))
     return root
 
 
@@ -62,7 +62,7 @@ def test_invalid_clip_manifest_stops_preflight(dataset: Path, change: dict, mess
     (VideoInfo(30., 640, 360, 24), "image size"),
 ])
 def test_actual_camera_media_must_be_synchronized(dataset: Path, monkeypatch: pytest.MonkeyPatch, info: VideoInfo, message: str) -> None:
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.probe_video_info",
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info",
         lambda path: info if path.parent.name == "clip_001" and path.stem == "cam2" else VideoInfo(30., 1280, 720, 24))
     with pytest.raises(ValueError, match=message):
         prepare_video_inputs(dataset, "video_000")
@@ -70,6 +70,6 @@ def test_actual_camera_media_must_be_synchronized(dataset: Path, monkeypatch: py
 
 
 def test_actual_media_must_match_registered_timeline(dataset: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 25))
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 25))
     with pytest.raises(ValueError, match="Actual media timeline"):
         prepare_video_inputs(dataset, "video_000")

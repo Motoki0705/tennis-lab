@@ -6,12 +6,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.pipeline.artifacts import document_digest
 from src.tennis_scene.pipeline.components.ecpose import (
     ECPoseDetectionsModule,
     ECPoseFeaturesModule,
     ECPoseModule,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.recipes import ECPOSE_RECIPE
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 

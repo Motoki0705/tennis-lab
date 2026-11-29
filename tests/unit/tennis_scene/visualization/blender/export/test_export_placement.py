@@ -23,7 +23,6 @@ from src.tennis_scene.motion_alignment.mesh_placement import (
     interpolate_rotations,
 )
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.body_types import (
     BodyGeometry,
     BodyParameters,
@@ -68,6 +67,7 @@ from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.visualization.blender.export.placement import (
@@ -103,7 +103,7 @@ SIZE = (1280, 720)
 def test_placement_reader_accepts_current_and_historical_pose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int) -> None:
     from types import SimpleNamespace
 
-    from src.tennis_scene.pipeline.artifacts import json_value
+    from src.tennis_scene.pipeline.provenance.artifacts import json_value
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.visualization.blender.export import placement

@@ -9,7 +9,6 @@ from typing import Any
 
 from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE, FrozenInputs
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.components.body_placement import (
     BodyPlacementInput,
     BodyPlacementModule,
@@ -35,17 +34,21 @@ from src.tennis_scene.pipeline.contracts import (
     ComponentIO,
     InputPort,
 )
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ComponentNode
-from src.tennis_scene.pipeline.inference_runtime import (
-    InferenceComponent,
-    model_identities,
-)
 from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
     HMR2FeaturesInputAssembler,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ComponentNode,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.schema import SceneResult
@@ -270,6 +273,7 @@ def make_clip_execution(
     views = CheckedViews(clip.source.camera_ids, max_frames=cfg.sampling_max_frames)
     views.io = replace(views.io, inputs={"tracked": InputPort(INPUT_NODE)})
     add(views, ViewInputs(), track_input, {"max_frames": cfg.sampling_max_frames})
+    scene_node: str | None = None
     if not prepare_only:
         hmr2 = HMR2FeaturesModule(cfg.people)
         gvhmr = GVHMRModule(cfg.people)
@@ -306,13 +310,15 @@ def make_clip_execution(
             },
             after=("gvhmr",),
         )
+        scene = TrackedScene(clip.source, clip.ref, clip.pins, clip.sides)
         add(
-            TrackedScene(clip.source, clip.ref, clip.pins, clip.sides),
+            scene,
             SceneInputs(),
             {**track_input, "placement": "body_placement"},
             {},
         )
-    return ClipExecution(clip.source.clip_id, nodes, clip.store)
+        scene_node = scene.io.name
+    return ClipExecution(clip.source.clip_id, nodes, clip.store, scene_node=scene_node)
 
 
 def adapter_settings(cfg: MultiviewSceneConfig, implementation: str) -> dict[str, Any]:

@@ -18,7 +18,7 @@ import numpy as np
 from person_unseen import checked  # type: ignore[import-not-found]
 
 from src.tasks.player_association.evaluation.labels import ClipLabels
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 
 COLORS = {'agree': (80, 230, 80), 'disagree': (70, 70, 255),
           'prediction_only': (0, 190, 255), 'label_only': (240, 80, 240),

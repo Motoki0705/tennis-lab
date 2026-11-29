@@ -21,17 +21,6 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallPrediction,
 )
 from src.tasks.ball_detection.models.mdd import MDDDPTDetector
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.batching import (
-    BatchAdapter,
-    BatchConfig,
-    BatchJob,
-    BatchMemoryLimit,
-    BatchSizes,
-    SourceMemory,
-    WorkingMemory,
-    drain_batch_jobs,
-)
 from src.tennis_scene.pipeline.components import (
     ball_detection,
     hmr2_features,
@@ -48,22 +37,33 @@ from src.tennis_scene.pipeline.components.person_detection import (
     PersonDetectionOutput,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.input_assembly.preprocessing import (
+    CourtDetectionInputAssembler,
+    PersonDetectionInputAssembler,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
+from src.tennis_scene.pipeline.runtime.batching import (
+    BatchAdapter,
+    BatchConfig,
+    BatchJob,
+    BatchMemoryLimit,
+    BatchSizes,
+    SourceMemory,
+    WorkingMemory,
+    drain_batch_jobs,
+)
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceRuntime,
     ModelSpec,
     NodeKey,
     model_identities,
 )
-from src.tennis_scene.pipeline.input_assembly.preprocessing import (
-    CourtDetectionInputAssembler,
-    PersonDetectionInputAssembler,
-)
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.inference_recording import InferenceRecorder
 from src.utils.video import FramePacket, VideoReadError
@@ -299,7 +299,7 @@ def test_court_publishes_valid_row_when_another_clip_has_nonfinite_output(
         CourtRawPoseOutput,
     )
     from src.tennis_scene.pipeline.components import court_kp
-    from src.tennis_scene.pipeline.model_assets import file_identity
+    from src.tennis_scene.pipeline.runtime.model_assets import file_identity
     from src.utils.schema.court import GROUND_COURT_KP_NAMES
     from tests.unit.tasks.court_detection.inference.test_pose_output_predictors import (
         _bundle,
@@ -579,7 +579,7 @@ def test_ball_batches_only_the_window_axis_and_keeps_selected_evidence(
 def test_real_x3d_batch_and_tail_each_report_one_forward(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.tennis_scene.pipeline.video_batch import VideoBatchProgress
+    from src.tennis_scene.pipeline.orchestration.video_batch import VideoBatchProgress
 
     def reader(path: Path, *, max_frames: int) -> Iterator[FramePacket]:
         start = 30 if path.stem == "a" else 150

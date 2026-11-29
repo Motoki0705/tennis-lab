@@ -11,28 +11,34 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from src.tennis_scene.generate_dataset.manifest import validate_id_component
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.batching import BatchConfig, SourceMemory
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.definition import (
+    standard_definition,
+    standard_scene_node,
+)
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     PreparedDatasetClip,
     prepare_video_inputs,
 )
-from src.tennis_scene.pipeline.dataset_publication import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     annotation_root,
     completed_annotation,
     publish_annotation,
     record_annotation_failure,
 )
-from src.tennis_scene.pipeline.definition import standard_definition
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable, is_clip_failure
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
+from src.tennis_scene.pipeline.recipes import recipe_directory
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, SourceMemory
+from src.tennis_scene.pipeline.runtime.errors import (
+    ReconstructionUnavailable,
+    is_clip_failure,
+)
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
     NodeKey,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.recipes import recipe_directory
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore, ClipStoreCache
 from src.utils.configuration import PathRole
 from src.utils.inference_recording import (
@@ -255,7 +261,9 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                     orchestrator.validate_plan_assets(nodes)
                     store = ClipStore(annotation_root(inputs.clip_dir, identity), json_value(source),
                                       memory_entries=0, shared_cache=store_cache)
-                    clips.append(ClipExecution(key, nodes, store, cfg.cache_overwrite))
+                    clips.append(ClipExecution(
+                        key, nodes, store, overwrite=cfg.cache_overwrite, scene_node=standard_scene_node(cfg),
+                    ))
                 except Exception as error:
                     failed(key, error)
                     if not continue_on_error or not is_clip_failure(error):

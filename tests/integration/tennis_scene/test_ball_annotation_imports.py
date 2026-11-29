@@ -9,14 +9,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.components.annotation_triangulation import (
     BallAnnotationTriangulationOutput,
 )
 from src.tennis_scene.pipeline.components.ball_annotations import BallAnnotationOutput
 from src.tennis_scene.pipeline.imports.fixed_geometry import geometry_nodes
 from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256

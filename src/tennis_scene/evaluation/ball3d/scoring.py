@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.artifacts import json_value
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.utils.geometry.triangulation import (
     PointTriangulationConfig,
     triangulate_points,

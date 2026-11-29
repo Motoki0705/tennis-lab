@@ -16,8 +16,8 @@ from src.tennis_scene.pipeline.components.triangulation import (
     PlayerTriangulationOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.schema import SceneResult
 from src.utils.video import VideoInfo
 

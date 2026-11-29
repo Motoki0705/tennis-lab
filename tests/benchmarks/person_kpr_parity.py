@@ -28,7 +28,7 @@ from src.tasks.player_association.appearance.kpr import (
     prompt_heatmaps,
 )
 from src.tasks.player_association.appearance.sampling import crop
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
 
 

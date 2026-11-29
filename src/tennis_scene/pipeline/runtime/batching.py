@@ -11,7 +11,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from src.utils.inference_recording import recording_context, span
 
 if TYPE_CHECKING:
-    from src.tennis_scene.pipeline.inference_runtime import ModelBorrower, NodeKey
+    from src.tennis_scene.pipeline.runtime.inference_runtime import (
+        ModelBorrower,
+        NodeKey,
+    )
 
 
 @dataclass(frozen=True, slots=True)

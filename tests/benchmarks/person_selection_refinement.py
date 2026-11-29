@@ -25,7 +25,7 @@ from src.tasks.player_association.association.associate import CameraTracks
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_association.geometry.footpoints import FootpointConfig
 from src.tasks.player_detection.evaluation.person_sources import DEV_CLIPS, write_csv
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
 
 SOURCES = ('ft_base_0.01', 'union_0.30', 'old_pipeline')

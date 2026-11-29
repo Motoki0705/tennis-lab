@@ -14,7 +14,6 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
 from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
@@ -23,8 +22,12 @@ from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
 from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionOutput
-from src.tennis_scene.pipeline.definition import file_identity
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
+from src.tennis_scene.pipeline.provenance.artifacts import (
+    document_digest,
+    write_json_atomic,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,

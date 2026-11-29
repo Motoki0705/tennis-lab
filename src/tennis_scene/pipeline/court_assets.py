@@ -7,7 +7,7 @@ from src.tasks.court_detection.inference.checkpoint import (
     CourtCheckpointMetadata,
     read_court_checkpoint_metadata,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.models.loading.dinov3 import dinov3_source_assets
 
@@ -75,4 +75,5 @@ class CourtAssetCatalog:
         metadata = self.metadata(path, resolver)
         backbone = metadata.spec.model.encoder.checkpoint_path
         assert backbone is not None
-        return metadata.identity(path, self.file_identity(path)["sha256"], self.file_identity(backbone)["sha256"])
+        identity: dict[str, Any] = metadata.identity(path, self.file_identity(path)["sha256"], self.file_identity(backbone)["sha256"])
+        return identity

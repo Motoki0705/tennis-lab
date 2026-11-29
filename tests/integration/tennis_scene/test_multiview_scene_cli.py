@@ -22,12 +22,12 @@ from src.tennis_scene.multiview_scene.publication import (
     open_legacy_store,
     read_pointers,
 )
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.dataset_publication import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
     scene_array_manifest,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage import scene_pointers
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -134,7 +134,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         "scene_result",
         deps={"alignment": alignment, "ball": ball},
     )
-    original_export = export_scene(old, legacy, legacy_ref)
+    original_export = export_scene(old, legacy, legacy_ref, node="scene_assembly")
     (old.root / "annotation.json").write_text(
         json.dumps(
             {
@@ -180,7 +180,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         "scene_result",
         deps={"tracked": frozen},
     )
-    export_scene(new, replacement, new_ref)
+    export_scene(new, replacement, new_ref, node="scene_assembly")
     progress = tmp_path / "progress.json"
     another = "video_000/clip_001"
     progress.write_text(

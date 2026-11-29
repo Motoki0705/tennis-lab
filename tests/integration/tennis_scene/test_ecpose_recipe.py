@@ -14,30 +14,32 @@ import torch
 from src.submodules.models.ecpose.releases import RELEASES
 from src.submodules.models.ecpose.runtime import ECPoseConfig
 from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.clip_inputs import (
-    resolve_dataset_clip,
-    select_dataset_clips,
-)
 from src.tennis_scene.pipeline.components import ecpose, person_features
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.dataset_publication import (
-    annotation_root,
-    completed_annotation,
-    publish_annotation,
-)
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
 )
-from src.tennis_scene.pipeline.ecpose_artifacts import require_current_ecpose_artifacts
 from src.tennis_scene.pipeline.imports.publish import (
     BoundImport,
     bind_import,
     publish_import,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
+    resolve_dataset_clip,
+    select_dataset_clips,
+)
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    annotation_root,
+    completed_annotation,
+    publish_annotation,
+)
+from src.tennis_scene.pipeline.orchestration.ecpose_artifacts import (
+    require_current_ecpose_artifacts,
+)
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256

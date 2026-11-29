@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Final, Literal
 
-from src.tennis_scene.pipeline.model_assets import (
+from src.tennis_scene.pipeline.runtime.model_assets import (
     LEGACY_PEOPLE_MODELS,
     DetectorName,
     PoseName,

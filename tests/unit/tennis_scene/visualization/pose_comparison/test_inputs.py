@@ -7,9 +7,9 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.multiview_pose.schema import NODE, SCHEMA, VERSION
-from src.tennis_scene.pipeline.artifacts import json_value
 from src.tennis_scene.pipeline.components.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import json_value
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.visualization.pose_comparison.inputs import (

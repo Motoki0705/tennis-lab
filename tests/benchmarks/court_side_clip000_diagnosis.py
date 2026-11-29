@@ -28,13 +28,13 @@ from src.tasks.court_side.hypothesis import (
     distinct_observation_frames,
     judge_side_evidence,
 )
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import file_identity
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.codec import restore_type
 from src.utils.geometry.multiview_consistency import score_multiview_points
 

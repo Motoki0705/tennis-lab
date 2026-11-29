@@ -7,18 +7,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     Component,
     ComponentIO,
     InputAssembler,
 )
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     model_identities,
 )
-from src.tennis_scene.pipeline.model_assets import asset_hashes
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.utils.inference_recording import measured
 
@@ -79,13 +79,14 @@ class ComponentNode:
 
 @dataclass(frozen=True)
 class ClipExecution:
-    """One clip's nodes, explicit store and requested dependency closure."""
+    """One clip's nodes, store, requested targets and optional scene output."""
 
     clip_id: str
     nodes: Sequence[ComponentNode]
     store: ClipStore
     overwrite: bool = False
     targets: Sequence[str] | None = None
+    scene_node: str | None = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +217,18 @@ class ExecutionPlan:
         if clip_id not in self.clips:
             raise ValueError(f"Unknown clip: {clip_id}")
         return all(key in self.references for key in self.required if key[0] == clip_id)
+
+    def scene_key(self, clip_id: str) -> NodeKey:
+        """Resolve the scene producer declared for this clip."""
+        clip = self.clips.get(clip_id)
+        if clip is None:
+            raise ValueError(f"Unknown clip: {clip_id}")
+        if clip.scene_node is None:
+            raise ValueError(f"Clip has no declared scene node: {clip_id}")
+        key = (clip_id, clip.scene_node)
+        if key not in self.nodes:
+            raise ValueError(f"Declared scene node is missing from the plan: {key}")
+        return key
 
     def block_clip(self, clip_id: str) -> tuple[NodeKey, ...]:
         """A failed clip cannot publish, so withdraw all of its unfinished work."""

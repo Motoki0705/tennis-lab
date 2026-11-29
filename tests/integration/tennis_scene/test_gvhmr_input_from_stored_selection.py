@@ -32,18 +32,22 @@ from src.tennis_scene.pipeline.components.hmr2_features import (
 )
 from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.inference_runtime import (
-    InferenceComponent,
-    InferenceRuntime,
-    model_identities,
-)
 from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
     HMR2FeaturesInputAssembler,
 )
-from src.tennis_scene.pipeline.model_assets import file_identity
-from src.tennis_scene.pipeline.runner import ComponentNode, PlanExecutor
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ComponentNode,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    InferenceRuntime,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from tests.unit.tennis_scene.pipeline.components.test_gvhmr import selected
@@ -193,7 +197,7 @@ def test_body_target_does_not_run_unselected_clips(tmp_path: Path, monkeypatch: 
 
 def test_current_gvhmr_output_can_be_opened_by_pose_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.submodules.visualization.review.store import PoseReviewStore
-    from src.tennis_scene.pipeline.artifacts import json_value
+    from src.tennis_scene.pipeline.provenance.artifacts import json_value
 
     monkeypatch.setattr('src.tennis_scene.pipeline.components.hmr2_features.Hmr2FeatureExtractor', FakeFeatures)
     monkeypatch.setattr('src.tennis_scene.pipeline.components.gvhmr.GvhmrMeshRecovery', FeatureMesh)
@@ -303,7 +307,9 @@ def test_standard_body_declarations_with_person_precision_cache_and_publication(
         enabled_model_assets,
         standard_definition,
     )
-    from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
         materialize_assets,
         runtime,

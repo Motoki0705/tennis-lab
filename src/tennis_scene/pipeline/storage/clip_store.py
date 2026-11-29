@@ -19,7 +19,7 @@ from typing import Any, Protocol, TypeVar, cast
 import numpy as np
 import torch
 
-from src.tennis_scene.pipeline.artifacts import (
+from src.tennis_scene.pipeline.provenance.artifacts import (
     document_digest,
     json_value,
     write_json_atomic,
@@ -180,7 +180,10 @@ class ClipStore:
         return result
 
     def descriptor(self, reference: ArtifactRef) -> dict[str, Any]:
-        return read_component_descriptor(self.root, json_value(reference), node=None, source_sha256=self.source_key)
+        document: dict[str, Any] = read_component_descriptor(
+            self.root, json_value(reference), node=None, source_sha256=self.source_key,
+        )
+        return document
 
     @measured("artifact_load")
     def load(self, reference: ArtifactRef, codec: ArtifactReader[OutputT], *,

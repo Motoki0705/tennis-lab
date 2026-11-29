@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
 from src.tennis_scene.pipeline.components import (
     person_features,
     person_tracking,
@@ -29,11 +28,15 @@ from src.tennis_scene.pipeline.definition import (
     standard_definition,
     standard_model_components,
 )
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent
-from src.tennis_scene.pipeline.model_assets import asset_hashes
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest, json_value
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceComponent
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from tests.unit.tennis_scene.pipeline.components.test_person_features import reader
 from tests.unit.tennis_scene.pipeline.components.test_player_selection import _input

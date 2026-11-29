@@ -14,8 +14,8 @@ from association_recalibration_features import (  # type: ignore[import-not-foun
 )
 
 from src.tasks.person_tracking.archive import load_features
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 
 # Only orchestration and the new, explicitly granted budget may change.
 _CONTROL_FIELDS = frozenset(('benchmark', 'entrypoints', 'budget', 'resume'))

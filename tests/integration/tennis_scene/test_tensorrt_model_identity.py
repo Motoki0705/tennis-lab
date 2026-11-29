@@ -13,7 +13,8 @@ from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_model_components,
 )
-from src.tennis_scene.pipeline.model_resources import (
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.runtime.model_resources import (
     clip_tensorrt,
     dino_tensorrt,
     gvhmr_tensorrt,
@@ -22,8 +23,7 @@ from src.tennis_scene.pipeline.model_resources import (
     rtmpose_tensorrt,
     vitpose_tensorrt,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.tensorrt_assets import TensorRTModel
+from src.tennis_scene.pipeline.runtime.tensorrt_assets import TensorRTModel
 from src.utils.models.tensorrt_artifacts import (
     ENGINE_MANIFEST,
     EXPORT_MANIFEST,
@@ -99,13 +99,13 @@ def test_all_tensorrt_model_declarations_reach_publication(
         tensorrt_version="10.14.1", device_name="test GPU", compute_capability=(12, 0)
     )
     monkeypatch.setattr(
-        "src.tennis_scene.pipeline.tensorrt_assets.resolve_device", torch.device
+        "src.tennis_scene.pipeline.runtime.tensorrt_assets.resolve_device", torch.device
     )
     monkeypatch.setattr(
-        "src.tennis_scene.pipeline.tensorrt_assets.tensorrt_module", object
+        "src.tennis_scene.pipeline.runtime.tensorrt_assets.tensorrt_module", object
     )
     monkeypatch.setattr(
-        "src.tennis_scene.pipeline.tensorrt_assets.engine_environment",
+        "src.tennis_scene.pipeline.runtime.tensorrt_assets.engine_environment",
         lambda *_: environment,
     )
     models = {
@@ -179,11 +179,11 @@ def test_people_engine_profiles_and_plan_bytes_bind_publication(tmp_path: Path, 
     )
     cfg = runtime(tmp_path, overrides=overrides)
     materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)
-    monkeypatch.setattr("src.tennis_scene.pipeline.model_resources.require_people_checkpoint", lambda *_: None)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.model_resources.require_people_checkpoint", lambda *_: None)
     environment = EngineEnvironment(tensorrt_version="10.14.1", device_name="test GPU", compute_capability=(12, 0))
-    monkeypatch.setattr("src.tennis_scene.pipeline.tensorrt_assets.resolve_device", torch.device)
-    monkeypatch.setattr("src.tennis_scene.pipeline.tensorrt_assets.tensorrt_module", object)
-    monkeypatch.setattr("src.tennis_scene.pipeline.tensorrt_assets.engine_environment", lambda *_: environment)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.resolve_device", torch.device)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.tensorrt_module", object)
+    monkeypatch.setattr("src.tennis_scene.pipeline.runtime.tensorrt_assets.engine_environment", lambda *_: environment)
     with pytest.raises(FileNotFoundError, match=r"(engine|export)\.json"):
         TennisSceneOrchestrator(cfg).publication_identity()
     for batch in (1, 2):

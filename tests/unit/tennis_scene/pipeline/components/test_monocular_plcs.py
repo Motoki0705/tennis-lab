@@ -49,11 +49,11 @@ from src.tennis_scene.pipeline.components.scene_assembly import (
     SceneAssemblyModule,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.observation_types import (
     ObjectObservations,
     group_observations,
 )
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.schema import validate_scene_result_arrays
 from src.utils.geometry.keypoints import normalize_grid_keypoints
 from src.utils.geometry.triangulation import PinholeCamera, PointRejection
@@ -806,7 +806,7 @@ class TestMonocularPLCSPipelineComponent:
             build_plcs_model_io,
             write_plcs_checkpoint_court_keypoints,
         )
-        from src.tennis_scene.pipeline.inference_runtime import InferenceRuntime
+        from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
         from src.utils.configuration import PathResolver
         from src.utils.configuration.paths import RuntimePathRoots
         from src.utils.schema.court_normalization import (
@@ -888,7 +888,6 @@ class TestMonocularPLCSPipelineComponent:
         self, tmp_path: Path
     ) -> None:
         """Findings #1 & #6: standard_definition + ComponentRunner end-to-end & Stage B cache invalidation."""
-        from src.tennis_scene.pipeline.artifacts import json_value
         from src.tennis_scene.pipeline.components.camera_alignment import (
             CameraAlignmentModule,
         )
@@ -926,7 +925,8 @@ class TestMonocularPLCSPipelineComponent:
             enabled_model_assets,
             standard_definition,
         )
-        from src.tennis_scene.pipeline.runner import ComponentRunner
+        from src.tennis_scene.pipeline.provenance.artifacts import json_value
+        from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
         from src.tennis_scene.pipeline.storage.clip_store import ClipStore
         from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
             FixedStage,

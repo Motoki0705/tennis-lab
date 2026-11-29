@@ -42,7 +42,7 @@ from src.tasks.player_detection.data.store import (
     PlayerFrameStore,
     Split,
 )
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 
 OBSERVED = BBOX_SOURCE_CODES["observed"]
 

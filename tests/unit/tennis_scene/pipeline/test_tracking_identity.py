@@ -13,7 +13,7 @@ from src.tennis_scene.pipeline.components.tracking_identity import (
     link_tracklets,
     torso_appearance_lab,
 )
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 
 

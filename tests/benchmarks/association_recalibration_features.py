@@ -30,13 +30,13 @@ from src.tasks.person_tracking.features import (
 from src.tasks.player_association.appearance.encoders import build_encoder
 from src.tennis_scene.configuration import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.person_detection import (
     PersonDetectionInput,
     PersonDetectionModule,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
 from src.utils.video import OpenCVVideoFrameReader
 

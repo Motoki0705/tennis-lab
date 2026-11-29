@@ -11,8 +11,6 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
-from src.tennis_scene.pipeline.batching import BatchMemoryLimit, WorkingMemory
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,
@@ -20,7 +18,10 @@ from src.tennis_scene.pipeline.contracts import (
     InputPort,
     SourceVideo,
 )
-from src.tennis_scene.pipeline.runner import ComponentNode, ComponentRunner
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.runtime.batching import BatchMemoryLimit, WorkingMemory
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore, ClipStoreCache
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path

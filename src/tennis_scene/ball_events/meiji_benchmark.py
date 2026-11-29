@@ -32,7 +32,6 @@ from src.tennis_scene.ball_events.annotation import (
     read_meiji_v2_manifest,
     read_meiji_v3_manifest,
 )
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
 from src.tennis_scene.pipeline.components.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
@@ -41,7 +40,14 @@ from src.tennis_scene.pipeline.imports.scene_events import (
     replay_scene_events,
     verify_replayed_scene,
 )
-from src.tennis_scene.pipeline.source_identity import source_commit, source_digests
+from src.tennis_scene.pipeline.provenance.artifacts import (
+    document_digest,
+    write_json_atomic,
+)
+from src.tennis_scene.pipeline.provenance.source_identity import (
+    source_commit,
+    source_digests,
+)
 from src.tennis_scene.schema import SceneResult
 from src.utils.paths import PROJECT_ROOT
 

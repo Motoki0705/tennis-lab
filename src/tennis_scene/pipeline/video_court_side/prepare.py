@@ -19,16 +19,16 @@ from src.tasks.court_side.hypothesis import (
 )
 from src.tasks.court_side.player import PlayerFootpoints, collect_player_side_evidence
 from src.tasks.court_side.video import pool_side_evidence
-from src.tennis_scene.pipeline.artifacts import (
-    document_digest,
-    json_value,
-    write_json_atomic,
-)
 from src.tennis_scene.pipeline.components.court_side import (
     CourtSideInput,
     PlayerCourtSideInput,
 )
-from src.tennis_scene.pipeline.video_artifact import (
+from src.tennis_scene.pipeline.provenance.artifacts import (
+    document_digest,
+    json_value,
+    write_json_atomic,
+)
+from src.tennis_scene.pipeline.provenance.video_artifact import (
     VideoArtifactConfig,
     publish_document,
     store_lock,

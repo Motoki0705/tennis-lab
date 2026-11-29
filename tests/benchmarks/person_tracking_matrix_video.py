@@ -17,7 +17,7 @@ from person_tracking_matrix import (  # type: ignore[import-not-found]
 )
 
 from src.tasks.player_association.evaluation.labels import ClipLabels
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.tennis_scene.pipeline.provenance.artifacts import write_json_atomic
 
 
 def recommendation(table: list[dict[str, Any]]) -> str:

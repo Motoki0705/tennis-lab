@@ -22,7 +22,6 @@ from src.tasks.ball_detection.annotation.video import (
 from src.tasks.base.annotation.contracts import FrameRange
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.court_side.hypothesis import CourtSideConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
 from src.tennis_scene.pipeline.components.ball_points import BallPointsModule
 from src.tennis_scene.pipeline.components.camera_alignment import (
@@ -45,7 +44,8 @@ from src.tennis_scene.pipeline.imports import (
     BallAnnotationImporter,
     FixedGeometryImporter,
 )
-from src.tennis_scene.pipeline.runner import ComponentNode
+from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.utils.checksum import dual_sha256

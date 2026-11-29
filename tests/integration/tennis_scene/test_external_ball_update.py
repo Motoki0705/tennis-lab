@@ -22,9 +22,7 @@ from src.tennis_scene.generate_dataset.manifest import (
     DatasetClipRecord,
     DatasetManifest,
 )
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.assembly import assemble_automatic_scene
-from src.tennis_scene.pipeline.clip_inputs import resolve_dataset_clip
 from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
 from src.tennis_scene.pipeline.components.camera_geometry import (
     describe_camera_geometry,
@@ -33,11 +31,6 @@ from src.tennis_scene.pipeline.components.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.event_detection import EventDetectionResult
-from src.tennis_scene.pipeline.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
-    completed_annotation,
-    publish_annotation,
-)
 from src.tennis_scene.pipeline.imports.external_ball_geometry import (
     SAVED_GEOMETRY,
     SHARED_GEOMETRY,
@@ -49,6 +42,13 @@ from src.tennis_scene.pipeline.imports.external_ball_publication import (
 )
 from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
+from src.tennis_scene.pipeline.orchestration.clip_inputs import resolve_dataset_clip
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
+    completed_annotation,
+    publish_annotation,
+)
+from src.tennis_scene.pipeline.provenance.artifacts import json_value, write_json_atomic
 from src.tennis_scene.pipeline.storage import scene_pointers
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -271,7 +271,7 @@ def _saved_clip(tmp_path, monkeypatch, mode):
             provenance={"origin": "component"},
         )
         scene = events
-    export_scene(store, scene, ref)
+    export_scene(store, scene, ref, node="event_detection" if scene.schema_version == 3 else "scene_assembly")
     publish_annotation(
         resolve_dataset_clip(dataset, record),
         scene,

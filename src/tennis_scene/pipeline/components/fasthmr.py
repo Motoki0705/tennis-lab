@@ -36,12 +36,12 @@ from src.tennis_scene.pipeline.components.gvhmr import (
 )
 from src.tennis_scene.pipeline.components.hmr2_features import validate_body_selection
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.recipes import FASTHMR_RECIPE
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.recipes import FASTHMR_RECIPE
 
 
 @dataclass(frozen=True)

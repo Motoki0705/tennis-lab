@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.pipeline.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.device import resolve_device
 from src.utils.models.tensorrt_artifacts import EngineBundle, TensorSpec
 from src.utils.models.tensorrt_runtime import engine_environment, tensorrt_module
