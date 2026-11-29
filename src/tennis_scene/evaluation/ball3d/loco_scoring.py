@@ -16,7 +16,7 @@ from src.utils.physics.ball.events import event_detection_report, match_event_of
 
 from .contracts import readonly_arrays
 from .loco import FixedCourtGeometry, LocoRun, ModelEvidence
-from .loco_geometry import GeometryInventory
+from .loco_geometry import GeometryClip, GeometryInventory
 from .loco_reference import (
     EVENT_KINDS,
     EVENT_RADIUS_FRAMES,
@@ -265,7 +265,9 @@ def score_loco(
     ]
     if before_loess:
         if len(before_loess) != len(full.selected):
-            raise ValueError("Before-LOESS readout must cover all cameras when supplied")
+            raise ValueError(
+                "Before-LOESS readout must cover all cameras when supplied"
+            )
         readout_uv["before_loess"] = (np.stack(before_loess), selected)
 
     readouts = {}
@@ -369,6 +371,48 @@ def score_loco(
     return ClipScore(run, reference, events, loco_error, readouts, report)
 
 
+def _split_members(inventory: GeometryInventory, split: str) -> dict[str, GeometryClip]:
+    if split not in ("train", "val", "test"):
+        raise ValueError("Choose a declared clip split")
+    return {
+        clip: entry for clip, entry in inventory.clips.items() if entry.split == split
+    }
+
+
+def _cohort_by_clip(
+    scores: Sequence[ClipScore],
+    members: Mapping[str, GeometryClip],
+) -> dict[str, ClipScore]:
+    expected = {
+        clip: entry.geometry.sha256
+        for clip, entry in members.items()
+        if entry.geometry is not None
+    }
+    by_clip = {score.run.identity.clip_id: score for score in scores}
+    actual = {clip: score.run.geometry_sha256 for clip, score in by_clip.items()}
+    if len(by_clip) != len(scores) or actual != expected:
+        raise ValueError(
+            "Cohort must include each geometry-qualified clip in the fixed split "
+            "once with its pinned geometry"
+        )
+    identities = {
+        (
+            score.run.method,
+            score.run.code_commit,
+            document_digest(score.run.method_config),
+            score.run.checkpoint_sha256,
+            score.reference.source,
+            tuple(sorted(score.readouts)),
+        )
+        for score in scores
+    }
+    if len(identities) > 1:
+        raise ValueError(
+            "A cohort must use common method settings, detector and reference type"
+        )
+    return by_clip
+
+
 def summarize_cohort(
     scores: Sequence[ClipScore],
     inventory: GeometryInventory,
@@ -378,22 +422,8 @@ def summarize_cohort(
     scope: str = "all_frames",
 ) -> dict[str, Any]:
     """Pool counts and distances over a fixed split, carrying common geometry failures."""
-    if split not in ("train", "val", "test"):
-        raise ValueError("Choose a declared clip split")
-    members = {
-        clip: entry for clip, entry in inventory.clips.items() if entry.split == split
-    }
-    expected = {
-        clip: entry.geometry.sha256
-        for clip, entry in members.items()
-        if entry.geometry is not None
-    }
-    actual = {score.run.identity.clip_id: score.run.geometry_sha256 for score in scores}
-    if len(actual) != len(scores) or actual != expected:
-        raise ValueError(
-            "Cohort must include each geometry-qualified clip once for the same method"
-        )
-    _validate_cohort_identity(scores)
+    members = _split_members(inventory, split)
+    cohort = _cohort_by_clip(scores, members)
 
     loco_distances: list[NDArray[np.float64]] = []
     readout_distances: dict[str, list[NDArray[np.float64]]] = {}
@@ -411,7 +441,7 @@ def summarize_cohort(
     )
     readout_counts: dict[str, dict[str, int]] = {}
     gross: dict[str, dict[int, dict[str, int]]] = {}
-    for score in scores:
+    for score in cohort.values():
         region = score.report["strata"][stratum]["scopes"][scope]
         present = score.reference.present[stratum]
         if scope != "all_frames":
@@ -439,14 +469,14 @@ def summarize_cohort(
                 bucket = oracle.setdefault(name, {"hits": 0, "eligible": 0})
                 for key in bucket:
                     bucket[key] += data[key]
-    all_frames = sum(s.run.identity.num_frames for s in scores)
-    valid = sum(s.report["all_view_3d"]["valid"] for s in scores)
+    all_frames = sum(s.run.identity.num_frames for s in cohort.values())
+    valid = sum(s.report["all_view_3d"]["valid"] for s in cohort.values())
     return {
         "split": split,
         "stratum": stratum,
         "scope": scope,
         "total_clips": len(members),
-        "qualified_clips": len(expected),
+        "qualified_clips": len(cohort),
         "geometry_failures": {
             clip: entry.failure for clip, entry in members.items() if entry.failure
         },
@@ -485,50 +515,21 @@ def summarize_cohort(
     }
 
 
-def _validate_cohort_identity(scores: Sequence[ClipScore]) -> None:
-    if (
-        len(
-            {
-                (
-                    score.run.method,
-                    score.run.code_commit,
-                    document_digest(score.run.method_config),
-                    score.run.checkpoint_sha256,
-                    score.reference.source,
-                    tuple(sorted(score.readouts)),
-                )
-                for score in scores
-            }
-        )
-        > 1
-    ):
-        raise ValueError(
-            "A cohort must use common method settings, detector and reference type"
-        )
-
-
 def _pairs(
     baseline: Sequence[ClipScore],
     candidate: Sequence[ClipScore],
+    inventory: GeometryInventory,
+    *,
+    split: str,
 ) -> list[tuple[ClipScore, ClipScore]]:
-    left = {score.run.identity.clip_id: score for score in baseline}
-    right = {score.run.identity.clip_id: score for score in candidate}
-    if (
-        len(left) != len(baseline)
-        or len(right) != len(candidate)
-        or left.keys() != right.keys()
-    ):
-        raise ValueError(
-            "Pair one result per fixed clip and method, including any missing predictions"
-        )
-    _validate_cohort_identity(baseline)
-    _validate_cohort_identity(candidate)
+    members = _split_members(inventory, split)
+    left = _cohort_by_clip(baseline, members)
+    right = _cohort_by_clip(candidate, members)
     pairs = []
     for clip, a in sorted(left.items()):
         b = right[clip]
         if (
             a.run.identity != b.run.identity
-            or a.run.geometry_sha256 != b.run.geometry_sha256
             or a.run.evidence_sha256 != b.run.evidence_sha256
             or a.run.checkpoint_sha256 != b.run.checkpoint_sha256
             or a.reference.sha256 != b.reference.sha256
@@ -546,11 +547,14 @@ def _pairs(
 def paired_loco_summary(
     baseline: Sequence[ClipScore],
     candidate: Sequence[ClipScore],
+    inventory: GeometryInventory,
     *,
+    split: str,
     stratum: str = "observed",
     scope: str = "all_frames",
 ) -> dict[str, Any]:
-    pairs = _pairs(baseline, candidate)
+    """Compare held-out projection errors on a complete geometry-qualified split."""
+    pairs = _pairs(baseline, candidate, inventory, split=split)
     values: dict[str, tuple[list[NDArray[np.float64]], list[NDArray[np.float64]]]] = {
         name: ([], []) for name in ("common", "recovered", "lost")
     }
@@ -590,6 +594,7 @@ def paired_loco_summary(
             "candidate_px": _errors(right),
         }
     return {
+        "split": split,
         "stratum": stratum,
         "scope": scope,
         "eligible": eligible,
@@ -602,14 +607,16 @@ def paired_loco_summary(
 def paired_bootstrap(
     baseline: Sequence[ClipScore],
     candidate: Sequence[ClipScore],
+    inventory: GeometryInventory,
     *,
+    split: str,
     resamples: int = 2000,
     seed: int = 42,
 ) -> dict[str, Any]:
     """Paired clip resampling of pooled observed F1, LOCO failure and coverage deltas."""
     if resamples < 1:
         raise ValueError("A bootstrap requires at least one resample")
-    pairs = _pairs(baseline, candidate)
+    pairs = _pairs(baseline, candidate, inventory, split=split)
     n = len(pairs)
     sampled = (
         np.random.default_rng(seed).integers(n, size=(resamples, n)) if n else None
@@ -653,6 +660,7 @@ def paired_bootstrap(
             "valid_resamples": len(delta),
         }
     return {
+        "split": split,
         "clips": n,
         "seed": seed,
         "resamples": resamples,

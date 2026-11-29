@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import fields, replace
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from src.tennis_scene.evaluation.ball3d.loco_reference import (
     EventReference,
 )
 from src.tennis_scene.evaluation.ball3d.loco_scoring import (
+    ClipScore,
     paired_bootstrap,
     paired_loco_summary,
     score_loco,
@@ -47,6 +49,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 from tests.support.ball3d_evaluation import make_inputs
 
 CODE = "a" * 40
+PLAYER_SIDE = {"evidence": "player"}
 
 
 def make_clip(
@@ -54,7 +57,7 @@ def make_clip(
     frames: int = 22,
     size: tuple[int, int] = (960, 540),
     clip_id: str = "video_000/clip_000",
-    player_side_sha256: str = "a" * 64,
+    player_side_sha256: str = document_digest(PLAYER_SIDE),
 ) -> tuple[FixedCourtGeometry, tuple[ModelBallView, ...], NDArray[np.float32]]:
     ids = ("north", "gallery", "east", "south")
     identity = ReferenceIdentity(
@@ -114,6 +117,23 @@ def pin_views(
     return load_loco_evidence(directory, expected_sha256=checksum)
 
 
+def _inventory(*geometries: FixedCourtGeometry) -> GeometryInventory:
+    rows = {
+        f"video_000/clip_{i:03}": GeometryClip(split, None, "missing_calibration")
+        for i, split in enumerate(["val"] * 11 + ["train"] * 47 + ["test"] * 11)
+    }
+    for geometry in geometries:
+        clip = geometry.identity.clip_id
+        rows[clip] = GeometryClip(rows[clip].split, geometry, None)
+    return GeometryInventory(
+        "e" * 64,
+        geometries[0].court_sha256,
+        geometries[0].drift_sha256,
+        PLAYER_SIDE,
+        rows,
+    )
+
+
 def test_fourfold_callback_and_geometry_are_invariant_to_heldout_evidence_and_labels(
     tmp_path: Path,
 ) -> None:
@@ -132,7 +152,7 @@ def test_fourfold_callback_and_geometry_are_invariant_to_heldout_evidence_and_la
             assert not used
             used = True
             seen.append(inputs)
-            rows = raw_argmax(inputs)
+            rows: tuple[SelectedBall2D, ...] = raw_argmax(inputs)
             if any(
                 v.detector.heatmaps is not None
                 and v.detector.heatmaps.heatmaps[0, 0, 0] > 0.9
@@ -411,7 +431,8 @@ def test_2d_and_loco_counts_use_fixed_reference_masks_and_pixel_rules(
         run, method="variant", folds=(full, candidate_first, *run.folds[2:])
     )
     candidate = score_loco(geometry, evidence, candidate_run, reference, events)
-    paired = paired_loco_summary([score], [candidate])
+    inventory = _inventory(geometry)
+    paired = paired_loco_summary([score], [candidate], inventory, split="val")
     assert [paired[label]["count"] for label in ("common", "recovered", "lost")] == [
         3,
         1,
@@ -421,15 +442,13 @@ def test_2d_and_loco_counts_use_fixed_reference_masks_and_pixel_rules(
     assert paired["recovered"]["baseline_px"]["median"] is None
     assert paired["recovered"]["candidate_px"]["median"] == 0
     assert paired["failure_to_success"] == paired["success_to_failure"] == 1
-    assert paired_bootstrap([score], [candidate], resamples=30)[
+    assert paired_bootstrap([score], [candidate], inventory, split="val", resamples=30)[
         "candidate_minus_baseline"
     ]["loco_failure_rate"] == {
         "delta": 0.0,
         "interval_95": [0.0, 0.0],
         "valid_resamples": 30,
     }
-    with pytest.raises(ValueError, match="fixed clip"):
-        paired_bootstrap([score], [])
 
 
 def _run_raw(geometry: FixedCourtGeometry, evidence: ModelEvidence) -> LocoRun:
@@ -440,6 +459,24 @@ def _run_raw(geometry: FixedCourtGeometry, evidence: ModelEvidence) -> LocoRun:
         method="raw",
         method_config={},
         code_commit=CODE,
+    )
+
+
+def _score_raw(geometry: FixedCourtGeometry, evidence: ModelEvidence) -> ClipScore:
+    target = np.stack([v.raw_uv_px for v in evidence.views]).astype(np.float64)
+    present = np.ones(target.shape[:2], bool)
+    return score_loco(
+        geometry,
+        evidence,
+        _run_raw(geometry, evidence),
+        Ball2DReference(
+            geometry.identity,
+            AUDIT_REFERENCE,
+            "1" * 64,
+            target,
+            {"observed": present},
+            ~present,
+        ),
     )
 
 
@@ -552,6 +589,9 @@ def test_2d_scoring_uses_native_image_bounds_before_and_after_loess(
         "eligible": 8,
         "rate": 1.0,
     }
+    pooled = summarize_cohort([score], _inventory(geometry), split="val")
+    assert pooled["readouts_2d"]["selected"]["out_of_frame"] == 4
+    assert pooled["readouts_2d"]["selected"]["distance_px"]["count"] == 5
 
     off_image = pool.uv_px.copy()
     off_image[2, 1, 0] = 320
@@ -569,9 +609,10 @@ def test_paired_bootstrap_resamples_whole_clips_with_their_support(
             for view in raw_argmax(inputs)
         )
 
-    baseline, candidate = [], []
+    baseline, candidate, geometries = [], [], []
     for i, frames in enumerate((6, 12)):
         geometry, views, _ = make_clip(frames=frames, clip_id=f"video_000/clip_{i:03}")
+        geometries.append(geometry)
         evidence = pin_views(tmp_path / str(i), geometry, views)
         target = np.stack([v.raw_uv_px for v in views]).astype(np.float64)
         visible = np.ones(target.shape[:2], bool)
@@ -599,9 +640,10 @@ def test_paired_bootstrap_resamples_whole_clips_with_their_support(
         candidate.append(
             score_loco(geometry, evidence, replace(right, method="variant"), reference)
         )
-    metrics = paired_bootstrap(baseline, candidate[::-1], resamples=100)[
-        "candidate_minus_baseline"
-    ]
+    inventory = _inventory(*geometries)
+    metrics = paired_bootstrap(
+        baseline, candidate[::-1], inventory, split="val", resamples=100
+    )["candidate_minus_baseline"]
     assert metrics["loco_failure_rate"]["delta"] == pytest.approx(1 / 3)
     assert metrics["loco_failure_rate"]["interval_95"] == [-1.0, 1.0]
     assert metrics["loco_coverage"]["delta"] == pytest.approx(-1 / 3)
@@ -609,39 +651,63 @@ def test_paired_bootstrap_resamples_whole_clips_with_their_support(
         candidate[1], run=replace(candidate[1].run, method_config={"different": True})
     )
     with pytest.raises(ValueError, match="common method settings"):
-        paired_bootstrap(baseline, [candidate[0], different_config])
+        paired_bootstrap(
+            baseline, [candidate[0], different_config], inventory, split="val"
+        )
+
+
+@pytest.fixture(scope="module")
+def fixed_split_scores(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[GeometryInventory, tuple[ClipScore, ...]]:
+    root = tmp_path_factory.mktemp("fixed-split")
+    geometries, scores = [], []
+    for i in (58, 59, 0):
+        geometry, views, _ = make_clip(frames=6, clip_id=f"video_000/clip_{i:03}")
+        geometries.append(geometry)
+        scores.append(_score_raw(geometry, pin_views(root / str(i), geometry, views)))
+    return _inventory(*geometries), tuple(scores)
+
+
+@pytest.mark.parametrize(
+    "compare", (paired_loco_summary, paired_bootstrap), ids=("summary", "bootstrap")
+)
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ((0,), (0,)),
+        ((0, 1), (0,)),
+        ((0, 1, 2), (0, 1, 2)),
+        ((0, 2), (0, 2)),
+    ],
+    ids=("both-missing", "one-missing", "extra-clip", "wrong-clip-same-size"),
+)
+def test_paired_aggregation_requires_the_full_qualified_split(
+    fixed_split_scores: tuple[GeometryInventory, tuple[ClipScore, ...]],
+    compare: Callable[..., object],
+    left: tuple[int, ...],
+    right: tuple[int, ...],
+) -> None:
+    inventory, scores = fixed_split_scores
+    # The first two clips qualify for test. The third is from val.
+    with pytest.raises(
+        ValueError, match="each geometry-qualified clip in the fixed split"
+    ):
+        compare(
+            [scores[i] for i in left],
+            [scores[i] for i in right],
+            inventory,
+            split="test",
+        )
 
 
 def test_split_receipt_keeps_failed_clips_and_rejects_omitted_results(
     tmp_path: Path,
 ) -> None:
-    side = {"evidence": "player"}
-    geometry, views, _ = make_clip(player_side_sha256=document_digest(side))
+    geometry, views, _ = make_clip()
     evidence = pin_views(tmp_path / "evidence", geometry, views)
-    run = _run_raw(geometry, evidence)
-    target = np.stack([v.raw_uv_px for v in views]).astype(np.float64)
-    present = np.ones(target.shape[:2], bool)
-    score = score_loco(
-        geometry,
-        evidence,
-        run,
-        Ball2DReference(
-            geometry.identity,
-            AUDIT_REFERENCE,
-            "1" * 64,
-            target,
-            {"observed": present},
-            ~present,
-        ),
-    )
-    rows = {
-        f"video_000/clip_{i:03}": GeometryClip(split, None, "missing_calibration")
-        for i, split in enumerate(["val"] * 11 + ["train"] * 47 + ["test"] * 11)
-    }
-    rows[geometry.identity.clip_id] = GeometryClip("val", geometry, None)
-    inventory = GeometryInventory(
-        "e" * 64, geometry.court_sha256, geometry.drift_sha256, side, rows
-    )
+    score = _score_raw(geometry, evidence)
+    inventory = _inventory(geometry)
     sha = save_typed(
         tmp_path / "inventory",
         inventory,
@@ -658,6 +724,8 @@ def test_split_receipt_keeps_failed_clips_and_rejects_omitted_results(
     assert report["readouts_2d"]["selected"]["f1"] == 1
     assert report["candidate_oracle"]["top8_after"]["rate"] is None
     assert summarize_cohort([], loaded, split="test")["loco"]["coverage"] is None
+    assert paired_loco_summary([], [], loaded, split="test")["eligible"] == 0
+    assert paired_bootstrap([], [], loaded, split="test")["clips"] == 0
     with pytest.raises(ValueError, match="each geometry-qualified clip"):
         summarize_cohort([], loaded, split="val")
 

@@ -133,7 +133,9 @@ these metrics per clip, with `None` for an empty denominator.
   and lost projections and records the crossing of the failure boundary.
   `paired_bootstrap` resamples whole clips with both methods tied to each draw
   and reports candidate-minus-baseline intervals for pooled observed 2D F1,
-  LOCO coverage and failure rate.
+  LOCO coverage and failure rate. Both functions take the same geometry
+  inventory and explicit `split` as `summarize_cohort`. Each method must supply
+  one score for every geometry-qualified clip in that split.
 
 For downstream event scoring, build each condition's scene from its ball result
 and the same pinned player arrays, then run the existing
