@@ -15,7 +15,7 @@
 
 親AIは掲示板とHerdrの担当表示も親CLIから使う。`parent board <操作>` は [board](../board/README.md)、`parent display <操作>` は [herdr_labels](../herdr_labels/README.md) の各パッケージのCLI（`__main__.py`）へ、操作名以降の引数をそのまま渡す。出力と終了コードも各CLIと同じで、親CLIは引数の解釈・標準入力の読込・出力の加工を行わない。
 
-両者は担当を実行環境のidentityと `XDG_STATE_HOME` から決める。共通引数（`--repo`・`--state-dir`・`--dispatcher-state-dir`・`--parent`）を操作名の前に付けると、終了コード2で拒否する。親番号の照合は `parent display sync --parent 123` のように各CLIの引数で渡す。checkoutの寿命lockは他の操作と同じく終了まで保持する（[対話CLIの保護](../lib/README.md#対話cliの保護)）。
+両者は担当を実行環境のidentityと `XDG_STATE_HOME` から決める。共通引数（`--repo`・`--state-dir`・`--dispatcher-state-dir`・`--parent`）を操作名の前に付けると、終了コード2で拒否する。親番号の照合は `parent display sync --parent 123` のように各CLIの引数で渡す。checkoutの寿命lockは他の操作と同じく終了まで保持する。lockを取る前の共通引数の解析は操作名より前だけを読み、後ろの引数は省略形に見えても委譲先が解釈する（[対話CLIの保護](../lib/README.md#対話cliの保護)）。
 
 各パッケージのCLIは、この委譲の実装と試験のために残す。Claude・agyのhookは各パッケージのhookスクリプトを直接起動する。親AIへの案内には各パッケージのCLIを使わない。
 

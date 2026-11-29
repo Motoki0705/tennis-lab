@@ -10,6 +10,7 @@ from the same state.
 
 from __future__ import annotations
 
+import ast
 import importlib
 import io
 import json
@@ -28,6 +29,8 @@ from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 
 DIRECT = {"board": "board", "display": "herdr_labels"}
+# Both public parent entries go through the checkout guard before cli_impl.
+ENTRIES = ("parent", "parent.cli")
 
 
 def run(
@@ -56,10 +59,11 @@ def assert_same(
     cwd: Path,
     *,
     warm_up: bool = False,
+    entry: str = "parent",
 ) -> subprocess.CompletedProcess[str]:
     if warm_up:
         run(DIRECT[name], args, env, cwd)
-    unified = run("parent", (name, *args), env, cwd)
+    unified = run(entry, (name, *args), env, cwd)
     direct = run(DIRECT[name], args, env, cwd)
     assert outcome(unified) == outcome(direct)
     assert "Traceback" not in unified.stderr
@@ -190,6 +194,93 @@ def test_display_without_a_configured_destination_matches_the_cli(
     result = assert_same("display", ("sync",), env, labels.root)
     assert result.returncode == 1
     assert json.loads(result.stdout)["status"] == "not_configured"
+
+
+# Owner arguments that look like abbreviations of the parent's common options
+# (--re: --repo, --pa: --parent, --st: --state-dir, --di: --dispatcher-state-dir),
+# or that would leave a common option without its value.
+OWNER_ARGUMENTS_LIKE_COMMON_OPTIONS = [
+    ("board", ("react", "--post", "{post}", "--emoji", "+1", "--re")),
+    ("board", ("react", "--post", "{post}", "--emoji", "+1", "--remove")),
+    ("board", ("ack", "--post", "{post}", "--st", "accepted")),
+    ("board", ("inbox", "--re")),
+    ("board", ("inbox", "--st")),
+    ("board", ("rename", "--pa")),
+    ("board", ("rename", "--parent")),
+    ("board", ("--help", "--repo")),
+    ("board", ("post", "--help", "--di")),
+    ("board", ("read", "{post}", "--parent")),
+    ("display", ("sync", "--help", "--parent")),
+    ("display", ("sync", "--pa")),
+    ("display", ("sync", "--pa", "1")),
+    ("display", ("sync", "--parent=1")),
+    ("display", ("--help", "--st")),
+    ("display", ("bind", "--help", "--re")),
+    ("display", ("clear", "--di")),
+]
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize(
+    ("name", "args"),
+    OWNER_ARGUMENTS_LIKE_COMMON_OPTIONS,
+    ids=[
+        f"{name} {' '.join(args)}" for name, args in OWNER_ARGUMENTS_LIKE_COMMON_OPTIONS
+    ],
+)
+def test_public_entries_leave_owner_arguments_to_the_owner(
+    world: World, entry: str, name: str, args: tuple[str, ...]
+) -> None:
+    """The checkout guard must not read arguments after board / display."""
+    post = world.post()
+    concrete = tuple(value.format(post=post["id"]) for value in args)
+    env = world.env(2)
+    if name == "display":
+        world.labels.set_registry({"o/r#1": world.labels.owner()})
+        env = world.labels.env
+    assert_same(name, concrete, env, world.labels.root, warm_up=True, entry=entry)
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize("name", ["board", "display"])
+@pytest.mark.parametrize("rest", [["status", "--re"], ["--help", "--parent"], []])
+def test_public_entries_reject_common_options_before_board_or_display(
+    labels: Labels, entry: str, name: str, rest: list[str]
+) -> None:
+    result = run(entry, ("--parent", "1", name, *rest), labels.env, labels.root)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert f"parent {name}: 共通引数" in result.stderr
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_public_entries_keep_the_guard_parsing_of_other_operations(
+    labels: Labels, entry: str
+) -> None:
+    """Other operations still meet the guard's common-option parsing first."""
+    result = run(entry, ("--parent", "1", "status", "--re"), labels.env, labels.root)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "argument --repo: expected one argument" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_public_entries_pass_through_exactly_the_forwarded_operations(
+    parent_cli: Any, entry: str
+) -> None:
+    """Entries cannot import forwarding before the guard, so pin the copy."""
+    source = OPS / (entry.replace(".", "/") + ".py")
+    if entry == "parent":
+        source = OPS / "parent/__main__.py"
+    (call,) = [
+        node
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "run_cli"
+    ]
+    keywords = {item.arg: ast.literal_eval(item.value) for item in call.keywords}
+    forwarding = importlib.import_module("parent.forwarding")
+    assert keywords["passthrough_commands"] == tuple(forwarding.OWNERS)
 
 
 @pytest.fixture

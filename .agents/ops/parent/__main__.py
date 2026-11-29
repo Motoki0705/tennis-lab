@@ -11,4 +11,6 @@ if __name__ == "__main__":
         "parent.cli_impl",
         root_options=("--repo", "--state-dir", "--dispatcher-state-dir", "--parent"),
         finite_commands=("improvement-expire",),
+        # parent.forwarding.OWNERS: their arguments belong to board / herdr_labels.
+        passthrough_commands=("board", "display"),
     )
