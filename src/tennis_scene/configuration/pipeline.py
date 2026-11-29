@@ -20,7 +20,6 @@ from src.submodules.models.ecpose.runtime import ECPoseConfig
 from src.submodules.models.fasthmr.assets import FastHMRConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
-from src.tasks.base.visualization.orchestrator import parse_hw
 from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
 from src.tasks.court_side.hypothesis import (
     CourtSideConfig,
@@ -53,6 +52,7 @@ from src.tennis_scene.configuration.dataset import (
     GenerateDatasetRuntimeConfig,
     _generate_dataset_runtime,
 )
+from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.camera_geometry import CameraGeometryConfig
@@ -96,6 +96,7 @@ from src.utils.configuration import (
     SemanticConfigurationError,
     StrictConfigSchema,
 )
+from src.utils.configuration.sequences import parse_hw
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.paths import PROJECT_ROOT
 
@@ -241,14 +242,9 @@ _PLAYER_ASSOCIATION_SCHEMA = StrictConfigSchema(name="tennis_scene.player_associ
     "reuse_clip_embeddings": ConfigField.of(bool),
 })
 
-_PLACEMENT_SCHEMA = StrictConfigSchema(name="tennis_scene.player_reconstruction.placement", fields={
-    name: ConfigField.of(int) if name in {"min_joints", "min_scale_pairs", "max_nfev"} else ConfigField.of(float, int)
-    for name in TemporalPlacementConfig.__dataclass_fields__
-})
-
 _PLAYER_RECONSTRUCTION_SCHEMA = StrictConfigSchema(name="tennis_scene.player_reconstruction", fields={
     "enabled": ConfigField.of(bool), "reprojection_px": ConfigField.of(float, int), "joint_confidence": ConfigField.of(float, int),
-    "placement": ConfigField.mapping(_PLACEMENT_SCHEMA),
+    "placement": ConfigField.mapping(PLACEMENT_SCHEMA),
 })
 
 _BALL_RECONSTRUCTION_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_reconstruction", fields={

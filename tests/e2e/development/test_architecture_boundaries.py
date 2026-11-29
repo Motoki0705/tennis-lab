@@ -1958,28 +1958,98 @@ def test_static_src_import_modules_exist(
     assert not missing, "unresolved repository imports:\n" + "\n".join(missing)
 
 
-def test_tennis_scene_configuration_consumers_import_from_domain_modules(
-    repository_snapshot: _RepositorySnapshot,
-) -> None:
-    package = "src.tennis_scene.configuration"
-    former_file = REPOSITORY_ROOT.joinpath(*package.split(".")).with_suffix(".py")
-    assert not former_file.exists(), "the monolithic configuration module still exists"
+_SCENE_CONFIGURATION = "src.tennis_scene.configuration"
 
-    package_imports: list[str] = []
-    for path in repository_snapshot.reference_python_files:
+
+def _configuration_owned_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            # A bare name or attribute on the right-hand side aliases a binding.
+            if node.value is None or isinstance(node.value, (ast.Name, ast.Attribute)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                names.update(_assigned_names(target))
+    return names
+
+
+def _configuration_import_violations(
+    trees: Mapping[Path, ast.Module], paths: Iterable[Path]
+) -> list[str]:
+    directory = REPOSITORY_ROOT.joinpath(*_SCENE_CONFIGURATION.split("."))
+    owned_names = {
+        _source_module_name(path): _configuration_owned_names(tree)
+        for path, tree in trees.items()
+        if path.parent == directory and path.name != "__init__.py"
+    }
+    violations: list[str] = []
+    for path in paths:
         module = _source_module_name(path)
-        for node in ast.walk(repository_snapshot.trees[path]):
-            if isinstance(node, ast.ImportFrom) and _absolute_import_module(
+        for node in ast.walk(trees[path]):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            target = _absolute_import_module(
                 current_module=module,
                 current_path=path,
                 imported_module=node.module,
                 level=node.level,
-            ) == package:
-                package_imports.append(_source_reference(path, node))
-    assert not package_imports, (
-        "import tennis-scene configuration symbols from their owning modules:\n"
-        + "\n".join(package_imports)
+            )
+            if target == _SCENE_CONFIGURATION:
+                violations.append(f"{_source_reference(path, node)}: {target}")
+            elif target.startswith(f"{_SCENE_CONFIGURATION}."):
+                defined = owned_names.get(target, set())
+                violations.extend(
+                    f"{_source_reference(path, node)}: {target}.{alias.name} is not defined there"
+                    for alias in node.names
+                    if alias.name not in defined
+                )
+    return violations
+
+
+def test_tennis_scene_configuration_consumers_import_from_domain_modules(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    former_file = REPOSITORY_ROOT.joinpath(*_SCENE_CONFIGURATION.split(".")).with_suffix(
+        ".py"
     )
+    assert not former_file.exists(), "the monolithic configuration module still exists"
+    violations = _configuration_import_violations(
+        repository_snapshot.trees, repository_snapshot.reference_python_files
+    )
+    assert not violations, (
+        "import tennis-scene configuration symbols from their owning modules:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_configuration_consumer_rejects_a_forwarded_paths_schema(
+    repository_snapshot: _RepositorySnapshot,
+) -> None:
+    consumer = (
+        REPOSITORY_ROOT
+        / "src/tennis_scene/visualization/blender/export/rays_configuration.py"
+    )
+    source = repository_snapshot.texts[consumer]
+    direct_import = f"from {_SCENE_CONFIGURATION}.common import PATHS_SCHEMA"
+    forwarded_import = f"from {_SCENE_CONFIGURATION}.pipeline import PATHS_SCHEMA"
+    assert source.count(direct_import) == 1
+    mutated = ast.parse(source.replace(direct_import, forwarded_import))
+    violations = _configuration_import_violations(
+        {**repository_snapshot.trees, consumer: mutated}, (consumer,)
+    )
+    line = next(
+        node.lineno
+        for node in mutated.body
+        if isinstance(node, ast.ImportFrom)
+        and node.module == f"{_SCENE_CONFIGURATION}.pipeline"
+    )
+    assert violations == [
+        f"{consumer.relative_to(REPOSITORY_ROOT)}:{line}: "
+        f"{_SCENE_CONFIGURATION}.pipeline.PATHS_SCHEMA is not defined there"
+    ]
 
 
 def test_repository_cli_and_dynamic_target_modules_exist(

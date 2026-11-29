@@ -11,7 +11,7 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.submodules.configuration import BodyRuntimeConfig, SmplAssetPaths
 from src.tasks.person_tracking.features import FeatureConfig
-from src.tennis_scene.configuration.pipeline import _PLACEMENT_SCHEMA
+from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.recipes import STANDARD_RECIPE
 from src.tennis_scene.pipeline.runtime.model_assets import BodyModelConfig
@@ -126,7 +126,7 @@ class MultiviewSceneConfig:
             raise ValueError(
                 "Invalid saved frame limit, visibility threshold or reprojection threshold"
             )
-        placement = _PLACEMENT_SCHEMA.validate(
+        placement = PLACEMENT_SCHEMA.validate(
             section("player_reconstruction.placement")
         )
         return cls(
