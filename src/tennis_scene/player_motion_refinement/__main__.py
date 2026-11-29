@@ -55,7 +55,62 @@ from src.tennis_scene.player_motion_refinement.v5_replay import (
     load_replay,
     read_manifest,
 )
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    ResolvedBoundaryPaths,
+    RuntimePathRoots,
+)
 from src.utils.io import json_value, write_json_atomic
+from src.utils.paths import PROJECT_ROOT
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.player_motion_refinement",
+    fields=(
+        BoundaryPathField(
+            "benchmark",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "manifest",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "tracks",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "faces",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            allow_role_root=True,
+        ),
+    ),
+)
 
 CONFIGURATIONS = {
     "E0": RefinementConfig(),
@@ -158,12 +213,16 @@ def _output_path(output: Path, *input_paths: Path) -> Path:
     return output
 
 
-def run(args: argparse.Namespace) -> dict[str, Any]:
+def run(args: argparse.Namespace, paths: ResolvedBoundaryPaths) -> dict[str, Any]:
     started = perf_counter()
+    benchmark = paths.declared("benchmark").path
+    manifest = paths.declared("manifest").path
+    tracks = paths.declared("tracks").path
+    faces = paths.declared("faces").path
     output = _output_path(
-        args.output, args.benchmark, args.tracks, args.manifest, args.faces
+        paths.declared("output").path, benchmark, tracks, manifest, faces
     )
-    evaluation = read_manifest(args.benchmark, args.manifest)
+    evaluation = read_manifest(benchmark, manifest)
     allowed = evaluation["splits"][args.split]
     selected = args.clip or allowed
     if len(set(selected)) != len(selected) or not set(selected) <= set(allowed):
@@ -184,7 +243,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         for name in args.config
     }
     code_commit = source_commit()
-    code_sha256 = document_digest(source_digests(Path(__file__).resolve().parents[2]))
+    code_sha256 = document_digest(source_digests(PROJECT_ROOT / "src"))
     torch.set_num_threads(args.cpu_threads)
     model: MeshGeometry | None = None
     current_spec: dict[str, Any] | None = None
@@ -193,12 +252,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         if entry["clip_id"] not in selected:
             continue
         tick = perf_counter()
-        clip = load_replay(args.benchmark, entry, args.tracks, code_commit, code_sha256)
+        clip = load_replay(benchmark, entry, tracks, code_commit, code_sha256)
         input_s = perf_counter() - tick
         tick = perf_counter()
         if model is None or current_spec != clip.body_spec:
             model = load_geometry(
-                clip.body_spec, args.faces.resolve(), expected_faces_sha256=FACES_SHA256
+                clip.body_spec, faces, expected_faces_sha256=FACES_SHA256
             )
             current_spec = clip.body_spec
         model_s = perf_counter() - tick
@@ -244,7 +303,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     return report
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--benchmark", type=Path, required=True, help="multiview-v5 dataset root"
@@ -286,7 +345,7 @@ def main() -> None:
         "--gp-length-s", type=float, choices=(0.04, 0.08, 0.12), default=0.08
     )
     parser.add_argument("--gp-noise-ratio", type=float, default=0.01)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.split == "test" and not args.validation_record:
         parser.error(
             "--split test requires the Issue record of the frozen validation protocol"
@@ -295,7 +354,26 @@ def main() -> None:
         parser.error(
             "Configurations must be distinct and --cpu-threads must be positive"
         )
-    report = run(args)
+    path_args = {
+        "benchmark": args.benchmark.expanduser().resolve(),
+        "manifest": args.manifest.expanduser().resolve(),
+        "tracks": args.tracks.expanduser().resolve(),
+        "faces": args.faces.expanduser().resolve(),
+        "output": args.output.expanduser().resolve(),
+    }
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=path_args["benchmark"],
+        checkpoint_root=path_args["faces"].parent,
+        artifact_root=PROJECT_ROOT,
+        output_root=path_args["output"],
+        cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    paths = PATH_BOUNDARY.validate(
+        path_args, resolver=PathResolver(roots), independent_artifact_inputs=True
+    )
+    report = run(args, paths)
     print(
         f"Compared {len(report['clips'])} clips on CPU in {report['elapsed_s']:.2f} s"
     )
