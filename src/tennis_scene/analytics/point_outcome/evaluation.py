@@ -10,6 +10,7 @@ from typing import Any, get_args
 
 import numpy as np
 
+from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
@@ -18,6 +19,11 @@ from src.tennis_scene.analytics.ingest.score_adapter import (
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Release
 from src.tennis_scene.analytics.metrics import TerminalCause
+from src.tennis_scene.analytics.point_outcome.auto_point import (
+    infer_points,
+    rule_contacts,
+    rule_stream,
+)
 from src.tennis_scene.analytics.point_outcome.evidence import (
     CONTACT_TIME_GUARD_FRAMES,
     LINE_GUARD_M,
@@ -25,9 +31,7 @@ from src.tennis_scene.analytics.point_outcome.evidence import (
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.point_outcome.inputs import (
     auto_event_provenance,
-    auto_geometry_events,
     auto_point_settings,
-    detect_events,
     digest_json,
     oracle_events,
     read_observations,
@@ -104,10 +108,8 @@ def infer_mode(
             "net_plane_guard_m": DEFAULT_THRESHOLDS.net_plane_tolerance_m,
             "serve_lead_in_s": SERVE_LEAD_IN_S,
         }
-        retries: frozenset[str] = frozenset()
-        dead_ball_ids: frozenset[str] = frozenset()
         if mode == "oracle_v4":
-            events, coverage = oracle_events(clip), clip.coverage
+            events = oracle_events(clip)
             dead_ball_ids = frozenset(
                 event.source_event_id
                 for event in clip.events
@@ -121,32 +123,38 @@ def infer_mode(
                 contact_corroboration=auto_event_provenance(),
                 excluded_dead_ball_event_ids=sorted(dead_ball_ids),
             )
+            outcome = predict_point(
+                evidence.trajectory(clip.coverage),
+                events,
+                mode=mode,
+                profile=profile,
+                match_format=match_format,
+                dead_ball_ids=dead_ball_ids,
+            )
         elif mode == "auto_events":
-            scene = evidence.hitter_scene()
-            automatic = detect_events(scene)
-            coverage = automatic.coverage
-            automatic_points = auto_geometry_events(scene, automatic.events, profile)
-            events, retries = automatic_points.events, automatic_points.retry_candidates
+            # Production Auto ingest runs the same stream and point inference.
+            stream = rule_stream(evidence)
+            coverage = stream_coverage(stream)
+            (inference,) = infer_points(
+                evidence.hitter_scene(),
+                evidence.trajectory(coverage),
+                stream,
+                profile=profile,
+                match_format=match_format,
+                boundaries="oracle_clip",
+            )
             provenance.update(
                 event_detection=auto_event_provenance(),
                 point_event_settings=auto_point_settings(),
                 restart_gap_s=SERVE_RESTART_GAP_S,
                 raw_events_sha256=digest_json(
-                    [asdict(event) for event in automatic.events]
+                    [asdict(event) for event in rule_contacts(stream, evidence.fps)]
                 ),
                 coverage_sha256=digest_json(coverage.tolist()),
             )
+            events, outcome = inference.events, inference.outcome
         else:
             raise ValueError(f"Unsupported event mode: {mode}")
-        outcome = predict_point(
-            evidence.trajectory(coverage),
-            events,
-            mode=mode,
-            profile=profile,
-            match_format=match_format,
-            retry_candidates=retries,
-            dead_ball_ids=dead_ball_ids,
-        )
         predictions[clip.clip_id] = Prediction(
             clip.clip_id,
             POINT_KEY,

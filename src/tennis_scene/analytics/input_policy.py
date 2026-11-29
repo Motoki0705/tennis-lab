@@ -7,12 +7,17 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from src.tennis_scene.analytics.metrics import TERMINAL_CAUSES_BY_SOURCE
+from src.tennis_scene.analytics.metrics import (
+    POINT_RULE_SOURCE,
+    TERMINAL_CAUSES_BY_SOURCE,
+)
 
 MODES = ("gt", "hybrid", "auto")
 _UNKNOWN_SOURCE = "unknown"
 _GT_TERMINAL = tuple(
-    source for source in TERMINAL_CAUSES_BY_SOURCE if source != _UNKNOWN_SOURCE
+    source
+    for source in TERMINAL_CAUSES_BY_SOURCE
+    if source not in (_UNKNOWN_SOURCE, POINT_RULE_SOURCE)
 )
 _GT = {
     "events": ("annotation",),

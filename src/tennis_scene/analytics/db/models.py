@@ -289,6 +289,15 @@ _TERMINAL_CAUSE_SOURCE_PAIRS = ", ".join(
     for source, causes in TERMINAL_CAUSES_BY_SOURCE.items()
     for cause in causes
 )
+# A state-machine point keeps the stored prediction it was derived from. Its
+# score is reconstructed separately, and it has no manual review fields.
+_RULE_POINT = (
+    "(terminal_cause_source <> 'point_rule' OR outcome_prediction_id IS NOT NULL) "
+    "AND (outcome_prediction_id IS NULL OR (terminal_cause_source IN ('point_rule', 'unknown') "
+    "AND score_status = 'unknown' AND score_source IS NULL "
+    "AND score_before_json IS NULL AND score_after_json IS NULL "
+    "AND error_assessment = 'undetermined' AND error_assessment_source IS NULL))"
+)
 
 
 class Point(_OwnedRecord, Base):
@@ -326,10 +335,14 @@ class Point(_OwnedRecord, Base):
             f"(terminal_cause, terminal_cause_source) IN ({_TERMINAL_CAUSE_SOURCE_PAIRS})",
             name="terminal_cause_provenance",
         ),
+        _ref("outcome_prediction_id", "point_outcome_predictions", "clip_id"),
+        UniqueConstraint("owner_team_id", "outcome_prediction_id"),
+        CheckConstraint(_RULE_POINT, name="rule_point"),
     )
 
     clip_id: Mapped[int] = mapped_column(BigInteger)
     match_context_id: Mapped[int] = mapped_column(BigInteger)
+    outcome_prediction_id: Mapped[int | None] = mapped_column(BigInteger)
     point_key: Mapped[str] = mapped_column(Text)
     match_point_key: Mapped[str | None] = mapped_column(Text)
     start_frame: Mapped[int | None]
@@ -352,6 +365,9 @@ class Point(_OwnedRecord, Base):
     )
     error_assessment_source: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(
+        _JSON, server_default=_EMPTY_OBJECT
+    )
 
 
 class PointOutcomePrediction(_OwnedRecord, Base):
@@ -377,9 +393,19 @@ class PointOutcomePrediction(_OwnedRecord, Base):
         CheckConstraint(
             "terminal_frame >= 0 AND terminal_time_s >= 0", name="terminal_time"
         ),
+        ForeignKeyConstraint(
+            ["owner_team_id", "clip_id", "event_stream_id"],
+            [f"event_streams.{key}" for key in ("owner_team_id", "clip_id", "id")],
+            name="fk_point_outcome_predictions_stream",
+        ),
+        CheckConstraint(
+            "event_stream_id IS NULL OR input_mode = 'auto_events'",
+            name="stream_input",
+        ),
     )
 
     clip_id: Mapped[int] = mapped_column(BigInteger)
+    event_stream_id: Mapped[int | None] = mapped_column(BigInteger)
     point_key: Mapped[str] = mapped_column(Text)
     match_point_key: Mapped[str | None] = mapped_column(Text)
     estimator_version: Mapped[str] = mapped_column(Text)
@@ -440,6 +466,7 @@ class EventStream(_OwnedRecord, Base):
         _choices("visibility", VISIBILITIES),
         _ref("clip_id", "clips"),
         UniqueConstraint("owner_team_id", "clip_id", "source_kind", "id"),
+        UniqueConstraint("owner_team_id", "clip_id", "id"),
         UniqueConstraint("owner_team_id", "clip_id"),
         _owned_index("clip_id", "source_kind"),
         _choices("source_kind", STREAM_KINDS),

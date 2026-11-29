@@ -26,7 +26,11 @@ TerminalCause = Literal[
     "other",
     "unknown",
 ]
-TerminalCauseSource = Literal["manual_confirmed", "derived_v4_score", "unknown"]
+TerminalCauseSource = Literal[
+    "manual_confirmed", "derived_v4_score", "point_rule", "unknown"
+]
+# Source of facts decided by the automatic point state machine.
+POINT_RULE_SOURCE = "point_rule"
 ErrorAssessment = Literal["forced", "unforced", "undetermined"]
 SourceId: TypeAlias = int | str
 
@@ -37,6 +41,10 @@ TERMINAL_CAUSES_BY_SOURCE: Mapping[TerminalCauseSource, tuple[TerminalCause, ...
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
             ),
             "derived_v4_score": ("net_error", "double_fault"),
+            # The automatic point state machine can decide every terminal category.
+            "point_rule": tuple(
+                cause for cause in get_args(TerminalCause) if cause != "unknown"
+            ),
             "unknown": ("unknown",),
         }
     )

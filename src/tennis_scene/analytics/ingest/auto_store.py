@@ -15,12 +15,12 @@ from src.tennis_scene.analytics.db.geometry import (
 )
 from src.tennis_scene.analytics.db.identity import store_auto_linked_clips
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
+from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.hitter import estimate_hitter
 from src.tennis_scene.analytics.ingest.auto import (
     AutoClip,
     AutoRelease,
     AutoSettings,
-    stream_coverage,
 )
 from src.tennis_scene.analytics.ingest.store import _insert, ensure_ingest_run
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
