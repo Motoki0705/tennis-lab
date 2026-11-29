@@ -19,27 +19,31 @@
     },
     "tennis_scene/pipeline/components/people/kpr_identity_features.py": {
       "before": null,
-      "after": "a83fa824e55a52955f8b24858fcb22374f988e66bc62f542734d8ca7019ca5c1"
+      "after": "f96c6cd9cb60bc137016d5b67a8842e81c1e46ec106bf562be366bb3e6d86234"
     },
     "tennis_scene/pipeline/components/people/player_identity_features.py": {
       "before": null,
-      "after": "6dacfb5f0dbcd287aaae62d7d3b7b6c43d0419b3f973c21f70317ca1983ae92d"
+      "after": "5023654a314957a386032c477ed07d4e6ba5e372a6265788c30fa4b4c43e4f5a"
+    },
+    "tennis_scene/pipeline/orchestration/body_artifacts.py": {
+      "before": "639929639c8b1ffc49be34fa08ccc5d8808592ec8f6b1612369ff59b73d05703",
+      "after": "8776b7eaa4e51fd5e3a65f85d5b540c69ea51bc9b2d93cefc91bd23a44466733"
     },
     "tennis_scene/pipeline/orchestration/dataset_publication.py": {
       "before": "38041aec3ddd05303cf1ed569e2c37750a7ada4b9f80e96aeb1d9eb843bd6bcd",
-      "after": "ddf0a48d6e766136dd7aa76e53a503d3a16dcceec07ef44ff9ba05b71b75cf3d"
+      "after": "fab93bf3f4be11550b7125195f0a370bbf2ddf685c19f0ed6db0afb32cafb05e"
     },
     "tennis_scene/pipeline/orchestration/identity_publication.py": {
       "before": null,
-      "after": "a2137bfdf56f77757b8a3676aeb48892c960eed1615c4a95814158f9639c15eb"
+      "after": "ebe5e6ace4c1f0f9f548a42df30619357fa1189a024ec3b72ea6d30f725206f5"
     },
     "tennis_scene/pipeline/orchestration/orchestrator.py": {
       "before": "8d65eea95c2947d49c0448a14b4b33bebd831f22619519381a0072e11265bbc0",
-      "after": "bccc57084d3851c7e2a9cc1d97f09650e0e79b41de4abd8a3f4b4b871501e959"
+      "after": "f48560b5a33a776f21afc910d3b29a1ffa957e46bb645d97db279ee418fa7a96"
     },
     "tennis_scene/pipeline/orchestration/video_batch.py": {
       "before": "269c8842920c7d6960816e665f2746e7df46af70eda5b71a74d428acb3b10ae2",
-      "after": "30453c5ce4b3a155bc612471b83ca094aa78570b0b8907018899d6cf0ea1f625"
+      "after": "73b44cbb16097b9f865376a9e8b6e433c22d1fedee8c7f7ae4100e96f0558b51"
     },
     "tennis_scene/pipeline/provenance/source_identity.py": {
       "before": "ddfdb1bd421a4c9a23fd0e45599cdfcdaabf07381a2be2395b33a106649feb7f",
@@ -47,7 +51,23 @@
     },
     "tennis_scene/pipeline/recipes/standard.py": {
       "before": "bd2834ffaf30789cfd76eea0c7597b7172c95f4d98051d54b3229af880f58c00",
-      "after": "7f8ddcd1b0ad2c110e2f9579909709358e72cc412c57bbac354dcac8862a4408"
+      "after": "a7869aa49377d62a246e71e9ce371f535076385fd11112a9d4df4d76d89b68ec"
+    },
+    "tennis_scene/pipeline/runtime/execution_plan.py": {
+      "before": "2be4575ed71e22f649f6afd28cf5e68b023e90a252b827dfe12f7c7c04ab9d7c",
+      "after": "bf28e44f979b2be8f66fc30f47f133fc7003a4a01c4c9b1bba505c6c1d7b513b"
+    },
+    "tennis_scene/pipeline/storage/clip_store.py": {
+      "before": "59d8e28f12fc813fa63dbcb3d0b70eb1999067aad8cf169ffe7b57c2d46f24a2",
+      "after": "57ae953231563e299cce0041fd3b917ff13741b8c53dce80556d1f9275bf7720"
+    },
+    "tennis_scene/pipeline/storage/scene_pointers.py": {
+      "before": "47d2ffe58adb43ad684fd9dd0e76cff35dc7d3405c00076d2efaaca75ff0c717",
+      "after": "59bd09feeb92efd9729c7eef105467bb160c57ccd56bb71b4d4445798c1425d6"
+    },
+    "tennis_scene/pipeline/video_court_side/inputs.py": {
+      "before": "35841c64b509582b7b3a1e8144cbf335f2e64f6f50aa6b1b56ccd3fe5133707f",
+      "after": "76b234d481d90166f2580ccb51387edf8a0d011a50c29eba51f1c9e3f2cfb937"
     },
     "tennis_scene/player_identity/descriptors.py": {
       "before": null,
@@ -55,7 +75,7 @@
     },
     "tennis_scene/player_identity/export.py": {
       "before": null,
-      "after": "eb6027c24082aab8351f4416dc26bf29e5ad86107c81db1b4826132b8fe55bf1"
+      "after": "cc7c08e20a4ee8ad4d79643eea950b6fa2d68cb52737bf94c0655c21f83e8f15"
     },
     "tennis_scene/player_identity/gallery.py": {
       "before": null,
@@ -63,7 +83,7 @@
     },
     "tennis_scene/player_identity/linking.py": {
       "before": null,
-      "after": "891c2d0d5777625263b4dc10ba4c768693cf5a79c2d0acd95c585d19c4900978"
+      "after": "a6f5031223abe47077f569bb8b03bc7336a7e57f4bbcea605151160fc7c121d1"
     },
     "tennis_scene/player_identity/linking_config.py": {
       "before": null,

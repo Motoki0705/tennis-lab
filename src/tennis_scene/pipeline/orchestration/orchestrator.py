@@ -179,18 +179,22 @@ class TennisSceneOrchestrator:
                 "person_detection": person_detection_settings(cfg),
                 "person_pose_features": person_pose_feature_settings(cfg, pose),
             })
-        asset_identity = identity
-        if cfg.player_identity_linking is not None:
+        linking = cfg.player_identity_linking
+        if linking is not None:
             from src.tennis_scene.player_identity.linking_config import KPR_PROMPTED
 
-            if cfg.player_identity_linking.encoder == KPR_PROMPTED:
+            assets = {}
+            if linking.external_registry is not None:
+                assets["gallery"] = {"path": str(linking.external_registry), "sha256": linking.external_registry_sha256}
+            if linking.encoder == KPR_PROMPTED:
                 from src.tennis_scene.pipeline.components.people.kpr_identity_features import (
                     KPR_CHECKPOINT,
                 )
 
                 checkpoint = cfg.resolver.resolve(PathRole.CHECKPOINT, KPR_CHECKPOINT)
-                asset_identity = {**identity, "kpr": cfg.court_kp.asset_catalog.file_identity(checkpoint)}
-        self._publication_assets = ModelAssetSnapshot.capture(asset_identity)
+                assets["kpr_checkpoint"] = cfg.court_kp.asset_catalog.file_identity(checkpoint)
+            identity["player_identity_linking"] = {"enabled": True, "version": 1, "settings": json_value(linking), "assets": assets}
+        self._publication_assets = ModelAssetSnapshot.capture(identity)
         self._publication_assets.assert_unchanged()
         return identity
 

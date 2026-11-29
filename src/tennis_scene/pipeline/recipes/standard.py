@@ -476,6 +476,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             component_origin_only=True)
     if cfg.player_identity_linking is not None:
         from src.tennis_scene.pipeline.components.people.player_identity_features import (
+            CLIP_IDENTITY_SAMPLING,
             IDENTITY_FEATURES_NODE,
             CachedClipIdentityFeatures,
             IdentityFeaturesAssembler,
@@ -492,22 +493,25 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         identity_features: Any
         if cached:
             identity_features = CachedClipIdentityFeatures(ids, scene_version)
+            sampling = CLIP_IDENTITY_SAMPLING
         else:
             from src.tennis_scene.pipeline.components.people.kpr_identity_features import (
                 KPR_CHECKPOINT,
+                KPR_IDENTITY_SAMPLING,
                 KprIdentityFeatures,
             )
 
             identity_features = KprIdentityFeatures(ids, scene_version,
                 checkpoint=cfg.resolver.resolve(PathRole.CHECKPOINT, KPR_CHECKPOINT), device=cfg.device,
                 feature_config=cfg.tracking.features)
+            sampling = KPR_IDENTITY_SAMPLING
         feature_bindings = {"scene": scene_node, "identities": PLAYER_ASSOCIATION, **tracks}
         for camera in ids:
             feature_bindings[f"detections_{camera}"] = f"person_detection/{camera}"
             feature_bindings[f"poses_{camera}"] = f"person_pose_features/{camera}"
             if cached:
                 feature_bindings[f"appearance_{camera}"] = f"person_appearance_features/{camera}"
-        feature_settings: dict[str, Any] = {"encoder": cfg.player_identity_linking.encoder}
+        feature_settings: dict[str, Any] = {"encoder": cfg.player_identity_linking.encoder, "sampling": sampling}
         if not cached:
             feature_settings["models"] = declared_model_identities(cfg, IDENTITY_FEATURES_NODE, identity_features)
         nodes.append(ComponentNode(

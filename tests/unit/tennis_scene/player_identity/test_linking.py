@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from math import cos, radians, sin
 from pathlib import Path
 
 import numpy as np
@@ -92,6 +93,34 @@ def test_window_clustering_tracks_with_per_clip_exclusion_and_guards_large_windo
     assert all(link.status == "accepted" for link in independent.links[moderate_match.clip_id])
     window = link_players([parts[0], moderate_match], config, identity_scope=SCOPE)
     assert {link.reason for link in window.links[moderate_match.clip_id]} == {"no_anchored_cluster"}
+
+
+def test_window_clustering_uses_dev_calibrated_center() -> None:
+    anchor = clip(0, np.array([[1.0, 0.0]]))
+    query = clip(1, np.array([[0.83, np.sqrt(1 - 0.83**2)]]))
+    config = PlayerIdentityLinkingConfig(update_mode=FIXED, scope_mode=WINDOW_CLUSTERING)
+    result = link_players([anchor, query], config, identity_scope=SCOPE)
+    matched, = result.links[query.clip_id]
+    assert matched.global_player_id == "player_01"
+    assert matched.score == pytest.approx(0.56177222)
+
+
+def test_later_window_resolves_an_overlapping_row_and_keeps_an_accepted_row() -> None:
+    def pair(degrees: float) -> np.ndarray:
+        angle = radians(degrees)
+        vectors: np.ndarray = np.array([[cos(angle), sin(angle), 0.0], [0.0, 0.0, 1.0]])
+        return vectors
+
+    anchor = clip(0, pair(0))
+    overlap = clip(6, pair(37))
+    first_window = [anchor, *(clip(i, pair(180)) for i in range(1, 6)), overlap]
+    config = PlayerIdentityLinkingConfig(update_mode=FIXED, scope_mode=WINDOW_CLUSTERING)
+    before = link_players(first_window, config, identity_scope=SCOPE).links[overlap.clip_id]
+    assert [link.global_player_id for link in before] == [None, "player_02"]
+
+    after = link_players([*first_window, clip(7, pair(17))], config, identity_scope=SCOPE).links[overlap.clip_id]
+    assert after[0].global_player_id == "player_01"
+    assert after[1] == before[1]
 
 
 def test_explicit_anchor_and_pinned_external_gallery_preserve_registry_ids(tmp_path: Path) -> None:

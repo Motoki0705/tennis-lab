@@ -10,7 +10,10 @@ import numpy as np
 from src.tennis_scene.ball_event_schema import validate_scene_ball_events
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.player_identity.linking import LinkingResult, PlayerLink
-from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
+from src.tennis_scene.player_identity.linking_config import (
+    WINDOW_CLUSTERING,
+    PlayerIdentityLinkingConfig,
+)
 from src.tennis_scene.player_identity.sidecars import (
     IDENTITY_REGISTRY_SCHEMA,
     PLAYER_IDENTITY_LINKS_SCHEMA,
@@ -61,14 +64,17 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
     registry_digest, gallery_digest = dual_sha256(registry_path), dual_sha256(gallery_path)
     settings = json_value(config)
     settings.pop("external_registry")
+    window = config.scope_mode == WINDOW_CLUSTERING
+    if not window:
+        settings.update(min_score=config.min_score, min_margin=config.min_margin)
     write_json_atomic(links_path, {
         "schema": PLAYER_IDENTITY_LINKS_SCHEMA, **common,
         "source": "auto_link", "method": f"player_identity_linking/{config.encoder}/{config.scope_mode}",
-        "margin_kind": config.margin_mode, "statuses": list(PLAYER_IDENTITY_STATUSES),
+        "margin_kind": "none" if window else config.margin_mode, "statuses": list(PLAYER_IDENTITY_STATUSES),
         "identity_registry_sha256": registry_digest, "base_manifest_sha256": base_manifest_sha256,
         "identity_gallery_sha256": gallery_digest,
         "feature_identity": result.gallery.feature_identity, "anchor_clip_id": result.anchor_clip_id,
-        "settings": {**settings, "min_score": config.min_score, "min_margin": config.min_margin},
+        "settings": settings,
         "decision_scores_sha256": document_digest(result.links),
         "links": [{"clip_id": clip, **_row(p, item)}
                   for clip, decisions in result.links.items() for p, item in enumerate(decisions)],

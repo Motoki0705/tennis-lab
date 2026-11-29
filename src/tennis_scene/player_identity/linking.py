@@ -31,8 +31,8 @@ _UPDATE_MIN_MARGIN = 0.08
 _UPDATE_MIN_QUALITY = 0.35
 _WINDOW_CLIPS = 6
 _WINDOW_STRIDE = 5
-# #2746 Axis G, fitted on dev same-node vs different-node pairs.
-_EDGE_CENTER = 0.8566
+# #2746 Axis G, with the -0.04 shift selected on dev.
+_EDGE_CENTER = 0.8166
 _EDGE_SLOPE = 41.9233
 
 
@@ -169,8 +169,7 @@ def _greedy_clusters(scores: NDArray[np.float64], views: list[int]) -> list[set[
     return [cluster for cluster in clusters if cluster]
 
 
-def _window_links(clips: Sequence[ClipDescriptors], gallery: IdentityGallery,
-                  config: PlayerIdentityLinkingConfig) -> dict[str, tuple[PlayerLink, ...]]:
+def _window_links(clips: Sequence[ClipDescriptors], gallery: IdentityGallery) -> dict[str, tuple[PlayerLink, ...]]:
     result: dict[str, tuple[PlayerLink, ...]] = {}
     anchors = gallery.prototypes()
     registered = len(gallery.registry_ids)
@@ -199,25 +198,22 @@ def _window_links(clips: Sequence[ClipDescriptors], gallery: IdentityGallery,
         owner = {node: slot for slot, cluster in anchored.items() for node in cluster}
         offset = registered
         for clip, size in zip(window, sizes[1:], strict=True):
-            if clip.clip_id not in result:
-                # Score each anchored cluster with its support from other clips only.
-                choices = np.full((size, registered), np.nan)
-                for anchor, cluster in anchored.items():
-                    peers = [j for j in cluster if not offset <= j < offset + size]
-                    for p, sample in enumerate(scores[offset:offset + size, peers]):
-                        finite = sample[np.isfinite(sample)]
-                        if len(finite):
-                            choices[p, anchor] = finite.mean()
-                decisions = _assign(choices, clip.appearance.track_ids, gallery.registry_ids, config)
-                guarded = []
-                for p, link in enumerate(decisions):
-                    slot = owner.get(offset + p)
-                    if slot is None:
-                        link = PlayerLink(link.track_id, None, link.score, 0.0, "no_anchored_cluster")
-                    elif link.global_player_id is not None and link.global_player_id != gallery.registry_ids[slot]:
-                        link = PlayerLink(link.track_id, None, link.score, 0.0, "cluster_assignment_disagreement")
-                    guarded.append(link)
-                result[clip.clip_id] = tuple(guarded)
+            guarded = []
+            for row, track_id in enumerate(clip.appearance.track_ids, start=offset):
+                slot = owner.get(row)
+                if slot is None:
+                    guarded.append(PlayerLink(int(track_id), None, 0.0, 0.0, "no_anchored_cluster"))
+                else:
+                    peers = [member for member in anchored[slot] if member != row]
+                    support = float(edges[row, peers].mean())
+                    guarded.append(PlayerLink(int(track_id), gallery.registry_ids[slot], support, 0.0, "anchored_cluster"))
+            earlier = result.get(clip.clip_id)
+            if earlier is not None:
+                reserved = {link.global_player_id for link in earlier}
+                # Keep accepted rows and let a later window resolve the remaining rows.
+                guarded = [new if old.global_player_id is None and new.global_player_id not in reserved else old
+                           for old, new in zip(earlier, guarded, strict=True)]
+            result[clip.clip_id] = tuple(guarded)
             offset += size
         if start + _WINDOW_CLIPS >= len(clips):
             break
@@ -260,7 +256,7 @@ def link_players(clips: Sequence[ClipDescriptors], config: PlayerIdentityLinking
     queries = [clip for clip in ordered if clip is not anchor]
     updates = []
     if config.scope_mode == WINDOW_CLUSTERING:
-        links.update(_window_links(queries, gallery, config))
+        links.update(_window_links(queries, gallery))
     else:
         prototypes = gallery.prototypes()
         slots = {gid: i for i, gid in enumerate(gallery.registry_ids)}

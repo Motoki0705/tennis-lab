@@ -89,8 +89,25 @@ def test_clip_features_use_the_observed_source_row_and_quality(input_clip: Ident
     np.testing.assert_array_equal(result.track_ids, [301, 204])
     np.testing.assert_array_equal(result.embeddings[:, 0, 0, :3], [[0, 1, 0], [1, 0, 0]])
     iou = (18 * 88) / (35 * 90 + 30 * 100 - 18 * 88)
-    base = np.exp(-3 * iou) * 0.86
+    base = np.exp(-3 * iou)
     np.testing.assert_allclose(result.quality, [100 / 120 * base, 90 / 120 * 0.35 * base], rtol=1e-6)
+
+
+def test_clip_quality_is_equal_for_the_same_visible_joints_at_different_confidence(input_clip: IdentityFeaturesInput) -> None:
+    (camera,) = input_clip.cameras
+    tracks = camera.selection.tracks
+    assert tracks.evidence is not None and input_clip.scene.human_kp_vis is not None
+    poses = camera.poses.keypoints.copy()
+    poses[..., 2] = 0.5
+    evidence_poses = tracks.evidence.require_poses().copy()
+    evidence_poses[..., 2] = 0.5
+    softened_tracks = replace(tracks, evidence=replace(tracks.evidence, poses=evidence_poses))
+    softened = replace(input_clip, cameras=(replace(
+        camera, poses=replace(camera.poses, keypoints=poses),
+        selection=replace(camera.selection, tracks=softened_tracks),
+    ),), scene=replace(input_clip.scene, human_kp_vis=np.full_like(input_clip.scene.human_kp_vis, 0.5)))
+    component = CachedClipIdentityFeatures(input_clip.source.camera_ids, 4)
+    np.testing.assert_array_equal(component.process(softened).quality, component.process(input_clip).quality)
 
 
 @pytest.mark.parametrize("tampered,reason", [
@@ -129,6 +146,31 @@ def test_prompted_kpr_decodes_rgb_and_persists_native_parts(input_clip: Identity
             writer.write(image)
     finally:
         writer.release()
+
+    # Three fully visible detections fall inside the target crops and precede the selected tracks.
+    # Their rows must never displace either selected player from the negatives.
+    (camera,) = input_clip.cameras
+    frames = video.num_frames
+    detections = camera.detections
+    boxes = detections.boxes_xyxy.reshape(frames, 2, 4)
+    poses = camera.poses.keypoints.reshape(frames, 2, 17, 3)
+    extra_poses = np.repeat(poses[:, :1], 3, axis=1)
+    extra_poses[..., 2] = 1.0
+    offsets: NDArray[np.int64] = np.arange(0, 5 * (frames + 1), 5, dtype=np.int64)
+    rows: NDArray[np.int64] = np.arange(5 * frames, dtype=np.int64)
+    tracks = camera.selection.tracks
+    assert tracks.evidence is not None
+    selected = replace(tracks, evidence=replace(tracks.evidence, detection_rows=rows.reshape(frames, 5)[:, 3:].T))
+    input_clip = replace(input_clip, cameras=(replace(
+        camera,
+        detections=replace(detections, frame_offsets=offsets, source_rows=rows,
+                           boxes_xyxy=np.concatenate((np.repeat(boxes[:, :1], 3, axis=1), boxes), axis=1).reshape(-1, 4),
+                           confidence=np.ones(5 * frames, np.float32)),
+        poses=replace(camera.poses, frame_offsets=offsets, source_rows=rows,
+                      keypoints=np.concatenate((extra_poses, poses), axis=1).reshape(-1, 17, 3)),
+        selection=replace(camera.selection, tracks=selected),
+        appearance=None,
+    ),))
 
     batches = []
 

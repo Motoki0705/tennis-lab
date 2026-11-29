@@ -45,6 +45,7 @@ from src.utils.geometry.bbox import pairwise_iou
 from src.utils.geometry.keypoints import normalize_keypoints
 
 IDENTITY_FEATURES_NODE = "player_identity_features"
+CLIP_IDENTITY_SAMPLING = "detection_box_spaced4_visibility_v2"
 SAMPLES_PER_CAMERA = 4
 BORDER_PX = 4.0
 MIN_CROP_HEIGHT = 16.0
@@ -229,11 +230,11 @@ class CachedClipIdentityFeatures:
                     other = np.arange(start, stop) != offset
                     weights[p, v, k] = box_weights(
                         detections.boxes_xyxy[offset], detections.boxes_xyxy[start:stop][other],
-                        camera.video, float(scene_conf[p, v, frame].mean()),
+                        camera.video, float((scene_conf[p, v, frame] > 0).mean()),
                     )
                     vectors[p, v, k, 0] = features.embeddings[offset]
                     valid[p, v, k, 0] = True
         if len(identities) != 1:
             raise ValueError("Stored CLIP encoder and preprocessing identities must agree across cameras")
-        return aggregate_samples(ids, inputs.source.camera_ids, CLIP_CACHED, document_digest(identities.pop()),
-                                 vectors, valid, weights)
+        identity = document_digest({"appearance": identities.pop(), "sampling": CLIP_IDENTITY_SAMPLING})
+        return aggregate_samples(ids, inputs.source.camera_ids, CLIP_CACHED, identity, vectors, valid, weights)

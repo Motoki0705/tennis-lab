@@ -182,7 +182,9 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
         if not isinstance(models, Mapping) or recipe not in models or not isinstance(overrides, Mapping):
             raise ValueError('FastHMR publication requires declared model settings')
         fasthmr_settings = overrides.get(recipe, {'recipe': recipe, 'models': models[recipe]})
-    required: dict[str, Any] = require_current_body_artifacts(root, reference, recipe=recipe, fasthmr_settings=fasthmr_settings)
+    required: dict[str, Any] = require_current_body_artifacts(
+        root, reference, recipe=recipe, fasthmr_settings=fasthmr_settings, index=document,
+    )
     required["scene_assembly"] = reference
     event_settings = identity.get(EVENT_DETECTION)
     if isinstance(event_settings, Mapping):
@@ -260,7 +262,7 @@ def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str,
     evidence = expected.get("evidence", "ball")
     if evidence not in ("ball", "player"):
         raise ValueError(f"Invalid shared court side evidence for publication ({clip})")
-    PinnedSideInputs.from_store(root, evidence=evidence).verify_arrays()
+    PinnedSideInputs.from_store(root, evidence=evidence, index=index).verify_arrays()
     return {**_required_publication_components(inputs, identity, index=index), "court_side": ref}
 
 
@@ -275,7 +277,18 @@ def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str,
     return identity
 
 
-def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mapping[str, object], *, overwrite: bool = False) -> Path | None:
+def has_linked_annotation(root: Path) -> bool:
+    """Check whether the current completion marker belongs to a linked video."""
+    with stable_scene_pointers(root):
+        try:
+            marker = json.loads((root / "annotation.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+    return "player_identity_links_sha256" in marker
+
+
+def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mapping[str, object], *,
+                         overwrite: bool = False, replace_linked_video: bool = False) -> Path | None:
     """Return a reusable marker, rejecting stale inputs/settings as before."""
     destination = annotation_root(inputs.clip_dir, publication_identity) / "annotation.json"
     with stable_scene_pointers(destination.parent):
@@ -289,10 +302,19 @@ def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mappin
             return None
         publication_identity = _clip_publication_identity(inputs, publication_identity)
         marker = json.loads(destination.read_text())
-        if (marker.get("publication_identity_sha256") != document_digest(publication_identity)
+        unlinking = "player_identity_linking" not in publication_identity and "player_identity_links_sha256" in marker
+        marker_digest = marker.get("publication_identity_sha256")
+        if unlinking:
+            if not replace_linked_video:
+                raise ValueError("Use run_video_batch for all video clips to replace a linked publication")
+            # Earlier auto_link markers had only the reconstruction identity.
+            marker_digest = marker.get("base_publication_identity_sha256", marker_digest)
+        if (marker_digest != document_digest(publication_identity)
                 or marker.get("clip_manifest_sha256") != inputs.manifest_sha256
                 or marker.get("media_sha256") != inputs.media_sha256):
             raise ValueError("Stale annotation inputs/model/settings; use overwrite=true")
+        if unlinking:
+            return None
         required = _required_scene_components(inputs, publication_identity)
         scene = load_scene_result(annotation_scene_path(destination.parent, marker, required_components=required))
         validate_dataset_result(scene, inputs.record)
@@ -329,7 +351,7 @@ def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipel
         temporary.replace(config_path)
     elif config_path.read_bytes() != config_bytes:
         raise ValueError(f"Content-addressed pipeline config was modified: {config_path}")
-    return {
+    marker = {
         "version": ANNOTATION_SCHEMA_VERSION, "clip_id": inputs.record.clip_id, "generator": "src.tennis_scene",
         "generated_at": utc_now_iso(), "scene_result": str(scene_path.relative_to(destination.resolve())),
         "scene_index": "scene.json", "pipeline_config": str(config_path.relative_to(destination)),
@@ -339,6 +361,11 @@ def annotation_document(inputs: DatasetClipInputs, result: SceneResult, *, pipel
         "publication_identity_sha256": document_digest(publication_identity),
         "media_sha256": dict(inputs.media_sha256),
     }
+    if "player_identity_linking" in publication_identity:
+        marker["base_publication_identity_sha256"] = document_digest(
+            {key: value for key, value in publication_identity.items() if key != "player_identity_linking"}
+        )
+    return marker
 
 
 def publish_annotation(inputs: DatasetClipInputs, result: SceneResult, *, pipeline_config_yaml: str,

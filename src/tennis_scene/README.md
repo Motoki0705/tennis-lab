@@ -183,18 +183,24 @@ player_identity_linking.preset=match_default
 | `matching.margin_mode` | `swap_margin` は選んだ辺を禁じたときの割当全体の得点差。`row_margin` は同じ選手の候補間の得点差 |
 | `gallery.update_mode` | `causal_high_confidence` は照合後にギャラリーへ追加し、登録時のサンプルを含めて ID・カメラごとに最大8件。`fixed_anchor` は登録時の特徴を使い続ける |
 | `gallery.init_mode` | `auto_warmup_quality` は時系列先頭5本から、選手・カメラの観測と品質でアンカーを選ぶ。`explicit_clip` は `gallery.clip_id=<video_id>/<clip_name>` を指定する。`external_registry` は保存済みギャラリーを読み込む |
-| `solver.scope_mode` | `clip_hungarian` は未割当枠を持つクリップ内1対1照合。`window_clustering_greedy` は6クリップ、重複1クリップの窓で同時出現を排除し、アンカーを含むクラスタの外観を照合に使う。固定 CLIP 閉集合専用。窓は登録選手を含めて最大32ノード |
+| `solver.scope_mode` | `clip_hungarian` は未割当枠を持つクリップ内1対1照合。`window_clustering_greedy` は6クリップ、重複1クリップの窓で同時出現を排除し、アンカーを含むクラスタで ID を決める。固定 CLIP 閉集合専用。窓は登録選手を含めて最大32ノード。重複では確定済みの ID を保持し、後の窓で未確定行を照合する |
+
+窓の照合スコアは、#2746 の dev で採用した中心値 0.8166 の対数尤度比に基づきます。
+`matching.margin_mode` と最小スコア・マージンはクリップ内の Hungarian 照合に適用し、
+窓では `margin_kind=none` を記録します。
 
 CLIP は `person_appearance_features` の1280次元特徴を使います。上流の選手対応・選手選別を通じて
 シーンの各 P 行を検出行に照合し、各カメラの実観測から最大4フレームを等間隔で抽出します。
-検出箱の高さ、画面端、他の検出との IoU、COCO17 の可視性と信頼度で重み付けします。
+検出箱の高さ、画面端、他の検出との IoU、COCO17 の可視関節数の割合で重み付けします。
 保存済み特徴は検出箱から生成されるため、キーポイント由来の枠とぼけ量を使った
 [#2746 の実験用 CLIP キャッシュ](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/README.md)とは抽出条件が異なります。
 この連結段は動画のデコードや GPU 推論を追加しません。KPR は専用 component がフレームを読み、
 キーポイント由来の crop と対象・他者の COCO17 プロンプトでパート特徴を抽出します。
+負プロンプトは同じフレームで実観測された選別済みの他選手から、選手トラック ID 順に最大3人を採ります。
 `ckpt/player_association/kpr/kpr_market_SOLIDER_93.25_96.59_41453430.pth.tar` を使用します。
 
-連結時は対象動画の全登録クリップを要求し、`clip.json` の `global_start_sec` 順に照合します。
+連結や、公開済みの連結を無効に戻すときは対象動画の全登録クリップを要求します。
+連結は `clip.json` の `global_start_sec` 順に照合します。
 入力が欠けた場合は理由を `progress.json` に記録して、動画の連結結果の公開を止めます。
 完了時は各クリップで [SceneResult v5](#sceneresult-v5) を採用し、`source=auto_link` を記録します。
 動画の `annotations/tennis_scene/player_identity/<links SHA-256>/` に
@@ -202,6 +208,8 @@ CLIP は `person_appearance_features` の1280次元特徴を使います。上�
 recipe や人物モデルを選んだ場合は対応するサブディレクトリ内に保存します。
 `progress.json` の `player_identity_linking` には出力パス、ハッシュ、各クリップの結果が入ります。
 閾値を通過した行は `accepted`、照合を保留した行は `unresolved` です。
+公開の切替が中断された場合は、同じ動画の全クリップを指定して `run_video_batch` を再実行します。
+[動画の公開と復旧](pipeline/README.md#動画の選手-id-連結の公開と復旧)を参照してください。
 
 `identity_gallery.json` のスキーマは `tennis_scene.player_identity_gallery.v1` です。
 `identity_scope`、`registry_version`、順序付き `registry_ids`、`encoder`、`feature_identity`、

@@ -46,6 +46,7 @@ from src.tennis_scene.player_identity.linking_config import KPR_PROMPTED
 KPR_CHECKPOINT = "player_association/kpr/kpr_market_SOLIDER_93.25_96.59_41453430.pth.tar"
 KPR_PARTS = 6
 KPR_DIMENSION = 512
+KPR_IDENTITY_SAMPLING = "keypoint_crop_coco17_selected_v2"
 _BATCH_SIZE = 32
 _NEGATIVE_PEOPLE = 3
 
@@ -99,6 +100,7 @@ def crop_prompts(
 
 def _camera_crops(
     camera: IdentityCameraInput, offsets: NDArray[np.int64], scene_vis: NDArray[np.bool_],
+    track_order: NDArray[np.int64],
     feature_config: FeatureConfig, input_size: tuple[int, int],
 ) -> Iterator[tuple[int, int, NDArray[np.float32], NDArray[np.float32], NDArray[np.float32], np.float32]]:
     video, det, poses = camera.video, camera.detections, camera.poses.keypoints
@@ -118,17 +120,19 @@ def _camera_crops(
         image, frame = packet.frame, packet.index
         if image.shape != (video.height, video.width, 3) or image.dtype != np.uint8:
             raise ValueError(f"{video.camera_id}: KPR decoded frame disagrees with source media geometry")
-        start, stop = det.frame_offsets[frame:frame + 2]
-        others = poses[start:stop]
-        other_boxes = keypoint_crop_boxes(others, others[..., 2] > 0.2, squares[start:stop], size)
+        rows = offsets[track_order, frame]
+        rows = rows[rows >= 0]
+        others = poses[rows]
+        other_boxes = keypoint_crop_boxes(others, others[..., 2] > 0.2, squares[rows], size)
         for p in players:
             k, box = geometry[p][frame]
             bounds = np.round(box).astype(np.int64)
             x1, y1, x2, y2 = bounds
-            positive, negative = crop_prompts(others, int(offsets[p, frame] - start), scene_vis[p, frame], bounds)
+            other = rows != offsets[p, frame]
+            target = int(np.flatnonzero(~other).item())
+            positive, negative = crop_prompts(others, target, scene_vis[p, frame], bounds)
             gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
             sharpness = float(np.clip(np.sqrt(max(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 1.0) / 150.0), 0.25, 1.0))
-            other = np.arange(start, stop) != offsets[p, frame]
             quality = box_weights(box, other_boxes[other], video, float(scene_vis[p, frame].mean()), sharpness=sharpness)
             yield p, k, crop(image, box, input_size), positive, negative, quality
 
@@ -162,9 +166,11 @@ class KprIdentityFeatures(InferenceComponent[IdentityFeaturesInput, ClipAppearan
         encoder: KprEncoder | None = None
         scene_conf = inputs.scene.human_kp_vis
         assert scene_conf is not None
+        # In the frozen observations the raw axis is ordered by selected track ID.
+        track_order = np.argsort(ids)
         for v, camera in enumerate(inputs.cameras):
             offsets = join_detection_rows(inputs, v, ids)
-            crops = _camera_crops(camera, offsets, scene_conf[:, v] > 0, self.feature_config, KprEncoder.input_size)
+            crops = _camera_crops(camera, offsets, scene_conf[:, v] > 0, track_order, self.feature_config, KprEncoder.input_size)
             while batch := list(islice(crops, _BATCH_SIZE)):
                 p, k, pixels, positive, negative, quality = zip(*batch, strict=True)
                 if encoder is None:
@@ -173,7 +179,7 @@ class KprIdentityFeatures(InferenceComponent[IdentityFeaturesInput, ClipAppearan
                 vectors[p, v, k] = embedded.numpy()
                 valid[p, v, k] = visible.numpy()
                 weights[p, v, k] = quality
-        identity = document_digest({"model": models.identity("encoder"), "sampling": "keypoint_crop_coco17_v1"})
+        identity = document_digest({"model": models.identity("encoder"), "sampling": KPR_IDENTITY_SAMPLING})
         return aggregate_samples(ids, inputs.source.camera_ids, KPR_PROMPTED, identity, vectors, valid, weights)
 
     def validate_artifact(self, document: Mapping[str, Any], settings: Mapping[str, Any]) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from zipfile import ZipFile
 
 import numpy as np
@@ -17,24 +18,32 @@ from src.tennis_scene.ball_event_schema import EventSource, ball_event_metadata
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionInput,
 )
+from src.tennis_scene.pipeline.components.people.kpr_identity_features import (
+    KPR_CHECKPOINT,
+)
 from src.tennis_scene.pipeline.components.people.person_tracking import (
     PersonTrackingInput,
     PersonTrackingOutput,
 )
 from src.tennis_scene.pipeline.components.people.player_identity_features import (
     IDENTITY_FEATURES_NODE,
+    CachedClipIdentityFeatures,
+    IdentityFeaturesInput,
 )
 from src.tennis_scene.pipeline.components.people.player_selection import (
     PlayerSelectionInput,
     PlayerSelectionOutput,
 )
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort
+from src.tennis_scene.pipeline.orchestration import identity_publication
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
 )
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
+from src.tennis_scene.pipeline.storage.scene_pointers import ScenePointerUpdateError
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
 from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
 from src.tennis_scene.player_identity_schema import (
@@ -49,6 +58,7 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     _camera,
     camera_stages,
     inputs,
+    materialize_assets,
 )
 
 
@@ -134,10 +144,24 @@ def linked_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return pipeline, dataset, clips, stages
 
 
+@pytest.fixture
+def linked_batch_with_publication_identity(linked_batch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    pipeline, _, _, stages = linked_batch
+    del stages["event_detection"]
+    materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path, court=pipeline.config.court_kp)
+    monkeypatch.delattr(pipeline, "publication_identity")
+    return linked_batch
+
+
 def _published(clip: Path) -> Path:
     root = clip / "annotations" / "tennis_scene"
     archive: Path = annotation_scene_path(root, json.loads((root / "annotation.json").read_text()))
     return archive
+
+
+def _marker(clip: Path) -> dict[str, Any]:
+    marker: dict[str, Any] = json.loads((clip / "annotations/tennis_scene/annotation.json").read_text())
+    return marker
 
 
 @pytest.mark.parametrize("event_source", ["annotation", "rule", "refiner"])
@@ -231,3 +255,129 @@ def test_legacy_v3_event_annotation_is_rejected_before_execution(tmp_path: Path,
         execute(pipeline, dataset, continue_on_error=False)
     assert not events
     assert stages["court_detection/cam0"].calls == 0
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["settings", "disabled"])
+def test_linking_settings_and_disable_switch_publication_with_cached_upstream(
+    linked_batch_with_publication_identity, enabled: bool,
+) -> None:
+    pipeline, dataset, clips, _ = linked_batch_with_publication_identity
+    options = PlayerIdentityLinkingConfig()
+    pipeline.config = replace(pipeline.config, player_identity_linking=options)
+    first = execute(pipeline, dataset)
+    assert first.exit_code == 0
+    first_identity = [_marker(clip)["publication_identity_sha256"] for clip in clips]
+
+    new_options = replace(options, margin_mode="row_margin") if enabled else None
+    pipeline.config = replace(pipeline.config, player_identity_linking=new_options)
+    if not enabled:
+        with pytest.raises(ValueError, match="requires every registered clip"):
+            execute(pipeline, dataset, clip_ids=["video_000/clip_000"])
+        assert [_marker(clip)["publication_identity_sha256"] for clip in clips] == first_identity
+    changed = execute(pipeline, dataset)
+    assert [outcome.status for outcome in changed.outcomes] == ["generated", "generated"]
+    changed_identity = [_marker(clip)["publication_identity_sha256"] for clip in clips]
+    assert all(old != new for old, new in zip(first_identity, changed_identity, strict=True))
+    for clip in clips:
+        scene = load_scene_result(_published(clip))
+        if enabled:
+            assert scene.metadata["player_identities"]["margin_kind"] == "row_margin"
+        else:
+            assert scene.schema_version == 3
+            assert "player_identity_links_sha256" not in _marker(clip)
+    progress = json.loads(changed.progress_path.read_text())
+    for nodes in progress["nodes"].values():
+        assert nodes["person_appearance_features/cam0"]["status"] == "cached"
+    assert [outcome.status for outcome in execute(pipeline, dataset).outcomes] == ["skipped", "skipped"]
+
+
+def test_kpr_checkpoint_content_is_bound_to_the_publication_identity(linked_batch_with_publication_identity) -> None:
+    pipeline, *_ = linked_batch_with_publication_identity
+    checkpoint = pipeline.config.roots.checkpoint_root / KPR_CHECKPOINT
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"first test checkpoint")
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig.preset("match_high_occlusion"))
+    first = pipeline.publication_identity()
+    checkpoint.write_bytes(b"second test checkpoint")
+    assert pipeline.publication_identity() != first
+
+
+def test_row_join_error_preserves_previously_published_video(linked_batch, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline, dataset, clips, _ = linked_batch
+    assert execute(pipeline, dataset).exit_code == 0
+    original_paths = [_published(clip) for clip in clips]
+    original_markers = [_marker(clip) for clip in clips]
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
+    process = CachedClipIdentityFeatures.process
+
+    def feature_join(self: CachedClipIdentityFeatures, inputs: IdentityFeaturesInput):
+        if inputs.source.clip_id.endswith("clip_001"):
+            camera, *other_cameras = inputs.cameras
+            tracks = camera.selection.tracks
+            assert tracks.evidence is not None
+            rows = tracks.evidence.detection_rows.copy()
+            rows[0, 0] = rows[0, 1]
+            tracks = replace(tracks, evidence=replace(tracks.evidence, detection_rows=rows))
+            camera = replace(camera, selection=replace(camera.selection, tracks=tracks))
+            inputs = replace(inputs, cameras=(camera, *other_cameras))
+        return process(self, inputs)
+
+    monkeypatch.setattr(CachedClipIdentityFeatures, "process", feature_join)
+    with pytest.raises(ValueError, match="source detection row is missing, out of frame or reused"):
+        execute(pipeline, dataset, continue_on_error=False)
+    assert [_marker(clip) for clip in clips] == original_markers
+    assert [_published(clip) for clip in clips] == original_paths
+
+
+def test_interrupted_video_switch_is_hidden_and_recovers_all_clips(linked_batch, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline, dataset, clips, _ = linked_batch
+    assert execute(pipeline, dataset).exit_code == 0
+    original_paths = [_published(clip) for clip in clips]
+    original_markers = [_marker(clip) for clip in clips]
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
+    switch = identity_publication.replace_scene_pointers
+    written: list[Path] = []
+
+    class WriterStopped(BaseException):
+        pass
+
+    def stop_after_one_clip(root: Path, **options):
+        if not written:
+            switch(root, **options)
+            written.append(root)
+        # Simulate a stopped writer, including a rollback it cannot finish.
+        raise WriterStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(identity_publication, "replace_scene_pointers", stop_after_one_clip)
+        with pytest.raises(WriterStopped):
+            execute(pipeline, dataset, continue_on_error=False)
+    assert written == [clips[0] / "annotations/tennis_scene"]
+    assert _marker(clips[0])["scene_schema_version"] == 5
+    assert _marker(clips[1])["scene_schema_version"] == 4
+    for clip in clips:
+        with pytest.raises(ScenePointerUpdateError, match="pending"):
+            _published(clip)
+
+    pipeline.config = replace(pipeline.config, player_identity_linking=None)
+    assert [outcome.status for outcome in execute(pipeline, dataset).outcomes] == ["skipped", "skipped"]
+    assert [_marker(clip) for clip in clips] == original_markers
+    assert [_published(clip) for clip in clips] == original_paths
+
+
+def test_missing_load_artifact_is_rejected_before_any_model_stage(linked_batch) -> None:
+    pipeline, dataset, clips, stages = linked_batch
+    assert execute(pipeline, dataset).exit_code == 0
+    root = clips[1] / "annotations/tennis_scene"
+    index = json.loads((root / "scene.json").read_text())
+    descriptor = index["artifacts"]["person_appearance_features/cam0"]["path"]
+    (root / descriptor).unlink()
+    court = stages["court_detection/cam0"]
+    calls = court.calls
+    pipeline.config = replace(
+        pipeline.config, cache_overwrite=True, player_identity_linking=PlayerIdentityLinkingConfig(),
+        component_sources={**pipeline.config.component_sources, "person_appearance_features": "load"},
+    )
+    with pytest.raises(ValueError, match="Component descriptor path/checksum mismatch"):
+        execute(pipeline, dataset, continue_on_error=False)
+    assert court.calls == calls
