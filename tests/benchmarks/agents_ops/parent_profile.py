@@ -92,19 +92,24 @@ HOST_PROFILE = (
     (9, "r", 1, 0, 1, 0, 108), (8, "e", 1, 3, 0, 0, 96),
 )  # fmt: skip
 STATUS = {"a": "active", "e": "ended", "r": "released"}
-# Component groups for the cProfile pass; first matching rule wins.
+# Component groups for the cProfile pass; the first matching rule wins.
+# Builtins and comprehensions have no rule: their time goes to their callers'
+# groups, so posix.lstat under Path.resolve counts as filesystem and the
+# set comprehension inside the registry's object hook as JSON parsing.
 PROFILE_GROUPS = (
-    ("import", ("<frozen importlib", "importlib/__init__", "marshal", "<built-in method builtins.exec>")),
-    ("json.parse", ("json/decoder", "json/__init__.py:299(loads)", "json.decoder", "scanner")),
-    ("json.serialize", ("json/encoder", "json/__init__.py:120(dump)", "json/__init__.py:183(dumps)")),
-    ("deepcopy", ("copy.py",)),
-    ("registry", ("parent/state.py", "lib/state_files.py")),
-    ("github.transport", ("issues/transport.py", "requests/", "urllib3/", "http/client", "socket", "ssl", "email/")),
+    ("import", ("<frozen importlib", "importlib/", "builtins.exec>", "marshal.loads>", "zipimport")),
+    ("json.parse", ("json/decoder.py", "json/scanner.py", "json/__init__.py:299(loads)", "(unique_object)")),
+    ("json.serialize", ("json/encoder.py", "json/__init__.py:120(dump)", "json/__init__.py:183(dumps)")),
+    ("deepcopy", ("/copy.py",)),
+    ("filesystem", ("/pathlib.py", "posixpath", "genericpath", "/os.py", "/shutil.py", "/tempfile.py", "/fnmatch.py", "/stat.py")),
+    ("github.transport", ("issues/transport.py", "/requests/", "/urllib3/", "/http/", "/socket.py", "/ssl.py", "/email/", "/idna/", "/charset_normalizer/", "/certifi/", "/urllib/", "/selectors.py")),
     ("github.client", ("issues/cli.py", "parent/github.py", "issues/polling.py")),
-    ("subprocess", ("subprocess.py", "posix.waitpid", "_posixsubprocess", "selectors")),
-    ("argparse", ("argparse.py",)),
-    ("regex", ("re/", "sre_", "method 'sub'", "method 'match'", "method 'search'", "method 'fullmatch'")),
-    ("parent.other", (".agents/ops/",)),
+    ("subprocess", ("/subprocess.py", "_posixsubprocess", "posix.waitpid", "posix.read>")),
+    ("argparse", ("/argparse.py", "/gettext.py")),
+    ("regex.compile", ("/re/_parser.py", "/re/_compiler.py", "/re/__init__.py", "/sre_")),
+    ("sqlite", ("/sqlite3/", "sqlite3.")),
+    ("registry.logic", ("parent/state.py", "lib/state_files.py")),
+    ("contextlib", ("/contextlib.py",)),
 )  # fmt: skip
 
 
@@ -981,29 +986,91 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"conditions": result}
 
 
-def profile_groups(
-    stats: pstats.Stats,
-) -> tuple[dict[str, float], list[dict[str, Any]]]:
-    groups: Counter[str] = Counter()
-    rows = []
-    for (filename, line, name), (_, calls, tottime, cumtime, _) in stats.stats.items():  # type: ignore[attr-defined]
-        label = f"{filename}:{line}({name})"
+def short_label(label: str) -> str:
+    """Function label relative to .agents/ops or the standard library."""
+    for marker in ("/.agents/ops/", "/lib/python3.11/"):
+        if marker in label:
+            return (
+                marker.strip("/").removeprefix("lib/") + "/" + label.split(marker, 1)[1]
+            )
+    return label
+
+
+def _own_group(label: str) -> str | None:
+    name = label.rpartition("(")[2]
+    if (
+        label.startswith("~:0(")
+        or name.startswith("<")
+        and "comp>" in name
+        or name in {"<genexpr>)", "<lambda>)"}
+    ):
         group = next(
             (g for g, needles in PROFILE_GROUPS if any(n in label for n in needles)),
-            "other",
+            None,
         )
-        groups[group] += tottime
+        return group if group in {"import", "sqlite", "subprocess"} else None
+    group = next(
+        (g for g, needles in PROFILE_GROUPS if any(n in label for n in needles)), None
+    )
+    if group:
+        return group
+    if "/.agents/ops/" in label:
+        package = (
+            label.split("/.agents/ops/", 1)[1].split("/", 1)[0].removesuffix(".py")
+        )
+        return f"ops.{package}"
+    return "python.other"
+
+
+def profile_groups(
+    stats: pstats.Stats,
+) -> tuple[dict[str, float], list[dict[str, Any]], list[dict[str, Any]]]:
+    table = stats.stats  # type: ignore[attr-defined]
+    labels = {key: f"{key[0]}:{key[1]}({key[2]})" for key in table}
+    resolved: dict[Any, str] = {}
+
+    def group_of(key: Any, depth: int = 0) -> str:
+        """A function's own group, or that of the caller that spent the most in it."""
+        if key in resolved:
+            return resolved[key]
+        own = _own_group(labels.get(key, f"{key[0]}:{key[1]}({key[2]})"))
+        if own is None:
+            callers = table.get(key, (0, 0, 0, 0, {}))[4]
+            if not callers or depth > 20:
+                own = "python.other"
+            else:
+                top = max(callers, key=lambda c: callers[c][3])
+                own = group_of(top, depth + 1)
+        resolved[key] = own
+        return own
+
+    groups: Counter[str] = Counter()
+    rows = []
+    for key, (_, calls, tottime, cumtime, callers) in table.items():
+        label = labels[key]
+        if _own_group(label) is None and callers:
+            # Split a builtin's or comprehension's own time over its callers.
+            for caller, (_, _, spent, _) in callers.items():
+                groups[group_of(caller)] += spent
+            group = group_of(key)
+        else:
+            group = group_of(key)
+            groups[group] += tottime
         rows.append(
             {
-                "function": label.replace(str(ROOT), ""),
+                "function": short_label(label),
                 "calls": calls,
                 "tottime": tottime,
                 "cumtime": cumtime,
                 "group": group,
             }
         )
-    rows.sort(key=lambda r: -r["tottime"])
-    return dict(groups), rows[:40]
+    top_self = sorted(rows, key=lambda r: -r["tottime"])[:40]
+    top_ops = sorted(
+        (r for r in rows if r["function"].startswith("agents/ops/")),
+        key=lambda r: -r["cumtime"],
+    )[:40]
+    return dict(groups), top_self, top_ops
 
 
 def summarize_profiles(root: Path) -> dict[str, Any]:
@@ -1013,7 +1080,7 @@ def summarize_profiles(root: Path) -> dict[str, Any]:
         if not files:
             continue
         stats = pstats.Stats(*map(str, files))
-        groups, top = profile_groups(stats)
+        groups, top, top_ops = profile_groups(stats)
         total = sum(groups.values())
         result[directory.name] = {
             "processes": len(files),
@@ -1023,6 +1090,7 @@ def summarize_profiles(root: Path) -> dict[str, Any]:
                 for k, v in sorted(groups.items(), key=lambda i: -i[1])
             },
             "top_functions": top,
+            "top_ops_cumulative": top_ops,
         }
     return result
 

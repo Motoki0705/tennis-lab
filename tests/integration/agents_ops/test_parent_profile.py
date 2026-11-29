@@ -46,6 +46,8 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
             "1",
             "--profile-concurrency",
             "1",
+            "--profile-latency-ms",
+            "0",
         ],
         cwd=ROOT,
         capture_output=True,
