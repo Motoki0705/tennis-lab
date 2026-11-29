@@ -13,7 +13,9 @@ from src.submodules.models import SmplCoco17Reconstructor, SmplVertexReconstruct
 from src.submodules.models.fasthmr.assets import FastHMRConfig
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.body_types import BodyGeometry, BodyParameters
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
 from src.tennis_scene.pipeline.components.fasthmr import (
     FastHMROutput,
     native_smpl_spec,

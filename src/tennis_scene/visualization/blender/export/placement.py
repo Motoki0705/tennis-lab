@@ -48,7 +48,7 @@ from src.tennis_scene.pipeline.components.body_placement import (
     BodyPlacementOutput,
     SmplGeometry,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
 from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
@@ -107,7 +107,7 @@ from src.utils.video.reader import probe_video_info
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from src.tennis_scene.pipeline.components.court_calibration import (
+    from src.tennis_scene.pipeline.components.court.court_calibration import (
         CourtCalibrationOutput,
     )
 
@@ -479,7 +479,7 @@ def _read_placement_inputs(
 
 
 def _court_calibration_type() -> type[Any]:
-    from src.tennis_scene.pipeline.components.court_calibration import (
+    from src.tennis_scene.pipeline.components.court.court_calibration import (
         CourtCalibrationOutput,
     )
 

@@ -10,7 +10,7 @@ from src.tennis_scene.pipeline.components.body_placement import BodyPlacementInp
 from src.tennis_scene.pipeline.components.body_view_selection import (
     BodyViewSelectionInput,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.fasthmr import FastHMRInput

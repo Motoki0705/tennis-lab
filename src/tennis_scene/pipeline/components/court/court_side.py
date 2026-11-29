@@ -23,8 +23,8 @@ from src.tasks.player_association.geometry.footpoints import (
     FootpointConfig,
     ground_footpoints,
 )
-from src.tennis_scene.pipeline.components.ball_points import BALL_POINTS_PORT
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.ball.ball_points import BALL_POINTS_PORT
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule

@@ -6,12 +6,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CalibrationSet,
     CameraGeometryConfig,
     calibrate_local_courts,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.utils.geometry.court_roi import court_footpoint_polygon_px
 from src.utils.geometry.keypoints import denormalize_grid_keypoints

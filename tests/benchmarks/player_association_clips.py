@@ -87,7 +87,7 @@ from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     load_dataset_manifest,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput

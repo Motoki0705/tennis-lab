@@ -28,7 +28,7 @@ from src.tennis_scene.multiview_tracking.storage import (
     read_tracks,
     track_store,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_detection import (

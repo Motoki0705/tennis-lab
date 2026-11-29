@@ -23,7 +23,7 @@ from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.evaluation.partial_labels import PartialDetectionMetrics
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput

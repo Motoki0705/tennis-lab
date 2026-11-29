@@ -175,7 +175,7 @@ def test_every_standard_component_has_one_execution_mode_and_node(tmp_path: Path
 
 @pytest.mark.parametrize("asset", ["backbone", "dinov3_source/hubconf.py"])
 def test_completed_clip_identity_includes_external_court_assets(tmp_path: Path, asset: str) -> None:
-    from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+    from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
     from src.tennis_scene.pipeline.orchestration.orchestrator import (
         TennisSceneOrchestrator,
     )

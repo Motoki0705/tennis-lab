@@ -28,7 +28,7 @@ from src.tasks.court_side.hypothesis import (
     distinct_observation_frames,
     judge_side_evidence,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource

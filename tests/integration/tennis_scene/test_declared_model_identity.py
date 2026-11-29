@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from src.tasks.player_association.appearance import encoders
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,

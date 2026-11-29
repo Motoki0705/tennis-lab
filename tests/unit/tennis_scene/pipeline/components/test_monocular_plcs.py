@@ -21,18 +21,20 @@ from src.tasks.plcs.inference.predictor import PLCSPredictor
 from src.tasks.plcs.model_io.adapters import PLCSModelIOAdapter
 from src.tasks.plcs.model_io.contracts import PLCSInputProfile
 from src.tasks.plcs.models.plcs_monocular_gvhmr_model import PLCSMonocularGVHMRModel
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CalibrationSet,
     CameraGeometryConfig,
     LocalCourtCalibration,
     SideEvidence,
     resolve_camera_geometry,
 )
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.components.monocular_plcs import (
     MonocularPLCSConfig,
     MonocularPLCSPlayerInput,
@@ -888,13 +890,13 @@ class TestMonocularPLCSPipelineComponent:
         self, tmp_path: Path
     ) -> None:
         """Findings #1 & #6: standard_definition + ComponentRunner end-to-end & Stage B cache invalidation."""
-        from src.tennis_scene.pipeline.components.camera_alignment import (
+        from src.tennis_scene.pipeline.components.court.camera_alignment import (
             CameraAlignmentModule,
         )
-        from src.tennis_scene.pipeline.components.court_calibration import (
+        from src.tennis_scene.pipeline.components.court.court_calibration import (
             CourtCalibrationModule,
         )
-        from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+        from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
         from src.tennis_scene.pipeline.components.identity import (
             IDENTITIES_PORT,
             PlayerIdentitiesOutput,
@@ -1162,7 +1164,7 @@ class TestMonocularPLCSPipelineComponent:
         store_2 = ClipStore(mv_dir / "store", json_value(source_2))
 
         from src.tasks.court_side.hypothesis import HypothesisScore
-        from src.tennis_scene.pipeline.components.court_side import (
+        from src.tennis_scene.pipeline.components.court.court_side import (
             SIDE_PORT,
             CourtSideOutput,
             PlayerCourtSideModule,

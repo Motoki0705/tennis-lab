@@ -15,15 +15,17 @@ from src.tennis_scene.ball_event_schema import (
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, DatasetClipRecord
 from src.tennis_scene.pipeline.assembly import assemble_automatic_scene
-from src.tennis_scene.pipeline.components.annotation_triangulation import (
+from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     ANNOTATION_GEOMETRY_POLICY,
     triangulate_annotation_positions,
 )
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.event_detection import (

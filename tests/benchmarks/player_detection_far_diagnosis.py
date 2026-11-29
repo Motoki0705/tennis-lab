@@ -28,7 +28,7 @@ from src.tasks.player_association.evaluation.dataset_labels import label_path
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.evaluation.far_archive import DetectionArchive
 from src.tasks.player_detection.evaluation.far_player import far_tiles
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput

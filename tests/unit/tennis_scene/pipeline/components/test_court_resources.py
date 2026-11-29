@@ -10,7 +10,7 @@ from omegaconf import OmegaConf
 
 from src.tasks.court_detection.data.bundle_state import serialize_target_bundle
 from src.tasks.court_detection.inference.checkpoint import CourtInferenceSpec
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
 from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from tests.unit.tasks.court_detection.inference.test_pose_output_predictors import (
