@@ -252,7 +252,7 @@ def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:
     bell = w.fake.calls[0]
     assert bell.engine == "codex"
     assert root["body"] not in bell.bell
-    assert root["id"] in bell.bell and "board read" in bell.bell
+    assert root["id"] in bell.bell and "parent board read" in bell.bell
     previews = w.board.messages.inbox(w.env(2), unread=True)["posts"]
     assert [item["id"] for item in previews] == [root["id"]]
     assert "body" not in previews[0]
