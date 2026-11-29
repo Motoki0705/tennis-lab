@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.components import person_features as module
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people import person_features as module
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import SourceVideo
 from tests.unit.tennis_scene.pipeline.config_factories import (
     fake_encoder_spec,
@@ -122,7 +124,7 @@ def test_feature_pass_rejects_decode_mismatch(tmp_path: Path, monkeypatch: pytes
 def test_separate_passes_publish_reload_and_cache_without_model_overlap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from contextlib import contextmanager
 
-    from src.tennis_scene.pipeline.components.person_detection import (
+    from src.tennis_scene.pipeline.components.people.person_detection import (
         PersonDetectionModule,
     )
     from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource

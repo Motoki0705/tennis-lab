@@ -30,7 +30,7 @@ from src.tasks.person_tracking.features import (
 from src.tasks.player_association.appearance.encoders import build_encoder
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionInput,
     PersonDetectionModule,
 )

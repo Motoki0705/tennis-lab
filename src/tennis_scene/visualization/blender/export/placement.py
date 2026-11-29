@@ -3,9 +3,9 @@
 The exporter is a read-only consumer of an adopted component store.  It never
 runs HMR/GVHMR inference: SMPL vertices and COCO17 joints are reconstructed
 deterministically from the stored GVHMR parameters by
-:class:`~src.tennis_scene.pipeline.components.body_placement.SmplGeometry`, on
+:class:`~src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry`, on
 the CPU, and the production placement path
-(:func:`~src.tennis_scene.pipeline.components.player_reconstruction.trace_player_placement`)
+(:func:`~src.tennis_scene.pipeline.components.body.reconstruction.trace_player_placement`)
 is re-run so the saved ``body_placement`` artifact is reproduced exactly.
 
 Bundle layout (``tennis_scene_blender_placement_v1``)::
@@ -44,26 +44,26 @@ from scipy.spatial.transform import Rotation
 from src.submodules.configuration import SmplAssetPaths
 from src.submodules.vendor.gvhmr.body_model import load_smpl_faces
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.components.body_placement import (
+from src.tennis_scene.pipeline.components.body.body_placement import (
     BodyPlacementOutput,
     SmplGeometry,
+)
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput
+from src.tennis_scene.pipeline.components.body.reconstruction import (
+    BodyGeometryModel,
+    PlacementTrace,
+    ReconstructedPlayers,
+    trace_player_placement,
 )
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
-from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
-from src.tennis_scene.pipeline.components.identity import (
+from src.tennis_scene.pipeline.components.people.identity import (
     IDENTITIES_PORT,
     PlayerIdentitiesOutput,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
-    BodyGeometryModel,
-    PlacementTrace,
+from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerSkeleton,
-    ReconstructedPlayers,
-    trace_player_placement,
-)
-from src.tennis_scene.pipeline.components.triangulation import (
     PlayerTriangulationOutput,
 )
 from src.tennis_scene.pipeline.contracts import (
@@ -846,8 +846,8 @@ def export_placement_bundle(
             "git_commit": git_commit if git_commit is not None else _git_commit(),
             "resolved_config": _json_mapping(resolved_config),
             "implementation": {
-                "trace": "src.tennis_scene.pipeline.components.player_reconstruction.trace_player_placement",
-                "geometry": "src.tennis_scene.pipeline.components.body_placement.SmplGeometry",
+                "trace": "src.tennis_scene.pipeline.components.body.reconstruction.trace_player_placement",
+                "geometry": "src.tennis_scene.pipeline.components.body.body_placement.SmplGeometry",
                 "world": "src.tennis_scene.visualization.rendering.smpl_court.smpl_vertices_to_court",
             },
         }

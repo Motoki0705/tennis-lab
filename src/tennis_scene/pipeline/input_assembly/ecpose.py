@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-from src.tennis_scene.pipeline.components.ecpose import (
+from src.tennis_scene.pipeline.components.body.ecpose import (
     ECPoseFeaturesInput,
     ECPoseOutput,
 )

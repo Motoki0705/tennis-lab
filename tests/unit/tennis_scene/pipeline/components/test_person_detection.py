@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from src.submodules.models import PersonDetectionResult
-from src.tennis_scene.pipeline.components import person_detection as module
+from src.tennis_scene.pipeline.components.people import person_detection as module
 from src.tennis_scene.pipeline.contracts import SourceVideo
 from tests.unit.tennis_scene.pipeline.config_factories import (
     make_people_config,

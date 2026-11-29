@@ -7,7 +7,10 @@
 |---|---|
 | `components/court/` | コート検出と資産、校正、コート向き、カメラ幾何・整列の実装とIO契約 |
 | `components/ball/` | ボール検出、観測・注釈、2D点処理、ボール三角測量の実装とIO契約 |
-| `components/` | 人物検出・追跡・pose・対応・三角測量、身体復元・配置、ボールイベント、シーン組立の実装とIO契約 |
+| `components/people/` | 人物検出・特徴抽出・追跡・選手選別・pose・カメラ間対応・骨格三角測量の実装とIO契約 |
+| `components/body/` | 身体view選択、HMR2特徴抽出、GVHMR・FastHMR・ECPose、身体復元・配置の実装とIO契約 |
+| `components/events/` | `ball_events/` を使うボールイベントcomponentの実装とIO契約 |
+| `components/scene/` | シーン組立・単眼PLCSの実装とIO契約 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
 | `definition.py` | 実装の選択、入力portとproducerの明示的な接続、モデル資産・設定の束縛 |
 | `runtime/execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
@@ -377,7 +380,7 @@ poseと既存v3人物対応へ渡す`tracks`は1 group/frameの時系列で、ha
 `origin_rows`と連結診断に出自を保存する。group IDとraw tracker IDを混同しない。
 追跡前のViTPose/CLIPを元rowでgroup軸へ移し替える。欠落を実観測として補間しない。
 
-`player_association`（`components/identity.py`、`person_identities` schema version 3）は
+`player_association`（`components/people/identity.py`、`person_identities` schema version 3）は
 [src/tasks/player_association](../../tasks/player_association/README.md)の対応付けを、校正済みcameraのtrackのboxと
 `court_side`が決めたsideに適用する。方式のパラメータはtaskの採用済みdefault YAMLを読み、
 シングルス/ダブルスは`player_association.players_per_side`で明示する。CLIPの重みを資産identityに含める。

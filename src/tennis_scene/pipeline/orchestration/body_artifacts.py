@@ -7,12 +7,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.fasthmr import FastHMRInput, FastHMROutput
-from src.tennis_scene.pipeline.components.gvhmr import GVHMRInput
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesOutput
+from src.tennis_scene.pipeline.components.body.fasthmr import (
+    FastHMRInput,
+    FastHMROutput,
+)
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRInput
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.recipes import (
     FASTHMR_RECIPE,
