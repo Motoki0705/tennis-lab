@@ -43,7 +43,13 @@ f781→787の公開正面の円周差は157.49°、SO(3)相対角は157.32°、�
 
 ## 再現
 
-`B` は `multiview-v1` と `multiview-v5` があるbenchmarksディレクトリ、`R` は #2857 の `body-placement-study` 出力、`D0` は #2743 の `player-frames.npz`。`RECEIPT` は `multiview-v5` をカレントディレクトリとして実行した `sha256sum --strict -c SHA256SUMS` の標準出力。`OUTPUT` には新規ディレクトリを指定する。既存の入力は読み取り専用で、描画・人物component照合には [#2829の再現部品](https://github.com/Motoki0705/tennis-lab/tree/b37dbe3e6681af4a618d2c93638965ca2e24aa92/knowledge/runs/run-meiji-body-placement-diagnosis)を使う。
+人物componentの照合と動画描画は、#2829でmainに入った同じcheckoutの診断bundleを使う。検証モードはそのbundleと本記録のSHA-256を照合する。 [身体配置診断の再現部品](../run-meiji-body-placement-diagnosis/) · [診断の記録](../../nodes/tennis_scene/000113-run-meiji-body-placement-diagnosis.md)
+
+```bash
+bash knowledge/runs/run-meiji-heading-reference/repro.sh verify
+```
+
+`B` は `multiview-v1` と `multiview-v5` があるbenchmarksディレクトリ、`R` は #2857 の `body-placement-study` 出力、`D0` は #2743 の `player-frames.npz`。`RECEIPT` は `multiview-v5` をカレントディレクトリとして実行した `sha256sum --strict -c SHA256SUMS` の標準出力。`OUTPUT` には新規ディレクトリを指定する。既存の入力は読み取り専用。
 
 ```bash
 bash knowledge/runs/run-meiji-heading-reference/repro.sh \

@@ -33,6 +33,8 @@ from src.utils.checksum import dual_sha256
 REPLAY_HEAD = "3f81fda3a8c7055cfe440226a5e155e47cf00cda"
 D0_TABLE_SHA256 = "119b49eeac31061bfc5c98a6ff2d8fb98c0956fb12ab92f6ea407e6d18628e13"
 MASK_COMMIT = "08bff9311183555ade7423b68dea5984672f63fe"
+DIAGNOSTICS_DIR = Path("knowledge/runs/run-meiji-body-placement-diagnosis")
+DIAGNOSTICS_MERGE = "d648f56c911a523e465aa224d767ef00ebb12e95"
 TRACE_FIELDS = (
     "player_ids",
     "frame",
@@ -384,6 +386,19 @@ def main() -> None:
         "code_commit": git_head(),
         "mask_commit": MASK_COMMIT,
         "replay_code_commit": REPLAY_HEAD,
+        "diagnostics_bundle": {
+            "path": DIAGNOSTICS_DIR.as_posix(),
+            "merge_commit": DIAGNOSTICS_MERGE,
+            "files_sha256": {
+                name: dual_sha256(DIAGNOSTICS_DIR / name)
+                for name in (
+                    "study.py",
+                    "diagnose.py",
+                    "render_diagnostics.py",
+                    "split.json",
+                )
+            },
+        },
         "benchmark_manifest_sha256": BENCHMARK_SHA,
         "benchmark_sha256sums_sha256": pin["sha256sums_sha256"],
         "verified_release_files": pin["verified_benchmark_files"],
