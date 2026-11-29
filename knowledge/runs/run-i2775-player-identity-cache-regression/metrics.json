@@ -1,0 +1,108 @@
+{
+  "aggregation_cpu_ms": {
+    "clip_reid_cached": 31.848,
+    "kpr_2d_prompted": 78.316
+  },
+  "cache_sha256": {
+    "clip_reid": "0714acb622a938c630595e0c98fbf2d93b413008605ff9805f2c745e42cfcd35",
+    "kpr": "5690ce1a7c68e2affe3803da131b38182a75adf3be05d2f27f14f8875f5b6c21"
+  },
+  "presets": {
+    "match_default": {
+      "all_69_solver_cpu_ms": 20.398,
+      "dev": {
+        "fmr": 0.0,
+        "fn": 0,
+        "fp": 0,
+        "gallery_updates": 28,
+        "pair_f1": 1.0,
+        "pure_nodes": 136,
+        "solver_cpu_ms": 11.846,
+        "tp": 2244,
+        "wrong_updates": 0
+      },
+      "sidecars": {
+        "gallery_sha256": "66f9e984c3222d674cca1ef5df82557702c55e842bd7db60b963ec1d7c76e698",
+        "links_sha256": "1f3f2e09c5d2671dcbb61f0e474a147973741359f4b8ceef7c12d338174b1345",
+        "registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5"
+      },
+      "test": {
+        "fmr": 0.0,
+        "fn": 0,
+        "fp": 0,
+        "gallery_updates": 28,
+        "pair_f1": 1.0,
+        "pure_nodes": 135,
+        "solver_cpu_ms": 15.628,
+        "tp": 2211,
+        "wrong_updates": 0
+      }
+    },
+    "match_high_occlusion": {
+      "all_69_solver_cpu_ms": 82.437,
+      "dev": {
+        "fmr": 0.0,
+        "fn": 66,
+        "fp": 0,
+        "gallery_updates": 0,
+        "pair_f1": 0.985075,
+        "pure_nodes": 136,
+        "solver_cpu_ms": 53.963,
+        "tp": 2178,
+        "wrong_updates": 0
+      },
+      "sidecars": {
+        "gallery_sha256": "89c40959d3cdbc1b06dccfca51f07c881a93180b100a32ecba6ce9d40aeaab25",
+        "links_sha256": "cf26ea967e1e6ca8c342eb3ff4cdf9d6afffe04800278cd6c48b8437a4c244ab",
+        "registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5"
+      },
+      "test": {
+        "fmr": 0.0,
+        "fn": 130,
+        "fp": 0,
+        "gallery_updates": 0,
+        "pair_f1": 0.969711,
+        "pure_nodes": 135,
+        "solver_cpu_ms": 56.058,
+        "tp": 2081,
+        "wrong_updates": 0
+      }
+    },
+    "open_set_safe": {
+      "all_69_solver_cpu_ms": 14.123,
+      "dev": {
+        "false_accepts": 0,
+        "fmr": 0.0,
+        "fn": 473,
+        "fp": 0,
+        "gallery_updates": 0,
+        "leave_one_out_cpu_ms": 24.834,
+        "pair_f1": 0.882192,
+        "pure_nodes": 136,
+        "solver_cpu_ms": 8.196,
+        "tp": 1771,
+        "unregistered": 136,
+        "wrong_updates": 0
+      },
+      "sidecars": {
+        "gallery_sha256": "944f03e96341ab2ad9f6766f2f38ed2c165705111cd69814adc313d1555ab176",
+        "links_sha256": "39b22307ccdb8ec96e5e964438eea518a506838c3caf2ee84c273697d3f3e969",
+        "registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5"
+      },
+      "test": {
+        "false_accepts": 0,
+        "fmr": 0.0,
+        "fn": 561,
+        "fp": 0,
+        "gallery_updates": 0,
+        "leave_one_out_cpu_ms": 26.782,
+        "pair_f1": 0.854701,
+        "pure_nodes": 135,
+        "solver_cpu_ms": 5.804,
+        "tp": 1650,
+        "unregistered": 135,
+        "wrong_updates": 0
+      }
+    }
+  }
+}
