@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -242,6 +243,80 @@ def test_knowledge_artifact_must_be_live_unique_and_readable(
         records.result_bytes(backend, workflow_run)
     if fault != "corrupt_zip":
         download.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("scenario", "reason"),
+    [
+        ("active-primary", "target_stopped: #1"),
+        ("active-helper", "target_stopped: #1"),
+        ("accepted", "target_stopped: #1"),
+        ("no-formal-child", "target_stopped: #1"),
+        ("closing-parent", "target_stopped: #1"),
+        ("stopped-child", "target_stopped: #10"),
+        ("needs-human", "needs-human: issues/1"),
+    ],
+)
+def test_knowledge_merge_keeps_other_stops(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    records: Any,
+    scenario: str,
+    reason: str,
+) -> None:
+    live = importlib.import_module("lib.ops_review.progression_backend")
+    parent: dict[str, Any] = {"number": 1, "labels": [], "body": ""}
+    child = {
+        "number": 10,
+        "labels": [],
+        "body": "",
+        "repository_url": "https://api.github.com/repos/o/r",
+    }
+    children = [child]
+    task: dict[str, Any] = {
+        "stopped": True,
+        "delegated": True,
+        "delegation_id": "before-split",
+        "worker_ended": {"delegation_id": "before-split", "evidence": "Worker ended."},
+    }
+    tasks = {"1": task}
+    target = {"number": 12, "issues": [], "related_issues": [10]}
+    if scenario == "active-primary":
+        del task["worker_ended"]
+    elif scenario == "active-helper":
+        task["helpers"] = {"helper": {"delegated": True, "delegation_id": "helper"}}
+    elif scenario == "accepted":
+        task["verification"] = {"evidence": "Previously accepted result."}
+    elif scenario == "no-formal-child":
+        # A saved PR target does not establish a current formal child relation.
+        children = []
+    elif scenario == "closing-parent":
+        target.update(issues=[1], related_issues=[1])
+    elif scenario == "stopped-child":
+        tasks["10"] = {"stopped": True}
+    elif scenario == "needs-human":
+        parent["labels"] = [{"name": "needs-human"}]
+
+    store = SimpleNamespace(directory=tmp_path, parents={"o/r#1": {"tasks": tasks}})
+    store.consistent_snapshot = lambda: nullcontext(store)
+    state = {
+        "request": {"kind": live.KNOWLEDGE_MERGE, "repo": "o/r", "parent_issue": 1}
+    }
+    backend = live.LiveBackend(state, store)
+    get = Mock(
+        side_effect={
+            "repos/o/r/issues/1": parent,
+            "repos/o/r/issues/10": child,
+            "repos/o/r/issues/1/sub_issues?per_page=1&page=1": children,
+            "repos/o/r/pulls/12": {"number": 12, "labels": []},
+        }.__getitem__
+    )
+    authorize = Mock()
+    monkeypatch.setattr(backend.gh, "get", get)
+    monkeypatch.setattr(backend, "authorize", authorize)
+
+    assert backend.human(state, target) == reason
+    authorize.assert_not_called()
 
 
 @pytest.mark.parametrize(

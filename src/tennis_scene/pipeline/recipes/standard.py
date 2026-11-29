@@ -10,6 +10,9 @@ from src.tasks.court_side.hypothesis import PlayerCourtSideConfig
 from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.selection.candidates import (
+    BallCandidateDecoder,
+)
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationModule,
 )
@@ -305,9 +308,10 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         # The selected recovery stage supplies the recovered port of placement.
         selection_binding = {"selection": "body_view_selection"}
         if cfg.fasthmr is not None:
-            add(FASTHMR_RECIPE, components[FASTHMR_RECIPE], FastHMRInputAssembler(),
+            recovery_node: str = FASTHMR_RECIPE
+            add(recovery_node, components[recovery_node], FastHMRInputAssembler(),
                 selection_binding, recipe_settings, component_origin_only=True)
-            return FASTHMR_RECIPE
+            return recovery_node
 
         add("hmr2_features", components["hmr2_features"], HMR2FeaturesInputAssembler(),
             selection_binding, partial(hmr2_feature_settings, cfg))
@@ -329,6 +333,11 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         if any(cfg.component_sources[key] != "load" for key in ("ball_detection", "ball_points")):
             raise ValueError("Disabled ball detection requires explicit load for the detector/point chain")
     ball_config = cfg.ball_detection
+    ball_points = BallPointsModule(cfg.ball_smoothing, selection=cfg.ball_points)
+    points_input = BallPointsInputAssembler(
+        decoder=None if ball_config is None else BallCandidateDecoder(ball_config.score_threshold, ball_config.subpixel_refine),
+        require_timestamps=cfg.ball_points.method != "current",
+    )
     for camera in ids if include_ball else ():
         if ball_config is None and cfg.ball_method != "gpt_annotation":
             raise ValueError("Model ball detection requires its model configuration")
@@ -337,9 +346,10 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             BallDetectionInputAssembler(), {},
             lambda: {"config": cfg.processing_settings["ball_detection"],
                      "checkpoint": cfg.court_kp.asset_catalog.file_identity(ball_config.checkpoint) if ball_config is not None else None}, camera=camera)
-        add(f"ball_points/{camera}", BallPointsModule(cfg.ball_smoothing), BallPointsInputAssembler(),
+        add(f"ball_points/{camera}", ball_points, points_input,
             {"detections": f"ball_detection/{camera}"},
-            lambda: {"point": "motion_consensus_loess_observed_only", "smoothing": cfg.ball_smoothing}, camera=camera)
+            lambda: {**cfg.ball_points.identity(), "smoothing": cfg.ball_smoothing, "decoder": points_input.decoder},
+            camera=camera)
     add("court_calibration", CourtCalibrationModule(ids, cfg.camera_geometry, roi_margins=cfg.person_roi_margins,
         court_schema_version=3 if video_court is not None else 2), CourtCalibrationInputAssembler(),
         {c: f"court_detection/{c}" for c in ids}, lambda: {"geometry": cfg.camera_geometry, "roi": cfg.person_roi_margins, "enabled": people_enabled})
@@ -435,7 +445,12 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     )
     add("player_triangulation", PlayerTriangulationModule(ids, reprojection_px=cfg.player_reprojection_px,
         joint_confidence=cfg.joint_confidence, enabled=cfg.enabled["player_reconstruction"]),
-        player_tri_assembler, reconstructed, lambda: cfg.processing_settings["player_reconstruction"])
+        player_tri_assembler, reconstructed, lambda: {
+            "enabled": cfg.enabled["player_reconstruction"],
+            "reprojection_px": cfg.player_reprojection_px,
+            "joint_confidence": cfg.joint_confidence,
+            "visibility": cfg.human_vis_threshold,
+        })
     if include_ball:
         add("ball_triangulation", BallTriangulationModule(ids, reprojection_px=cfg.ball_reprojection_px,
             min_frames=cfg.ball_min_frames, enabled=cfg.enabled["ball_reconstruction"]),

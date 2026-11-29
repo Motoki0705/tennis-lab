@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
+from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -22,8 +24,10 @@ from src.tennis_scene.evaluation.body_placement.stages import StageRecorder
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
+    fit_supported_track,
 )
 from src.tennis_scene.multiview_scene.inputs import PlayerInputs
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
 from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMROutput,
     RecoveredBody,
@@ -41,6 +45,7 @@ from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
 )
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.triangulation import PinholeCamera
 
 FRAMES = 16
@@ -493,6 +498,15 @@ def test_trace_does_not_unload_or_mutate_inputs() -> None:
 
 def test_speed_rejection_is_visible_and_matches_reconstruction() -> None:
     case = _build_case()
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            solver_method="window_then_whole",
+            window_seconds=2 / 30,
+            window_overlap_seconds=1 / 30,
+        ),
+    )
     case.skeleton.positions[0, 2] += np.array([20.0, 0, 0], np.float32)
     trace = _trace(case)
     players = _reconstruct(case)
@@ -503,6 +517,144 @@ def test_speed_rejection_is_visible_and_matches_reconstruction() -> None:
     np.testing.assert_array_equal(players.position[0, [0, 1, 2]], 0)
     np.testing.assert_array_equal(players.smpl_valid[0, [0, 1, 2]], False)
     assert (np.linalg.norm(trace.hip_position[trace.reasons == 6], axis=-1) > 0).all()
+    first = players.diagnostics["players"][str(IDENTITY)]["intervals"][0]
+    assert first["solver"]["attempts"][0]["final_solve"]["success"]
+    assert first["validity"] == {
+        "solver_valid_frames": 3,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 3,
+    }
+
+
+def test_placement_artifact_keeps_rejected_interval_diagnostics(tmp_path: Path) -> None:
+    case = _build_case()
+    case.skeleton.positions[0, 1, :, 0] += 0.3
+    case = replace(case, config=replace(case.config, max_nfev=1))
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    loaded = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert loaded is not None
+    first, second = loaded.diagnostics["players"][str(IDENTITY)]["intervals"]
+    assert first["status"] == "rejected"
+    assert first["solver"]["attempts"][0]["final_solve"]["status"] == 0
+    assert first["solver"]["initial_rotation"]["step_count"] == 2
+    assert first["validity"]["solver_valid_frames"] == 0
+    np.testing.assert_array_equal(
+        loaded.root_reasons[0, :3], PlacementRejection.SOLVER_FAILED
+    )
+    assert second["validity"]["mesh_valid_frames"] == 2
+
+
+def test_windowed_final_rotation_preserves_geometry_after_reload(
+    tmp_path: Path,
+) -> None:
+    # The baseline court transform has independent expectations in
+    # test_reconstruction_preserves_known_body_and_renderer_transform.
+    baseline = _reconstruct(_build_case())
+    case = _build_case(camera_quarter_turn=True)
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            orientation_mode="final_rotation",
+            solver_method="window_then_whole",
+            window_seconds=2 / 30,
+            window_overlap_seconds=1 / 30,
+        ),
+    )
+    codec = ArtifactCodec(BodyPlacementOutput)
+    payload, arrays = codec.dump(BodyPlacementOutput(_reconstruct(case)), tmp_path)
+    loaded = codec.load(
+        json.loads(json.dumps(payload, allow_nan=False)), tmp_path, arrays
+    ).players
+    assert loaded is not None
+    for name in ("root_valid", "heading_valid", "smpl_valid", "root_reasons"):
+        np.testing.assert_array_equal(getattr(loaded, name), getattr(baseline, name))
+    for name in (
+        "position",
+        "yaw",
+        "global_orient",
+        "vertices_local",
+        "body_pose",
+        "betas",
+    ):
+        np.testing.assert_allclose(
+            getattr(loaded, name), getattr(baseline, name), atol=2e-6
+        )
+    np.testing.assert_allclose(loaded.mesh_reprojection_px, 0, atol=1e-3)
+    first = loaded.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
+    assert first["orientation_mode"] == "final_rotation"
+    assert first["attempts"][0]["windows"]
+
+
+@pytest.mark.parametrize(
+    "orientation_weight", [None, 0.05, 0.20], ids=["B0", "R1", "R2"]
+)
+def test_placement_accepts_calibration_tolerance_after_body_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+    orientation_weight: float | None,
+) -> None:
+    case = _build_case()
+    stretch = 1.8e-5
+    camera = replace(
+        case.cameras[0], rotation=np.diag(np.sqrt([1 + stretch, 1 - stretch, 1]))
+    )
+    turn = Rotation.from_euler("z", np.pi / 4).as_matrix()
+    composed = camera.rotation.T @ turn
+    assert abs((composed.T @ composed)[0, 1]) > 1e-5
+    recovered = case.recovered.bodies[0]
+    segments = tuple(
+        replace(
+            segment,
+            parameters=replace(
+                segment.parameters,
+                global_orient=np.tile(
+                    np.array([0, 0, np.pi / 4], np.float32),
+                    (len(segment.source_frames), 1),
+                ),
+            ),
+        )
+        for segment in recovered.segments
+    )
+    config = (
+        case.config
+        if orientation_weight is None
+        else replace(
+            case.config,
+            orientation_mode="final_rotation",
+            orientation_weight=orientation_weight,
+        )
+    )
+    case = replace(
+        case,
+        cameras=(camera, case.cameras[1]),
+        config=config,
+        recovered=GVHMROutput((replace(recovered, segments=segments),)),
+    )
+    result = _reconstruct(case)
+    assert result.root_valid[0, [0, 1, 2, 4, 5]].all()
+    assert result.smpl_valid[0, [0, 1, 2, 4, 5]].all()
+    first = result.diagnostics["players"][str(IDENTITY)]["intervals"][0]["solver"]
+    assert first["attempts"][0]["final_rotation"]["step_count"] == 2
+    if orientation_weight is None:
+
+        def without_rotation_diagnostics(*args: Any, **kwargs: Any) -> Any:
+            return fit_supported_track(*args, **{**kwargs, "source_rotations": None})
+
+        monkeypatch.setattr(
+            "src.tennis_scene.pipeline.components.body.reconstruction.fit_supported_track",
+            without_rotation_diagnostics,
+        )
+        unprojected = _reconstruct(case)
+        for name, value in vars(result).items():
+            if isinstance(value, np.ndarray):
+                np.testing.assert_array_equal(
+                    value, getattr(unprojected, name), err_msg=name
+                )
 
 
 def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:

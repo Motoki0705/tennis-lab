@@ -17,15 +17,30 @@ _PLACEMENT_FIELD_TYPES = {
 }
 PLACEMENT_FLOAT_FIELDS = tuple(
     name for name, field_type in _PLACEMENT_FIELD_TYPES.items() if field_type is float
-)
+) + ("window_seconds", "orientation_weight")
 PLACEMENT_INT_FIELDS = tuple(
     name for name, field_type in _PLACEMENT_FIELD_TYPES.items() if field_type is int
-)
+) + ("window_max_nfev",)
+
+# Saved batches predating the comparisons contain only the original fields.
+_PLACEMENT_OPTIONAL_FIELDS = {
+    "orientation_mode": ConfigField.of(str, required=False),
+    "orientation_weight": ConfigField.of(float, int, type(None), required=False),
+    "solver_method": ConfigField.of(str, required=False),
+    "window_seconds": ConfigField.of(float, int, required=False),
+    "window_overlap_seconds": ConfigField.of(float, int, required=False),
+    "window_max_nfev": ConfigField.of(int, required=False),
+}
 
 PLACEMENT_SCHEMA = StrictConfigSchema(
     name="tennis_scene.player_reconstruction.placement",
     fields={
-        name: ConfigField.of(int) if field_type is int else ConfigField.of(float, int)
-        for name, field_type in _PLACEMENT_FIELD_TYPES.items()
+        **{
+            name: ConfigField.of(int)
+            if field_type is int
+            else ConfigField.of(float, int)
+            for name, field_type in _PLACEMENT_FIELD_TYPES.items()
+        },
+        **_PLACEMENT_OPTIONAL_FIELDS,
     },
 )

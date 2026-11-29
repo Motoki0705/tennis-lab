@@ -1,0 +1,866 @@
+{
+  "clip_id": "video_000/clip_000",
+  "config": {
+    "data_sigma_m": 0.1,
+    "root_acceleration_sigma": 10.0,
+    "yaw_acceleration_sigma": 20.0,
+    "temporal_weight": 0.05,
+    "min_joints": 5,
+    "min_scale_pairs": 6,
+    "min_scale": 0.7,
+    "max_scale": 1.4,
+    "max_reprojection_rms_px": 10.0,
+    "reprojection_weight_sigma_px": 5.0,
+    "max_nfev": 200
+  },
+  "saved_coverage": {
+    "validity": {
+      "root": {
+        "all_player_frames": 1424,
+        "valid_player_frames": 1420,
+        "all_times": 356,
+        "all_players_valid_times": 355,
+        "common_support_times": 355,
+        "all_players_valid_on_common_support_times": 355,
+        "recovered_player_frames": 0,
+        "newly_missing_player_frames": 0,
+        "recovered_all_players_times": 0,
+        "newly_missing_all_players_times": 0,
+        "missing_player_run_frames": {
+          "count": 4,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        },
+        "any_player_missing_run_frames": {
+          "count": 1,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        }
+      },
+      "heading": {
+        "all_player_frames": 1424,
+        "valid_player_frames": 1420,
+        "all_times": 356,
+        "all_players_valid_times": 355,
+        "common_support_times": 355,
+        "all_players_valid_on_common_support_times": 355,
+        "recovered_player_frames": 0,
+        "newly_missing_player_frames": 0,
+        "recovered_all_players_times": 0,
+        "newly_missing_all_players_times": 0,
+        "missing_player_run_frames": {
+          "count": 4,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        },
+        "any_player_missing_run_frames": {
+          "count": 1,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        }
+      },
+      "mesh": {
+        "all_player_frames": 1424,
+        "valid_player_frames": 1415,
+        "all_times": 356,
+        "all_players_valid_times": 350,
+        "common_support_times": 355,
+        "all_players_valid_on_common_support_times": 350,
+        "recovered_player_frames": 0,
+        "newly_missing_player_frames": 0,
+        "recovered_all_players_times": 0,
+        "newly_missing_all_players_times": 0,
+        "missing_player_run_frames": {
+          "count": 6,
+          "median": 1.0,
+          "p95": 3.25,
+          "max": 4.0
+        },
+        "any_player_missing_run_frames": {
+          "count": 3,
+          "median": 1.0,
+          "p95": 3.6999999999999997,
+          "max": 4.0
+        }
+      }
+    },
+    "excessive_root_speed_player_frames": 0,
+    "excessive_root_speed_times": 0,
+    "compared_to_baseline": false
+  },
+  "saved_missing": {
+    "reason_priority": [
+      "no_id_observation",
+      "no_body_camera_unobserved",
+      "no_body_sampling_or_selection",
+      "insufficient_joints",
+      "unobservable_yaw",
+      "insufficient_scale",
+      "scale_out_of_range",
+      "solver_failed",
+      "excessive_root_speed",
+      "heading_degenerate",
+      "mesh_reprojection"
+    ],
+    "by_reason": {
+      "no_id_observation": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "no_body_camera_unobserved": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "no_body_sampling_or_selection": {
+        "player_frames": 4,
+        "times_any_player": 1,
+        "times_exclusive": 1,
+        "player_missing_run_frames": {
+          "count": 4,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        },
+        "time_missing_run_frames": {
+          "count": 1,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        }
+      },
+      "insufficient_joints": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "unobservable_yaw": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "insufficient_scale": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "scale_out_of_range": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "solver_failed": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "excessive_root_speed": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "heading_degenerate": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "mesh_reprojection": {
+        "player_frames": 5,
+        "times_any_player": 5,
+        "times_exclusive": 5,
+        "player_missing_run_frames": {
+          "count": 2,
+          "median": 2.5,
+          "p95": 3.8499999999999996,
+          "max": 4.0
+        },
+        "time_missing_run_frames": {
+          "count": 2,
+          "median": 2.5,
+          "p95": 3.8499999999999996,
+          "max": 4.0
+        }
+      }
+    },
+    "times_any_missing": 6,
+    "times_multiple_reasons": 0
+  },
+  "replay_coverage": {
+    "validity": {
+      "root": {
+        "all_player_frames": 1424,
+        "valid_player_frames": 1420,
+        "all_times": 356,
+        "all_players_valid_times": 355,
+        "common_support_times": 355,
+        "all_players_valid_on_common_support_times": 355,
+        "recovered_player_frames": 0,
+        "newly_missing_player_frames": 0,
+        "recovered_all_players_times": 0,
+        "newly_missing_all_players_times": 0,
+        "missing_player_run_frames": {
+          "count": 4,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        },
+        "any_player_missing_run_frames": {
+          "count": 1,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        }
+      },
+      "heading": {
+        "all_player_frames": 1424,
+        "valid_player_frames": 1420,
+        "all_times": 356,
+        "all_players_valid_times": 355,
+        "common_support_times": 355,
+        "all_players_valid_on_common_support_times": 355,
+        "recovered_player_frames": 0,
+        "newly_missing_player_frames": 0,
+        "recovered_all_players_times": 0,
+        "newly_missing_all_players_times": 0,
+        "missing_player_run_frames": {
+          "count": 4,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        },
+        "any_player_missing_run_frames": {
+          "count": 1,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        }
+      },
+      "mesh": {
+        "all_player_frames": 1424,
+        "valid_player_frames": 1415,
+        "all_times": 356,
+        "all_players_valid_times": 350,
+        "common_support_times": 355,
+        "all_players_valid_on_common_support_times": 350,
+        "recovered_player_frames": 0,
+        "newly_missing_player_frames": 0,
+        "recovered_all_players_times": 0,
+        "newly_missing_all_players_times": 0,
+        "missing_player_run_frames": {
+          "count": 6,
+          "median": 1.0,
+          "p95": 3.25,
+          "max": 4.0
+        },
+        "any_player_missing_run_frames": {
+          "count": 3,
+          "median": 1.0,
+          "p95": 3.6999999999999997,
+          "max": 4.0
+        }
+      }
+    },
+    "excessive_root_speed_player_frames": 0,
+    "excessive_root_speed_times": 0,
+    "compared_to_baseline": true
+  },
+  "replay_missing": {
+    "reason_priority": [
+      "no_id_observation",
+      "no_body_camera_unobserved",
+      "no_body_sampling_or_selection",
+      "insufficient_joints",
+      "unobservable_yaw",
+      "insufficient_scale",
+      "scale_out_of_range",
+      "solver_failed",
+      "excessive_root_speed",
+      "heading_degenerate",
+      "mesh_reprojection"
+    ],
+    "by_reason": {
+      "no_id_observation": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "no_body_camera_unobserved": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "no_body_sampling_or_selection": {
+        "player_frames": 4,
+        "times_any_player": 1,
+        "times_exclusive": 1,
+        "player_missing_run_frames": {
+          "count": 4,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        },
+        "time_missing_run_frames": {
+          "count": 1,
+          "median": 1.0,
+          "p95": 1.0,
+          "max": 1.0
+        }
+      },
+      "insufficient_joints": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "unobservable_yaw": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "insufficient_scale": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "scale_out_of_range": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "solver_failed": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "excessive_root_speed": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "heading_degenerate": {
+        "player_frames": 0,
+        "times_any_player": 0,
+        "times_exclusive": 0,
+        "player_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "time_missing_run_frames": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        }
+      },
+      "mesh_reprojection": {
+        "player_frames": 5,
+        "times_any_player": 5,
+        "times_exclusive": 5,
+        "player_missing_run_frames": {
+          "count": 2,
+          "median": 2.5,
+          "p95": 3.8499999999999996,
+          "max": 4.0
+        },
+        "time_missing_run_frames": {
+          "count": 2,
+          "median": 2.5,
+          "p95": 3.8499999999999996,
+          "max": 4.0
+        }
+      }
+    },
+    "times_any_missing": 6,
+    "times_multiple_reasons": 0
+  },
+  "S0_parity": {
+    "root_valid_differences": 0,
+    "heading_valid_differences": 0,
+    "mesh_valid_differences": 0,
+    "root_reason_differences": 0,
+    "common_valid_positions": 1420,
+    "position_exact_rows": 105,
+    "position_max_m": 4.672411107365134e-06,
+    "position_p95_m": 2.0064731610686615e-06
+  },
+  "export_parity": {
+    "mesh_mask_differences": 0,
+    "orientation_delta_rad": {
+      "count": 1415,
+      "median": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "position_exact": true
+  },
+  "solver_effort": {
+    "intervals": 4,
+    "converged_intervals": 4,
+    "convergence_rate": 1.0,
+    "evaluations": {
+      "nfev": {
+        "intervals_recorded": 4,
+        "sum_recorded": 32
+      },
+      "njev": {
+        "intervals_recorded": 0,
+        "sum_recorded": 0
+      }
+    }
+  },
+  "saved_solver_effort": {
+    "intervals": 4,
+    "converged_intervals": 4,
+    "convergence_rate": 1.0,
+    "evaluations": {
+      "nfev": {
+        "intervals_recorded": 4,
+        "sum_recorded": 32
+      },
+      "njev": {
+        "intervals_recorded": 0,
+        "sum_recorded": 0
+      }
+    }
+  },
+  "intervals": {
+    "0": [
+      {
+        "start_frame": 0,
+        "end_frame": 355,
+        "body_segment": 0,
+        "status": "ok",
+        "nfev": 7,
+        "objective": 0.31303412796804775,
+        "optimality": 1.3157042908644217e-05
+      }
+    ],
+    "1": [
+      {
+        "start_frame": 0,
+        "end_frame": 355,
+        "body_segment": 0,
+        "status": "ok",
+        "nfev": 11,
+        "objective": 0.28730733748012977,
+        "optimality": 3.084603930070208e-05
+      }
+    ],
+    "3": [
+      {
+        "start_frame": 0,
+        "end_frame": 355,
+        "body_segment": 0,
+        "status": "ok",
+        "nfev": 7,
+        "objective": 0.2028621398119302,
+        "optimality": 1.259547153649107e-05
+      }
+    ],
+    "6": [
+      {
+        "start_frame": 0,
+        "end_frame": 355,
+        "body_segment": 0,
+        "status": "ok",
+        "nfev": 7,
+        "objective": 0.24614605986857285,
+        "optimality": 1.3341646930858269e-05
+      }
+    ]
+  },
+  "motion": {
+    "near_boundary_2_frames": {
+      "root_displacement_m": {
+        "count": 16,
+        "median": 0.004244984360411763,
+        "p95": 0.03827929589897394,
+        "max": 0.038417745381593704
+      },
+      "adjacent_final_root_angle_rad": {
+        "count": 16,
+        "median": 0.005420660925809851,
+        "p95": 0.018430374255913137,
+        "max": 0.01848084697078386
+      },
+      "final_step_rad": {
+        "count": 16,
+        "median": 0.005420660925809851,
+        "p95": 0.018430374255913134,
+        "max": 0.018480846970783858
+      },
+      "final_angular_acceleration_z_abs_rad_s2": {
+        "count": 12,
+        "median": 0.11332350779404932,
+        "p95": 6.507176539766292,
+        "max": 7.000897540030547
+      },
+      "final_angular_acceleration_horizontal_rad_s2": {
+        "count": 12,
+        "median": 0.15218209403002445,
+        "p95": 7.670571442182831,
+        "max": 8.826676509088829
+      },
+      "torso_gate_max_reprojection_px": {
+        "count": 20,
+        "median": 6.97353458404541,
+        "p95": 11.921623229980469,
+        "max": 12.797050476074219
+      }
+    },
+    "interior": {
+      "root_displacement_m": {
+        "count": 1400,
+        "median": 0.009728026110678911,
+        "p95": 0.04789955914020534,
+        "max": 0.0727018415927887
+      },
+      "adjacent_final_root_angle_rad": {
+        "count": 1400,
+        "median": 0.010998872104215029,
+        "p95": 0.04981307393652241,
+        "max": 0.1247974800149444
+      },
+      "final_step_rad": {
+        "count": 1400,
+        "median": 0.010998872104215032,
+        "p95": 0.04981307393652241,
+        "max": 0.12479748001494441
+      },
+      "final_angular_acceleration_z_abs_rad_s2": {
+        "count": 1400,
+        "median": 2.150494314823728,
+        "p95": 35.665339566471935,
+        "max": 228.67872246924728
+      },
+      "final_angular_acceleration_horizontal_rad_s2": {
+        "count": 1400,
+        "median": 0.7645693382668587,
+        "p95": 28.196011090406405,
+        "max": 89.21204352468884
+      },
+      "torso_gate_max_reprojection_px": {
+        "count": 1400,
+        "median": 7.772723197937012,
+        "p95": 16.20560646057129,
+        "max": 51.18293762207031
+      }
+    }
+  },
+  "court_rotation_geometry_rows": 1340,
+  "renderer_contract_delta_rad": {
+    "count": 1415,
+    "median": 2.1021413536663687e-08,
+    "p95": 1.0876726327899412e-07,
+    "max": 1.1909316131207833e-07
+  },
+  "excluded_camera_reprojection": {
+    "view_scope": "fixed_tracking_and_calibration",
+    "per_camera": {
+      "cam0": {
+        "joint_excluded": {
+          "eligible_points": 155,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 155,
+            "median": 4.974116395338556,
+            "p95": 16.28719905481446,
+            "max": 28.568609592700614
+          }
+        },
+        "frame_excluded": {
+          "eligible_points": 0,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          }
+        }
+      },
+      "cam1": {
+        "joint_excluded": {
+          "eligible_points": 120,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 120,
+            "median": 23.442623993716975,
+            "p95": 33.01786415808272,
+            "max": 37.91568227331116
+          }
+        },
+        "frame_excluded": {
+          "eligible_points": 0,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          }
+        }
+      },
+      "cam2": {
+        "joint_excluded": {
+          "eligible_points": 44,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 44,
+            "median": 9.24630686903901,
+            "p95": 35.07293479766089,
+            "max": 36.48743366865077
+          }
+        },
+        "frame_excluded": {
+          "eligible_points": 0,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          }
+        }
+      },
+      "cam3": {
+        "joint_excluded": {
+          "eligible_points": 239,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 239,
+            "median": 10.630657141524438,
+            "p95": 91.00032441989747,
+            "max": 116.44656602182813
+          }
+        },
+        "frame_excluded": {
+          "eligible_points": 0,
+          "behind_camera": 0,
+          "residual_px": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          }
+        }
+      }
+    }
+  },
+  "replay_wall_s": 12.123261364002246,
+  "replay_cpu_s": 11.554720086,
+  "frames": 356,
+  "total_wall_s": 18.959627857999294,
+  "total_cpu_s": 16.627617199,
+  "process_peak_rss_kib": 1369740
+}
