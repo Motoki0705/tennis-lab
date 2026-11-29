@@ -7,6 +7,13 @@ from pathlib import Path
 from typing import Any
 
 TEMPLATE = Path(__file__).with_name("worker_prompt.md")
+# Codex turn/start rejects a longer input as input_too_large after the runner
+# has started, so a launch entry must refuse it before reserving the turn.
+CODEX_INPUT_LIMIT = 1_048_576
+
+
+class InstructionTooLarge(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,11 @@ def prepare_instruction(
             f"## 親の具体的な指示\n\n{parent_instruction}\n"
         )
     )
+    if len(text) > CODEX_INPUT_LIMIT:
+        raise InstructionTooLarge(
+            f"worker instruction has {len(text)} characters; "
+            f"Codex accepts at most {CODEX_INPUT_LIMIT}"
+        )
     return PreparedInstruction(text, standard)
 
 

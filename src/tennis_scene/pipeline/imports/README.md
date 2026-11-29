@@ -79,7 +79,8 @@ reconstructed NPY's shape, dtype and bytes match the original array checksum.
 A mismatch fails; there is no automatic fallback or court inference.
 
 ```python
-from src.tennis_scene.pipeline.imports import BallAnnotationImporter, FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import BallAnnotationImporter
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 
 # source/store/nodes come from the caller's declared clip recipe.
@@ -147,7 +148,7 @@ identity checks in effect.
 
 The completion marker declares the scene version, which the import checks
 against the archive metadata and adopted component lineage. A v2 publication
-exports `scene_assembly`. A v3 publication with saved frame annotations reuses
+exports `scene_assembly`. A v3 or v4 publication with saved event annotations reuses
 the event rows, coverage and evidence on the same timeline and camera geometry.
 Its `event_detection` export depends on the new `scene_assembly`. Clips with
 inferred events require a new event detection run for the changed trajectory,

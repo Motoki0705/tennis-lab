@@ -20,6 +20,7 @@ from src.submodules.models.ecpose.runtime import ECPoseConfig
 from src.submodules.models.fasthmr.assets import FastHMRConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
+from src.tasks.court_detection.geometry.hybrid_homography import HybridHomographyConfig
 from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
 from src.tasks.court_side.hypothesis import (
     CourtSideConfig,
@@ -36,7 +37,7 @@ from src.tasks.player_association.association.config import (
     DEFAULT_CONFIG as DEFAULT_ASSOCIATION_CONFIG,
 )
 from src.tasks.player_association.association.config import load_association_config
-from src.tennis_scene.ball_event_schema import EventSource
+from src.tennis_scene.ball_event_labels import EventSource
 from src.tennis_scene.configuration.common import (
     PATHS_SCHEMA,
     _mapping,
@@ -68,7 +69,6 @@ from src.tennis_scene.pipeline.components.court.camera_geometry import (
 )
 from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
-    CourtKPPostprocessConfig,
 )
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -96,7 +96,10 @@ from src.tennis_scene.pipeline.runtime.model_assets import (
 )
 from src.tennis_scene.pipeline.video_court.diagnostics import DriftReference
 from src.tennis_scene.pipeline.video_court.policy import validate_unobservable_policy
-from src.tennis_scene.pipeline.video_court.prepare import VideoCourtConfig
+from src.tennis_scene.player_identity.linking_config import (
+    LINKING_SCHEMA,
+    PlayerIdentityLinkingConfig,
+)
 from src.utils.configuration import (
     ConfigField,
     MissingConfigurationKeyError,
@@ -121,9 +124,9 @@ _POSTPROCESS_SCHEMA = StrictConfigSchema(
     name="tennis_scene.court_kp.postprocess",
     fields={
         field.name: ConfigField.of(
-            type(getattr(CourtKPPostprocessConfig(), field.name))
+            type(getattr(HybridHomographyConfig(), field.name))
         )
-        for field in fields(CourtKPPostprocessConfig)
+        for field in fields(HybridHomographyConfig)
     },
 )
 
@@ -329,6 +332,7 @@ _PIPELINE_SCHEMA = StrictConfigSchema(name="tennis_scene.pipeline", fields={
     "ball_smoothing": ConfigField.mapping(_BALL_SMOOTHING_SCHEMA),
     "frame_sampling": ConfigField.mapping(_FRAME_SAMPLING_SCHEMA), "camera_geometry": ConfigField.mapping(_GEOMETRY_SCHEMA),
     "court_side": ConfigField.mapping(_COURT_SIDE_SCHEMA), "player_association": ConfigField.mapping(_PLAYER_ASSOCIATION_SCHEMA),
+    "player_identity_linking": ConfigField.mapping(LINKING_SCHEMA, required=False),
     "player_reconstruction": ConfigField.mapping(_PLAYER_RECONSTRUCTION_SCHEMA), "ball_reconstruction": ConfigField.mapping(_BALL_RECONSTRUCTION_SCHEMA),
     "event_detection": ConfigField.mapping(_EVENT_DETECTION_SCHEMA, required=False),
     "gvhmr": ConfigField.mapping(_FLAG_SCHEMA), "cache": ConfigField.mapping(_CACHE_SCHEMA),
@@ -353,7 +357,7 @@ def pipeline_asset_configuration(
 
 
 def _court_side_acquisition(
-    side: Mapping[str, object], court: VideoCourtConfig | None, resolver: PathResolver, cache_source: str,
+    side: Mapping[str, object], court: VideoArtifactConfig | None, resolver: PathResolver, cache_source: str,
 ) -> tuple[VideoArtifactConfig | None, str]:
     if "mode" not in side:
         # The schema has recognized the saved clip format containing only the six thresholds.
@@ -432,7 +436,7 @@ class PipelineRuntimeConfig:
     ball_method: str
     direct_annotation: DirectAnnotationConfig | None
     clip_id: str | None
-    video_court: VideoCourtConfig | None
+    video_court: VideoArtifactConfig | None
     video_court_drift: DriftReference | None
     video_court_unobservable_policy: str
     video_court_side: VideoArtifactConfig | None
@@ -441,6 +445,7 @@ class PipelineRuntimeConfig:
     fasthmr: FastHMRConfig | None
     ecpose: ECPoseConfig | None
     event_detection: EventDetectionConfig | None
+    player_identity_linking: PlayerIdentityLinkingConfig | None
 
     def __post_init__(self) -> None:
         parse_recipe(self.recipe)
@@ -514,7 +519,7 @@ class PipelineRuntimeConfig:
             raise SemanticConfigurationError('court_kp.mode must be clip or video_shared')
         shared_values = _mapping(court['video_shared'], name='court_kp.video_shared')
         unobservable_policy = validate_unobservable_policy(cast(str, shared_values['unobservable_policy']))
-        video_court = VideoCourtConfig.from_mapping(shared_values, resolver) if court['mode'] == 'video_shared' else None
+        video_court = VideoArtifactConfig.from_mapping(shared_values, resolver) if court['mode'] == 'video_shared' else None
         drift_directory, drift_digest = shared_values['drift_directory'], shared_values['drift_digest']
         if (drift_directory is None) != (drift_digest is None):
             raise SemanticConfigurationError('Drift evidence requires both directory and content digest')
@@ -539,7 +544,7 @@ class PipelineRuntimeConfig:
         court_config = CourtKPConfig(
             checkpoint=resolver.resolve(PathRole.CHECKPOINT, cast(str, court["checkpoint"])), device=device,
             subpixel_refine=cast(bool, court["subpixel_refine"]),
-            postprocess=CourtKPPostprocessConfig(**cast(dict[str, Any], dict(_mapping(court["postprocess"], name="court.postprocess")))),
+            postprocess=HybridHomographyConfig(**cast(dict[str, Any], dict(_mapping(court["postprocess"], name="court.postprocess")))),
             region_search=CourtRegionSearchConfig(**cast(dict[str, Any], region_config)),
             resolver=resolver,
         )
@@ -712,7 +717,9 @@ class PipelineRuntimeConfig:
             if cache_source == "load" and direct_config is not None and direct_config.resume != "publication":
                 raise SemanticConfigurationError("Use direct_annotation.resume=publication for publication-only recovery")
         settings = {key: item for key, item in value.items() if key not in {"paths", "video_paths", "camera_ids",
-            "output_name", "output_directory", "cache", "max_frames", "recipe"}}
+            "output_name", "output_directory", "cache", "max_frames", "recipe", "player_identity_linking"}}
+        linking = (PlayerIdentityLinkingConfig.from_mapping(_mapping(value["player_identity_linking"], name="player_identity_linking"), resolver)
+                   if "player_identity_linking" in value else None)
         if isinstance(court_side, PlayerCourtSideConfig):
             settings["court_side"] = {"evidence": "player", "player": side["player"]}
         else:
@@ -744,7 +751,7 @@ class PipelineRuntimeConfig:
             cache_directory, cache_source, cast(bool, cache["overwrite"]), enabled, settings, component_sources,
             tracking, tracking_weights, aflink_checkpoint, cast(bool, models['merge_duplicate_person_boxes']), ball_smoothing,
             ball_points, ball_method, direct_config, cast(str | None, value["clip_id"]), video_court, video_court_drift, unobservable_policy,
-            video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection)
+            video_court_side, side_policy, recipe, fasthmr, ecpose, event_detection, linking)
 
 
 _VIDEO_BATCH_SCHEMA = StrictConfigSchema(

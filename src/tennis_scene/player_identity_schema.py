@@ -172,7 +172,7 @@ def validate_player_identity_rows(
 
 
 def validate_scene_player_identities(result: SceneResult, *, version: int) -> None:
-    """Enforce identity metadata and array agreement without changing the P axis."""
+    """Enforce identity metadata and P-axis agreement independently of ball events."""
     if version < 5:
         if "player_identities" in result.metadata or any(
             getattr(result, name) is not None for name in PLAYER_IDENTITY_FIELDS

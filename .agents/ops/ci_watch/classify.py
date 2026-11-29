@@ -6,11 +6,12 @@ import hashlib
 import re
 from typing import Any
 
+from lib.ci_log import ANSI, TEST
+
 from .store import encode
 
-ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+# Signatures compare stripped lines, so the timestamp takes its whitespace.
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\S+\s+")
-TEST = re.compile(r"\b(?:FAILED|ERROR)\s+(.+?\.py(?:::.+?)?)(?:\s+-\s+(.*))?$")
 ERROR = re.compile(
     r"(?:\b(?:\w*Error|\w*Exception):|##\[error\]|\berror:|\bE\s+assert\b)", re.I
 )

@@ -134,6 +134,7 @@ namespaces = false
 "src.submodules.visualization.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tasks.court_side.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tasks.player_association.review" = ["static/*.html", "static/*.css", "static/*.js"]
+"src.tennis_scene.visualization.pose_comparison" = ["index.html"]
 "src.tennis_scene.visualization.review" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
 "src.tennis_scene.pipeline.provenance" = [
     "ball_court_side_cache_compatibility.json",

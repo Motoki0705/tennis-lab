@@ -274,5 +274,5 @@ def test_v1_scene_is_rejected_even_in_the_component_store(tmp_path: Path) -> Non
     marker = json.loads(marker_path.read_text())
     marker["scene_result"] = str(export.relative_to(annotation))
     marker_path.write_text(json.dumps(marker))
-    with pytest.raises(DatasetManifestError, match="only SceneResult v2"):
+    with pytest.raises(DatasetManifestError, match="requires SceneResult v2 or later"):
         load_slcs_annotation(manifest)

@@ -79,9 +79,11 @@ class PinnedSideInputs:
         return digest
 
     @classmethod
-    def from_store(cls, directory: Path, *, evidence: EvidenceKind = "ball") -> PinnedSideInputs:
+    def from_store(cls, directory: Path, *, evidence: EvidenceKind = "ball",
+                   index: dict[str, Any] | None = None) -> PinnedSideInputs:
         directory = directory.resolve()
-        index = json.loads((directory / "scene.json").read_text())
+        if index is None:
+            index = json.loads((directory / "scene.json").read_text())
         if index.get("schema") != "tennis_scene_index_v1":
             raise ValueError("Invalid court side input store schema")
         source: ClipSource = restore_type(index["source"], ClipSource)

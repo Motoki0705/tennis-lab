@@ -6,7 +6,7 @@
 
 - [merge_gate_impl.py](merge_gate_impl.py) はrepoとPR番号で予約を照合する。親の明示要求でcontrollerが起動し、親stateの `progressions/<run ID>/state.json` に対象HEAD・指摘・修正・通知を永続化する。
 - [parent_review_impl.py](parent_review_impl.py) は起動意図を保存してread-only reviewerを呼ぶ。同じrunに保存された出力は、対象・指示・runnerの終了・回収を照合して採用する。PRコメントには保存結果の表示用コピーを投稿する。横断指摘の `prs` はレビュー対象内のPRを示す。対象外の番号は重複を除いて `related_prs` に保存し、対象PRへのコメントで参照を表示する。
-- [progression.py](progression.py) がCI待ち、依存待ち、修正、マージ後確認を進める。[progression_backend.py](progression_backend.py) が権限、現在のHEAD、GitHub上の状態を照合する。完了判定はmerge commitのCIを使う。
+- [progression.py](progression.py) がCI待ち、依存待ち、修正、マージ後確認を進める。[progression_backend.py](progression_backend.py) が権限、現在のHEAD、GitHub上の状態を照合する。完了判定はmerge commitと対象Issueの終了で行い、`main` のCIは待たない。
 - [knowledge_records.py](knowledge_records.py) は [記録専用CIの共通判定](../lib/README.md#ナレッジ記録専用prのci) から差分と結果を照合し、GitHubが認識する閉鎖対象を確認する。[knowledge_evidence.py](knowledge_evidence.py) が現HEADの受入確認とPR本文を照合し、[knowledge_progression.py](knowledge_progression.py) が専用マージ要求を保存する。
 - workerログ・判断ログの公開はそれぞれの専用経路を使う。[worker_logs](../worker_logs/README.md)・[decision_logs](../decision_logs/README.ja.md)
 
@@ -25,7 +25,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 メインcheckoutから `merge_gate.py --state` を直接実行した場合は、同じcheckoutの版を保護する。
 観測間隔で版が変わると中断を `parent_wait` に記録して75を返し、新しいCLIが通知を配送する。
-この進行を再開する際、マージ後のCI待ち段階に保存されたmerge commitは引き続き照合する。
+この進行を再開する際、マージ後確認の段階に保存されたmerge commitは引き続き照合する。
 
 `review_capacity_deferred` で中断した場合は、容量回復後に `merge-continue` で同じレビュー回を再試行できる。
 レビューCLI未起動の証拠とランナーの終了を照合したときに起動枠が戻る。各試行の記録は
@@ -33,17 +33,28 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 レビュー資料の取得範囲は [review_tools](../lib/review_tools/README.md)、過去事例での検証は [比較harness](evaluation/README.ja.md) を参照。
 
-記録専用マージは、`Knowledge library` の成果物が示すbaseとテスト用マージを現HEADに結び付けて検証する。検証済みbaseと現在のPR比較のbaseがともに `main` の祖先で、両baseから `main` への差分がワークフローの監視パス外だけなら、現HEADの成功結果を使ってマージできる。監視パスが変わった場合や祖先関係・差分を確認できない場合は `parent_wait` に移る。マージ送信前なら、`main` を取り込み、新HEADの実行証拠を更新して `merge-continue` する。
+記録専用マージは、`Knowledge library` の成果物が示すbaseとテスト用マージを現HEADに結び付けて検証する。検証済みbaseと現在のPR比較のbaseがともに `main` の祖先なら、その後の `main` の変更内容によらず現HEADの成功結果を使ってマージできる。コンフリクトがある場合や祖先関係を確認できない場合は `parent_wait` に移る。マージ送信前なら、`main` を取り込み、新HEADの実行証拠を更新して `merge-continue` する。
 
 `merge-knowledge` で追加する親番号の停止照合は、正式な子Issueがあり、分割前の自作業が停止済み・全担当終了済み・採用結果なしの場合に省く。親本文の「作業状況・停止事項」に残る停止マーカーも、この自作業の記録として扱う。
 
-同じ親レジストリを使うcontrollerのマージ送信はリポジトリ単位で排他し、送信直前に `main` のtipと検証済みbaseを再照合する。同期マージAPIでPRのHEADを固定し、マージコミットの第2親をそのHEADと照合する。第1親が送信時のtipから変わった場合は、検証済みbaseからの監視パスの差分と祖先関係を照合し、条件を外れたマージは受入保留にする。マージ後の完了には、merge commitに対する `main` pushのフル `Python` CIの成功が必要。 [GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+同じ親レジストリを使うcontrollerのマージ送信はリポジトリ単位で排他し、送信直前に `main` のtipと検証済みbaseを再照合する。同期マージAPIでPRのHEADを固定し、マージコミットの第2親をそのHEADと照合する。第1親が送信時のtipから変わった場合は、検証済みbaseが第1親の祖先であることを照合し、条件を外れたマージは受入保留にする。 [GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 
-## GitHub の再観測とマージ後 CI
+## CIの待機とmainの前進
+
+- マージ前に待つのは、PRの現HEADに対する `Python` チェックの成功だけ。CIの成功後に `main` が進んでも、コンフリクトがなければ `main` を取り込まずにマージし、CIもやり直さない。CIが通ったmainと現在のmainの差による意味的な衝突は、マージ後の `main` で初めて見つかる。
+- コンフリクトがある場合は作成ワーカーの修正へ進み、push後は新HEADのCIを待ち直す。GitHubはコンフリクト中のPRで `pull_request` のCIを起動しないため、現HEADの `Python` チェックが無く `mergeable` がfalseなら、CIのタイムアウトを待たずに同じ修正へ進む。
+- マージ後は `main` のCIを待たない。merge commitと対象Issueの `closed/completed` を確認して完了にする。`main` のCIの失敗は [ci_watch](../ci_watch/README.md) と運用レポートが観測する。
+
+## 自動修正の入力と失敗
+
+- CI失敗の修正指示には、失敗したjob・step・テスト名、job URL、上限付きのログ抜粋を渡す。抜粋はpytestの要約と失敗の詳細を優先し、全jobの合計を12万文字に収める。ログ全文は親stateの `progressions/<run ID>/ci-logs/` に保存し、そのパスを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
+- 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `ci_wait` から現HEADのCIを読み直す。親がpushした修正のCIが成功していればマージへ進む。
+- `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。
+
+## GitHub の再観測
 
 - 通常 PR と記録専用 PR は、`mergeability_unknown` を 5、10、15、30、30、60 秒の間隔で最大6回再観測する。記録専用 PR の最終照合にも同じ上限を使う。再観測後も判定不能なら `mergeability_unknown` で親待ちに入り、`ci_wait` から再開できる。
-- GitHub の HTTP 500・502・503・504 と接続障害は、CI・依存・マージ後の読み取りとレビュー起動前の照合で 10、20、40、60、60 秒の間隔で最大5回再観測する。正常な観測で回数をリセットし、再観測後も障害が続けばエラーを記録して親へ返す。`merge_pending` と `repair_pending` の過渡エラーは `recovery_required` で親へ返し、保存済みの実行意図を照合する。
-- merge commit の最新の `.github/workflows/ci.yml` の push run がジョブ開始前にキャンセルされた場合は、run ID・試行番号・時刻を保存してから最大2回自動で再実行する。同じ試行のキャンセルが2分後も続く場合、API が失敗した場合、または再実行枠を使い切った場合は `main_ci_cancelled_before_start` で親へ返す。ジョブが作成済みで当該試行の `Python` が成功していなければ、`main_ci_failed` で親へ返す。 [GitHub の workflow 再実行 API](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-workflow)
+- GitHub の HTTP 500・502・503・504 と接続障害は、CI・依存・マージ後確認の読み取りとレビュー起動前の照合で 10、20、40、60、60 秒の間隔で最大5回再観測する。正常な観測で回数をリセットし、再観測後も障害が続けばエラーを記録して親へ返す。`merge_pending` と `repair_pending` の過渡エラーは `recovery_required` で親へ返し、保存済みの実行意図を照合する。
 
 ## 正式レビューの障害復旧
 
