@@ -1,4 +1,6 @@
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -9,6 +11,7 @@ from src.tennis_scene.evaluation.body_placement.metrics import (
     excluded_reprojection,
     first_missing,
     missing_counts,
+    solver_effort,
 )
 from src.tennis_scene.pipeline.components.player_reconstruction import (
     ReconstructedPlayers,
@@ -115,3 +118,76 @@ def test_reprojection_excludes_source_and_any_explicitly_used_observation() -> N
     assert report["cam1"]["frame_excluded"]["eligible_points"] == 0
     assert report["cam2"]["frame_excluded"]["residual_px"]["count"] == 3
     assert report["cam2"]["frame_excluded"]["residual_px"]["median"] == 10
+
+
+def test_solver_effort_includes_window_and_retry_work_without_mixing_legacy_counts() -> (
+    None
+):
+    recovered = {
+        "start_frame": 0,
+        "status": "ok",
+        "nfev": 4,
+        "njev": 4,
+        "solver": {
+            "attempts": [
+                {"final_solve": {"success": False, "nfev": 10, "njev": 7}},
+                {
+                    "windows": [{"nfev": 3, "njev": 3}, {"nfev": 5, "njev": 4}],
+                    "final_solve": {"success": True, "nfev": 4, "njev": 4},
+                },
+            ],
+            "work": {
+                "nfev": 22,
+                "njev": 18,
+                "frame_evaluations": 208,
+                "boundary_residual_calls": 4,
+                "wall_seconds": 1.25,
+                "notes": "retry",
+            },
+        },
+    }
+    failed = {
+        "start_frame": 12,
+        "status": "rejected",
+        "solver": {
+            "work": {
+                "nfev": 9,
+                "njev": 8,
+                "frame_evaluations": 72,
+                "boundary_residual_calls": 2,
+                "wall_seconds": 0.75,
+                "timed_out": True,
+            }
+        },
+    }
+    legacy_success = {"start_frame": 20, "status": "ok", "nfev": 5, "njev": 4}
+    legacy_failure = {"start_frame": 32, "status": "rejected"}
+    placed = cast(
+        ReconstructedPlayers,
+        SimpleNamespace(
+            diagnostics={
+                "players": {
+                    "7": {"intervals": [recovered, legacy_success]},
+                    "9": {"intervals": [failed, legacy_failure]},
+                },
+            }
+        ),
+    )
+    report = solver_effort(placed)
+    assert report["intervals"] == 4
+    assert report["converged_intervals"] == 2
+    assert report["work"] == {
+        "intervals_recorded": 2,
+        "intervals_missing": 2,
+        "totals": {
+            "nfev": 31,
+            "njev": 26,
+            "frame_evaluations": 280,
+            "boundary_residual_calls": 6,
+            "wall_seconds": 2.0,
+        },
+    }
+    assert report["evaluations"] == {
+        "nfev": {"intervals_recorded": 1, "sum_recorded": 5},
+        "njev": {"intervals_recorded": 1, "sum_recorded": 4},
+    }

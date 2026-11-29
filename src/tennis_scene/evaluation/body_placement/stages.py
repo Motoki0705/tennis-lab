@@ -344,10 +344,10 @@ class StageRecorder:
                     placed.root_valid[..., None], placed.position, np.nan
                 ),
                 "published_yaw_rad": np.where(placed.heading_valid, placed.yaw, np.nan),
-                "root_valid": placed.root_valid,
-                "heading_valid": placed.heading_valid,
-                "mesh_valid": placed.smpl_valid,
-                "root_reason": placed.root_reasons,
+                "root_valid": placed.root_valid.copy(),
+                "heading_valid": placed.heading_valid.copy(),
+                "mesh_valid": placed.smpl_valid.copy(),
+                "root_reason": placed.root_reasons.copy(),
                 "mesh_reprojection_px": np.where(
                     fitted, placed.mesh_reprojection_px, np.nan
                 ),

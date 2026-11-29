@@ -26,6 +26,7 @@ from src.tennis_scene.multiview_scene.inputs import (
     PlayerInputs,
     read_payload,
 )
+from src.tennis_scene.multiview_scene.recipe import body_placement_bindings
 from src.tennis_scene.pipeline.components.body_placement import (
     BodyPlacementOutput,
     SmplGeometry,
@@ -51,6 +52,23 @@ from src.tennis_scene.pipeline.storage.codec import restore_type
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.geometry.triangulation import PinholeCamera
 
+# The v5 archive schema remains fixed as the live solver configuration evolves.
+_V5_PLACEMENT_FIELDS = frozenset(
+    {
+        "data_sigma_m",
+        "root_acceleration_sigma",
+        "yaw_acceleration_sigma",
+        "temporal_weight",
+        "min_joints",
+        "min_scale_pairs",
+        "min_scale",
+        "max_scale",
+        "max_reprojection_rms_px",
+        "reprojection_weight_sigma_px",
+        "max_nfev",
+    }
+)
+
 
 @dataclass(frozen=True)
 class PlacementClip:
@@ -65,9 +83,33 @@ class PlacementClip:
     def config(
         self, overrides: Mapping[str, object] | None = None
     ) -> TemporalPlacementConfig:
-        """Start from the recorded settings and require a valid explicit override."""
-        config = TemporalPlacementConfig(**self.settings["placement"])
-        return replace(config, **dict(overrides)) if overrides is not None else config
+        """Resolve the archived v5 configuration and explicit comparison overrides."""
+        saved = self.settings.get("placement")
+        if not isinstance(saved, Mapping):
+            raise ValueError("Saved body placement has no configuration mapping")
+        missing_saved = _V5_PLACEMENT_FIELDS - saved.keys()
+        if missing_saved:
+            missing = ", ".join(sorted(missing_saved))
+            raise ValueError(f"Saved v5 placement configuration is missing: {missing}")
+
+        fields_in_use = {
+            field.name for field in fields(TemporalPlacementConfig) if field.init
+        }
+        changes = dict(overrides) if overrides is not None else {}
+        for origin, values in (
+            ("saved placement configuration", saved),
+            ("replay overrides", changes),
+        ):
+            unknown = values.keys() - fields_in_use
+            if unknown:
+                unexpected = ", ".join(sorted(unknown))
+                raise ValueError(f"Unknown fields in {origin}: {unexpected}")
+        settings: dict[str, Any] = {**saved, **changes}
+        missing_runtime = fields_in_use - settings.keys()
+        if missing_runtime:
+            missing = ", ".join(sorted(missing_runtime))
+            raise ValueError(f"Replay requires explicit overrides for: {missing}")
+        return TemporalPlacementConfig(**settings)
 
     def resolved_config(
         self, config: TemporalPlacementConfig
@@ -115,6 +157,29 @@ class PlacementClip:
         return verified
 
 
+def _placement_descriptor(store: StoreReader) -> dict[str, Any]:
+    recipe = body_placement_bindings()
+    absent = recipe.keys() - store.references.keys()
+    if absent:
+        raise ValueError(
+            f"Saved placement is missing required components: {', '.join(sorted(absent))}"
+        )
+    descriptors: dict[str, dict[str, Any]] = {
+        node: store.descriptor(node) for node in recipe
+    }
+    for node, bindings in recipe.items():
+        expected = {
+            port: store.references[producer] for port, producer in bindings.items()
+        }
+        if descriptors[node].get("dependencies") != expected:
+            ports = ", ".join(expected) or "none"
+            raise ValueError(
+                f"Saved {node} dependencies disagree with the multiview recipe "
+                f"(required ports: {ports})"
+            )
+    return descriptors["body_placement"]
+
+
 def open_placement_clip(index: Path, *, scene_sha256: str) -> PlacementClip:
     """Load a pinned index and its typed geometry and body records read-only."""
     index_bytes = index.read_bytes()
@@ -124,21 +189,7 @@ def open_placement_clip(index: Path, *, scene_sha256: str) -> PlacementClip:
     source: ClipSource = restore_type(store.source, ClipSource)
     if len(source.camera_ids) != 4 or document_digest(source) != store.source_sha256:
         raise ValueError(f"Expected the recorded four-camera ClipSource: {index}")
-    placement = store.descriptor("body_placement")
-    if store.stale_dependencies("body_placement"):
-        raise ValueError(f"Saved placement refers to a superseded artifact: {index}")
-    if (
-        placement["dependencies"]
-        != {
-            "tracked": store.references[INPUT_NODE],
-            "recovered": store.references["gvhmr"],
-        }
-        or store.descriptor("gvhmr")["dependencies"]["selection"]
-        != store.references["body_view_selection"]
-    ):
-        raise ValueError(
-            f"Saved body placement dependency chain is inconsistent: {index}"
-        )
+    placement = _placement_descriptor(store)
 
     frozen = read_payload(store, INPUT_NODE, INPUT_NODE, 1, FrozenInputs)
     selection = read_payload(

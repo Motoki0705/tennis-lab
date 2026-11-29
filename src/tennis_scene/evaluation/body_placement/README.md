@@ -1,8 +1,9 @@
 # Four-camera body placement replay
 
 `open_placement_clip(index, scene_sha256=...)` reads a frozen multiview 3D-tracking
-scene index and its adopted inputs. It checks the source and dependency chain and
-matches cached GVHMR poses to the selected camera, player ID and sampled frames.
+scene index and its adopted inputs. It checks the source, all required dependency
+ports and their adopted references against the multiview recipe. It also matches
+cached GVHMR poses to the selected camera, player ID and sampled frames.
 The index, media and component artifacts remain read-only. Bind relocated media
 to the recorded camera hashes before drawing overlays. Geometry assets must
 match the checksums from the saved placement.
@@ -10,8 +11,11 @@ match the checksums from the saved placement.
 `replay_placement(clip, body, config=clip.config(overrides))` calls the production
 placement core. `cpu_geometry(clip, asset_paths)` borrows only the SMPL geometry
 models. The recorded 1080p configuration is resolved at the original image size
-and native FPS. Override named fields of `TemporalPlacementConfig` to compare
-solver settings available in the checked-out version. Unknown fields are errors.
+and native FPS. Every archived v5 field must be present, including fields supplied
+as overrides. Each constructor field of the checked-out solver must be covered
+by the saved settings or an explicit override. A new solver field absent from the
+archive therefore requires an explicit comparison value. Unknown fields in the
+archive or overrides raise an error.
 `placement_parity` compares the saved masks, reason codes and common valid root
 positions. These are floating-point CPU replays of placements whose saved meshes
 were generated on CUDA.
@@ -19,7 +23,9 @@ were generated on CUDA.
 ## Player-frame trace v1
 
 Pass a `StageRecorder` as `trace_sink` and call `finish(placed)` to receive the
-columns below. Array axes start with `(P, T)` in the exact `player_ids` order and
+columns below. The sink receives a read-only snapshot of each public trace.
+The exported masks and reason codes have their own arrays. Array axes start with
+`(P, T)` in the exact `player_ids` order and
 native zero-based `frame` order, except for the separate axes in the first row.
 Per-view columns use `(P, T, V, ...)` in `camera_ids` order. Joint axes use COCO17.
 Position units are metres in the original aligned court coordinate system with
@@ -66,3 +72,9 @@ that contributed to the 3D fit. It reports joint exclusions and whole-frame
 exclusions separately. Pass the used 2D observation mask for any additional 2D
 fit. Tracking and calibration still use the shared four-view run. These are
 diagnostic residuals with limits on independence.
+
+Solver effort sums all numeric entries in each interval's `solver.work`,
+including window updates, failed attempts and the full-interval refinement.
+`work` reports the summed fields and the number of intervals with and without
+work telemetry. `evaluations` reports legacy interval-level `nfev` and `njev`
+only for intervals without `solver.work`.

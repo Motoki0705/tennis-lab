@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -271,7 +272,7 @@ def excluded_reprojection(
 
 
 def solver_effort(placed: ReconstructedPlayers) -> dict[str, Any]:
-    """Summarize recorded solver calls, retaining missing evaluation telemetry."""
+    """Sum all recorded solver work and report legacy interval counts separately."""
     intervals = [
         interval
         for player in placed.diagnostics["players"].values()
@@ -282,18 +283,33 @@ def solver_effort(placed: ReconstructedPlayers) -> dict[str, Any]:
         "intervals": len(intervals),
         "converged_intervals": sum(row["status"] == "ok" for row in intervals),
     }
+    work_totals: dict[str, int | float] = {}
+    legacy = []
+    for interval in intervals:
+        work = interval.get("solver", {}).get("work")
+        if work is None:
+            legacy.append(interval)
+            continue
+        if not isinstance(work, Mapping):
+            raise ValueError("Solver work must be a mapping of named counters")
+        for name, value in work.items():
+            if type(value) in (int, float):
+                work_totals[name] = work_totals.get(name, 0) + value
     return {
         **counts,
         "convergence_rate": counts["converged_intervals"] / len(intervals)
         if intervals
         else None,
+        "work": {
+            "intervals_recorded": len(intervals) - len(legacy),
+            "intervals_missing": len(legacy),
+            "totals": work_totals,
+        },
         "evaluations": {
             key: {
-                "intervals_recorded": sum(
-                    row.get(key) is not None for row in intervals
-                ),
+                "intervals_recorded": sum(row.get(key) is not None for row in legacy),
                 "sum_recorded": sum(
-                    row[key] for row in intervals if row.get(key) is not None
+                    row[key] for row in legacy if row.get(key) is not None
                 ),
             }
             for key in ("nfev", "njev")
