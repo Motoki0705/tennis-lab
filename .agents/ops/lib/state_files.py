@@ -262,13 +262,14 @@ def _open_file(
 def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> str:
     # Atomic replacement can unlink the inode between open and fstat for a
     # lock-free reader. Open the current name again with the same checks.
-    started = time.perf_counter()
+    # Without an observer no clock is read.
+    observer = _read_observer
+    started = time.perf_counter() if observer is not None else 0.0
     for _ in range(3):
         try:
             with _open_file(path, "r", directory) as stream:
                 try:
                     text = stream.read()
-                    observer = _read_observer
                     if observer is not None:
                         size = os.fstat(stream.fileno()).st_size
                         observer(path, size, time.perf_counter() - started)
@@ -281,6 +282,22 @@ def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> s
             if exc.reason != "file_unlinked":
                 raise
     raise StateFileError(path, "file_unlinked")
+
+
+def read_observed_text(path: Path) -> str:
+    """``path.read_text(encoding="utf-8")`` that the read observer also sees.
+
+    For state files read without the pinned checks of ``read_state_text``.
+    """
+    observer = _read_observer
+    if observer is None:
+        return path.read_text(encoding="utf-8")
+    started = time.perf_counter()
+    with path.open(encoding="utf-8") as stream:
+        text = stream.read()
+        size = os.fstat(stream.fileno()).st_size
+    observer(path, size, time.perf_counter() - started)
+    return text
 
 
 def open_state_lock(

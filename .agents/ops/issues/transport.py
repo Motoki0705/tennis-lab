@@ -328,12 +328,18 @@ class HTTPClient:
     ) -> HTTPResponse:
         from parent import metrics
 
+        if not metrics.enabled():
+            return self._exchange_response(
+                session, method, url, payload, headers, plain_text, None
+            )
         started = time.perf_counter()
         response: HTTPResponse | None = None
+        # The body's length as received, before decoding and redaction.
+        received = [0]
         try:
             with metrics.timed("github.http"):
                 response = self._exchange_response(
-                    session, method, url, payload, headers, plain_text
+                    session, method, url, payload, headers, plain_text, received
                 )
             return response
         finally:
@@ -341,9 +347,9 @@ class HTTPClient:
                 method,
                 url,
                 _API_URL,
-                response.status if response is not None else None,
+                response,
                 time.perf_counter() - started,
-                len(response.body) if response is not None else 0,
+                received[0],
             )
 
     def _exchange_response(
@@ -354,6 +360,7 @@ class HTTPClient:
         payload: dict[str, Any] | None,
         headers: Mapping[str, str] | None,
         plain_text: bool,
+        received: list[int] | None,
     ) -> HTTPResponse:
         from parent import metrics
 
@@ -406,7 +413,10 @@ class HTTPClient:
         try:
             # Receiving headers ends transport retries, including status=200
             # followed by a read timeout, truncated body or connection reset.
-            text = response.content.decode("utf-8")
+            content = response.content
+            if received is not None:
+                received[0] = len(content)
+            text = content.decode("utf-8")
             body = self.redact(text) if plain_text else self.redact_json(text)
         except (requests.RequestException, UnicodeError) as exc:
             return HTTPResponse(

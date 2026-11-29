@@ -16,5 +16,6 @@ if __name__ == "__main__":
         root_options=("--repo", "--state-dir", "--dispatcher-state-dir", "--parent"),
         finite_commands=("improvement-expire",),
         metrics="parent.metrics",
+        metrics_env="PARENT_METRICS_FILE",
         started=_STARTED,
     )

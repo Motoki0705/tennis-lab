@@ -2,15 +2,17 @@
 
 Schema 2 keeps every v1 field and adds, only while ``PARENT_METRICS_FILE`` is
 set, the process timeline from launch (T0-T3), registry I/O (T4), per-lock
-waits and holds (T5), GitHub requests by endpoint template (T6), child
-processes by program (T7), state-file reads (T8) and resource usage (T9).
+waits and holds (T5), GitHub requests by fixed route category (T6), child
+processes by fixed program category (T7), state-file reads (T8) and resource
+usage (T9). Category keys never carry arguments, paths or file names: unknown
+values become ``other`` and dynamic route positions ``:n``, ``{name}`` or
+``{path}``.
 Components are exclusive: a nested section's time is charged to it alone.
 Field definitions are in the parent README.
 """
 
 from __future__ import annotations
 
-import builtins
 import fcntl
 import json
 import os
@@ -30,56 +32,124 @@ LAUNCH_ENV = "TL_RUNTIME_LAUNCH_NS"
 LARGE_READ_BYTES = 256 * 1024
 _current: dict[str, Any] | None = None
 _process: _Process | None = None
-_GITHUB_WORDS = frozenset(
-    [
-        "actions",
-        "artifacts",
-        "assignees",
-        "attempts",
-        "blocked_by",
-        "branches",
-        "check-runs",
-        "check-suites",
-        "comments",
-        "commits",
-        "compare",
-        "contents",
-        "dependencies",
-        "dispatches",
-        "events",
-        "files",
-        "git",
-        "graphql",
-        "heads",
-        "issues",
-        "jobs",
-        "labels",
-        "logs",
-        "merge",
-        "members",
+_METHODS = frozenset({"GET", "POST", "PATCH", "PUT", "DELETE"})
+# GitHub REST routes that the ops code calls. Each route is one fixed category:
+# ":repo" stands for owner/name, ":n" for a number, "{name}" for one other
+# segment and "{path}" for the rest of the path. Any other path is "other".
+_GITHUB_ROUTES = (
+    "graphql",
+    "rate_limit",
+    "search/issues",
+    "user",
+    "users/{name}",
+    "repos/:repo",
+    "repos/:repo/actions/artifacts/:n",
+    "repos/:repo/actions/artifacts/:n/zip",
+    "repos/:repo/actions/jobs/:n",
+    "repos/:repo/actions/jobs/:n/logs",
+    "repos/:repo/actions/runs",
+    "repos/:repo/actions/runs/:n",
+    "repos/:repo/actions/runs/:n/artifacts",
+    "repos/:repo/actions/runs/:n/attempts/:n/jobs",
+    "repos/:repo/actions/runs/:n/jobs",
+    "repos/:repo/actions/variables/{name}",
+    "repos/:repo/actions/workflows/{name}/dispatches",
+    "repos/:repo/actions/workflows/{name}/runs",
+    "repos/:repo/branches/{name}",
+    "repos/:repo/check-runs/:n",
+    "repos/:repo/commits/{name}",
+    "repos/:repo/commits/{name}/check-runs",
+    "repos/:repo/commits/{name}/check-suites",
+    "repos/:repo/commits/{name}/status",
+    "repos/:repo/commits/{name}/statuses",
+    "repos/:repo/compare/{name}",
+    "repos/:repo/contents/{path}",
+    "repos/:repo/dispatches",
+    "repos/:repo/git/ref/{path}",
+    "repos/:repo/git/refs",
+    "repos/:repo/git/refs/{path}",
+    "repos/:repo/issues",
+    "repos/:repo/issues/comments/:n",
+    "repos/:repo/issues/comments/:n/reactions",
+    "repos/:repo/issues/:n",
+    "repos/:repo/issues/:n/assignees",
+    "repos/:repo/issues/:n/comments",
+    "repos/:repo/issues/:n/dependencies/blocked_by",
+    "repos/:repo/issues/:n/dependencies/blocked_by/:n",
+    "repos/:repo/issues/:n/dependencies/blocking",
+    "repos/:repo/issues/:n/events",
+    "repos/:repo/issues/:n/labels",
+    "repos/:repo/issues/:n/labels/{name}",
+    "repos/:repo/issues/:n/parent",
+    "repos/:repo/issues/:n/reactions",
+    "repos/:repo/issues/:n/sub_issue",
+    "repos/:repo/issues/:n/sub_issues",
+    "repos/:repo/issues/:n/sub_issues/priority",
+    "repos/:repo/issues/:n/timeline",
+    "repos/:repo/labels",
+    "repos/:repo/labels/{name}",
+    "repos/:repo/pulls",
+    "repos/:repo/pulls/comments/:n",
+    "repos/:repo/pulls/:n",
+    "repos/:repo/pulls/:n/comments",
+    "repos/:repo/pulls/:n/commits",
+    "repos/:repo/pulls/:n/files",
+    "repos/:repo/pulls/:n/merge",
+    "repos/:repo/pulls/:n/requested_reviewers",
+    "repos/:repo/pulls/:n/reviews",
+    "repos/:repo/pulls/:n/reviews/:n",
+    "repos/:repo/releases",
+    "repos/:repo/tags",
+)
+_ROUTES = tuple((route, tuple(route.split("/"))) for route in _GITHUB_ROUTES)
+# Child programs by category; any other executable is "other".
+_PROGRAMS = frozenset(
+    {
+        "agy",
+        "bash",
+        "claude",
+        "codex",
+        "env",
+        "flock",
+        "gh",
+        "herdr",
+        "journalctl",
+        "setsid",
+        "sh",
+        "systemctl",
+        "systemd-run",
+        "timeout",
+        "tmux",
+        "uv",
+    }
+)
+_PYTHON = re.compile(r"python(3(\.[0-9]{1,2})?)?")
+_PYTHON_VALUE_OPTIONS = frozenset({"-W", "-X", "--check-hash-based-pycs"})
+_PYTHON_MODULES = frozenset(
+    {
+        "dispatcher",
         "parent",
-        "pulls",
-        "rate_limit",
-        "reactions",
-        "refs",
-        "releases",
-        "repos",
-        "requested_reviewers",
-        "reviews",
-        "runs",
-        "search",
-        "status",
-        "statuses",
-        "sub_issue",
-        "sub_issues",
-        "tags",
-        "timeline",
-        "user",
-        "users",
-        "variables",
-        "workflows",
-        "zip",
-    ]
+        "parent.cli",
+        "parent.local_jobs",
+        "parent.worker_monitor",
+        "storage_tier",
+    }
+)
+_PYTHON_SCRIPTS = frozenset({"checkout_job.py", "merge_gate.py"})
+# State-file suffixes and lock names by category; others are "other".
+_FILE_SUFFIXES = frozenset(
+    {".job", ".json", ".jsonl", ".lock", ".log", ".md", ".state", ".toml", ".txt"}
+)
+_LOCK_NAMES = frozenset(
+    {
+        "controller",
+        "operation",
+        "ops-code",
+        "ops-control",
+        "ownership",
+        "pr-lease",
+        "registry",
+    }
 )
 _GIT_WORDS = frozenset(
     [
@@ -123,17 +193,18 @@ _GIT_WORDS = frozenset(
     ]
 )
 _GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree"})
-_PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,39}")
 
 
 class _Section:
     """Exclusive wall/CPU time of one component on the main thread."""
 
-    __slots__ = ("process", "name", "wall", "cpu", "child_wall", "child_cpu")
+    __slots__ = ("process", "name", "count", "wall", "cpu", "child_wall", "child_cpu")
 
-    def __init__(self, process: _Process, name: str) -> None:
+    def __init__(self, process: _Process, name: str, count: int = 1) -> None:
         self.process = process
         self.name = name
+        # Sections that only add time to one counted event pass 0.
+        self.count = count
 
     def __enter__(self) -> _Section:
         self.child_wall = self.child_cpu = 0.0
@@ -153,7 +224,9 @@ class _Section:
         if stack:
             stack[-1].child_wall += wall
             stack[-1].child_cpu += cpu
-        self.process.add(self.name, wall - self.child_wall, cpu - self.child_cpu)
+        self.process.add(
+            self.name, wall - self.child_wall, cpu - self.child_cpu, self.count
+        )
 
 
 class _Disabled:
@@ -191,7 +264,6 @@ class _Process:
         self.github: dict[str, dict[str, Any]] = {}
         self.subprocesses: dict[str, dict[str, Any]] = {}
         self.files: dict[str, dict[str, Any]] = {}
-        self.import_depth = 0
         self.next_token = 0
         self.unattached = {"lib.checkout_lock", "lib.state_files"}
 
@@ -310,50 +382,76 @@ def _children_cpu() -> float:
     return usage.ru_utime + usage.ru_stime
 
 
+def _route_matches(route: tuple[str, ...], path: list[str]) -> bool:
+    position = 0
+    for part in route:
+        if part == "{path}":
+            return position < len(path) and all(path[position:])
+        width = 2 if part == ":repo" else 1
+        segments = path[position : position + width]
+        if len(segments) < width or not all(segments):
+            return False
+        segment = segments[0]
+        if part == ":n":
+            if not (segment.isascii() and segment.isdigit()):
+                return False
+        elif part not in {":repo", "{name}"} and part != segment:
+            return False
+        position += width
+    return position == len(path)
+
+
 def endpoint_template(method: str, url: str, api_url: str) -> str:
-    """GitHub endpoint shape without repository, numbers, names or query."""
+    """The request's fixed route category; never a repository, number or name."""
+    verb = method if method in _METHODS else "OTHER"
     if not url.startswith(api_url):
-        return f"{method} download"
-    path = url[len(api_url) :].partition("?")[0].split("/")
-    if len(path) >= 3 and path[0] == "repos":
-        path[1:3] = [":repo"]
-    words = [
-        word
-        if word in _GITHUB_WORDS or word == ":repo"
-        else ":n"
-        if word.isdigit()
-        else ":x"
-        for word in path
-    ]
-    return f"{method} {'/'.join(words)}"
+        return f"{verb} download"
+    path = url[len(api_url) :].partition("?")[0].partition("#")[0].strip("/")
+    parts = path.split("/")
+    for route, pattern in _ROUTES:
+        if _route_matches(pattern, parts):
+            return f"{verb} {route}"
+    return f"{verb} other"
 
 
 def program_name(args: Any) -> str:
-    """Executable basename, plus the git subcommand or python module."""
+    """A child's fixed program category (git subcommand, python module/script)."""
     if isinstance(args, (str, bytes, os.PathLike)):
         argv = [os.fsdecode(args)]
     else:
         argv = [os.fsdecode(a) for a in args]
     name = Path(argv[0]).name if argv else ""
-    if not _PROGRAM.fullmatch(name):
-        return "other"
     rest = iter(argv[1:])
     if name == "git":
         for argument in rest:
             if argument in _GIT_VALUE_OPTIONS:
                 next(rest, None)
             elif not argument.startswith("-"):
-                return f"git {argument if argument in _GIT_WORDS else ':x'}"
-    elif name.startswith("python"):
+                return f"git {argument if argument in _GIT_WORDS else 'other'}"
+        return "git"
+    if _PYTHON.fullmatch(name):
         for argument in rest:
-            if argument == "-m":
+            if argument in _PYTHON_VALUE_OPTIONS:
+                next(rest, None)
+            elif argument == "-m":
                 module = next(rest, "")
-                if re.fullmatch(r"[A-Za-z_][\w.]{0,60}", module):
-                    return f"python -m {module}"
-                break
-            if not argument.startswith("-"):
-                return f"python {Path(argument).name if _PROGRAM.fullmatch(Path(argument).name) else ':x'}"
-    return name
+                return f"python -m {module if module in _PYTHON_MODULES else 'other'}"
+            elif argument == "-c":
+                return "python -c"
+            elif not argument.startswith("-"):
+                script = Path(argument).name
+                return f"python {script if script in _PYTHON_SCRIPTS else 'other'}"
+        return "python"
+    return name if name in _PROGRAMS else "other"
+
+
+def lock_kind(name: str) -> str:
+    """A lock file's fixed category, from its name before any key suffix."""
+    base = name.removesuffix(".lock")
+    for known in _LOCK_NAMES:
+        if base == known or base.startswith(f"{known}-"):
+            return known
+    return "other"
 
 
 def _file_kind(path: Path) -> str:
@@ -364,7 +462,7 @@ def _file_kind(path: Path) -> str:
     if path.name == "state.json" and path.parent.parent.name == "progressions":
         return "progression_state"
     suffix = path.suffix.lower()
-    return f"other{suffix}" if re.fullmatch(r"(\.[a-z0-9]{1,8})?", suffix) else "other"
+    return f"other{suffix}" if suffix in _FILE_SUFFIXES else "other"
 
 
 def _observe_read(path: Path, size: int, seconds: float) -> None:
@@ -431,45 +529,84 @@ class _TimedPopen(subprocess.Popen[Any]):
         return code
 
 
-_original_import = builtins.__import__
 _original_popen = subprocess.Popen
 
 
-def _imported(name: str, fromlist: Any) -> bool:
-    module = sys.modules.get(name)
-    return module is not None and all(
-        item == "*" or hasattr(module, item) for item in fromlist or ()
-    )
+class _TimedLoader:
+    """Charges one module's creation and execution to the import component.
+
+    The import count is one per executed module; finding and creating it add
+    time only.
+
+    Once the module has run, its ``__loader__`` and ``__spec__.loader`` are the
+    original loader again; every other attribute is the original's meanwhile.
+    """
+
+    def __init__(self, loader: Any, process: _Process) -> None:
+        self.loader = loader
+        self.process = process
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.loader, name)
+
+    def _section(self, count: int) -> _Section | _Disabled:
+        process = self.process
+        if _process is not process or threading.get_ident() != process.thread:
+            return _DISABLED
+        return _Section(process, "import", count)
+
+    def create_module(self, spec: Any) -> Any:
+        create = getattr(self.loader, "create_module", None)
+        if create is None:
+            return None
+        with self._section(0):
+            return create(spec)
+
+    def exec_module(self, module: Any) -> None:
+        try:
+            with self._section(1):
+                self.loader.exec_module(module)
+        finally:
+            module.__loader__ = self.loader
+            spec = getattr(module, "__spec__", None)
+            if spec is not None and spec.loader is self:
+                spec.loader = self.loader
+        if module.__name__ in self.process.unattached and _process is self.process:
+            _attach(self.process)
 
 
-def _timed_import(
-    name: str,
-    globals: Any = None,
-    locals: Any = None,
-    fromlist: Any = (),
-    level: int = 0,
-) -> Any:
-    process = _process
-    if (
-        process is None
-        or process.import_depth
-        or threading.get_ident() != process.thread
-        or (level == 0 and _imported(name, fromlist))
-    ):
-        return _original_import(name, globals, locals, fromlist, level)
-    process.import_depth += 1
-    try:
-        with _Section(process, "import"):
-            return _original_import(name, globals, locals, fromlist, level)
-    finally:
-        process.import_depth -= 1
-        _attach(process)
+class _ImportTimer:
+    """First ``sys.meta_path`` finder: times only modules that are not loaded yet.
+
+    An ``import`` of a module already in ``sys.modules`` never reaches a finder,
+    so repeated imports inside functions cost nothing extra.
+    """
+
+    def __init__(self, process: _Process) -> None:
+        self.process = process
+
+    def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
+        process = self.process
+        if _process is not process or threading.get_ident() != process.thread:
+            return None
+        spec = None
+        with _Section(process, "import", 0):
+            for finder in list(sys.meta_path):
+                find = getattr(finder, "find_spec", None)
+                if finder is self or find is None:
+                    continue
+                spec = find(fullname, path, target)
+                if spec is not None:
+                    break
+        if spec is not None and hasattr(spec.loader, "exec_module"):
+            spec.loader = _TimedLoader(spec.loader, process)
+        return spec
 
 
 def _enable(process: _Process) -> None:
     global _process
     _process = process
-    builtins.__import__ = _timed_import
+    sys.meta_path.insert(0, _ImportTimer(process))
     subprocess.Popen = _TimedPopen  # type: ignore[misc]
     _attach(process)
 
@@ -499,8 +636,13 @@ def _disable() -> None:
     if (files := sys.modules.get("lib.state_files")) is not None:
         files.observe_reads(None)
     subprocess.Popen = _original_popen  # type: ignore[misc]
-    builtins.__import__ = _original_import
+    sys.meta_path[:] = [f for f in sys.meta_path if not isinstance(f, _ImportTimer)]
     _process = None
+
+
+def enabled() -> bool:
+    """Whether this process records schema 2 fields (a no-op check otherwise)."""
+    return _process is not None
 
 
 def begin(
@@ -511,12 +653,11 @@ def begin(
     ``started`` is (CLOCK_MONOTONIC ns, main-thread CPU seconds) read before
     the entry imported anything but ``time``. Each mark is (phase, ns, CPU)
     at that phase's end, in order. ``run_cli`` imports this module and calls
-    this only once its guard holds the checkout lock.
+    this only once its guard holds the checkout lock, and only when
+    ``PARENT_METRICS_FILE`` is set; disabled metrics never reach this module.
     """
     if not os.environ.get("PARENT_METRICS_FILE"):
-        if (checkout := sys.modules.get("lib.checkout_lock")) is not None:
-            checkout.record_locks(False)
-        return
+        raise ValueError("parent metrics begin without PARENT_METRICS_FILE")
     if _process is not None:
         raise ValueError("parent metrics already started in this process")
     started_ns, started_cpu = started
@@ -580,40 +721,68 @@ def _github_entry(process: _Process, key: str) -> dict[str, Any]:
 
 
 def github_exchange(
-    method: str, url: str, api_url: str, status: int | None, seconds: float, size: int
+    method: str,
+    url: str,
+    api_url: str,
+    response: Any,
+    seconds: float,
+    received_bytes: int,
 ) -> None:
+    """One HTTP exchange by route: status, received body bytes and rate limits.
+
+    ``received_bytes`` is the body length before decoding and redaction. A
+    403/429 that GitHub marks as a rate limit adds the wait it announced
+    (``Retry-After`` or ``x-ratelimit-reset``); a limit without either, or with
+    an unreadable one, is counted with no wait.
+    """
     process = _process
     if process is None:
         return
     entry = _github_entry(process, endpoint_template(method, url, api_url))
     entry["requests"] += 1
     entry["seconds"] += seconds
-    entry["bytes"] += size
+    entry["bytes"] += received_bytes
+    status = response.status if response is not None else None
     label = str(status) if status is not None else "none"
     entry["status"][label] = entry["status"].get(label, 0) + 1
+    if status not in {403, 429}:
+        return
+    from issues.polling import rate_limit
 
-
-def github_rate_limit(method: str, endpoint: str, wait_seconds: float) -> None:
-    """A rate-limited response and the wait it announced, by endpoint shape."""
+    now = time.time()
+    try:
+        limit = rate_limit(response, now=now, secondary_attempt=1)
+    except ValueError:
+        # A primary limit without a valid reset: the request path reports it.
+        wait = 0.0
+    else:
+        if limit is None:
+            return
+        announced = limit.reason != "secondary_exponential_backoff"
+        wait = max(0.0, limit.resume_at - now) if announced else 0.0
     count("github_rate_limited")
-    process = _process
-    if process is not None:
-        entry = _github_entry(process, endpoint_template(method, endpoint, ""))
-        entry["rate_limited"] += 1
-        entry["rate_limit_wait_seconds"] += max(0.0, wait_seconds)
+    entry["rate_limited"] += 1
+    entry["rate_limit_wait_seconds"] += wait
 
 
 def flock(file: Any, operation: int, *, kind: str | None = None) -> None:
+    """``fcntl.flock`` that charges its wait to the active command and process.
+
+    Outside a command (a controller service, for example) it reads no clock.
+    """
+    process = _process
+    if _current is None and process is None:
+        fcntl.flock(file, operation)
+        return
     started = time.monotonic()
     fcntl.flock(file, operation)
     waited = time.monotonic() - started
     if operation & fcntl.LOCK_EX:
         count("lock_wait_seconds", waited)
-    process = _process
     if process is None:
         return
     key = id(file)
-    known, token = process.file_locks.get(key, (kind or "unknown", None))
+    known, token = process.file_locks.get(key, (lock_kind(kind or ""), None))
     if token is not None:
         process.released(token)
     if operation & fcntl.LOCK_UN:
@@ -639,9 +808,7 @@ def _checkout_locks(process: _Process) -> None:
         return
     now = time.monotonic()
     for record in checkout.lock_records():
-        kind = (
-            f"{record.name.removesuffix('.lock')}:{'ex' if record.exclusive else 'sh'}"
-        )
+        kind = f"{lock_kind(record.name)}:{'ex' if record.exclusive else 'sh'}"
         entry = process.lock_entry(kind)
         hold = (
             record.released if record.released is not None else now

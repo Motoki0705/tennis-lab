@@ -280,12 +280,17 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
     assert row["locks"]["registry:ex"]["acquisitions"] >= 1
     assert row["locks"]["registry:ex"]["held_at_exit"] == 0
     assert row["files"]["registry_index"]["count"] >= 1
-    # T6/T7: requests by endpoint shape and children by program only.
+    # T6/T7: requests by fixed route and children by fixed program category;
+    # every request and child of this command has a category of its own.
+    routes = importlib.import_module("parent.metrics")._GITHUB_ROUTES
     assert row["github_endpoints"]
     for name in row["github_endpoints"]:
-        assert re.fullmatch(r"(GET|POST|PATCH|PUT|DELETE) [a-z_:/-]+", name)
+        verb, _, route = name.partition(" ")
+        assert verb in {"GET", "POST", "PATCH", "PUT", "DELETE"} and route in routes
+    assert row["subprocesses"]
     for name in row["subprocesses"]:
-        assert re.fullmatch(r"[A-Za-z0-9 ._:+-]+", name)
+        assert re.fullmatch(r"git [a-z-]+|python -m [a-z_.]+|[a-z-]+", name)
+        assert "other" not in name
     assert (
         sum(e["requests"] for e in row["github_endpoints"].values())
         == (row["github_requests"])

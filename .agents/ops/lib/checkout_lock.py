@@ -340,20 +340,23 @@ def run_cli(
     maintenance_commands: tuple[str, ...] = (),
     release_before_main: bool = False,
     metrics: str | None = None,
+    metrics_env: str | None = None,
     started: tuple[int, float] | None = None,
 ) -> None:
     """Thin entries load all operational implementation only after the guard.
 
-    An entry that measures itself passes ``started``, its first statement's
-    (CLOCK_MONOTONIC ns, thread CPU seconds), and the ``metrics`` module. That
-    module is imported only once the guard holds the lock; its
-    ``begin(started, marks)`` gets the end of each phase so far and decides
-    whether to keep recording the locks taken since this call.
+    An entry that can measure itself passes the ``metrics`` module, the
+    ``metrics_env`` variable that enables it and ``started``, its first
+    statement's (CLOCK_MONOTONIC ns, thread CPU seconds). Only when that
+    variable is set does this read a clock or record a lock; the module is
+    then imported once the guard holds the lock, and ``begin(started, marks)``
+    gets the end of each phase so far.
     """
-    if (metrics is None) != (started is None):
-        raise ValueError("run_cli takes metrics and started together")
-    entered = time.monotonic_ns(), time.thread_time()
-    if metrics is not None:
+    if len({metrics is None, metrics_env is None, started is None}) != 1:
+        raise ValueError("run_cli takes metrics, metrics_env and started together")
+    measured = metrics_env is not None and bool(os.environ.get(metrics_env))
+    if measured:
+        entered = time.monotonic_ns(), time.thread_time()
         record_locks(True)
     parser = argparse.ArgumentParser(add_help=False)
     for option in root_options:
@@ -367,7 +370,8 @@ def run_cli(
     if command in finite_commands:
         require_checkout_job()
     phase: Callable[[str], AbstractContextManager[None]] = _untimed
-    if metrics is not None:
+    if measured:
+        assert metrics is not None
         guarded = time.monotonic_ns(), time.thread_time()
         recorder = importlib.import_module(metrics)
         recorder.begin(
@@ -543,13 +547,14 @@ def _file_lock(
 ) -> Iterator[int | None]:
     with path.open("a", encoding="utf-8") as stream:
         mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
-        started = time.monotonic()
+        # Without recording no clock is read.
+        records = _lock_records
+        started = time.monotonic() if records is not None else 0.0
         try:
             fcntl.flock(stream, mode | (0 if blocking else fcntl.LOCK_NB))
         except BlockingIOError:
             yield None
         else:
-            records = _lock_records
             if records is None:
                 yield stream.fileno()
                 return

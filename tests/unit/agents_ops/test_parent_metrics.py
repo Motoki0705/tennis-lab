@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 import fcntl
 import importlib
 import json
@@ -28,8 +27,15 @@ def metrics(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     yield module
     # Every test must leave the interpreter's hooks as it found them.
     assert module._process is None
-    assert builtins.__import__ is module._original_import
+    assert not any(isinstance(f, module._ImportTimer) for f in sys.meta_path)
     assert subprocess.Popen is module._original_popen
+
+
+class NoClock:
+    """A ``time`` module stand-in for code that must not read any clock."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"read time.{name} while metrics are disabled")
 
 
 def busy(seconds: float) -> None:
@@ -55,35 +61,87 @@ def recorded(path: Path) -> dict[str, Any]:
         (
             "PATCH",
             API + "repos/o/r/git/refs/heads/codex/private-branch",
-            "PATCH repos/:repo/git/refs/heads/:x/:x",
+            "PATCH repos/:repo/git/refs/{path}",
         ),
+        # A known word deeper in a dynamic path is still part of that path.
+        (
+            "GET",
+            API + "repos/o/r/contents/private/commits/merge?ref=main",
+            "GET repos/:repo/contents/{path}",
+        ),
+        (
+            "DELETE",
+            API + "repos/o/r/issues/7/labels/private%20label",
+            "DELETE repos/:repo/issues/:n/labels/{name}",
+        ),
+        ("GET", API + "repos/o/r/issues/private-name", "GET other"),
+        ("GET", API + "repos/o/r/private/commits/merge", "GET other"),
+        ("GET", API + "users/private-user", "GET users/{name}"),
+        ("BREW", API + "repos/o/r/pulls/3/merge", "OTHER repos/:repo/pulls/:n/merge"),
         ("POST", API + "graphql", "POST graphql"),
         ("GET", "https://logs.example/job/9?sig=token", "GET download"),
     ],
 )
-def test_endpoint_template_keeps_only_the_api_shape(
+def test_endpoint_template_maps_each_request_to_a_fixed_route(
     metrics: Any, method: str, url: str, expected: str
 ) -> None:
-    assert metrics.endpoint_template(method, url, API) == expected
+    template = metrics.endpoint_template(method, url, API)
+    assert template == expected
+    route = template.partition(" ")[2]
+    assert route in {*metrics._GITHUB_ROUTES, "other", "download"}
+    for private in ("secret", "private", "commits", "token", "main"):
+        assert private not in template
 
 
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [
         (["git", "-C", "/private/repo", "rev-parse", "HEAD"], "git rev-parse"),
-        (["/usr/bin/git", "-c", "user.name=x", "made-up-alias"], "git :x"),
-        ([sys.executable, "-m", "parent.worker_monitor", "/private"], None),
+        (["/usr/bin/git", "-c", "user.name=x", "made-up-alias"], "git other"),
+        (
+            [sys.executable, "-m", "parent.worker_monitor", "/x"],
+            "python -m parent.worker_monitor",
+        ),
+        ([sys.executable, "-m", "private_module", "--flag"], "python -m other"),
+        (
+            [sys.executable, "-X", "dev", "/x/y/merge_gate.py", "--state", "/s"],
+            "python merge_gate.py",
+        ),
+        ([sys.executable, "/tmp/private-tool.py"], "python other"),
+        ([sys.executable, "-c", "print('private')"], "python -c"),
         (["/opt/tools/systemd-run", "--user", "--unit=private"], "systemd-run"),
+        (["/tmp/bench-session-23456"], "other"),
         (["/private dir/has space"], "other"),
         ("git", "git"),
     ],
 )
-def test_program_name_never_keeps_paths_or_arguments(
-    metrics: Any, argv: Any, expected: str | None
+def test_program_name_maps_each_child_to_a_fixed_category(
+    metrics: Any, argv: Any, expected: str
 ) -> None:
     name = metrics.program_name(argv)
-    assert name == (expected or "python -m parent.worker_monitor")
-    assert "private" not in name
+    assert name == expected
+    for private in ("private", "bench", "23456", "/"):
+        assert private not in name
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("registry", "registry"),
+        ("registry.lock", "registry"),
+        ("ops-code.lock", "ops-code"),
+        ("ownership-0123abcd.lock", "ownership"),
+        ("controller", "controller"),
+        ("pr-lease", "pr-lease"),
+        ("bench-session-23456.lock", "other"),
+        ("registryx.lock", "other"),
+        ("", "other"),
+    ],
+)
+def test_lock_kind_keeps_only_known_lock_names(
+    metrics: Any, name: str, expected: str
+) -> None:
+    assert metrics.lock_kind(name) == expected
 
 
 def test_components_are_exclusive_and_cover_nested_cpu(
@@ -129,6 +187,23 @@ def test_lock_kinds_record_wait_hold_and_release_on_close(
     assert row["lock_wait_seconds"] == pytest.approx(
         locks["registry:ex"]["wait_seconds"] + locks["ownership:ex"]["wait_seconds"]
     )
+
+
+def test_pr_lease_is_a_measured_lock_held_until_the_lease_ends(
+    metrics: Any, tmp_path: Path
+) -> None:
+    leases = importlib.import_module("lib.ops_review.review_locks")
+    path = tmp_path / "metrics.jsonl"
+    with (
+        metrics.command("merge-confirm", path),
+        leases.pr_lease(tmp_path, "o/private-repo", 7),
+    ):
+        busy(0.01)
+    text = path.read_text()
+    lock = json.loads(text)["locks"]["pr-lease:ex"]
+    assert (lock["acquisitions"], lock["held_at_exit"]) == (1, 0)
+    assert lock["hold_seconds"] >= 0.01
+    assert "private" not in text
 
 
 def test_checkout_lock_records_fold_into_lock_kinds(
@@ -185,10 +260,16 @@ def test_direct_command_counts_children_imports_and_restores_hooks(
         assert subprocess.Popen is not metrics._original_popen
         subprocess.run(["git", "--version"], check=True, capture_output=True)
         exec("import metrics_import_probe")
-    sys.modules.pop("metrics_import_probe")
+        # An import of a loaded module reaches no finder and is not counted.
+        exec("import metrics_import_probe")
+    probe = sys.modules.pop("metrics_import_probe")
     row = recorded(path)
     assert row["subprocesses"]["git"]["count"] == 1
     assert row["components"]["import"]["count"] == 1
+    # The loader the module keeps is the original one, not the timer's.
+    assert probe.__spec__ is not None
+    assert not isinstance(probe.__loader__, metrics._TimedLoader)
+    assert not isinstance(probe.__spec__.loader, metrics._TimedLoader)
     assert row["resources"]["peak_rss_kib"] > 0
     # Without an entry there is no launch timeline (T0-T2).
     assert row["entry"] is False
@@ -200,6 +281,46 @@ def test_disabled_metrics_leave_no_hooks_or_rows(metrics: Any, tmp_path: Path) -
         assert metrics._process is None
     assert "components" not in row
     assert list(tmp_path.iterdir()) == []
+
+
+def test_disabled_reads_and_locks_read_no_clock(
+    metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checkout = importlib.import_module("lib.checkout_lock")
+    files = importlib.import_module("lib.state_files")
+    assert checkout._lock_records is None and files._read_observer is None
+    state = tmp_path / "state.json"
+    state.write_text('{"a": 1}')
+    for module in (checkout, files, metrics):
+        monkeypatch.setattr(module, "time", NoClock())
+    assert files.read_state_text(state) == '{"a": 1}'
+    assert files.read_observed_text(state) == '{"a": 1}'
+    with checkout._file_lock(tmp_path / "ops-code.lock") as held:
+        assert held is not None
+    # Outside a command, as in a controller service.
+    with (tmp_path / "controller.lock").open("a") as lock:
+        metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="controller")
+        metrics.closed(lock)
+
+
+def test_observed_text_reads_count_as_their_file_kind(
+    metrics: Any, tmp_path: Path
+) -> None:
+    files = importlib.import_module("lib.state_files")
+    progression = tmp_path / "progressions/run/state.json"
+    progression.parent.mkdir(parents=True)
+    progression.write_text("{}" + " " * 10)
+    path = tmp_path / "metrics.jsonl"
+    with metrics.command("merge-status", path):
+        assert files.read_observed_text(progression) == "{}" + " " * 10
+    assert recorded(path)["files"]["progression_state"] == {
+        "count": 1,
+        "bytes": 12,
+        "seconds": pytest.approx(0.0, abs=1.0),
+        "large_count": 0,
+        "large_bytes": 0,
+        "max_bytes": 12,
+    }
 
 
 def test_invalid_launch_time_fails_before_measuring(
