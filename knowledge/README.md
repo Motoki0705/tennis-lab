@@ -30,7 +30,7 @@ CLI で実験を探すときは、`kg_query.py` の `find` で候補を絞り、
 
 - [タスク登録簿](registry/tasks.yaml)
 - [関係の語彙](registry/relations.yaml)
-- [標準 pipeline の checkpoint 登録簿](registry/deployments.yaml)
+- [標準 pipeline の checkpoint 登録簿](registry/deployments.yaml)（`deployments.yaml`）
 
 ## 検証
 
