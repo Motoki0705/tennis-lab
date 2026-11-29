@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::Barrier;
 use std::time::{Duration, Instant};
 use support::*;
@@ -23,6 +23,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
             .env("TL_RUNTIME_ROOT", &fixture.caller)
             .env("TL_REPO_ROOT", &fixture.caller)
             .env("TL_RUNTIME_GENERATION", "stale")
+            .env("TL_RUNTIME_GENERATION_FD", "stale")
             .env("TL_RUNTIME_SOURCE_SHA", "stale");
         command
     }));
@@ -34,6 +35,14 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     assert_eq!(launched["version"], "first");
     assert_eq!(launched["safe_path"], true);
     assert_eq!(launched["env"]["TL_RUNTIME_GENERATION"], id);
+    assert!(
+        launched["env"]["TL_RUNTIME_GENERATION_FD"]
+            .as_str()
+            .unwrap()
+            .parse::<i32>()
+            .unwrap()
+            >= 3
+    );
     assert_eq!(
         launched["env"]["TL_RUNTIME_SOURCE_SHA"],
         fixture.original_sha
@@ -66,10 +75,13 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     fixture.publish("second", 0);
     fixture.runtime(&["update"]);
     assert_eq!(fixture.launch(&["parent"])["version"], "second");
-    assert_eq!(
-        fixture.launch(&["--generation", &id, "parent"])["version"],
-        "first"
-    );
+    let detached = parse(&success({
+        let mut command = fixture.cmd(TL, &["--generation", &id, "parent"]);
+        command.env_remove("TL_RUNTIME_GENERATION_FD");
+        command
+    }));
+    assert_eq!(detached["version"], "first");
+    assert!(detached["env"]["TL_RUNTIME_GENERATION_FD"].is_string());
 
     let worktree = fixture.base().join("explicit developer checkout");
     write_source(&worktree, "dev", 0);
@@ -77,6 +89,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
         let mut command = fixture.cmd(TL, &["--dev", text(&worktree), "parent", "--arg"]);
         command
             .env("TL_RUNTIME_GENERATION", &id)
+            .env("TL_RUNTIME_GENERATION_FD", "stale")
             .env("TL_RUNTIME_SOURCE_SHA", &fixture.original_sha)
             .env("TL_RUNTIME_CALLER_PYTHONPATH", "stale");
         command
@@ -84,6 +97,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     assert_eq!(dev["version"], "dev");
     assert_eq!(dev["env"]["TL_RUNTIME_ROOT"], text(&worktree));
     assert_eq!(dev["env"]["TL_RUNTIME_GENERATION"], Value::Null);
+    assert_eq!(dev["env"]["TL_RUNTIME_GENERATION_FD"], Value::Null);
     assert_eq!(dev["env"]["TL_RUNTIME_SOURCE_SHA"], Value::Null);
     assert_eq!(dev["env"]["TL_RUNTIME_CALLER_PYTHONPATH"], Value::Null);
     assert_eq!(dev["cwd"], text(&fixture.caller));
@@ -94,15 +108,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
 fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
     let fixture = Fixture::new();
     let failure = |args: &[&str], code: &str| {
-        let result = output(fixture.cmd(TL, args));
-        assert_eq!(result.status.code(), Some(78));
-        assert!(result.stdout.is_empty());
-        let error = String::from_utf8(result.stderr).unwrap();
-        assert_eq!(error.lines().count(), 1, "{error}");
-        let record: Value = serde_json::from_str(&error).unwrap();
-        assert_eq!(record["error"], "tl_launch_failed");
-        assert_eq!(record["code"], code, "{record}");
-        assert!(!record["detail"].as_str().unwrap().is_empty());
+        assert_launch_failure(&output(fixture.cmd(TL, args)), code);
     };
     let config = fixture.home.join("config.json");
     let original = fs::read(&config).unwrap();
@@ -166,6 +172,203 @@ fn launcher_refuses_invalid_inputs_with_one_json_line_and_exit_78() {
     altered["python"] = json!(invalid_python);
     fs::write(&config, altered.to_string()).unwrap();
     failure(&["parent"], "exec_failed");
+}
+
+fn assert_launch_failure(result: &Output, code: &str) -> Value {
+    assert_eq!(result.status.code(), Some(78), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    let error = std::str::from_utf8(&result.stderr).unwrap();
+    assert_eq!(error.lines().count(), 1, "{error}");
+    let record: Value = serde_json::from_str(error).unwrap();
+    assert_eq!(record["error"], "tl_launch_failed");
+    assert_eq!(record["code"], code, "{record}");
+    assert!(!record["detail"].as_str().unwrap().is_empty());
+    record
+}
+
+#[test]
+fn launcher_rejects_modules_absent_from_selected_tree() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let root = fixture.generation(&fixture.active());
+    let entries = root.join(".agents/ops/runtime/entries.json");
+    fs::set_permissions(&entries, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        &entries,
+        r#"{"schema_version":1,"entries":{
+        "missing":{"module":"fixture_module_does_not_exist"},"external":{"module":"this"}
+    }}"#,
+    )
+    .unwrap();
+    let missing = output(fixture.cmd(TL, &["missing"]));
+    let external = output(fixture.cmd(TL, &["external"]));
+    assert_eq!(
+        [missing.status.code(), external.status.code()],
+        [Some(78), Some(78)]
+    );
+    assert_launch_failure(&missing, "entry_missing");
+    assert_launch_failure(&external, "entry_missing");
+
+    let dev = fixture.base().join("dev");
+    write_source(&dev, "dev", 0);
+    write(&fixture.caller, "external.py", "print('outside tree')");
+    symlink(
+        fixture.caller.join("external.py"),
+        dev.join(".agents/ops/external.py"),
+    )
+    .unwrap();
+    write(
+        &dev,
+        ".agents/ops/runtime/entries.json",
+        r#"{"schema_version":1,"entries":{
+        "external-link":{"module":"external"},"pkg":{"module":"pkg"},"shadowed":{"module":"pkg.missing"}
+    }}"#,
+    );
+    write(&dev, ".agents/ops/pkg/__init__.py", "");
+    write(
+        &dev,
+        ".agents/ops/pkg/__main__.py",
+        "print('package entry')\n",
+    );
+    write(&dev, "pkg/__init__.py", "");
+    write(
+        &dev,
+        "pkg/missing.py",
+        "print('shadowed by earlier package')\n",
+    );
+    for entry in ["external-link", "shadowed"] {
+        assert_launch_failure(
+            &output(fixture.cmd(TL, &["--dev", text(&dev), entry])),
+            "entry_missing",
+        );
+    }
+    assert_eq!(
+        success(fixture.cmd(TL, &["--dev", text(&dev), "pkg"])).stdout,
+        b"package entry\n"
+    );
+}
+
+#[test]
+fn supervisor_rejects_verifier_absent_from_selected_tree() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let active = fixture.active();
+    fs::remove_file(fixture.publisher.join(".agents/ops/runtime/verify.py")).unwrap();
+    fs::remove_file(fixture.publisher.join(".agents/ops/runtime/__init__.py")).unwrap();
+    commit(&fixture.publisher);
+
+    // Model a shared Python installation with an additional installed search path.
+    let wrapper = fixture.base().join("python-wrapper");
+    write_executable(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\nprintf 'started\\n' >> \"$TL_RUNTIME_HOME/verify-wrapper-calls\"\nexport PYTHONPATH=\"$PYTHONPATH:$TEST_EXTERNAL_PYTHON\"\nexec '{}' \"$@\"\n",
+            fixture.python.display()
+        ),
+    );
+    let config_path = fixture.home.join("config.json");
+    let mut config = read(&config_path);
+    config["python"] = json!(wrapper);
+    fs::write(config_path, config.to_string()).unwrap();
+    let external = fixture.base().join("external-python");
+    let update = || {
+        let mut command = fixture.cmd(SUPERVISOR, &["update"]);
+        command.env("TEST_EXTERNAL_PYTHON", &external);
+        output(command)
+    };
+    let missing = update();
+    write(&external, "runtime/__init__.py", "");
+    write(
+        &external,
+        "runtime/verify.py",
+        r#"print('{"checks":{"outside":true}}')"#,
+    );
+    fixture.publish("missing verifier with external match", 0);
+    let installed = update();
+    assert_eq!(
+        [missing.status.code(), installed.status.code()],
+        [Some(1), Some(1)]
+    );
+    for result in [&missing, &installed] {
+        let cycle = parse(result);
+        assert_eq!(cycle["outcome"], "rejected");
+        assert_eq!(cycle["candidate_state"], "rejected");
+        assert!(
+            cycle["pending"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("runtime.verify")
+        );
+    }
+    assert!(!fixture.home.join("verify-wrapper-calls").exists());
+    assert_eq!(fixture.active(), active);
+}
+
+#[test]
+fn native_declaration_only_change_is_not_equivalent() {
+    let fixture = Fixture::new();
+    add_native(&fixture.publisher);
+    let mut spec = read(
+        &fixture
+            .publisher
+            .join(".agents/ops/runtime/generation.json"),
+    );
+    spec["paths"] = json!([
+        ".agents/ops/runtime/entries.json",
+        ".agents/ops/runtime/__init__.py",
+        ".agents/ops/runtime/verify.py",
+        ".agents/ops/demo.py",
+        ".agents/ops/verify-exit",
+        ".agents/ops/version",
+        "component"
+    ]);
+    let mut initial = spec.clone();
+    initial.as_object_mut().unwrap().remove("native");
+    let commit_spec = |value: &Value| {
+        write(
+            &fixture.publisher,
+            ".agents/ops/runtime/generation.json",
+            &value.to_string(),
+        );
+        commit(&fixture.publisher);
+    };
+    commit_spec(&initial);
+    fixture.runtime(&["update"]);
+    let first = fixture.active();
+    let first_manifest = fixture.manifest(&first);
+    assert!(first_manifest.get("native").is_none());
+    assert!(
+        !fixture
+            .generation(&first)
+            .join(".agents/ops/runtime/generation.json")
+            .exists()
+    );
+
+    commit_spec(&spec);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let native = fixture.active();
+    assert_ne!(native, first);
+    let manifest = fixture.manifest(&native);
+    assert_eq!(manifest["tree_ids"], first_manifest["tree_ids"]);
+    assert_ne!(manifest["spec_sha256"], first_manifest["spec_sha256"]);
+    assert!(
+        manifest["native"]["stub-native"]["sha256"]
+            .as_str()
+            .is_some()
+    );
+    assert_eq!(
+        success(Command::new(
+            fixture.generation(&native).join(".native/bin/stub-native")
+        ))
+        .stdout,
+        b"from native\n"
+    );
+
+    spec["paths"].as_array_mut().unwrap().reverse();
+    spec["native"]["workspace"] = json!("component/");
+    commit_spec(&spec);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "equivalent");
+    assert_eq!(fixture.active(), native);
 }
 
 #[test]
@@ -447,6 +650,69 @@ fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
 }
 
 #[test]
+fn enable_can_select_a_compatible_generation_when_parked_is_incompatible() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let compatible = fixture.active();
+    fixture.publish("subsequently incompatible", 0);
+    fixture.runtime(&["update"]);
+    let parked = fixture.active();
+    success(fixture.cmd(SUPERVISOR, &["pin", &parked]));
+    success(fixture.cmd(SUPERVISOR, &["disable"]));
+    write(&fixture.home, &format!("verify-exit-{parked}"), "3");
+
+    let result = output(fixture.cmd(SUPERVISOR, &["enable"]));
+    assert_eq!(result.status.code(), Some(1));
+    assert!(!fixture.home.join("active").exists());
+    assert_eq!(fixture.runtime(&["status"])["parked"]["id"], parked);
+
+    success(fixture.cmd(SUPERVISOR, &["enable", "--generation", &compatible]));
+    assert_eq!(fixture.active(), compatible);
+    let status = fixture.runtime(&["status"]);
+    assert_eq!(status["parked"], Value::Null);
+    assert_eq!(status["pin"], Value::Null);
+    assert_eq!(status["disabled"], false);
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert!(fixture.home.join("index.json").is_file());
+    assert!(!fixture.home.join("index.disabled.json").exists());
+}
+
+fn missing_active_remains_a_fault_after(maintenance: &str) {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let id = fixture.active();
+    fs::remove_file(fixture.home.join("active")).unwrap();
+    fixture.runtime(&[maintenance]);
+    let result = output(fixture.cmd(SUPERVISOR, &["update"]));
+    assert_eq!(
+        result.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    assert_eq!(parse(&result)["outcome"], "failed");
+    assert!(!fixture.home.join("active").exists());
+    let result = output(fixture.cmd(SUPERVISOR, &["update", "--recheck"]));
+    assert_eq!(result.status.code(), Some(1));
+    assert!(!fixture.home.join("active").exists());
+    assert_eq!(fixture.verify_count(), 1);
+
+    success(fixture.cmd(SUPERVISOR, &["pin", &id]));
+    assert_eq!(fixture.active(), id);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "pinned");
+}
+
+#[test]
+fn missing_active_remains_a_fault_after_repair() {
+    missing_active_remains_a_fault_after("repair");
+}
+
+#[test]
+fn missing_active_remains_a_fault_after_gc() {
+    missing_active_remains_a_fault_after("gc");
+}
+
+#[test]
 fn install_switches_versioned_binaries_and_only_links_units() {
     let fixture = Fixture::new();
     let binaries = fixture.base().join("release");
@@ -617,6 +883,151 @@ fn until<T>(mut value: impl FnMut() -> Option<T>) -> T {
 }
 
 #[test]
+fn auxiliary_launcher_inherits_the_guard_while_waiting_for_gc() {
+    let fixture = Fixture::new();
+    let helper = r#"
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+tl, preload, base, runtime_home = sys.argv[1:]
+generation = os.environ["TL_RUNTIME_GENERATION"]
+guard = os.environ.get("TL_RUNTIME_GENERATION_FD")
+print("parent holding guard", flush=True)
+input()
+base = Path(base)
+env = dict(os.environ, TL_RUNTIME_HOME=runtime_home,
+           LD_PRELOAD=preload, TEST_LAUNCHER_WAITING=str(base / "child-waiting"),
+           TEST_GC_LOCK=os.path.join(runtime_home, "locks/gc.lock"))
+with (base / "child-output").open("w") as out, (base / "child-error").open("w") as err:
+    subprocess.Popen([tl, "--generation", generation, "parent"], env=env,
+                     stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                     pass_fds=() if guard is None else (int(guard),))
+input()
+"#;
+    write(&fixture.publisher, ".agents/ops/aux_parent.py", helper);
+    write(
+        &fixture.publisher,
+        ".agents/ops/runtime/entries.json",
+        r#"{"schema_version":1,"entries":{
+        "parent":{"module":"demo"},"aux-parent":{"module":"aux_parent"}
+    }}"#,
+    );
+    commit(&fixture.publisher);
+    fixture.runtime(&["update"]);
+    let old = fixture.active();
+    let old_root = fixture.generation(&old);
+    let preload = fixture.base().join("gc-barrier.so");
+    {
+        let mut cc = Command::new("cc");
+        cc.args(["-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-o"])
+            .arg(&preload)
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/support/gc_barrier.c"
+            ))
+            .arg("-ldl");
+        success(cc);
+    }
+
+    // Use two names for the same runtime so the parent's /proc environment
+    // cannot satisfy GC's check for the configured home. flock still applies.
+    let alias = fixture.base().join("runtime-alias");
+    symlink(&fixture.home, &alias).unwrap();
+    let mut parent = HeldProcess::start(
+        fixture
+            .cmd(
+                TL,
+                &[
+                    "aux-parent",
+                    TL,
+                    text(&preload),
+                    text(fixture.base()),
+                    text(&fixture.home),
+                ],
+            )
+            .env("TL_RUNTIME_HOME", &alias)
+            .env_remove("TL_RUNTIME_GENERATION_FD"),
+    );
+    assert_eq!(parent.line(), "parent holding guard");
+    for name in ["second", "third"] {
+        fixture.publish(name, 0);
+        fixture.runtime(&["update"]);
+    }
+    assert!(old_root.is_dir());
+
+    let gc = {
+        let mut gc = HeldProcess::start(
+            fixture
+                .cmd(SUPERVISOR, &["gc"])
+                .env("LD_PRELOAD", &preload)
+                .env("TEST_GENERATION_DIRECTORY", &old_root),
+        );
+        assert_eq!(gc.line(), "gc finished proc scan");
+        gc
+    };
+    writeln!(parent.child.stdin.as_mut().unwrap()).unwrap();
+    until(|| fixture.base().join("child-waiting").exists().then_some(()));
+    assert_eq!(parent.finish(), None);
+    let collected: Value = serde_json::from_str(&gc.finish().unwrap()).unwrap();
+    assert_eq!(
+        collected["removed"],
+        json!([]),
+        "GC removed the child's generation"
+    );
+    let launched: Value = until(|| {
+        let stderr = fs::read(fixture.base().join("child-error")).unwrap();
+        assert!(stderr.is_empty(), "{}", String::from_utf8_lossy(&stderr));
+        serde_json::from_slice(&fs::read(fixture.base().join("child-output")).unwrap()).ok()
+    });
+    assert_eq!(launched["version"], "first");
+    assert_eq!(launched["env"]["TL_RUNTIME_GENERATION"], old);
+    assert!(launched["env"]["TL_RUNTIME_GENERATION_FD"].is_string());
+    assert!(old_root.is_dir());
+}
+
+#[test]
+fn launcher_rejects_closed_or_mismatched_generation_descriptors() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let id = fixture.active();
+    fixture.publish("different directory", 0);
+    fixture.runtime(&["update"]);
+    let wrong = fixture.generation(&fixture.active());
+    let helper = r#"
+import os
+import sys
+
+tl, generation, wrong = sys.argv[1:]
+os.closerange(3, 1024)
+fd = 4
+if wrong:
+    fd = os.open(wrong, os.O_RDONLY | os.O_DIRECTORY)
+    os.set_inheritable(fd, True)
+env = dict(os.environ, TL_RUNTIME_GENERATION_FD=str(fd))
+os.execve(tl, [tl, "--generation", generation, "parent"], env)
+"#;
+    let run =
+        |wrong: &str| output(fixture.cmd(text(&fixture.python), &["-c", helper, TL, &id, wrong]));
+    let closed = run("");
+    let mismatched = run(text(&wrong));
+    assert_eq!(
+        [closed.status.code(), mismatched.status.code()],
+        [Some(78), Some(78)]
+    );
+    for failure in [&closed, &mismatched] {
+        let record = assert_launch_failure(failure, "active_generation_invalid");
+        assert!(
+            record["detail"]
+                .as_str()
+                .unwrap()
+                .contains("TL_RUNTIME_GENERATION_FD")
+        );
+    }
+}
+
+#[test]
 fn selection_survives_active_switch_and_gc_between_resolution_and_exec() {
     let fixture = Fixture::new();
     fixture.runtime(&["update"]);
@@ -690,6 +1101,14 @@ fn selection_survives_active_switch_and_gc_between_resolution_and_exec() {
     let gc = fixture.runtime(&["update"]);
     assert_eq!(gc["outcome"], "unchanged");
     assert!(gc["removed"].as_array().unwrap().contains(&json!(old)));
+    assert_launch_failure(
+        &output({
+            let mut detached = fixture.cmd(TL, &["--generation", &old, "parent"]);
+            detached.env_remove("TL_RUNTIME_GENERATION_FD");
+            detached
+        }),
+        "active_generation_invalid",
+    );
     assert_eq!(
         fixture.launch(&["parent"])["env"]["TL_RUNTIME_GENERATION"],
         new

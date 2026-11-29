@@ -23,6 +23,7 @@ keys = (
     "PYTHONPATH", "PYTHONHOME", "TL_RUNTIME_CALLER_PYTHONPATH",
     "TL_RUNTIME_GENERATION", "TL_RUNTIME_ROOT", "TL_RUNTIME_SOURCE_SHA",
     "TL_REPO_ROOT", "TL_RUNTIME_HOME", "TL_RUNTIME_LAUNCH_NS",
+    "TL_RUNTIME_GENERATION_FD",
 )
 locks = []
 for path in Path("/proc/self/fd").iterdir():
@@ -53,7 +54,9 @@ root = Path(os.environ["TL_RUNTIME_ROOT"])
 assert root == Path.cwd() and not (root / ".git").exists()
 assert root.name == os.environ["TL_RUNTIME_GENERATION"]
 home = Path(os.environ["TL_RUNTIME_HOME"])
-override = home / "verify-exit"
+override = home / ("verify-exit-" + root.name)
+if not override.exists():
+    override = home / "verify-exit"
 mode = (override if override.exists() else root / ".agents/ops/verify-exit").read_text()
 with (home / "verify-calls").open("a") as calls:
     calls.write(root.name + "\n")

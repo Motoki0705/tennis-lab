@@ -4,13 +4,24 @@ use serde_json::{Value, json};
 use std::io::Read;
 use std::process::Command;
 use std::time::Duration;
-use tl_core::contract::{Config, Manifest, Verification, VerificationStatus};
+use tl_core::contract::{
+    Config, Manifest, Verification, VerificationStatus, require_python_module,
+};
 use tl_core::files::Layout;
 use tl_core::process::{PythonEnvironment, now};
 
 pub fn run(layout: &Layout, config: &Config, manifest: &Manifest) -> Result<Verification> {
     use VerificationStatus::{Held, Passed, Rejected};
     let root = layout.generations().join(&manifest.id);
+    if let Err(error) = require_python_module(&root, "runtime.verify") {
+        return Ok(Verification {
+            status: Rejected,
+            checks: Value::Null,
+            at: now(),
+            reason: Some("verification_failed".into()),
+            detail: Some(format!("{error:#}")),
+        });
+    }
     let mut command = Command::new(&config.python);
     command
         .current_dir(&root)
@@ -21,6 +32,7 @@ pub fn run(layout: &Layout, config: &Config, manifest: &Manifest) -> Result<Veri
         config,
         &root,
         Some((&manifest.id, &manifest.source_sha)),
+        None,
         None,
     )?
     .apply(&mut command);

@@ -1,5 +1,6 @@
 use crate::files::{ENTRIES, Layout, MANIFEST, read_json, set_link};
-use anyhow::{Context, Result, ensure};
+use crate::process::python_search_paths;
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -57,6 +58,8 @@ pub struct Manifest {
     pub seq: u64,
     pub source_sha: String,
     pub tree_ids: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_sha256: Option<String>,
     pub launch_protocol: u32,
     pub created_at: u64,
     pub verification: Verification,
@@ -88,6 +91,13 @@ impl Manifest {
         ensure!(
             !manifest.tree_ids.is_empty() && manifest.tree_ids.values().all(|oid| git_id(oid)),
             "invalid tree_ids"
+        );
+        ensure!(
+            manifest
+                .spec_sha256
+                .as_deref()
+                .is_none_or(|sha| sha.len() == 64 && lower_hex(sha)),
+            "invalid spec_sha256"
         );
         Ok(manifest)
     }
@@ -231,6 +241,69 @@ fn python_module(name: &str) -> bool {
             .is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
             && bytes.all(|c| c.is_ascii_alphanumeric() || c == b'_')
     })
+}
+
+pub fn require_python_module(root: &Path, module: &str) -> Result<()> {
+    ensure!(python_module(module), "invalid Python module {module:?}");
+    let root = root.canonicalize()?;
+    let mut parents = Vec::from(python_search_paths(&root));
+    let mut parts = module.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let mut children = Vec::new();
+        for directory in parents {
+            let stem = directory.join(part);
+            // A regular package or module wins over namespace portions gathered
+            // so far. Resolve dotted names using that package's directory.
+            if is_tree_source(&root, &stem.join("__init__.py"))? {
+                children = vec![stem];
+                break;
+            }
+            if is_tree_source(&root, &stem.with_extension("py"))? {
+                ensure!(
+                    parts.peek().is_none(),
+                    "module {module:?} has a non-package parent"
+                );
+                return Ok(());
+            }
+            children.push(stem);
+        }
+        parents = children;
+    }
+    for package in parents {
+        if is_tree_source(&root, &package.join("__main__.py"))? {
+            return Ok(());
+        }
+    }
+    bail!(
+        "module {module:?} has no runnable source in {}",
+        root.display()
+    )
+}
+
+fn is_tree_source(root: &Path, source: &Path) -> Result<bool> {
+    match fs::metadata(source) {
+        Ok(metadata) if metadata.is_file() => {
+            ensure!(
+                source.canonicalize()?.starts_with(root),
+                "module source escapes {}: {}",
+                root.display(),
+                source.display()
+            );
+            Ok(true)
+        }
+        Ok(_) => Ok(false),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => {
+            Err(error).with_context(|| format!("inspect module source {}", source.display()))
+        }
+    }
 }
 
 #[cfg(test)]

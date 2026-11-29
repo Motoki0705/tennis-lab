@@ -51,8 +51,11 @@ enum Operation {
     },
     /// Park active and suspend automatic update.
     Disable,
-    /// Restore the parked active and resume automatic update.
-    Enable,
+    /// Restore the parked or an explicitly selected generation and resume updates.
+    Enable {
+        #[arg(long, value_name = "ID")]
+        generation: Option<String>,
+    },
     /// Rebuild the index from the generation directories and active.
     Repair,
     /// Remove generations that have no references and are outside retention.
@@ -106,7 +109,7 @@ fn run(command: Operation) -> Result<bool> {
         Operation::Pin { id: Some(id), .. } => manage::pin(&layout, &id)?,
         Operation::Pin { id: None, .. } => manage::clear_pin(&layout)?,
         Operation::Disable => manage::disable(&layout)?,
-        Operation::Enable => manage::enable(&layout)?,
+        Operation::Enable { generation } => manage::enable(&layout, generation.as_deref())?,
         Operation::Repair => {
             let errors = manage::repair(&layout)?;
             println!("{}", json!({"index_rebuilt": true, "errors": errors}));

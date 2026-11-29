@@ -2,9 +2,7 @@ use crate::{gc, manage, source, verify};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::fs::TryLockError;
-use tl_core::contract::{
-    Config, Manifest, SCHEMA, VerificationStatus, git_id, read_pointer, switch_pointer,
-};
+use tl_core::contract::{Config, Manifest, SCHEMA, VerificationStatus, git_id, read_pointer};
 use tl_core::files::{Layout, write_json};
 use tl_core::process::now;
 use tl_core::state::{ACTIVE, GenerationRecord, GenerationState, Index, PIN, STATUS, disabled};
@@ -125,15 +123,11 @@ fn select_and_update(
     source::fetch(config, &sha)?;
 
     let active = manage::pointer_manifest(layout, ACTIVE)?;
+    index.reconcile_active(active.as_ref());
     ensure!(
-        active.is_some()
-            || !index
-                .generations
-                .values()
-                .any(|record| record.state == GenerationState::Active),
+        !manage::remember_activation(layout, index)? || active.is_some(),
         "active is missing; inspect the runtime and pin a verified generation"
     );
-    index.reconcile_active(active.as_ref());
     if let Some(pinned) = read_pointer(layout, PIN)? {
         ensure!(
             active
@@ -190,8 +184,10 @@ fn select_and_update(
             return Ok(());
         }
     };
+    let spec_sha256 = spec.sha256()?;
     if let Some(active) = &active
         && active.tree_ids == tree_ids
+        && active.spec_sha256.as_ref() == Some(&spec_sha256)
     {
         cycle.outcome = "equivalent";
         return Ok(());
@@ -219,17 +215,22 @@ fn select_and_update(
             );
             return Ok(());
         }
-        let manifest = Manifest::read(&layout.generations().join(id), id)?;
+        let mut manifest = Manifest::read(&layout.generations().join(id), id)?;
         ensure!(
             manifest.source_sha == sha
                 && manifest.tree_ids == tree_ids
+                && manifest
+                    .spec_sha256
+                    .as_ref()
+                    .is_none_or(|sha| sha == &spec_sha256)
                 && manifest.verification.status == VerificationStatus::Held,
             "held manifest differs from index; run tl-runtime repair"
         );
+        manifest.spec_sha256 = Some(spec_sha256);
         manifest
     } else {
         let id = index.allocate(&sha)?;
-        let manifest = source::new_manifest(id.clone(), sha.clone(), tree_ids);
+        let manifest = source::new_manifest(id.clone(), sha.clone(), tree_ids, spec_sha256);
         index.insert(&manifest);
         index.write(&layout.home.join(tl_core::state::INDEX))?;
         cycle.candidate(&id, GenerationState::Building);
@@ -271,7 +272,7 @@ fn select_and_update(
         );
     } else {
         index.write(&layout.home.join(tl_core::state::INDEX))?;
-        switch_pointer(layout, ACTIVE, &candidate.id)?;
+        manage::activate(layout, &candidate.id)?;
         index.reconcile_active(Some(&candidate));
         cycle.candidate(&candidate.id, GenerationState::Active);
         cycle.outcome = "activated";

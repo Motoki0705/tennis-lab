@@ -15,6 +15,40 @@ use tl_core::state::{
     generation_dirs,
 };
 
+const ACTIVATION_MARKER: &str = "activated";
+
+fn record_activation(layout: &Layout) -> Result<()> {
+    let marker = layout.home.join(ACTIVATION_MARKER);
+    if !exists(&marker)? {
+        File::create_new(&marker)?.sync_all()?;
+        File::open(&layout.home)?.sync_all()?;
+    }
+    Ok(())
+}
+
+pub fn remember_activation(layout: &Layout, index: &Index) -> Result<bool> {
+    if exists(&layout.home.join(ACTIVATION_MARKER))? {
+        return Ok(true);
+    }
+    // Preserve activation evidence from runtimes initialized before the marker.
+    let observed = index.generations.values().any(|record| {
+        matches!(
+            record.state,
+            GenerationState::Active | GenerationState::Retired
+        )
+    });
+    if observed {
+        record_activation(layout)?;
+    }
+    Ok(observed)
+}
+
+pub fn activate(layout: &Layout, id: &str) -> Result<()> {
+    // Persist the record before publishing active so interruption remains fail-closed.
+    record_activation(layout)?;
+    switch_pointer(layout, ACTIVE, id)
+}
+
 pub fn locked(layout: &Layout) -> Result<File> {
     let guard = layout.update_lock()?;
     guard.lock()?;
@@ -111,7 +145,7 @@ pub fn pin(layout: &Layout, id: &str) -> Result<()> {
     index.insert(&manifest);
     index.write(&path)?;
     switch_pointer(layout, PIN, id)?;
-    switch_pointer(layout, ACTIVE, id)?;
+    activate(layout, id)?;
     index.reconcile_active(Some(&manifest));
     index.write(&path)?;
     Ok(())
@@ -149,15 +183,27 @@ pub fn disable(layout: &Layout) -> Result<()> {
     Ok(())
 }
 
-pub fn enable(layout: &Layout) -> Result<()> {
+pub fn enable(layout: &Layout, generation: Option<&str>) -> Result<()> {
     let _guard = locked(layout)?;
     if !disabled(layout)? {
+        ensure!(
+            generation.is_none(),
+            "runtime is enabled; use pin to select a generation"
+        );
         return Ok(());
     }
     let parked = layout.home.join(PARKED);
     let active = layout.home.join(ACTIVE);
-    let manifest = pointer_manifest(layout, PARKED)?;
     ensure!(!exists(&active)?, "active exists while disabled");
+    let manifest = match generation {
+        Some(id) => Some(passed_generation(layout, id)?),
+        None => pointer_manifest(layout, PARKED)?,
+    };
+    let current_index = Index::read(&index_path(layout)?)?;
+    ensure!(
+        manifest.is_some() || !remember_activation(layout, &current_index)?,
+        "parked generation is missing; use enable --generation"
+    );
     if let Some(manifest) = &manifest {
         EntryTable::read(&layout.generations().join(&manifest.id))?;
         let result = verify::run(layout, &Config::read(layout)?, manifest)?;
@@ -169,17 +215,22 @@ pub fn enable(layout: &Layout) -> Result<()> {
     }
     let index = layout.home.join(INDEX);
     let saved = layout.home.join(DISABLED_INDEX);
+    let restore_index = exists(&saved)?;
+    ensure!(
+        !restore_index || !exists(&index)?,
+        "both current and disabled index files exist"
+    );
     let gc_guard = layout.gc_lock()?;
     gc_guard.lock()?;
-    if exists(&saved)? {
-        ensure!(
-            !exists(&index)?,
-            "both current and disabled index files exist"
-        );
-        Index::read(&saved)?;
+    if let Some(id) = generation {
+        switch_pointer(layout, PARKED, id)?;
+        unlink(&layout.home.join(PIN))?;
+    }
+    if manifest.is_some() {
+        record_activation(layout)?;
+    }
+    if restore_index {
         fs::rename(saved, index)?;
-    } else {
-        Index::read(&index)?;
     }
     if manifest.is_some() {
         fs::rename(parked, active)?;
@@ -223,6 +274,7 @@ pub fn repair(layout: &Layout) -> Result<Vec<String>> {
         }
     }
     index.reconcile_active(active.as_ref());
+    remember_activation(layout, &index)?;
     index.write(&index_path(layout)?)?;
     Ok(errors)
 }
@@ -233,6 +285,7 @@ pub fn collect(layout: &Layout) -> Result<Vec<String>> {
     let mut index = Index::read(&path)?;
     let active = pointer_manifest(layout, ACTIVE)?;
     index.reconcile_active(active.as_ref());
+    remember_activation(layout, &index)?;
     let removed = gc::collect(layout, &mut index)?;
     index.write(&path)?;
     Ok(removed)
@@ -269,15 +322,20 @@ pub fn status(layout: &Layout, doctor: bool) -> Value {
     if let Some(index) = &mut index {
         index.reconcile_active(active.as_ref());
     }
+    let activation = inspect(
+        exists(&layout.home.join(ACTIVATION_MARKER)),
+        "activated",
+        &mut errors,
+    );
+    if disabled == Some(false) && active.is_none() && (doctor || activation == Some(true)) {
+        errors.push("no active generation".to_owned());
+    }
     if doctor {
         for lock in [layout.update_lock(), layout.gc_lock()] {
             inspect(lock, "lock", &mut errors);
         }
         if let Some(config) = &config {
             inspect(check_config(config), "configured tools", &mut errors);
-        }
-        if disabled == Some(false) && active.is_none() {
-            errors.push("no active generation".to_owned());
         }
         if disabled == Some(true) && active.is_some() {
             errors.push("active exists while disabled".to_owned());

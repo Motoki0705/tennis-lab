@@ -4,12 +4,19 @@ use anyhow::{Context, Result};
 use std::env;
 use std::ffi::{CString, OsStr, OsString};
 use std::io;
+use std::os::fd::RawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub struct PythonEnvironment([(&'static str, Option<OsString>); 9]);
+pub const GENERATION_FD_ENV: &str = "TL_RUNTIME_GENERATION_FD";
+
+pub fn python_search_paths(root: &Path) -> [PathBuf; 2] {
+    [root.join(".agents/ops"), root.to_path_buf()]
+}
+
+pub struct PythonEnvironment([(&'static str, Option<OsString>); 10]);
 
 impl PythonEnvironment {
     pub fn new(
@@ -17,15 +24,19 @@ impl PythonEnvironment {
         config: &Config,
         source_root: &Path,
         generation: Option<(&str, &str)>,
+        generation_fd: Option<RawFd>,
         launch_ns: Option<u64>,
     ) -> Result<Self> {
-        let python_path =
-            env::join_paths([source_root.join(".agents/ops"), source_root.to_path_buf()])?;
+        let python_path = env::join_paths(python_search_paths(source_root))?;
         Ok(Self([
             ("PYTHONPATH", Some(python_path)),
             ("PYTHONHOME", None),
             ("TL_RUNTIME_CALLER_PYTHONPATH", env::var_os("PYTHONPATH")),
             ("TL_RUNTIME_GENERATION", generation.map(|(id, _)| id.into())),
+            (
+                GENERATION_FD_ENV,
+                generation_fd.map(|fd| fd.to_string().into()),
+            ),
             (
                 "TL_RUNTIME_SOURCE_SHA",
                 generation.map(|(_, sha)| sha.into()),

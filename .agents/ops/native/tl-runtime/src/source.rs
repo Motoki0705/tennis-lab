@@ -1,8 +1,8 @@
 use crate::command::capture;
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -100,14 +100,14 @@ pub fn fetch(config: &Config, sha: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct GenerationSpec {
     schema_version: u32,
     paths: Vec<String>,
     native: Option<NativeSpec>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct NativeSpec {
     workspace: String,
     binaries: Vec<String>,
@@ -157,15 +157,19 @@ impl GenerationSpec {
                     .any(|path| Path::new(&native.workspace).starts_with(path)),
                 "native workspace must be included in paths"
             );
+            native.binaries.sort_unstable();
             ensure!(
                 !native.binaries.is_empty()
                     && native.binaries.iter().all(|name| valid_name(name))
-                    && native.binaries.iter().collect::<BTreeSet<_>>().len()
-                        == native.binaries.len(),
+                    && !native.binaries.windows(2).any(|pair| pair[0] == pair[1]),
                 "native binaries must be distinct, nonempty names"
             );
         }
         Ok(spec)
+    }
+
+    pub fn sha256(&self) -> Result<String> {
+        Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(self)?)))
     }
 
     pub fn tree_ids(&self, config: &Config, sha: &str) -> Result<BTreeMap<String, String>> {
@@ -301,6 +305,7 @@ pub fn new_manifest(
     id: String,
     source_sha: String,
     tree_ids: BTreeMap<String, String>,
+    spec_sha256: String,
 ) -> Manifest {
     let timestamp = now();
     Manifest {
@@ -309,6 +314,7 @@ pub fn new_manifest(
         id,
         source_sha,
         tree_ids,
+        spec_sha256: Some(spec_sha256),
         launch_protocol: LAUNCH_PROTOCOL,
         created_at: timestamp,
         verification: Verification {
