@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesModule,
     PersonPoseFeaturesModule,
 )

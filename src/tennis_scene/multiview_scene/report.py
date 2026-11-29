@@ -19,8 +19,10 @@ from src.tennis_scene.multiview_scene.inputs import (
     read_payload,
 )
 from src.tennis_scene.pipeline.components.gvhmr import GVHMROutput
-from src.tennis_scene.pipeline.components.player_reconstruction import PlayerSkeleton
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerSkeleton,
+    PlayerTriangulationOutput,
+)
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.geometry.triangulation import PinholeCamera

@@ -15,11 +15,19 @@ import pytest
 
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
-from src.tennis_scene.pipeline.components.identity import PlayerAssociationModule
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingModule
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
+from src.tennis_scene.pipeline.components.people.identity import PlayerAssociationModule
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionModule,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingModule,
+)
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,
     standard_definition,
@@ -46,7 +54,7 @@ _CAMERA_STAGES = (CourtKPModule, BallDetectionModule, PersonDetectionModule,
 
 
 def _assert_cache_compatibility(root: Path, patch: pytest.MonkeyPatch) -> None:
-    from src.tennis_scene.pipeline.components.person_features import (
+    from src.tennis_scene.pipeline.components.people.person_features import (
         PersonAppearanceFeaturesModule,
         PersonPoseFeaturesModule,
     )
@@ -353,12 +361,13 @@ def test_exact_people_model_patch_preserves_legacy_source_identity() -> None:
     outside_patch = {path: digest for path, digest in live.items() if path not in files}
     reviewed = outside_patch | {path: pair["after"] for path, pair in files.items()}
     baseline = outside_patch | {path: pair["before"] for path, pair in files.items() if pair["before"] is not None}
+    feature_source = next(path for path in files if Path(path).name == "person_features.py")
     for trt in (False, True):
         flags = dict(standard_recipe=True, standard_people=True, tensorrt=trt)
         legacy = source_identity.compatible_source_digests(baseline, **flags)
         assert source_identity.compatible_source_digests(reviewed, **flags) == legacy
         assert source_identity.compatible_source_digests(reviewed, alternative_people=True, **flags) != legacy
-        drift = {**reviewed, "tennis_scene/pipeline/components/person_features.py": "0" * 64}
+        drift = {**reviewed, feature_source: "0" * 64}
         assert source_identity.compatible_source_digests(drift, **flags) != legacy
         if live != reviewed:
             assert source_identity.compatible_source_digests(live, **flags) != legacy

@@ -56,15 +56,17 @@ from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.components.identity import (
+from src.tennis_scene.pipeline.components.people.identity import (
     IDENTITIES_PORT,
     PlayerIdentitiesOutput,
 )
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerSkeleton,
+    PlayerTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.player_reconstruction import (
     ReconstructedPlayers,
 )
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,

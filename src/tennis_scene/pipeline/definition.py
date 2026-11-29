@@ -50,10 +50,6 @@ from src.tennis_scene.pipeline.components.event_detection import (
 from src.tennis_scene.pipeline.components.fasthmr import FastHMRModule
 from src.tennis_scene.pipeline.components.gvhmr import GVHMRModule
 from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.identity import (
-    PLAYER_ASSOCIATION,
-    PlayerAssociationModule,
-)
 from src.tennis_scene.pipeline.components.monocular_plcs import (
     MonocularPLCSInputAssembler,
     MonocularPLCSReconstructionModule,
@@ -64,18 +60,30 @@ from src.tennis_scene.pipeline.components.monocular_plcs import (
     SkeletonOnlyPlacementInputAssembler,
     SkeletonOnlyPlacementModule,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionModule
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.identity import (
+    PLAYER_ASSOCIATION,
+    PlayerAssociationModule,
+)
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionModule,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesModule,
     PersonPoseFeaturesModule,
 )
-from src.tennis_scene.pipeline.components.person_tracking import (
+from src.tennis_scene.pipeline.components.people.person_tracking import (
     PersonTrackingModule,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionModule
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionModule,
+)
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationModule,
+)
 from src.tennis_scene.pipeline.components.scene_assembly import SceneAssemblyModule
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationModule
 from src.tennis_scene.pipeline.contracts import (
     STANDARD_COMPONENTS,
     AssemblyContext,

@@ -16,8 +16,8 @@ from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryResult,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.components.player_reconstruction import (
-    PlayerSkeleton,
     ReconstructedPlayers,
 )
 from src.tennis_scene.pipeline.observation_types import GroupedObservations

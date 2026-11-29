@@ -11,7 +11,7 @@ from src.tennis_scene.pipeline.components.event_detection import (
     EVENT_DETECTION,
     EventDetectionModule,
 )
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     appearance_feature_settings,
 )

@@ -56,14 +56,18 @@ from src.tennis_scene.pipeline.components.hmr2_features import (
     HMR2FeatureSegment,
     HMR2FeaturesOutput,
 )
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
-from src.tennis_scene.pipeline.components.player_reconstruction import (
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
+from src.tennis_scene.pipeline.components.people.triangulation import (
     PlayerSkeleton,
+    PlayerTriangulationOutput,
+)
+from src.tennis_scene.pipeline.components.player_reconstruction import (
     reconstruct_player_bodies,
     trace_player_placement,
 )
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,

@@ -17,8 +17,10 @@ from src.tasks.player_association.geometry.footpoints import FootpointConfig
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
-from src.tennis_scene.pipeline.components.player_selection import (
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
+from src.tennis_scene.pipeline.components.people.player_selection import (
     PlayerSelectionInput,
     PlayerSelectionModule,
 )
@@ -44,7 +46,7 @@ def _module(config: LinkingConfig | None = None) -> PlayerSelectionModule:
 
 @pytest.mark.parametrize('difference', ['same_content', 'weights', 'dtype', 'unknown'])
 def test_tracking_features_require_the_same_model_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, difference: str) -> None:
-    import src.tennis_scene.pipeline.components.player_selection as selection
+    import src.tennis_scene.pipeline.components.people.player_selection as selection
     inputs = _input([(0., 5.)], np.ones((1, 80), bool))
     first, second = tmp_path / 'tracking.pth', tmp_path / 'selection.pth'
     first.write_bytes(b'weights A')

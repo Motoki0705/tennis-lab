@@ -22,14 +22,18 @@ from src.tasks.player_association.appearance.sampling import (
     iter_sampled_frames,
     sample_tracks,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesOutput,
     appearance_image_digest,
     matches_feature_identity,
     require_alignment,
 )
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.contracts import SourceVideo
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.utils.video.reader import OpenCVDecodeIdentity

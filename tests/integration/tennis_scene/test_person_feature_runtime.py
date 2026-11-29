@@ -11,17 +11,21 @@ import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.components import (
+from src.tennis_scene.pipeline.components.people import (
     person_features,
     person_tracking,
     player_selection,
 )
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionModule,
     PersonDetectionOutput,
 )
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionInput
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationInput
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionInput,
+)
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationInput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.definition import (
     enabled_model_assets,

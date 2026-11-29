@@ -11,13 +11,17 @@ from numpy.typing import NDArray
 
 from src.tasks.person_tracking.sequence import CLIP_ENCODER, TrackEvidence
 from src.tasks.player_association.appearance import sampling
-from src.tennis_scene.pipeline.components import person_features
-from src.tennis_scene.pipeline.components.association_appearance import (
+from src.tennis_scene.pipeline.components.people import person_features
+from src.tennis_scene.pipeline.components.people.association_appearance import (
     SavedAssociationAppearance,
     camera_track_appearances,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.contracts import SourceVideo
 from src.utils.video import FramePacket
 from tests.unit.tennis_scene.pipeline.config_factories import fake_encoder_spec

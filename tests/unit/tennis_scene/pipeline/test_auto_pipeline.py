@@ -127,25 +127,25 @@ def inputs(*, empty: bool = False, frames: int = 24) -> tuple[CourtKPResult, Obj
 
 def camera_stages(court: CourtKPResult, people: ObjectObservations, balls: tuple[BallDetectionOutput, ...]) -> dict[str, FixedStage]:
     """Fixed outputs of every camera-scoped node (court, ball, person detection/tracking/pose)."""
-    from src.tennis_scene.pipeline.components.person_detection import (
+    from src.tennis_scene.pipeline.components.people.person_detection import (
         PersonDetectionModule,
         PersonDetectionOutput,
     )
-    from src.tennis_scene.pipeline.components.person_features import (
+    from src.tennis_scene.pipeline.components.people.person_features import (
         PersonAppearanceFeaturesModule,
         PersonAppearanceFeaturesOutput,
         PersonPoseFeaturesModule,
         PersonPoseFeaturesOutput,
     )
-    from src.tennis_scene.pipeline.components.person_tracking import (
+    from src.tennis_scene.pipeline.components.people.person_tracking import (
         PersonTrackingModule,
         PersonTrackingOutput,
     )
-    from src.tennis_scene.pipeline.components.player_selection import (
+    from src.tennis_scene.pipeline.components.people.player_selection import (
         PlayerSelectionModule,
         PlayerSelectionOutput,
     )
-    from src.tennis_scene.pipeline.components.pose_estimation import (
+    from src.tennis_scene.pipeline.components.people.pose_estimation import (
         PoseEstimationModule,
     )
     assert court.diagnostics is not None
@@ -214,12 +214,16 @@ class TrackIdentities:
     """Stands in for the association on the fixture's placeholder boxes: equal tracker IDs are one player."""
 
     def __init__(self, camera_ids: tuple[str, ...]) -> None:
-        from src.tennis_scene.pipeline.components.identity import player_association_io
+        from src.tennis_scene.pipeline.components.people.identity import (
+            player_association_io,
+        )
         self.io = player_association_io(camera_ids)
         self.calls = 0
 
     def process(self, request: Any) -> Any:
-        from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+        from src.tennis_scene.pipeline.components.people.identity import (
+            PlayerIdentitiesOutput,
+        )
         self.calls += 1
         cameras = request.side.camera_ids
         tracks = {t.camera_id: t for t in request.tracks}

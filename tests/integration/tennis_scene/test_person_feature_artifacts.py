@@ -12,15 +12,17 @@ from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.person_tracking.sequence import TrackingConfig
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
 from src.tasks.player_association.geometry.footpoints import FootpointConfig
-from src.tennis_scene.pipeline.components import person_tracking as tracking
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people import person_tracking as tracking
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesOutput,
     PersonPoseFeaturesOutput,
     appearance_feature_settings,
     pose_feature_settings,
 )
-from src.tennis_scene.pipeline.components.player_selection import (
+from src.tennis_scene.pipeline.components.people.player_selection import (
     PlayerSelectionInput,
     PlayerSelectionModule,
 )

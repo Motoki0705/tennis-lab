@@ -15,8 +15,10 @@ from src.tennis_scene.pipeline.components.court.camera_alignment import (
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.identity import IDENTITIES_PORT
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
+from src.tennis_scene.pipeline.components.people.identity import IDENTITIES_PORT
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, ComponentIO, InputPort
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable

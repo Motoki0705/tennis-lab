@@ -22,8 +22,8 @@ from src.tennis_scene.motion_alignment.temporal import (
     TemporalPlacementConfig,
     fit_supported_track,
 )
+from src.tennis_scene.pipeline.components.people.triangulation import PlayerSkeleton
 from src.tennis_scene.pipeline.components.player_reconstruction import (
-    PlayerSkeleton,
     placement_weights,
 )
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
