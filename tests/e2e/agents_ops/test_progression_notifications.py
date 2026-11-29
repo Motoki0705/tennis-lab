@@ -50,7 +50,7 @@ def engine_for(
             "review_run_id": identifier,
             "repo": "o/r",
             "parent_issue": parent,
-            "prs": [{"number": pr} for pr in prs],
+            "prs": [{"number": pr, "head_sha": "a" * 40, "issues": []} for pr in prs],
         },
         owner=row["session"],
         generation=row["generation"],

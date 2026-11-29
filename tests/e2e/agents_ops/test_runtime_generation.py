@@ -164,6 +164,8 @@ def test_all_entry_sources_are_resolvable_by_launcher(
         source = entries.runnable_source(archived.root, row["module"])
         assert source.is_file(), (entry, source)
         assert source.is_relative_to(archived.root), (entry, source)
+        if entry == "review-evaluation":
+            assert source == archived.root / ".agents/ops/review/evaluation/__main__.py"
 
 
 @pytest.mark.parametrize("has_guard", [True, False], ids=["inherited", "legacy"])

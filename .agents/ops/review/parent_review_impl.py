@@ -36,7 +36,7 @@ from parent.state import Store
 from runtime.context import HOME_ENV, child_command, current, ops_root, runner_command
 
 OPS = ops_root()
-HERE = OPS / "lib/ops_review"
+HERE = OPS / "review"
 MAX_REVIEW_ATTEMPTS = 3
 RETRYABLE_END_REASONS = {"runtime_error", "startup_failed", "usage_limit"}
 RUNTIME_INITIALIZATION_FILES = {

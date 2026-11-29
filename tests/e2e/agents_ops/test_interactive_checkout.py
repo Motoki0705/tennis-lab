@@ -82,6 +82,8 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
     assert len(entry_calls) == 1
     assert isinstance(entry_calls[0].args[0], ast.Constant)
     expected = entry.dependency.removesuffix(".py").replace("/", ".")
+    if expected.startswith("review."):
+        expected = "lib.ops_review." + expected.removeprefix("review.")
     assert entry_calls[0].args[0].value == expected
     for option in entry_calls[0].keywords:
         ast.literal_eval(option.value)
@@ -126,7 +128,7 @@ def test_waiting_cli_loads_new_entry_implementation_and_new_dependency(
         repo
         / ".agents/ops"
         / (
-            "lib/ops_review/parent_review_impl.py"
+            "review/parent_review_impl.py"
             if name == "review-api"
             else "bootstrap_dependency.py"
         )

@@ -39,7 +39,7 @@ class Entry:
 ENTRIES = (
     Entry("parent", "parent/__main__.py", "parent/cli_impl.py", "parent"),
     Entry("parent-cli", "parent/cli.py", "parent/cli_impl.py", "parent.cli"),
-    Entry("merge-gate", "review/merge_gate.py", "lib/ops_review/merge_gate_impl.py"),
+    Entry("merge-gate", "review/merge_gate.py", "review/merge_gate_impl.py"),
     Entry("agent-exec", "lib/agent_exec.sh", "lib/agent_runtime_impl.py"),
     Entry("agent-runtime", "lib/agent_runtime.py", "lib/agent_runtime_impl.py"),
     Entry(
@@ -51,8 +51,8 @@ ENTRIES = (
     Entry("ci-watch", "ci_watch/__main__.py", "ci_watch/cli.py", "ci_watch"),
     Entry(
         "review-evaluation",
-        "lib/ops_review/evaluation/__main__.py",
-        "lib/ops_review/evaluation/cli_impl.py",
+        "review/evaluation/__main__.py",
+        "review/evaluation/cli_impl.py",
         "lib.ops_review.evaluation",
     ),
     Entry(
@@ -120,6 +120,9 @@ def install_cli(repo: Path, entry: Entry = PARENT, project: str = PROJECT_WAIT) 
     ]
     if entry.source.endswith(".sh"):
         sources.append("lib/agent_runtime.py")
+    if entry.dependency.startswith("review/"):
+        (ops / "lib").mkdir(parents=True, exist_ok=True)
+        (ops / "lib/ops_review").symlink_to((OPS / "lib/ops_review").readlink())
     for relative in [*sources, entry.dependency]:
         target = ops / relative
         target.parent.mkdir(parents=True, exist_ok=True)

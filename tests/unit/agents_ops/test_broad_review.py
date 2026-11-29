@@ -104,7 +104,7 @@ def test_historical_records_are_display_only(kind: str) -> None:
 
 
 def test_new_schema_is_strict_and_has_no_obsolete_evidence_fields() -> None:
-    path = Path(__file__).resolve().parents[3] / ".agents/ops/lib/ops_review/result_schema.json"
+    path = Path(__file__).resolve().parents[3] / ".agents/ops/review/result_schema.json"
     schema = json.loads(path.read_text())
     assert set(schema["properties"]) == {"verdict", "summary", "major"}
     assert schema["additionalProperties"] is False

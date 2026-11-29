@@ -701,7 +701,7 @@ def test_private_execution_builds_the_shared_runner_contract_without_a_live_agen
             directory / "agent_output.md",
             None,
             [],
-            OPS / "lib/ops_review/result_schema.json",
+            OPS / "review/result_schema.json",
             connection,
         )
         guarded = modules.restrictions.restricted_arguments(raw[1:], ["live_github"])

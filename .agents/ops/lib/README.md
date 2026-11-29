@@ -190,7 +190,7 @@ boardの投稿/status、worker_status、herdr_labels、issuesの短い管理CLI�
 
 ### registryと保守呼出のlock順
 
-レビューの本体と親CLIの内部APIは `.agents/ops/lib/ops_review/` に置く。固有パッケージ名 `lib.ops_review` を使い、他の `review` パッケージとの衝突を避ける。
+レビューの本体は `.agents/ops/review/` に置く。内部APIと評価入口は、同じソースを指すリポジトリ内の symlink から `lib.ops_review` として import し、他の `review` パッケージとの衝突を避ける。
 他モデルの同名 `review` package/namespaceが先に読み込まれていても、それを置換しない。
 
 parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復は、必ず

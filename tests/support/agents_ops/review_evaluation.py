@@ -47,7 +47,7 @@ def runner_evidence(
     (runtime / "final.md").write_text(text)
     (directory / "agent_output.md").write_text(text)
     schema = (
-        Path(__file__).resolve().parents[3] / ".agents/ops/lib/ops_review/result_schema.json"
+        Path(__file__).resolve().parents[3] / ".agents/ops/review/result_schema.json"
     )
     shutil.copyfile(schema, runtime / "output-schema.json")
     tokens = usage or {

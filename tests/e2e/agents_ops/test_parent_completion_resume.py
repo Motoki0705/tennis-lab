@@ -156,6 +156,7 @@ def completion_workflow(
     def autonomous_basis() -> None:
         p.cli("register")
         inputs = json.loads(p.cli("basis-input").stdout)
+        assert inputs.pop("runtime") == {"mode": "checkout"}
         p.cli(
             "basis-record",
             "--spec",

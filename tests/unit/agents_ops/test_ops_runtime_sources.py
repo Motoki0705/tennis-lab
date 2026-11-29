@@ -226,6 +226,8 @@ def test_all_run_cli_wrappers_have_a_runtime_entry() -> None:
             continue
         relative = path.relative_to(OPS).with_suffix("").as_posix()
         module = relative.replace("/", ".").removesuffix(".__main__")
+        if module == "review.evaluation":
+            module = "lib.ops_review.evaluation"
         assert module in modules, str(path.relative_to(ROOT))
 
 

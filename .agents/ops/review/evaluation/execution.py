@@ -35,13 +35,14 @@ OPS = ops_root()
 
 def code_digest() -> str:
     files = [
+        *(OPS / "review/evaluation").glob("*.py"),
         *(
             path
             for path in (OPS / "lib").rglob("*")
             if path.suffix in {".py", ".sh", ".conf"}
         ),
-        OPS / "lib/ops_review/result_schema.json",
-        OPS / "review/merge_gate.py",
+        *(OPS / "review").glob("*.py"),
+        OPS / "review/result_schema.json",
         *(OPS / "worker_logs").glob("*.py"),
     ]
     return digest(
@@ -658,7 +659,7 @@ def execute(
             "--mcp-config",
             str((directory / "mcp-config.json").resolve()),
             "--json-schema",
-            str(OPS / "lib/ops_review/result_schema.json"),
+            str(OPS / "review/result_schema.json"),
             "--timeout",
             "1800",
         )
