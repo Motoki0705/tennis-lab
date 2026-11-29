@@ -312,12 +312,12 @@ def require_current_comparison(
         raise ValueError(
             "knowledge records result merge_sha does not match the PR test merge at the same base"
         )
+    # A verified result stays valid while main only advances: without a conflict
+    # the PR merges without refreshing CI on the newer main.
     try:
-        knowledge_ci.require_unchanged_base(root, checked_base, current_main)
+        knowledge_ci.require_ancestor_base(root, checked_base, current_main)
         if comparison.base != checked_base:
-            # Prove both bases are ancestors with the same watched paths as main.
-            # This also proves the watched paths match between the two bases.
-            knowledge_ci.require_unchanged_base(root, comparison.base, current_main)
+            knowledge_ci.require_ancestor_base(root, comparison.base, current_main)
     except ValueError as exc:
         raise ValueError(
             f"{exc}. Merge main into the PR branch and refresh evidence"

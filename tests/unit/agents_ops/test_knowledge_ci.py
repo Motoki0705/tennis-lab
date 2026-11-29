@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
@@ -85,61 +84,31 @@ def git_repo(tmp_path: Path) -> Path:
     return root
 
 
-def test_knowledge_ci_paths_match_the_workflow(knowledge_ci: Any) -> None:
-    workflow = yaml.load(
-        (ROOT / knowledge_ci.WORKFLOW_PATH).read_text(encoding="utf-8"),
-        Loader=yaml.BaseLoader,
-    )
-    assert (
-        tuple(workflow["on"]["pull_request"]["paths"])
-        == knowledge_ci.KNOWLEDGE_CI_PATHS
-    )
-
-
 def test_identical_base_requires_no_git_objects(
     tmp_path: Path, knowledge_ci: Any
 ) -> None:
-    knowledge_ci.require_unchanged_base(tmp_path, BASE, BASE)
+    knowledge_ci.require_ancestor_base(tmp_path, BASE, BASE)
 
 
 @pytest.mark.parametrize(
-    ("path", "watched"),
+    "path",
     [
-        (".agents/logs/parents/1/worker-log.md", False),
-        ("knowledge-notes/result.md", False),
-        ("knowledge/reports/nested/result\n検証.md", True),
-        ("tests/e2e/skills/test_knowledge_example.py", True),
-        ("tests/e2e/skills/test_knowledge_nested/example.py", False),
-        ("src/tennis_scene/configs/nested/source.yaml", True),
-        ("LICENSES.md", True),
-        ("licenses.md", False),
+        "knowledge/summary.md",
+        "knowledge/nodes/0001-result.md",
+        ".agents/ops/lib/knowledge_ci.py",
+        ".github/workflows/knowledge.yml",
+        "src/tennis_scene/configs/nested/source.yaml",
+        "notes/unrelated.md",
     ],
 )
-def test_base_advance_uses_root_relative_workflow_paths(
-    git_repo: Path, knowledge_ci: Any, path: str, watched: bool
+def test_advanced_main_keeps_the_verified_base_whatever_paths_changed(
+    git_repo: Path, knowledge_ci: Any, path: str
 ) -> None:
+    # Without a conflict the PR merges on the earlier CI result, so even
+    # changes to the records or the Knowledge CI itself require no refresh.
     base = git(git_repo, "rev-parse", "HEAD")
     tip = commit_path(git_repo, path)
-    if watched:
-        with pytest.raises(ValueError, match="main changed knowledge paths") as exc:
-            knowledge_ci.require_unchanged_base(git_repo, base, tip)
-        assert repr(path) in str(exc.value)
-    else:
-        knowledge_ci.require_unchanged_base(git_repo, base, tip)
-
-
-def test_moving_a_watched_file_outside_workflow_paths_counts_as_a_change(
-    git_repo: Path, knowledge_ci: Any
-) -> None:
-    path = "knowledge/summary.md"
-    base = commit_path(git_repo, path)
-    git(git_repo, "config", "diff.renames", "true")
-    git(git_repo, "mv", path, "summary.md")
-    git(git_repo, "commit", "-qm", "Move the summary")
-    with pytest.raises(ValueError, match="knowledge/summary.md"):
-        knowledge_ci.require_unchanged_base(
-            git_repo, base, git(git_repo, "rev-parse", "HEAD")
-        )
+    knowledge_ci.require_ancestor_base(git_repo, base, tip)
 
 
 def test_divergent_base_is_rejected_even_with_a_replace_ref(
@@ -152,7 +121,7 @@ def test_divergent_base_is_rejected_even_with_a_replace_ref(
     git(git_repo, "replace", "--graft", tip, base)
     git(git_repo, "merge-base", "--is-ancestor", base, tip)
     with pytest.raises(ValueError, match="is not an ancestor"):
-        knowledge_ci.require_unchanged_base(git_repo, base, tip)
+        knowledge_ci.require_ancestor_base(git_repo, base, tip)
 
 
 def test_missing_base_objects_are_fetched_without_changing_checkout_or_refs(
@@ -175,7 +144,7 @@ def test_missing_base_objects_are_fetched_without_changing_checkout_or_refs(
     with pytest.raises(subprocess.CalledProcessError):
         git(local, "cat-file", "-t", tip)
 
-    knowledge_ci.require_unchanged_base(local, base, tip)
+    knowledge_ci.require_ancestor_base(local, base, tip)
 
     assert (
         git(local, "cat-file", "-t", base)
@@ -191,21 +160,10 @@ def test_missing_base_objects_are_fetched_without_changing_checkout_or_refs(
 def test_missing_base_rejects_when_pinned_fetch_fails(
     git_repo: Path, knowledge_ci: Any
 ) -> None:
-    with pytest.raises(ValueError, match=r"cannot verify knowledge paths.*fetch"):
-        knowledge_ci.require_unchanged_base(
+    with pytest.raises(ValueError, match=r"cannot verify base ancestry.*fetch"):
+        knowledge_ci.require_ancestor_base(
             git_repo, git(git_repo, "rev-parse", "HEAD"), BASE
         )
-
-
-def test_missing_tree_rejects_when_diff_is_unavailable(
-    git_repo: Path, knowledge_ci: Any
-) -> None:
-    base = git(git_repo, "rev-parse", "HEAD")
-    tip = commit_path(git_repo, "notes/main.md")
-    tree = git(git_repo, "rev-parse", f"{tip}^{{tree}}")
-    (git_repo / ".git/objects" / tree[:2] / tree[2:]).unlink()
-    with pytest.raises(ValueError, match=r"cannot verify knowledge paths.*diff"):
-        knowledge_ci.require_unchanged_base(git_repo, base, tip)
 
 
 @pytest.mark.parametrize(

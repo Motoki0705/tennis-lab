@@ -44,11 +44,13 @@ from src.tennis_scene.generate_dataset.manifest import (
     register_exported_clip,
 )
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
-    ANNOTATION_RELATIVE_DIR,
     generate_pseudo_annotations,
 )
 from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.imports.ball_annotations import import_ball_annotations
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
+)
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.tennis_scene.pipeline.recipes.standard import standard_definition

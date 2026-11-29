@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -175,23 +176,13 @@ def test_actions_observation_uses_only_latest_run_and_its_attempt(
         classify.assert_not_called()
 
 
-@pytest.mark.parametrize("fault", ["divergent_comparison", "reverted_knowledge_change"])
-def test_both_comparison_bases_must_match_main_on_watched_paths(
-    records: Any, git_repo: Path, fault: str
-) -> None:
+def test_divergent_comparison_base_is_rejected(records: Any, git_repo: Path) -> None:
     checked_base = git(git_repo, "rev-parse", "HEAD")
-    if fault == "divergent_comparison":
-        comparison_base = commit_path(git_repo, "unrelated.txt")
-        git(git_repo, "switch", "-qc", "current-main", checked_base)
-        current_main = commit_path(git_repo, "other.txt")
-        reason = "is not an ancestor"
-    else:
-        comparison_base = commit_path(git_repo, "knowledge/summary.md")
-        git(git_repo, "revert", "--no-edit", comparison_base)
-        current_main = git(git_repo, "rev-parse", "HEAD")
-        reason = "main changed knowledge paths"
-    records.knowledge_ci.require_unchanged_base(git_repo, checked_base, current_main)
-    with pytest.raises(ValueError, match=reason):
+    comparison_base = commit_path(git_repo, "unrelated.txt")
+    git(git_repo, "switch", "-qc", "current-main", checked_base)
+    current_main = commit_path(git_repo, "other.txt")
+    records.knowledge_ci.require_ancestor_base(git_repo, checked_base, current_main)
+    with pytest.raises(ValueError, match="is not an ancestor.*Merge main"):
         records.require_current_comparison(
             git_repo,
             records.Comparison(HEAD, comparison_base, "c" * 40),
@@ -199,6 +190,22 @@ def test_both_comparison_bases_must_match_main_on_watched_paths(
             checked_merge="d" * 40,
             current_main=current_main,
         )
+
+
+def test_main_changing_knowledge_after_ci_keeps_the_verified_result(
+    records: Any, git_repo: Path
+) -> None:
+    # No conflict means no refresh, even when main changed the same records.
+    checked_base = git(git_repo, "rev-parse", "HEAD")
+    comparison_base = commit_path(git_repo, "knowledge/summary.md")
+    current_main = commit_path(git_repo, "knowledge/nodes/0002-other.md")
+    records.require_current_comparison(
+        git_repo,
+        records.Comparison(HEAD, comparison_base, "c" * 40),
+        checked_base=checked_base,
+        checked_merge="d" * 40,
+        current_main=current_main,
+    )
 
 
 def test_knowledge_artifact_http_outage_reaches_controller_retry(
@@ -245,10 +252,84 @@ def test_knowledge_artifact_must_be_live_unique_and_readable(
 
 
 @pytest.mark.parametrize(
+    ("scenario", "reason"),
+    [
+        ("active-primary", "target_stopped: #1"),
+        ("active-helper", "target_stopped: #1"),
+        ("accepted", "target_stopped: #1"),
+        ("no-formal-child", "target_stopped: #1"),
+        ("closing-parent", "target_stopped: #1"),
+        ("stopped-child", "target_stopped: #10"),
+        ("needs-human", "needs-human: issues/1"),
+    ],
+)
+def test_knowledge_merge_keeps_other_stops(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    records: Any,
+    scenario: str,
+    reason: str,
+) -> None:
+    live = importlib.import_module("lib.ops_review.progression_backend")
+    parent: dict[str, Any] = {"number": 1, "labels": [], "body": ""}
+    child = {
+        "number": 10,
+        "labels": [],
+        "body": "",
+        "repository_url": "https://api.github.com/repos/o/r",
+    }
+    children = [child]
+    task: dict[str, Any] = {
+        "stopped": True,
+        "delegated": True,
+        "delegation_id": "before-split",
+        "worker_ended": {"delegation_id": "before-split", "evidence": "Worker ended."},
+    }
+    tasks = {"1": task}
+    target = {"number": 12, "issues": [], "related_issues": [10]}
+    if scenario == "active-primary":
+        del task["worker_ended"]
+    elif scenario == "active-helper":
+        task["helpers"] = {"helper": {"delegated": True, "delegation_id": "helper"}}
+    elif scenario == "accepted":
+        task["verification"] = {"evidence": "Previously accepted result."}
+    elif scenario == "no-formal-child":
+        # A saved PR target does not establish a current formal child relation.
+        children = []
+    elif scenario == "closing-parent":
+        target.update(issues=[1], related_issues=[1])
+    elif scenario == "stopped-child":
+        tasks["10"] = {"stopped": True}
+    elif scenario == "needs-human":
+        parent["labels"] = [{"name": "needs-human"}]
+
+    store = SimpleNamespace(directory=tmp_path, parents={"o/r#1": {"tasks": tasks}})
+    store.consistent_snapshot = lambda: nullcontext(store)
+    state = {
+        "request": {"kind": live.KNOWLEDGE_MERGE, "repo": "o/r", "parent_issue": 1}
+    }
+    backend = live.LiveBackend(state, store)
+    get = Mock(
+        side_effect={
+            "repos/o/r/issues/1": parent,
+            "repos/o/r/issues/10": child,
+            "repos/o/r/issues/1/sub_issues?per_page=1&page=1": children,
+            "repos/o/r/pulls/12": {"number": 12, "labels": []},
+        }.__getitem__
+    )
+    authorize = Mock()
+    monkeypatch.setattr(backend.gh, "get", get)
+    monkeypatch.setattr(backend, "authorize", authorize)
+
+    assert backend.human(state, target) == reason
+    authorize.assert_not_called()
+
+
+@pytest.mark.parametrize(
     ("fault", "reason"),
     [
         ("head", "HEAD changed"),
-        ("base", "cannot verify knowledge paths"),
+        ("base", "cannot verify base ancestry"),
         ("attempt", "attempt changed"),
         ("stop", "needs-human"),
         ("mergeability_first", "mergeability_unknown"),

@@ -192,11 +192,11 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
         INDEPENDENT_TEST,
         MeijiBenchmark,
     )
-    from src.tennis_scene.ball_event_schema import (
+    from src.tennis_scene.ball_event_labels import (
         EVENT_CLASSES_V4,
         EVENT_SUBTYPES_V4,
-        ball_event_metadata,
     )
+    from src.tennis_scene.ball_event_schema import ball_event_metadata
 
     root = tmp_path / "multiview-v4"
     clips_rows = []

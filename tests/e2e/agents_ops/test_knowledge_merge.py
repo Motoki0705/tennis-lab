@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import importlib
 import json
 import zipfile
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 
+from tests.e2e.agents_ops.test_manual_worker_runs import store
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, request
@@ -163,11 +165,12 @@ def commit_base_change(root: Path, path: str) -> str:
     file.write_text("A parallel change on main.\n", encoding="utf-8")
     run_git(root, "add", "--", path)
     run_git(root, "commit", "-m", f"Advance main with {path}")
-    return run_git(root, "rev-parse", "HEAD")
+    head: str = run_git(root, "rev-parse", "HEAD")
+    return head
 
 
 def updated_test_merge(root: Path, base: str, head: str) -> str:
-    return run_git(
+    merge: str = run_git(
         root,
         "commit-tree",
         run_git(root, "merge-tree", "--write-tree", base, head),
@@ -178,6 +181,7 @@ def updated_test_merge(root: Path, base: str, head: str) -> str:
         "-m",
         "Updated test merge",
     )
+    return merge
 
 
 def test_knowledge_records_are_excluded_at_both_review_entry_points(
@@ -229,14 +233,55 @@ def test_knowledge_records_are_excluded_at_both_review_entry_points(
     assert calls.read_text() == ""
 
 
-@pytest.mark.parametrize("purpose", ["closing", "companion", "lost_response"])
+@pytest.mark.parametrize(
+    ("purpose", "parent_stop"),
+    [
+        ("closing", None),
+        ("companion", None),
+        ("lost_response", None),
+        pytest.param("companion", "registry", id="companion-retired-self"),
+        pytest.param("closing", "body", id="closing-retired-self-with-helper"),
+    ],
+)
 def test_public_knowledge_merge_and_acceptance(
-    parent_env: ParentEnv, purpose: str
+    parent_env: ParentEnv, purpose: str, parent_stop: str | None
 ) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
     original = numbers[0]
     state = p.state()
+    if parent_stop is not None:
+        with store(p).locked() as saved:
+            self_work: dict[str, Any] = {
+                "stopped": True,
+                "delegated": True,
+                "delegation_id": "before-split",
+                "worker_ended": {
+                    "delegation_id": "before-split",
+                    "evidence": "The primary worker ended before splitting.",
+                },
+            }
+            if parent_stop == "body":
+                self_work["helpers"] = {
+                    "helper": {
+                        "delegated": True,
+                        "delegation_id": "before-split-helper",
+                        "worker_ended": {
+                            "delegation_id": "before-split-helper",
+                            "evidence": "The helper ended before splitting.",
+                        },
+                    }
+                }
+            saved.parents["o/r#1"]["tasks"]["1"] = self_work
+            saved.save()
+        if parent_stop == "body":
+            work_status = importlib.import_module("issues.work_status")
+            state["issues"]["1"]["body"] += "\n\n## 作業状況・停止事項\n\n" + (
+                work_status.render(
+                    dict.fromkeys(work_status.DETAIL_FIELDS, "分割前の自作業を終了。"),
+                    "stopped",
+                )
+            )
     n = 101
     pr = pr_with_paths(p, n, [RECORD, SCRIPT])
     companion = purpose == "companion"
@@ -315,8 +360,13 @@ def test_public_knowledge_merge_and_acceptance(
         final_base,
         pr["head"]["sha"],
     ]
-    assert target["main_ci"]["status"] == "success"
-    assert target["main_ci"]["head"] == target["merge_commit"]
+    # Completion does not wait for the merge commit's main CI.
+    assert "main_ci" not in target
+    assert not any(
+        f"commits/{target['merge_commit']}/check-runs" in arg
+        for call in p.calls()
+        for arg in call
+    )
     assert target["issue_states"]["10"] == {
         "state": "open" if companion else "closed",
         "state_reason": None if companion else "completed",
@@ -342,13 +392,16 @@ def test_public_knowledge_merge_and_acceptance(
     ("phase", "path"),
     [
         ("observe", "src/tennis_scene/configs/dataset.yaml"),
+        ("observe", "knowledge/summary.md"),
         ("before_submit", "knowledge/reports/parallel.md"),
         ("during_submit", "knowledge/reports/parallel.md"),
     ],
 )
-def test_knowledge_main_changes_pause_the_merge(
+def test_knowledge_main_changes_merge_without_refreshing_ci(
     parent_env: ParentEnv, phase: str, path: str
 ) -> None:
+    # Without a conflict, main advancing after the Knowledge library run does
+    # not require merging main into the PR or refreshing its evidence.
     p = parent_env
     prepared(p)
     state = p.state()
@@ -356,8 +409,9 @@ def test_knowledge_main_changes_pause_the_merge(
     state["prs"] = [pr]
     execution_evidence(pr)
     successful_run(p, state, pr)
+    checked_base = pr["base"]["sha"]
     if phase == "observe":
-        commit_base_change(p.repo, path)
+        tip = commit_base_change(p.repo, path)
     else:
         tip = commit_base_change(p.worktree("base-update"), path)
         if phase == "before_submit":
@@ -372,28 +426,15 @@ def test_knowledge_main_changes_pause_the_merge(
 
     result = merge_request(p, pr)
 
-    assert result["status"] == "parent_wait", result
+    assert result["status"] == "completed", result
     target = result["prs"][0]
-    calls = p.calls()
-    submitted = [call for call in calls if "repos/o/r/pulls/101/merge" in call]
-    if phase == "during_submit":
-        assert len(submitted) == 1
-        assert target["resume_stage"] == "merge_pending"
-        assert (
-            target["error"]
-            == "knowledge merge parents differ from the verified comparison"
-        )
-        assert "main_ci" not in target
-    else:
-        assert not submitted
-        assert "merge_head" not in target
-        assert target["resume_stage"] == "ci_wait"
-        assert "main changed knowledge paths since verified CI" in target["reason"]
-        assert path in target["reason"]
-        assert "Merge main into the PR branch and refresh evidence" in target["reason"]
-        assert target["ci"]["status"] == (
-            "failure" if phase == "observe" else "success"
-        )
+    submitted = [call for call in p.calls() if "repos/o/r/pulls/101/merge" in call]
+    assert len(submitted) == 1
+    assert target["ci"]["verified_base_sha"] == checked_base
+    assert run_git(
+        p.repo, "show", "-s", "--format=%P", target["merge_commit"]
+    ).split() == [tip, pr["head"]["sha"]]
+    assert "main_ci" not in target
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "meiji_4cam/multiview-v5",
+  "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "benchmark_split_seed": 42,
+  "selection": "From the pinned val/test pools, take four early val clips and four later test clips spanning overhead/underhand serves, groundstrokes and volleys, with a >100 s cross-split time buffer. Selection uses only clip timing and existing ball event metadata. Diagnosis of jumps, normal intervals and recovery uses separate clips. No orientation labels are used.",
+  "limits": "One original four-camera recording. Early and later time blocks do not overlap, but this is not an independent-recording holdout. clip_064 is removed from the evaluation test cohort despite its pinned test membership.",
+  "validation": ["video_000/clip_002", "video_000/clip_012", "video_000/clip_022", "video_000/clip_023"],
+  "test": ["video_000/clip_028", "video_000/clip_040", "video_000/clip_048", "video_000/clip_056"],
+  "diagnostic": ["video_000/clip_016", "video_000/clip_064"],
+  "pilot": "video_000/clip_000",
+  "diagnostic_sampling_seed": 2742
+}
