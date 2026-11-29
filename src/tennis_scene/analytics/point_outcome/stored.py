@@ -58,7 +58,7 @@ _OUTCOME_COLUMNS = (
 _EVIDENCE_EXTRAS = frozenset({"input_events", "retry_candidates"})
 _OUTCOME_FIELDS = frozenset(field.name for field in fields(PointOutcome))
 _LABELS: tuple[AttemptResult, ...] = ("in", "fault", "let")
-Rows = Mapping[str, Sequence[Mapping[str, Any]]]
+Rows = Mapping[str, Sequence[dict[str, Any]]]
 
 
 @dataclass(frozen=True, slots=True)
