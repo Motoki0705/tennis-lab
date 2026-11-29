@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from issues.cli import GitHubHTTPError
 from issues.polling import JobLog
 from lib import knowledge_ci
@@ -29,6 +31,7 @@ from lib.ops_review.progression import (
     MergeHold,
     RateWait,
     is_transient_read,
+    progression_subject,
 )
 from lib.repair_turn import parse_report
 from lib.repair_turn import request as repair_request
@@ -114,8 +117,7 @@ class LiveBackend:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.state, self.store, self.clock = state, store, clock
-        self.repo = state["request"]["repo"]
-        self.parent = state["request"]["parent_issue"]
+        self.repo, self.parent = progression_subject(state)
         self.key = f"{self.repo.casefold()}#{self.parent}"
         self.gh = ProgressionGitHub(self.repo, clock=clock)
         self.gh.evidence_directory = store.directory / "evidence-issues"
@@ -798,6 +800,7 @@ class LiveBackend:
             for sha in (before, after):
                 present = subprocess.run(
                     ["git", "cat-file", "-e", sha + "^{commit}"],
+                    env=git_environment(),
                     cwd=root,
                     capture_output=True,
                     check=False,

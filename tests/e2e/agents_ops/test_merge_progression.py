@@ -682,8 +682,7 @@ def guarded_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterato
         check=True,
     )
     checkout = importlib.import_module("lib.checkout_lock")
-    context = importlib.import_module("runtime.context")
-    monkeypatch.setattr(context, "_CHECKOUT_ROOT", root)
+    monkeypatch.setattr(checkout, "code_root", lambda: root)
     checkout.guard_interactive_cli()
     try:
         yield root / ".git/ops-code.lock"
@@ -735,6 +734,19 @@ def test_checkout_update_during_ci_wait_notifies_and_resumes_same_progression(
 ) -> None:
     initial, backend, clock = setup(tmp_path)
     state = read(initial)
+    settings = importlib.import_module("lib.review_settings")
+    state.update(checkout=str(guarded_checkout.parents[1]), options={})
+    state["request"].update(
+        instruction="Review the saved CI progression",
+        review_selection=settings.choose(settings.load_policy()),
+        authorization={
+            "generation": 1,
+            "execution_basis_sha256": "1" * 64,
+            "execution_basis_kind": "human_agreement",
+        },
+    )
+    for pr in (state["request"]["prs"][0], state["targets"]["11"]):
+        pr.update(branch="feature", base_ref="main", dependencies=[], worker=None)
     path = tmp_path / "progressions" / state["id"] / "state.json"
     save(path, state)
     backend.checks[11] = ["pending"]
@@ -852,7 +864,14 @@ def test_human_control_pauses_saved_stages_before_further_effects(
         saved["review"].update(
             stage="accepted", result={"verdict": "approve", "major": []}
         )
-        saved["targets"]["11"]["stage"] = stage
+        target = saved["targets"]["11"]
+        target["stage"] = stage
+        if stage == "repair_pending":
+            target["attempts"] = [{"id": "saved-intent", "details": {"reason": "ci_failure"}}]
+        elif stage in {"merge_pending", "post_merge_wait"}:
+            target["merge_head"] = target["head_sha"]
+            if stage == "post_merge_wait":
+                target["merge_commit"] = "a" * 40
     save(path, saved)
     backend.stops.add(11)
     result = run(path, backend, clock)

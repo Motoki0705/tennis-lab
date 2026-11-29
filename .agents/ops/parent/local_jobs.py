@@ -25,7 +25,7 @@ from lib.state_files import (
     create_state_directory,
     open_state_directory,
 )
-from runtime.context import CALLER_PYTHONPATH_ENV, HOME_ENV, child_command, current, ops_root
+from runtime.context import HOME_ENV, checkout_environment, child_command, current, ops_root
 
 from .state import state_directory, unique_object
 from .worker_result import is_valid_local_job_id
@@ -288,7 +288,6 @@ def _resolve_cwd(raw: str | None) -> Path:
 
 
 def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
-    context = current()
     ops_dir = str(ops_root())
 
     def absolutize_pythonpath(value: str) -> list[str]:
@@ -305,11 +304,6 @@ def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
         return items
 
     runtime_pythonpath = os.environ.get("PYTHONPATH", "")
-    caller_pythonpath = (
-        runtime_pythonpath
-        if context.mode == "checkout"
-        else os.environ.get(CALLER_PYTHONPATH_ENV, "")
-    )
     runner_entries = absolutize_pythonpath(runtime_pythonpath)
     if ops_dir not in runner_entries:
         runner_entries.insert(0, ops_dir)
@@ -317,14 +311,10 @@ def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
 
     child_env = {
         key: value
-        for key, value in os.environ.items()
+        for key, value in checkout_environment(os.environ).items()
         if key not in STRIPPED_SYSTEMD_ENV
     }
-    if context.mode != "checkout":
-        child_env.pop("PYTHONPATH", None)
-        for name in tuple(child_env):
-            if name.startswith("TL_RUNTIME_") or name == "TL_REPO_ROOT":
-                del child_env[name]
+    caller_pythonpath = child_env.get("PYTHONPATH", "")
     if caller_pythonpath:
         child_env["PYTHONPATH"] = os.pathsep.join(
             absolutize_pythonpath(caller_pythonpath)

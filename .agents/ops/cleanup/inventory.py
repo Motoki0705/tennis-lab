@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from .classify import (
     BranchFacts,
     Decision,
@@ -119,7 +121,7 @@ def run(
 ) -> subprocess.CompletedProcess[str]:
     try:
         proc = subprocess.run(
-            list(cmd), cwd=cwd, text=True, capture_output=True, check=False
+            list(cmd), cwd=cwd, env=git_environment(), text=True, capture_output=True, check=False
         )
     except OSError as exc:
         raise CleanupError(f"cannot run {cmd[0]}: {exc}") from exc

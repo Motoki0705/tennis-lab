@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from lib.agent_events import runtime_errors_failed
-from runtime.context import current, git_env, repo_root
+from lib.git_environment import git_environment
+from runtime.context import current, repo_root
 
 from . import journal, schema
 from .journal import PublicationError, require
@@ -83,7 +84,7 @@ def standard_reference(raw: bytes) -> dict[str, str]:
 
     def git(*args: str) -> bytes:
         result = subprocess.run(
-            ["git", *args], cwd=root, env=git_env(), capture_output=True, check=False, timeout=30
+            ["git", *args], cwd=root, env=git_environment(), capture_output=True, check=False, timeout=30
         )
         require(result.returncode == 0, "standard_unverifiable")
         return result.stdout
@@ -180,6 +181,7 @@ def freeze(session: Any, child: int, prompt: str, standard: bytes) -> Path:
             source["private"].append(repair_id)
     result = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        env=git_environment(),
         cwd=task["worktree"],
         capture_output=True,
         check=False,
@@ -311,6 +313,7 @@ def receive(path: Path, proof: dict[str, Any]) -> dict[str, Any]:
             }
             head = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
+                env=git_environment(),
                 cwd=source["worktree"],
                 capture_output=True,
                 check=False,

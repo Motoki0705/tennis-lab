@@ -11,11 +11,15 @@ import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+
+from lib.git_environment import git_environment
+
+from runtime.context import ops_root
 from typing import Any
 
 from issues.evidence import is_evidence_issue, is_proposal_issue
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+sys.path.insert(0, str(ops_root() / "lib"))
 
 from opsproc import CommandError, run, run_process_group  # noqa: E402
 
@@ -31,7 +35,7 @@ __all__ = [
 
 
 def gh(args: Sequence[str], *, cwd: Path) -> str:
-    return run(["gh", *args], cwd=cwd)
+    return run(["gh", *args], cwd=cwd, env=git_environment())
 
 
 def gh_json(args: Sequence[str], *, cwd: Path) -> Any:
@@ -69,4 +73,4 @@ def gh_list(args: Sequence[str], *, limit: int, cwd: Path) -> list[dict[str, Any
 
 
 def git(args: Sequence[str], *, cwd: Path, ok_codes: tuple[int, ...] = (0,)) -> str:
-    return run(["git", *args], cwd=cwd, ok_codes=ok_codes)
+    return run(["git", *args], cwd=cwd, ok_codes=ok_codes, env=git_environment())

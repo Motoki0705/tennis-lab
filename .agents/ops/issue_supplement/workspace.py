@@ -11,7 +11,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from runtime.context import current, git_env
+from lib.git_environment import git_environment
+from runtime.context import current
 
 
 class WorkspaceError(RuntimeError):
@@ -90,7 +91,7 @@ class TrustedCheckout:
                 str(self.root if cwd is None else cwd),
                 *args,
             ],
-            env=git_env(),
+            env=git_environment(),
             check=True,
             capture_output=True,
             timeout=30,

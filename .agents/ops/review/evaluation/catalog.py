@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from lib.review_tools.retrieval import path_arg, strict_json
 from worker_logs.journal import atomic, private_directory
 from worker_logs.schema import json_bytes
@@ -187,6 +189,7 @@ def validate_input(value: dict[str, Any], case: dict[str, Any]) -> None:
 def git(repo: Path, *args: str) -> bytes:
     return subprocess.run(
         ["git", "-C", str(repo), *args],
+        env=git_environment(),
         check=True,
         capture_output=True,
         timeout=45,

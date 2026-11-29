@@ -9,6 +9,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from issues import parse_proposal_source, parse_sections, parse_task_metadata
 from issues.evidence import is_evidence_issue, is_proposal_issue, require_work_issue
 from issues.improvement import parse_source as improvement_source
@@ -30,6 +32,7 @@ class InputsChanged(ValueError):
 def git(root: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(root), *args],
+        env=git_environment(),
         text=True,
         capture_output=True,
         check=False,

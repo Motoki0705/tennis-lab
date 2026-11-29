@@ -9,6 +9,8 @@ import sys
 import time
 import uuid
 from pathlib import Path
+
+from runtime.context import ops_root
 from typing import Any
 
 from lib.review_settings import choose, load_policy
@@ -28,7 +30,7 @@ from .catalog import (
 )
 from .restrictions import inspect_cli
 
-OPS = Path(__file__).resolve().parents[2]
+OPS = ops_root()
 
 
 def code_digest() -> str:

@@ -312,11 +312,11 @@ def supplement_env(
     repo = tmp_path / "repo"
     controller_seed.restore(repo)
     package = repo / ".agents/ops/issue_supplement"
-    monkeypatch.delenv("TL_RUNTIME_GENERATION", raising=False)
-    monkeypatch.delenv("TL_RUNTIME_SOURCE_SHA", raising=False)
-    monkeypatch.setenv("TL_RUNTIME_ROOT", str(repo))
-    monkeypatch.setenv("TL_REPO_ROOT", str(repo))
-    monkeypatch.setenv("TL_RUNTIME_HOME", str(tmp_path / "runtime"))
+    context = importlib.import_module("runtime.context")
+    workspace = importlib.import_module("issue_supplement.workspace")
+    monkeypatch.setattr(
+        workspace, "current", lambda: context.RuntimeContext("dev", repo, repo, tmp_path / "runtime")
+    )
     monkeypatch.setattr(pipeline, "PACKAGE", package)
     monkeypatch.setattr(cli, "PACKAGE", package)
     for name, source in (

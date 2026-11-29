@@ -19,6 +19,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, NoReturn
 
+from lib.git_environment import git_environment
 from runtime.context import RuntimeContextError, code_root, current, launcher_active
 
 CHECKOUT_ROOT_ENV = "TENNIS_LAB_CHECKOUT_ROOT"
@@ -40,15 +41,6 @@ class CheckoutRefused(SystemExit):
     def __init__(self, reason: str) -> None:
         super().__init__(75)
         self.reason = reason
-
-
-def _git_environment() -> dict[str, str]:
-    # Hooks and callers may select another repository. Our explicit root wins.
-    return {
-        key: value
-        for key, value in os.environ.items()
-        if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"}
-    }
 
 
 def _release_cli_lock() -> None:
@@ -260,7 +252,7 @@ def _source_head(root: Path) -> str:
             ["git", "-C", str(root), "rev-parse", "--verify", "HEAD^{commit}"],
             text=True,
             stderr=subprocess.PIPE,
-            env=_git_environment(),
+            env=git_environment(),
             timeout=10,
         ).strip()
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
@@ -478,7 +470,7 @@ def common_directory(root: Path) -> Path:
             ],
             text=True,
             stderr=subprocess.PIPE,
-            env=_git_environment(),
+            env=git_environment(),
         ).strip()
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise CheckoutUnavailable("Git could not locate the checkout") from exc

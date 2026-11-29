@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -21,7 +20,9 @@ from .errors import BoardError
 from .execution_data import ExecutionReader
 from .web_data import BoardReader, InvalidQuery, MissingPost
 
-STATIC = Path(__file__).parent / "static"
+from runtime.context import ops_root
+
+STATIC = ops_root() / "board/static"
 ASSETS = {
     "app.js",
     "execution.js",

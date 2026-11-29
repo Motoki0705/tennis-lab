@@ -9,7 +9,12 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+if __package__:
+    from runtime.context import ops_root
+
+    sys.path.insert(0, str(ops_root() / "lib"))
+else:
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1] / "lib"))
 
 from agent_events import parse_json  # noqa: E402
 from agent_output import OutputSchema  # noqa: E402

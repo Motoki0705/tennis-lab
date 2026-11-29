@@ -16,6 +16,7 @@ OPS_DISTRIBUTIONS = (
     "jsonschema",
     "markdown-it-py",
     "packaging",
+    "pillow",
     "pydantic",
     "pyyaml",
     "requests",
@@ -27,11 +28,10 @@ class DependencyMismatch(ValueError):
     pass
 
 
-def check(code_root: Path) -> int:
+def locked_versions(code_root: Path) -> dict[str, str]:
     try:
         from packaging.markers import Marker
         from packaging.specifiers import SpecifierSet
-        from packaging.version import Version
     except ModuleNotFoundError as exc:
         raise DependencyMismatch(
             "packaging is required in the shared environment"
@@ -80,6 +80,13 @@ def check(code_root: Path) -> int:
             for dep in package.get("dependencies", [])
             if "marker" not in dep or Marker(dep["marker"]).evaluate()
         )
+
+    return expected
+
+
+def check(code_root: Path) -> int:
+    expected = locked_versions(code_root)
+    from packaging.version import Version
 
     mismatches = []
     for name, pinned in sorted(expected.items()):

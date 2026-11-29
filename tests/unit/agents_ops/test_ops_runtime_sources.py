@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import json
+import sys
+from importlib.metadata import packages_distributions
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -12,87 +15,157 @@ ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
 
 
-def _ascents(node: ast.expr, aliases: dict[str, int]) -> int | None:
-    if isinstance(node, ast.Name):
-        return 0 if node.id == "__file__" else aliases.get(node.id)
-    if isinstance(node, ast.Attribute) and node.attr == "parent":
-        parent = _ascents(node.value, aliases)
-        return None if parent is None else parent + 1
-    if (
-        isinstance(node, ast.Subscript)
-        and isinstance(node.value, ast.Attribute)
-        and node.value.attr == "parents"
-        and isinstance(node.slice, ast.Constant)
-        and type(node.slice.value) is int
-    ):
-        parent = _ascents(node.value.value, aliases)
-        return None if parent is None else parent + node.slice.value + 1
-    if isinstance(node, ast.Call):
-        func = node.func
-        if isinstance(func, ast.Attribute) and func.attr in {
-            "resolve",
-            "absolute",
-            "with_name",
-            "with_suffix",
-        }:
-            return _ascents(func.value, aliases)
-        if node.args and (
-            isinstance(func, ast.Name)
-            and func.id in {"Path", "str", "dirname", "abspath", "realpath"}
-            or isinstance(func, ast.Attribute)
-            and func.attr in {"Path", "dirname", "abspath", "realpath"}
-        ):
-            value = _ascents(node.args[0], aliases)
+def _local_component(node: ast.expr, *, leaf: bool = False) -> bool:
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return False
+    path = PurePosixPath(node.value)
+    return (
+        bool(path.parts)
+        and not path.is_absolute()
+        and ".." not in path.parts
+        and (not leaf or "/" not in node.value)
+    )
+
+
+def _asset_expression(
+    node: ast.expr, parents: dict[ast.AST, ast.AST], *, source_file: bool
+) -> tuple[bool, ast.expr | None]:
+    """Walk a whitelist of path operations on an asset or its source file."""
+    while (outer := parents.get(node)) is not None:
+        if isinstance(outer, ast.Attribute) and outer.value is node:
+            if outer.attr == "parent" and source_file:
+                node, source_file = outer, False
+                continue
+            call = parents.get(outer)
+            if not isinstance(call, ast.Call) or call.func is not outer:
+                return False, node
+            if outer.attr in {"resolve", "absolute"} and not (
+                call.args or call.keywords
+            ):
+                node = call
+                continue
+            if outer.attr == "with_name" and len(call.args) == 1 and not call.keywords:
+                if not _local_component(call.args[0], leaf=True):
+                    return False, call
+                node, source_file = call, False
+                continue
+            if (
+                outer.attr == "joinpath"
+                and call.args
+                and not call.keywords
+                and all(map(_local_component, call.args))
+            ):
+                node, source_file = call, False
+                continue
+            if (
+                outer.attr == "glob"
+                and len(call.args) == 1
+                and not call.keywords
+                and _local_component(call.args[0])
+            ):
+                return True, None
+            if outer.attr in {"read_bytes", "read_text", "is_relative_to"}:
+                return True, None
+            return False, node
+        if isinstance(outer, ast.BinOp):
+            if (
+                outer.left is not node
+                or not isinstance(outer.op, ast.Div)
+                or not _local_component(outer.right)
+            ):
+                return False, outer
+            node, source_file = outer, False
+            continue
+        if isinstance(outer, ast.Subscript):
+            return False, outer
+        if isinstance(outer, ast.Call):
+            function = ast.unparse(outer.func)
+            if function in {"str", "Path"} and outer.args == [node] and not outer.keywords:
+                node = outer
+                continue
+            # Existing consumers of local assets and the standalone import path.
+            if function in {
+                "OutputSchema",
+                "TrustedCheckout",
+                "_display_settings",
+                "bind",
+                "read_pins",
+                "resolve",
+                "shutil.copyfile",
+                "sys.path.insert",
+            }:
+                return True, None
+            return False, outer
+        if isinstance(outer, ast.keyword):
+            call = parents.get(outer)
             return (
-                None
-                if value is None
-                else value + (ast.unparse(func).split(".")[-1] == "dirname")
-            )
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        base = _ascents(node.left, aliases)
-        if (
-            base is not None
-            and isinstance(node.right, ast.Constant)
-            and isinstance(node.right.value, str)
-        ):
-            parts = PurePosixPath(node.right.value).parts
-            return base + sum(1 if part == ".." else -1 for part in parts)
-    return None
+                outer.arg == "default"
+                and isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "add_argument"
+            ), node
+        if isinstance(outer, ast.BoolOp) and isinstance(outer.op, ast.Or):
+            node = outer
+            continue
+        if isinstance(outer, ast.expr) and not isinstance(outer, (ast.List, ast.Starred)):
+            return False, outer
+        break
+    return True, node
 
 
 def _repo_guesses(source: str, path: Path) -> list[str]:
     tree = ast.parse(source)
-    aliases: dict[str, int] = {}
-    assignments = sorted(
-        (
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.Assign, ast.AnnAssign))
-        ),
-        key=lambda node: node.lineno,
-    )
-    for node in assignments:
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        if (
-            node.value is not None
-            and (depth := _ascents(node.value, aliases)) is not None
+    nodes = list(ast.walk(tree))
+    parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+    checkout_fallback = {
+        child
+        for assignment in tree.body
+        if path == Path(".agents/ops/runtime/context.py")
+        and ast.unparse(assignment)
+        == "_CHECKOUT_ROOT = Path(__file__).resolve().parents[3]"
+        for child in ast.walk(assignment)
+    }
+    violations: list[str] = []
+    aliases: set[str] = set()
+
+    def check(root: ast.expr, *, source_file: bool) -> None:
+        allowed, end = _asset_expression(root, parents, source_file=source_file)
+        if not allowed:
+            violations.append(f"{path}:{root.lineno}: {ast.unparse(end or root)}")
+        elif end is not None and isinstance(
+            assignment := parents.get(end), (ast.Assign, ast.AnnAssign)
         ):
-            for target in targets:
-                if isinstance(target, ast.Name):
-                    aliases[target.id] = depth
-    violations = []
-    for expr in ast.walk(tree):
-        if (
-            isinstance(expr, ast.expr)
-            and (depth := _ascents(expr, aliases)) is not None
-            and depth >= len(path.parts)
-        ):
-            if path == Path(".agents/ops/runtime/context.py") and ast.unparse(expr) in {
-                "Path(__file__).resolve().parents[3]",
-                "_CHECKOUT_ROOT",
-            }:
-                continue
-            violations.append(f"{path}:{expr.lineno}: {ast.unparse(expr)}")
+            targets = (
+                assignment.targets
+                if isinstance(assignment, ast.Assign)
+                else [assignment.target]
+            )
+            aliases.update(
+                target.id for target in targets if isinstance(target, ast.Name)
+            )
+
+    for node in nodes:
+        if isinstance(node, ast.Attribute) and node.attr == "__file__":
+            violations.append(f"{path}:{node.lineno}: {ast.unparse(node)}")
+        if not isinstance(node, ast.Name) or node.id != "__file__":
+            continue
+        origin = parents[node]
+        if not isinstance(origin, ast.Call) or ast.unparse(origin) != "Path(__file__)":
+            violations.append(f"{path}:{node.lineno}: {ast.unparse(origin)}")
+            continue
+        if origin in checkout_fallback:
+            continue
+        check(origin, source_file=True)
+
+    untested = {
+        node
+        for node in nodes
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+    }
+    while current := {node for node in untested if node.id in aliases}:
+        untested -= current
+        for node in current:
+            check(node, source_file=False)
     return violations
 
 
@@ -103,10 +176,27 @@ def _repo_guesses(source: str, path: Path) -> list[str]:
         "ops = Path(__file__).parent.parent\nrepo = ops.parent.parent",
         "asset = Path(__file__).with_name('prompt.md')\nrepo = asset.parents[3]",
         "repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))",
+        "levels = 3\nrepo = Path(__file__).resolve().parents[levels]",
+        "repo = Path(__file__).resolve().parent.parent",
+        "assets = Path(__file__).with_name('assets')\nrepo = assets.joinpath('..').resolve()",
+        "repo = Path(__file__).resolve().parent.joinpath('..', '..').resolve()",
+        "ops = Path(__file__).resolve().parents[1]\nrepo = ops.joinpath('..', '..').resolve()",
+        "repo = Path(Path(__file__).parent, '..', '..')",
+        "repo = os.path.dirname(str(Path(__file__).parent))",
     ],
 )
 def test_source_guard_catches_repo_root_guesses(source: str) -> None:
     assert _repo_guesses(source, Path(".agents/ops/package/module.py"))
+
+
+def test_source_guard_allows_same_directory_assets() -> None:
+    source = """
+config = Path(__file__).with_name('config.toml')
+schema = Path(__file__).resolve().parent / 'assets/schema.json'
+data = schema.read_bytes()
+file = Path(__file__).with_name('web').joinpath('site.js')
+"""
+    assert not _repo_guesses(source, Path(".agents/ops/package/module.py"))
 
 
 def test_checkout_fallback_is_concentrated_in_runtime_context() -> None:
@@ -142,3 +232,43 @@ def test_all_run_cli_wrappers_have_a_runtime_entry() -> None:
         if module.startswith("review."):
             module = f"lib.ops_{module}"
         assert module in modules, str(path.relative_to(ROOT))
+
+
+def test_runtime_lock_covers_external_imports(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(OPS))
+    dependencies = importlib.import_module("runtime.dependencies")
+    locked = dependencies.locked_versions(ROOT)
+    local = {"src"}
+    for root in (OPS, OPS / "lib", OPS / "ops-report"):
+        local.update(path.stem for path in root.glob("*.py"))
+        local.update(
+            path.name
+            for path in root.iterdir()
+            if path.is_dir() and any(path.glob("*.py"))
+        )
+    external: dict[str, set[str]] = {}
+    for path in OPS.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                top = name.partition(".")[0]
+                if top not in local and top not in sys.stdlib_module_names:
+                    external.setdefault(top, set()).add(str(path.relative_to(OPS)))
+
+    distributions = packages_distributions()
+    missing = {
+        name: sorted(sites)
+        for name, sites in external.items()
+        if not any(
+            package.lower().replace("_", "-") in locked
+            for package in distributions.get(name, [])
+        )
+    }
+    assert not missing, (
+        f"ops imports missing from the checked dependency closure: {missing}"
+    )

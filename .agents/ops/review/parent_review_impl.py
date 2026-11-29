@@ -33,10 +33,10 @@ from parent.policy import closing_issues, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
 from parent.state import Store
-from runtime.context import HOME_ENV, child_command, current
+from runtime.context import HOME_ENV, child_command, current, ops_root
 
-HERE = Path(__file__).resolve().parent
-OPS = HERE.parent
+OPS = ops_root()
+HERE = OPS / "review"
 MAX_REVIEW_ATTEMPTS = 3
 RETRYABLE_END_REASONS = {"runtime_error", "startup_failed", "usage_limit"}
 RUNTIME_INITIALIZATION_FILES = {

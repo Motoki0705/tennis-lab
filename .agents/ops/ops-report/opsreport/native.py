@@ -8,9 +8,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+from runtime.context import ops_root
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+sys.path.insert(0, str(ops_root() / "lib"))
 from agent_events import codex_context, identifier, parse_json  # noqa: E402
 
 

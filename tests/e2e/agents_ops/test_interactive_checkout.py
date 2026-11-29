@@ -60,6 +60,14 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
             assert isinstance(node.value, ast.Call)
             assert ast.unparse(node.value.func) == "sys.path.insert"
         if isinstance(node, ast.If):
+            if ast.unparse(node.test) == "not __package__":
+                assert not node.orelse and len(node.body) == 1
+                statement = node.body[0]
+                assert isinstance(statement, ast.Expr) and isinstance(
+                    statement.value, ast.Call
+                )
+                assert ast.unparse(statement.value.func) == "sys.path.insert"
+                continue
             assert ast.unparse(node.test) == "__name__ == '__main__'"
             assert not node.orelse and len(node.body) == 1
             assert isinstance(node.body[0], ast.Expr)

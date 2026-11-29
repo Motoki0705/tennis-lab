@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from copy import deepcopy
 from pathlib import Path
+
+from runtime.context import ops_root
 from typing import Any, cast
 
 from dispatcher import collect as inputs
@@ -44,7 +46,7 @@ from parent.state import Store, unique_object
 
 from .proposals import ParsedProposal, parse_report
 
-RUNNER = Path(__file__).resolve().parents[2] / "lib/agent_exec.sh"
+RUNNER = ops_root() / "lib/agent_exec.sh"
 
 
 def read_json(text: str) -> Any:
@@ -189,7 +191,7 @@ def validate_existing_family(snapshot: dict[str, Any], n: int) -> None:
 
 
 def execute(root: Path, run_dir: Path) -> Any:
-    prompt = Path(__file__).parents[1] / "organize_prompt.md"
+    prompt = ops_root() / "ops-report/organize_prompt.md"
     prompt_path = run_dir / "organize-prompt.md"
     prompt_path.write_text(
         prompt.read_text(encoding="utf-8")

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import sys
 import time
 import uuid
@@ -15,10 +16,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
-from issues.cli import GitHubHTTPError, GitHubTransportError
+from issues.cli import GitHubHTTPError, GitHubTransportError, repo_name
 from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.d_capacity import CapacityError
+from lib.review_settings import run_id, validate_selection
+from parent.execution import validate_authorization
 from parent.github import GitHubWriteError
+from parent.policy import nonempty, number, object_value
 from parent.state import Store, unique_object
 
 POLL_SECONDS = 60
@@ -31,6 +35,7 @@ TRANSIENT_READ_DELAYS = (10, 20, 40, 60, 60)
 ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
+ACTIVE_STAGES = {"ci_wait", "dependency_wait", "repair_pending", "merge_pending", "post_merge_wait"}
 
 
 class RateWait(Exception):
@@ -141,66 +146,184 @@ def new_state(
     }
 
 
+def _object(record: dict[str, Any], key: str) -> dict[str, Any]:
+    value = record.get(key)
+    if not isinstance(value, dict):
+        raise ValueError(f"progression {key} must be an object")
+    return value
+
+
+def _list(record: dict[str, Any], key: str) -> list[Any]:
+    value = record.get(key)
+    if not isinstance(value, list):
+        raise ValueError(f"progression {key} must be a list")
+    return value
+
+
+def progression_subject(state: dict[str, Any]) -> tuple[str, int]:
+    request = _object(state, "request")
+    repo = repo_name(request.get("repo"))
+    parent = number(request.get("parent_issue"))
+    return repo, parent
+
+
+def _validate_review(review: dict[str, Any]) -> None:
+    if review.get("stage") not in (
+        "requested", "running", "accepted", "parent_wait", "not_required",
+    ):
+        raise ValueError("unknown review stage")
+    if type(review.get("round")) is not int or review["round"] < 0:
+        raise ValueError("invalid review round")
+    if "next_poll" in review and (
+        type(review["next_poll"]) not in (int, float)
+        or not math.isfinite(review["next_poll"])
+    ):
+        raise ValueError("invalid review next_poll")
+    if "result" in review or review["stage"] == "accepted":
+        result = _object(review, "result")
+        if result.get("verdict") not in ("approve", "major"):
+            raise ValueError("invalid review verdict")
+        if "major" in result:
+            for finding in _list(result, "major"):
+                for pr in _list(object_value(finding), "prs"):
+                    number(pr)
+        if "reviewed_heads" in result:
+            _object(result, "reviewed_heads")
+    if "changes" in review:
+        _object(review, "changes")
+
+
 def validate_state(state: dict[str, Any]) -> bool:
-    """Validate a saved progression before a controller can consume it."""
+    """Validate the fields used by the progression engine itself."""
     if type(state.get("schema_version")) is not int or state["schema_version"] != 1:
         raise ValueError("unknown progression state version")
-    numbers = [p["number"] for p in state["request"]["prs"]]
+    request = _object(state, "request")
+    targets = _object(state, "targets")
+    review = _object(state, "review")
+    numbers = [number(object_value(pr).get("number")) for pr in _list(request, "prs")]
     if (
         not numbers
         or len(numbers) != len(set(numbers))
-        or set(state["targets"]) != {str(n) for n in numbers}
+        or set(targets) != {str(n) for n in numbers}
     ):
         raise ValueError("progression targets differ from request")
-    if state["review"].get("stage") not in {
-        "requested",
-        "running",
-        "accepted",
-        "parent_wait",
-        "not_required",
-    }:
-        raise ValueError("unknown review stage")
-    knowledge = state["request"].get("kind") == KNOWLEDGE_MERGE
-    for n, target in state["targets"].items():
-        stage = target["stage"]
+    if state.get("status") not in ("requested", "running", "parent_wait", "completed", "transferred"):
+        raise ValueError("unknown progression status")
+    _validate_review(review)
+    if "review_history" in state:
+        for previous in _list(state, "review_history"):
+            _validate_review(object_value(previous))
+    for event in _list(state, "events"):
+        event = object_value(event)
+        number(event.get("id"))
+        nonempty(event.get("kind"), "progression event kind")
+        if type(event.get("delivered")) is not bool:
+            raise ValueError("progression event delivery status must be a boolean")
+    _list(state, "decisions")
+    knowledge = request.get("kind") == KNOWLEDGE_MERGE
+    confirmation = request.get("kind") == "post_merge_confirmation"
+    for n, value in targets.items():
+        target = object_value(value)
+        stage = target.get("stage")
         if (
-            str(target["number"]) != n
-            or stage
-            not in INACTIVE_STAGES
-            | {
-                "ci_wait",
-                "dependency_wait",
-                "repair_pending",
-                "merge_pending",
-                "post_merge_wait",
-            }
+            str(number(target.get("number"))) != n
+            or not isinstance(stage, str)
+            or stage not in ACTIVE_STAGES | INACTIVE_STAGES
             or (
                 stage == "transferred"
                 and not (knowledge or target.get("transferred_to"))
             )
         ):
             raise ValueError("unknown progression target or stage")
-    confirmation = state["request"].get("kind") == "post_merge_confirmation"
-    if (state["review"]["stage"] == "not_required") != (
-        confirmation or knowledge
-    ):
+        nonempty(target.get("head_sha"), "target head SHA")
+        effective_stage = stage
+        if stage == "parent_wait":
+            effective_stage = target.get("resume_stage")
+            if not isinstance(effective_stage, str) or effective_stage not in ACTIVE_STAGES:
+                raise ValueError("invalid progression target resume_stage")
+        for issue in _list(target, "issues"):
+            number(issue)
+        attempts = _list(target, "attempts")
+        for attempt in attempts:
+            nonempty(object_value(attempt).get("id"), "repair attempt ID")
+        if effective_stage == "repair_pending" and not attempts:
+            raise ValueError("pending repair is missing its attempt record")
+        if effective_stage == "merge_pending":
+            nonempty(target.get("merge_head"), "pending merge head")
+        if "ci_head" not in target or (
+            target["ci_head"] is not None and not isinstance(target["ci_head"], str)
+        ):
+            raise ValueError("invalid progression target ci_head")
+        for key in ("next_poll", "ci_since"):
+            stamp = target.get(key)
+            if key == "ci_since" and stamp is None:
+                continue
+            if type(stamp) not in (int, float) or not math.isfinite(stamp):
+                raise ValueError(f"invalid progression target {key}")
+        if confirmation and stage not in {"post_merge_wait", "parent_wait", "completed"}:
+            raise ValueError("confirmation cannot authorize review, repair or merge")
+        if knowledge and (stage == "repair_pending" or target["attempts"]):
+            raise ValueError("knowledge merge forbids repair runs")
+    if (review["stage"] == "not_required") != (confirmation or knowledge):
         raise ValueError("unexpected review omission")
-    if confirmation and any(
-        t["stage"] not in {"post_merge_wait", "parent_wait", "completed"}
-        for t in state["targets"].values()
-    ):
-        raise ValueError("confirmation cannot authorize review, repair or merge")
-    if knowledge and (
-        not state["request"].get("evidence", "").strip()
-        or any(
-            t["stage"] == "repair_pending" or t["attempts"]
-            for t in state["targets"].values()
-        )
-    ):
-        raise ValueError(
-            "knowledge merge requires evidence and forbids repair runs"
-        )
+    if knowledge:
+        nonempty(request.get("evidence"), "knowledge evidence")
     return knowledge
+
+
+def read_controller_state(path: Path) -> dict[str, Any]:
+    """Read the persisted engine and backend inputs without opening any locks."""
+    state = read(path)
+    validate_state(state)
+    _, parent = progression_subject(state)
+    request = state["request"]
+    if request.get("schema_version") != 4:
+        raise ValueError("unknown progression request version")
+    identifier = run_id(state.get("id"))
+    if request.get("review_run_id") != identifier or not identifier.startswith(f"parent-{parent}-"):
+        raise ValueError("progression ID differs from request")
+    nonempty(state.get("owner"), "progression owner")
+    number(state.get("generation"))
+    if not Path(nonempty(state.get("checkout"), "progression checkout")).is_absolute():
+        raise ValueError("progression checkout must be absolute")
+    options = _object(state, "options")
+    timeout = options.get("agent_timeout", 1800)
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("invalid progression agent_timeout")
+    if options.get("agent_exec") is not None:
+        nonempty(options["agent_exec"], "progression agent_exec")
+    validate_authorization(request.get("authorization"))
+    formal = request.get("kind") not in (KNOWLEDGE_MERGE, "post_merge_confirmation")
+    if formal:
+        selection = validate_selection(request.get("review_selection"))
+        if selection["kind"] != "run":
+            raise ValueError("formal progression requires a run review selection")
+        nonempty(request.get("instruction"), "review instruction")
+    for pr in request["prs"]:
+        target = state["targets"][str(pr["number"])]
+        for row in (pr, target):
+            for key in ("branch", "base_ref", "head_sha"):
+                nonempty(row.get(key), f"progression PR {key}")
+            for issue in _list(row, "issues"):
+                number(issue)
+            for dependency in _list(row, "dependencies"):
+                dependency = object_value(dependency)
+                number(dependency.get("issue"))
+                if formal:
+                    for number_value in _list(dependency, "prs"):
+                        number(number_value)
+            if "worker" not in row:
+                raise ValueError("missing progression PR worker")
+            if row["worker"] is not None:
+                worker = _object(row, "worker")
+                if worker.get("kind") not in ("dispatcher", "manual"):
+                    raise ValueError("invalid progression worker kind")
+                number(worker.get("child"))
+                nonempty(worker.get("delegation_id"), "progression worker delegation ID")
+                if worker["kind"] == "dispatcher":
+                    nonempty(worker.get("progression_id"), "worker progression ID")
+                    nonempty(options.get("dispatcher_state_dir"), "dispatcher_state_dir")
+    return state
 
 
 class Engine:

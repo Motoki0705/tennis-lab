@@ -17,8 +17,7 @@ from board.storage import directory as board_directory
 from dispatcher.schedule import Schedule
 from dispatcher.supervisor import managed
 from lib.checkout_lock import state_root
-from lib.ops_review.progression import read as read_progression
-from lib.ops_review.progression import validate_state
+from lib.ops_review.progression import read_controller_state
 from lib.state_files import read_state_lock
 from parent.state import Store, state_directory
 from shared_memory.autodream_state import STATE_FILE, read_state
@@ -45,12 +44,13 @@ def _registry(directory: Path) -> None:
 def _progressions(directory: Path) -> None:
     for path in sorted((directory / "progressions").glob("*/state.json")):
         try:
-            validate_state(read_progression(path))
+            read_controller_state(path)
         except (
             OSError,
             ValueError,
             KeyError,
             TypeError,
+            AttributeError,
             OverflowError,
             RecursionError,
         ) as exc:
@@ -116,6 +116,7 @@ def check() -> list[str]:
             ValueError,
             KeyError,
             TypeError,
+            AttributeError,
             OverflowError,
             RecursionError,
         ) as exc:

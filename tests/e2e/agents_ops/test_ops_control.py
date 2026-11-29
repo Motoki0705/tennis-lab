@@ -85,6 +85,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         )
         (ops / "lib").mkdir()
         shutil.copy(ROOT / ".agents/ops/lib/checkout_lock.py", ops / "lib")
+        shutil.copy(ROOT / ".agents/ops/lib/git_environment.py", ops / "lib")
         shutil.copytree(
             ROOT / ".agents/ops/runtime",
             ops / "runtime",

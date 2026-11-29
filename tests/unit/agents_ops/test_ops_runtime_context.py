@@ -24,7 +24,9 @@ def context(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 @pytest.fixture
-def generation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+def generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, context: ModuleType
+) -> dict[str, str]:
     root = tmp_path / "source"
     ops = root / ".agents/ops/runtime"
     ops.mkdir(parents=True)
@@ -44,6 +46,7 @@ def generation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str
     }
     for key, value in env.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setattr(context, "_SOURCE_FILE", ops / "context.py")
     return env
 
 
@@ -60,7 +63,7 @@ def test_launch_forms_keep_source_and_target_distinct(
     dev_env = {
         key: value
         for key, value in generation.items()
-        if key != "TL_RUNTIME_GENERATION"
+        if key not in {"TL_RUNTIME_GENERATION", "TL_RUNTIME_SOURCE_SHA"}
     }
     dev = context.current(dev_env)
     assert dev.mode == "dev"
@@ -81,6 +84,8 @@ def test_launch_forms_keep_source_and_target_distinct(
         ("TL_RUNTIME_ROOT", None),
         ("TL_REPO_ROOT", None),
         ("TL_RUNTIME_SOURCE_SHA", None),
+        ("TL_RUNTIME_GENERATION", None),
+        ("TL_RUNTIME_HOME", None),
         ("TL_RUNTIME_GENERATION", ""),
         ("TL_REPO_ROOT", "relative/repo"),
     ],
@@ -96,6 +101,18 @@ def test_incomplete_generation_refuses_to_guess(
         context.RuntimeContextError, match="runtime_environment_invalid"
     ):
         context.current(generation)
+
+
+@pytest.mark.parametrize(
+    "key", ["TL_RUNTIME_HOME", "TL_RUNTIME_LAUNCH_NS", "TL_RUNTIME_CALLER_PYTHONPATH"]
+)
+def test_partial_launcher_environment_is_not_a_checkout(
+    context: ModuleType, key: str
+) -> None:
+    with pytest.raises(
+        context.RuntimeContextError, match="runtime_environment_invalid"
+    ):
+        context.current({key: "/tmp/fixture"})
 
 
 def test_child_command_uses_current_generation_after_active_changes(
@@ -128,6 +145,7 @@ def test_child_command_uses_current_generation_after_active_changes(
         context.active_changed()
 
     monkeypatch.delenv("TL_RUNTIME_GENERATION")
+    monkeypatch.delenv("TL_RUNTIME_SOURCE_SHA")
     assert context.child_command("parent", "--help") == [
         str(home / "bin/tl"),
         "--dev",
@@ -213,3 +231,96 @@ def test_board_probe_reads_live_wal_without_creating_or_writing_sidecars(
         ):
             contract.check()
         assert state_bytes() == before
+
+
+@pytest.mark.parametrize("field", ["controller", "directory"])
+def test_state_probe_rejects_invalid_dispatcher_journal_fields(
+    context: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    contract = importlib.import_module("runtime.state_contract")
+    directory = tmp_path / "tennis-lab-agents/dispatcher"
+    directory.mkdir(parents=True)
+    run = {
+        "id": "fixture",
+        "slot": "2026-11-30T08:00:00+09:00",
+        "explicit": False,
+        "phase": "running",
+        "controller": {"pid": 111, "start_ticks": "22"},
+        "directory": str(tmp_path / "run"),
+        "diagnostic": None,
+        "candidates": {},
+    }
+    run[field] = []
+    path = directory / "schedule.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "enabled": True,
+                "cursor": "2026-11-30T08:00:00+09:00",
+                "config": {
+                    "repo": "o/r",
+                    "cwd": "/tmp",
+                    "runner": "/tmp/runner",
+                    "max_parents": 2,
+                    "max_children": 1,
+                    "judgement_timeout": 10,
+                },
+                "runs": [run],
+                "active": "fixture",
+            }
+        )
+    )
+    before = path.read_bytes()
+    with pytest.raises(contract.StateIncompatible, match="dispatcher/schedule.json"):
+        contract.check()
+    assert path.read_bytes() == before
+
+
+def test_state_probe_rejects_registry_review_without_progression_id(
+    context: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    contract = importlib.import_module("runtime.state_contract")
+    parent = tmp_path / "tennis-lab-agents/parent-sessions"
+    parent.mkdir(parents=True)
+    request = {
+        "schema_version": 4,
+        "repo": "o/r",
+        "parent_issue": 1,
+        "authorization": {
+            "generation": 1,
+            "execution_basis_sha256": "1" * 64,
+            "execution_basis_kind": "human_agreement",
+        },
+        "review_selection": {
+            "kind": "recover",
+            "source_run": "parent-1-" + "2" * 32,
+            "source_request_sha256": "3" * 64,
+            "candidates": [],
+        },
+    }
+    path = parent / "registry.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "parents": {
+                    "o/r#1": {
+                        "session": "fixture",
+                        "status": "active",
+                        "generation": 1,
+                        "tasks": {},
+                        "reviews": [{"request": request, "state": "requested"}],
+                    }
+                },
+            }
+        )
+    )
+    before = path.read_bytes()
+    with pytest.raises(
+        contract.StateIncompatible, match="parent-sessions/registry.json"
+    ):
+        contract.check()
+    assert path.read_bytes() == before

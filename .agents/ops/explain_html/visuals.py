@@ -15,7 +15,7 @@ import re
 import xml.etree.ElementTree as ET
 from html import escape
 from itertools import pairwise
-from pathlib import Path
+from runtime.context import ops_root
 
 from .document import inspect_document
 from .images import MAX_ASSET_BYTES, ImportedAsset, raster_type
@@ -26,7 +26,7 @@ from .visual_definitions import Graph, ObservationError, graph_series, parse_gra
 RENDERER_ID = "visuals_v2"
 RENDERER_VERSION = "2"
 _RENDERERS = {
-    version: Path(__file__).parent / f"renderers/visuals-v{version}.js"
+    version: ops_root() / f"explain_html/renderers/visuals-v{version}.js"
     for version in ("1", "2")
 }
 _RENDER_ATTRIBUTES = {

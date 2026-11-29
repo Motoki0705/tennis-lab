@@ -11,7 +11,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from runtime.context import child_command, git_cwd, git_env, launcher_active, ops_root
+from lib.git_environment import git_environment
+from runtime.context import child_command, git_cwd, launcher_active, ops_root
 
 
 def git(
@@ -20,7 +21,7 @@ def git(
     result = subprocess.run(
         ["git", *args],
         cwd=git_cwd() if cwd is None else cwd,
-        env=git_env(env),
+        env=git_environment(env),
         capture_output=True,
         timeout=60,
         check=False,
@@ -158,7 +159,7 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         available = subprocess.run(
             ["git", "cat-file", "-e", sha + "^{commit}"],
             cwd=git_cwd(),
-            env=git_env(),
+            env=git_environment(),
             capture_output=True,
             timeout=60,
             check=False,

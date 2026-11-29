@@ -57,6 +57,7 @@ def cli(tmp_path: Path) -> Cli:
     (ops / "lib").mkdir(parents=True)
     shutil.copy(ROOT / ".agents/ops/checkout_job.py", ops)
     shutil.copy(ROOT / ".agents/ops/lib/checkout_lock.py", ops / "lib")
+    shutil.copy(ROOT / ".agents/ops/lib/git_environment.py", ops / "lib")
     shutil.copytree(
         ROOT / ".agents/ops/runtime",
         ops / "runtime",

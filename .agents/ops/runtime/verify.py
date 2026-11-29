@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import subprocess
 import sys
@@ -37,7 +38,7 @@ def _self_test(context: RuntimeContext) -> None:
     # This import needs both the archived src/__init__.py and src/utils.
     from src.utils import training_queue
 
-    source = Path(training_queue.__file__).resolve()
+    source = Path(inspect.getfile(training_queue)).resolve()
     if not source.is_relative_to(context.code_root.resolve()):
         raise ValueError("src.utils.training_queue resolved outside the candidate")
     job = "1_verify.job"

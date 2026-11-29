@@ -23,6 +23,7 @@ SOURCE_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 # The launcher supplies both roots. This is the only source-relative fallback,
 # for direct checkout execution during the migration.
 _CHECKOUT_ROOT = Path(__file__).resolve().parents[3]
+_SOURCE_FILE = Path(__file__).with_name("__init__.py").resolve()
 
 
 class RuntimeContextError(ValueError):
@@ -49,39 +50,61 @@ def _absolute(value: str | None, name: str) -> Path:
     return Path(value)
 
 
-def runtime_home(env: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if env is None else env
-    return _absolute(
-        env.get(HOME_ENV, str(Path.home() / ".local/state/tennis-lab-agents/runtime")),
-        HOME_ENV,
-    )
+def _launcher_key(name: str) -> bool:
+    return name.startswith("TL_RUNTIME_") or name == REPO_ENV
 
 
 def launcher_active(env: Mapping[str, str] | None = None) -> bool:
     env = os.environ if env is None else env
-    return any(name in env for name in (ROOT_ENV, GENERATION_ENV, REPO_ENV, SHA_ENV))
+    return any(_launcher_key(name) for name in env)
 
 
 def current(env: Mapping[str, str] | None = None) -> RuntimeContext:
     env = os.environ if env is None else env
-    home = runtime_home(env)
     if not launcher_active(env):
+        home = Path.home() / ".local/state/tennis-lab-agents/runtime"
         return RuntimeContext("checkout", _CHECKOUT_ROOT, _CHECKOUT_ROOT, home)
 
     code = _absolute(env.get(ROOT_ENV), ROOT_ENV)
     repo = _absolute(env.get(REPO_ENV), REPO_ENV)
+    home = _absolute(env.get(HOME_ENV), HOME_ENV)
     generation = env.get(GENERATION_ENV)
     sha = env.get(SHA_ENV)
-    if sha is not None and SOURCE_SHA.fullmatch(sha) is None:
-        raise RuntimeContextError("runtime_environment_invalid", f"invalid {SHA_ENV}")
-    if generation is None:
-        return RuntimeContext("dev", code, repo, home, source_sha=sha)
-    if GENERATION_ID.fullmatch(generation) is None or sha is None:
+    if (generation is None) != (sha is None):
         raise RuntimeContextError(
             "runtime_environment_invalid",
-            f"invalid {GENERATION_ENV} or missing {SHA_ENV}",
+            f"{GENERATION_ENV} and {SHA_ENV} must be set together",
         )
+    if not _SOURCE_FILE.is_relative_to(code.resolve()):
+        raise RuntimeContextError(
+            "runtime_environment_invalid", f"runtime package is outside {ROOT_ENV}"
+        )
+    if generation is None and sha is None:
+        return RuntimeContext("dev", code, repo, home)
+    if not (generation and GENERATION_ID.fullmatch(generation)):
+        raise RuntimeContextError(
+            "runtime_environment_invalid", f"invalid {GENERATION_ENV}"
+        )
+    if not (sha and SOURCE_SHA.fullmatch(sha)):
+        raise RuntimeContextError("runtime_environment_invalid", f"invalid {SHA_ENV}")
     return RuntimeContext("generation", code, repo, home, generation, sha)
+
+
+def checkout_environment(env: Mapping[str, str]) -> dict[str, str]:
+    """Restore the caller's import environment for non-runtime commands."""
+    if not launcher_active(env):
+        return dict(env)
+    result = {key: value for key, value in env.items() if not _launcher_key(key)}
+    pythonpath = env.get(CALLER_PYTHONPATH_ENV)
+    # A nested Launcher may have recorded its parent's generated import path.
+    # Such a path cannot be passed to a worker executing its own checkout.
+    root = _absolute(env.get(ROOT_ENV), ROOT_ENV)
+    generated = os.pathsep.join(map(str, (root / ".agents/ops", root)))
+    if pythonpath is None or pythonpath in {env.get("PYTHONPATH"), generated}:
+        result.pop("PYTHONPATH", None)
+    else:
+        result["PYTHONPATH"] = pythonpath
+    return result
 
 
 def code_root() -> Path:
@@ -100,17 +123,6 @@ def git_cwd() -> Path:
     """Default for Git operations that used the invoking checkout before tl."""
     context = current()
     return Path.cwd() if context.mode == "checkout" else context.repo_root
-
-
-def git_env(env: Mapping[str, str] | None = None) -> Mapping[str, str] | None:
-    """Keep inherited Git checkout overrides from redirecting a tl operation."""
-    if not launcher_active():
-        return env
-    return {
-        key: value
-        for key, value in (os.environ if env is None else env).items()
-        if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
-    }
 
 
 def native_binary(name: str) -> Path:

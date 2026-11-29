@@ -8,6 +8,8 @@ import shutil
 import tarfile
 from collections.abc import Mapping
 from pathlib import Path
+
+from runtime.context import ops_root
 from tempfile import TemporaryDirectory
 from typing import Protocol, TypedDict, cast
 from uuid import uuid4
@@ -19,7 +21,7 @@ from .layout import DEDICATED_PATH, SHARED_LAYERS
 from .operations import load_json, publication_reason
 from .schema import APPLIES_TO, ENTRY_FIELDS
 
-AGENT_EXEC = Path(__file__).resolve().parents[1] / "lib/agent_exec.sh"
+AGENT_EXEC = ops_root() / "lib/agent_exec.sh"
 DEFAULT_RUNNER_TIMEOUT = 30 * 60
 RUNNER_CLEANUP_ALLOWANCE = 15
 

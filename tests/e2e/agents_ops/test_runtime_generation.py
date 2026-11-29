@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from tests.e2e.agents_ops.test_agent_runtime import Harness
+from tests.e2e.agents_ops.test_cleanup import Lab
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
@@ -228,7 +230,127 @@ def test_archive_targets_configured_repo_and_bypasses_checkout_lock(
     assert not (caller / ".git/ops-code.lock").exists()
 
 
-def _write_dependency_lock(path: Path, *, mismatch: bool) -> None:
+def test_generation_cleanup_apply_auto_uses_only_target_repository(
+    tmp_path: Path, archived: Archive
+) -> None:
+    candidate = archived.stage(tmp_path)
+    target, caller = Lab(tmp_path / "target"), Lab(tmp_path / "caller")
+    branch = "feat/merged"
+    target.pr(branch, target.branch(branch))
+    caller_branch = "feat/caller"
+    caller.pr(caller_branch, caller.branch(caller_branch))
+    target.prs.extend(caller.prs)
+    original_caller_tip = caller.tip(caller_branch)
+    env = candidate.environment(tmp_path, target.repo, inherit=target.env)
+    env.update(
+        GIT_DIR=str(caller.repo / ".git"),
+        GIT_WORK_TREE=str(caller.repo),
+        GIT_INDEX_FILE=str(caller.repo / ".git/index"),
+        GIT_COMMON_DIR=str(caller.repo / ".git"),
+        GIT_OBJECT_DIRECTORY=str(caller.repo / ".git/objects"),
+        GIT_ALTERNATE_OBJECT_DIRECTORIES=str(caller.repo / ".git/objects"),
+        GIT_NAMESPACE="caller",
+    )
+    args = target.argv("apply-auto", "--no-disk")
+    del args[1:3]  # Use the repo selected by the launch environment.
+    result = _run("cleanup.cleanup", *args, cwd=caller.repo, env=env)
+    assert result.returncode == 0, result.stderr
+    assert not target.has_branch(branch)
+    assert caller.tip(caller_branch) == original_caller_tip
+    assert target.report()["repo"] == str(target.repo)
+
+
+def test_generation_ops_install_runs_code_root_installer(
+    tmp_path: Path, archived: Archive
+) -> None:
+    candidate = archived.stage(tmp_path)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    install = repo / ".agents/ops/install_units.sh"
+    install.parent.mkdir(parents=True)
+    install.write_text("echo 'target checkout installer ran' >&2\nexit 42\n")
+    shutil.copytree(
+        candidate.root / ".agents/ops/cleanup/systemd",
+        repo / ".agents/ops/cleanup/systemd",
+    )
+    env = candidate.environment(tmp_path, repo)
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "config")
+    result = _run("ops_control", "install", "cleanup", "--dry-run", cwd=repo, env=env)
+    assert result.returncode == 0, result.stderr
+    assert (
+        str(repo / ".agents/ops/cleanup/systemd/tennis-lab-cleanup.timer")
+        in result.stdout
+    )
+    assert not (tmp_path / "config").exists()
+
+
+@pytest.mark.parametrize("caller_pythonpath", ["./caller-libs", None])
+def test_generation_agent_runs_checkout_tools_in_worker_worktree(
+    tmp_path: Path, archived: Archive, fake_d_drive: Path, caller_pythonpath: str | None
+) -> None:
+    candidate = archived.stage(tmp_path)
+    harness = Harness(tmp_path)
+    worker_ops = harness.work / ".agents/ops"
+    shutil.copytree(candidate.root / ".agents/ops/runtime", worker_ops / "runtime")
+    record = tmp_path / "worker-probe.json"
+    executable = tmp_path / "bin/codex"
+    original = executable.read_text()
+    probe = (
+        "    import runtime.context as context\n"
+        "    print(json.dumps([context.current().mode, context.code_root().as_posix(),"
+        " context.__file__]))\n"
+    )
+    probe = "import json\n" + "\n".join(line.strip() for line in probe.splitlines())
+    spy = f"""
+    launched = subprocess.check_output(
+        [{sys.executable!r}, "-P", "-c", {probe!r}],
+        env={{**os.environ, "PYTHONPATH": ".agents/ops"}},
+        text=True,
+    )
+    Path({str(record)!r}).write_text(json.dumps({{
+        "runtime": sorted(k for k in os.environ if k.startswith("TL_RUNTIME_") or k == "TL_REPO_ROOT"),
+        "pythonpath": os.environ.get("PYTHONPATH"),
+        "checkout": json.loads(launched),
+    }}))
+"""
+    executable.write_text(
+        original.replace("def main() -> None:\n", "def main() -> None:\n" + spy, 1)
+    )
+    env = candidate.environment(tmp_path, harness.work, inherit=harness.env)
+    if caller_pythonpath is None:
+        del env["TL_RUNTIME_CALLER_PYTHONPATH"]
+    else:
+        env["TL_RUNTIME_CALLER_PYTHONPATH"] = caller_pythonpath
+    result = _run("lib.agent_runtime", *harness.cmd()[2:], cwd=tmp_path, env=env)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(record.read_text()) == {
+        "runtime": [],
+        "pythonpath": caller_pythonpath,
+        "checkout": [
+            "checkout",
+            str(harness.work),
+            str(worker_ops / "runtime/context.py"),
+        ],
+    }
+
+
+@pytest.mark.parametrize("dev", [False, True])
+def test_launcher_rejects_runtime_imported_outside_selected_source(
+    tmp_path: Path, archived: Archive, dev: bool
+) -> None:
+    candidate = archived.stage(tmp_path)
+    env = candidate.environment(tmp_path, tmp_path)
+    if dev:
+        del env["TL_RUNTIME_GENERATION"]
+        del env["TL_RUNTIME_SOURCE_SHA"]
+    env["PYTHONPATH"] = str(ROOT / ".agents/ops")
+    result = _run("parent", "--help", cwd=tmp_path, env=env)
+    assert result.returncode == 78
+    assert json.loads(result.stderr)["code"] == "runtime_environment_invalid"
+
+
+def _write_dependency_lock(path: Path, *, mismatch: str | None) -> None:
     # Test the real metadata comparison even when the host's shared .venv is
     # behind the repository lock. The published uv.lock is exercised separately.
     names = (
@@ -236,6 +358,7 @@ def _write_dependency_lock(path: Path, *, mismatch: bool) -> None:
         "jsonschema",
         "markdown-it-py",
         "packaging",
+        "pillow",
         "pydantic",
         "pyyaml",
         "requests",
@@ -244,7 +367,7 @@ def _write_dependency_lock(path: Path, *, mismatch: bool) -> None:
     )
     rows = ["version = 1", 'requires-python = ">=3.11"']
     for name in names:
-        pinned = "0.0.1" if mismatch and name == "pydantic-core" else version(name)
+        pinned = "0.0.1" if name == mismatch else version(name)
         rows.extend(("", "[[package]]", f'name = "{name}"', f'version = "{pinned}"'))
         if name == "pydantic":
             rows.append(
@@ -262,12 +385,119 @@ def _state_files(directory: Path) -> dict[str, bytes]:
 
 
 @pytest.mark.parametrize(
+    ("invalid_field", "diagnostic"),
+    [(None, None), ("repo", "repo"), ("review", "review"), ("result", "result")],
+)
+def test_verifier_and_merge_controller_share_progression_contract(
+    tmp_path: Path, archived: Archive, invalid_field: str | None, diagnostic: str | None
+) -> None:
+    candidate = archived.stage(tmp_path)
+    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
+    (candidate.root / TABLE).write_text(
+        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+    )
+    env = candidate.environment(tmp_path, tmp_path)
+    identifier = "parent-1-" + "a" * 32
+    choice = {"model": "gpt-6.2-sol", "effort": "max"}
+    fixed = {**choice, "service_tier": "priority"}
+    pr = {
+        "number": 12,
+        "issues": [2],
+        "dependencies": [],
+        "worker": None,
+        "head_sha": "1" * 40,
+        "base_sha": "2" * 40,
+        "merge_base_sha": "2" * 40,
+        "branch": "feat/fix",
+        "base_ref": "main",
+    }
+    request: dict[str, Any] = {
+        "schema_version": 4,
+        "repo": "o/r",
+        "parent_issue": 1,
+        "review_run_id": identifier,
+        "prs": [pr],
+        "instruction": "review",
+        "reason": "fixture",
+        "review_selection": {
+            "kind": "run",
+            "policy": {"version": 1, "mode": "fixed", "fixed": fixed, "allowed_pairs": [choice]},
+            "selected": fixed,
+            "specified_by": "settings",
+            "reason": "fixture",
+            "human": None,
+            "handoff": None,
+        },
+        "authorization": {
+            "generation": 1,
+            "execution_basis_sha256": "3" * 64,
+            "execution_basis_kind": "human_agreement",
+        },
+    }
+    state: dict[str, Any] = {
+        "schema_version": 1,
+        "id": identifier,
+        "request": request,
+        "owner": "codex:fixture",
+        "generation": 1,
+        "status": "requested",
+        "checkout": str(tmp_path),
+        "options": {},
+        "decisions": [],
+        "events": [],
+        "review": {"stage": "requested", "round": 1},
+        "targets": {
+            "12": {
+                **pr,
+                "stage": "ci_wait",
+                "attempts": [],
+                "next_poll": 0,
+                "ci_since": None,
+                "ci_head": None,
+            }
+        },
+    }
+    if invalid_field == "repo":
+        del request["repo"]
+    elif invalid_field == "review":
+        state["review"] = []
+    elif invalid_field == "result":
+        state["review"] = {"stage": "accepted", "round": 1, "result": []}
+    state_dir = Path(env["XDG_STATE_HOME"])
+    path = (
+        state_dir
+        / "tennis-lab-agents/parent-sessions/progressions"
+        / identifier
+        / "state.json"
+    )
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(state))
+    before = _state_files(state_dir)
+    verified = _run("runtime.verify", "--json", cwd=tmp_path, env=env)
+    assert _state_files(state_dir) == before
+    if diagnostic is None:
+        assert verified.returncode == 0, (verified.stdout, verified.stderr)
+        return
+    assert verified.returncode == 3, (verified.stdout, verified.stderr)
+    result = json.loads(verified.stdout)
+    assert result["reason"] == "state_incompatible"
+    assert diagnostic in result["detail"]
+    controller = _run(
+        "lib.ops_review.merge_gate", "--state", str(path), cwd=tmp_path, env=env
+    )
+    assert controller.returncode == 2, controller.stderr
+    assert diagnostic in controller.stderr
+    assert path.read_bytes() == next(iter(before.values()))
+
+
+@pytest.mark.parametrize(
     ("failure", "exit_code", "reason"),
     [
         (None, 0, "passed"),
         ("entry", 1, "verification_failed"),
         ("state", 3, "state_incompatible"),
         ("dependency", 4, "dependency_mismatch"),
+        ("pillow", 4, "dependency_mismatch"),
     ],
 )
 def test_verifier_exit_contract(
@@ -275,7 +505,14 @@ def test_verifier_exit_contract(
 ) -> None:
     candidate = archived.stage(tmp_path)
     root = candidate.root
-    _write_dependency_lock(root / "uv.lock", mismatch=failure == "dependency")
+    _write_dependency_lock(
+        root / "uv.lock",
+        mismatch="pydantic-core"
+        if failure == "dependency"
+        else "pillow"
+        if failure == "pillow"
+        else None,
+    )
     if failure == "entry":
         (root / TABLE).write_text(
             '{"schema_version":1,"entries":{"broken":{"module":"runtime.missing_entry"}}}'
@@ -311,10 +548,12 @@ def test_verifier_exit_contract(
     if failure is None:
         assert result["checks"]["entries"] == len(archived.entries)
         assert result["checks"]["self_test"] == "passed"
-        assert result["checks"]["dependencies"] == 9
+        assert result["checks"]["dependencies"] == 10
         assert result["elapsed_seconds"] < 120
     elif failure == "dependency":
         assert "pydantic-core" in result["detail"]
+    elif failure == "pillow":
+        assert "pillow" in result["detail"]
     elif failure == "state":
         assert "parent-sessions/registry.json" in result["detail"]
         assert "invalid parent-session record" in result["detail"]

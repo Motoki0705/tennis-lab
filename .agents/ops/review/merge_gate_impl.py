@@ -24,6 +24,7 @@ from lib.ops_review.progression import (
     Engine,
     new_state,
     read,
+    read_controller_state,
     review_attempt,
     review_launch_directory,
     save,
@@ -392,7 +393,7 @@ def start(path: Path) -> None:
     from lib.ops_review.progression_backend import LiveBackend
 
     path = path.resolve()
-    state = read(path)
+    state = read_controller_state(path)
     try:
         launch(path, Path(state["checkout"]))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -433,7 +434,7 @@ def continue_progression(
     if retry_review is not None and (retry_review < 1 or prs is not None):
         raise ValueError("--retry-review requires a positive round and the full PR set")
     with controller_lock(path):
-        state = read(path)
+        state = read_controller_state(path)
         backend = LiveBackend(state, store)
         with store.consistent_snapshot():
             session = ParentSession(backend.gh, store, backend.parent, identity)
@@ -542,7 +543,7 @@ def main() -> int:
     store = Store(path.parents[2])
     try:
         with controller_lock(path), ExitStack() as leases:
-            state = read(path)
+            state = read_controller_state(path)
             if args.launch_id is not None:
                 from lib.ops_review.controller_service import require_checkout
 

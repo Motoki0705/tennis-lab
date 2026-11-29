@@ -3,15 +3,15 @@
 # ~/.config/systemd/user and reload. Never enable or start units here.
 #
 # User entry: spin ops install [target] [--dry-run]; spin ops on <target>
-# Internal usage: install_units.sh [--dry-run] [--unit NAME ...]
+# Internal usage: install_units.sh [--repo MAIN_CHECKOUT] [--dry-run] [--unit NAME ...]
 #
 # Units must reference the main checkout via %h/projects/tennis-lab (or TENNIS_LAB_ROOT
 # set in the unit) so they keep working after worktrees are removed.
-# The installer itself must also belong to the main checkout; linked sources are rejected.
+# Unit links stay in the main checkout during the runtime migration.
 set -euo pipefail
 
 main() {
-  local dry_run=0
+  local dry_run=0 repo=''
   local -a requested=()
   while (($#)); do
     case "$1" in
@@ -19,6 +19,12 @@ main() {
         echo 'install_units: --enable was removed; use spin ops install, then spin ops on <target>' >&2
         exit 2 ;;
       --dry-run) dry_run=1; shift ;;
+      --repo)
+        if (($# < 2)) || [[ "$2" != /* ]]; then
+          echo 'install_units: --repo requires an absolute main checkout path' >&2
+          exit 2
+        fi
+        repo="$2"; shift 2 ;;
       --unit)
         if (($# < 2)) || [[ "$2" == */* || "$2" == -* ]]; then
           echo 'install_units: --unit requires a unit filename' >&2
@@ -30,7 +36,11 @@ main() {
   done
 
   local ops_dir unit_dir git_dir common_dir
-  ops_dir="$(cd "$(dirname "$0")" && pwd)"
+  if [[ -n "$repo" ]]; then
+    ops_dir="$repo/.agents/ops"
+  else
+    ops_dir="$(cd "$(dirname "$0")" && pwd)"
+  fi
   git_dir="$(git -C "$ops_dir" rev-parse --path-format=absolute --git-dir)"
   common_dir="$(git -C "$ops_dir" rev-parse --path-format=absolute --git-common-dir)"
   if [[ "$git_dir" != "$common_dir" ]]; then
