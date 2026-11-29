@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from math import hypot
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,6 +23,7 @@ from src.tennis_scene.analytics.hitter import (
 )
 from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip
+from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.tennis_scene.ball_events.rules import (
@@ -35,9 +37,11 @@ from src.utils.inference_benchmark_inputs import read_pinned_json
 
 AUTO_SOURCE = "ball_events.analyze_ball_events/v3-rule"
 AUTO_NETWARD_MPS = 3.0
-AUTO_BASELINE_TOLERANCE_M = 1.25
-AUTO_SERVE_MIN_HEIGHT_M = 0.35
-AUTO_RESTART_GAP_S = 0.85
+AUTO_BASELINE_TOLERANCE_M = 1.75
+AUTO_SERVE_MIN_HEIGHT_M = 0.25
+AUTO_RETRY_MAX_INCOMING_MPS = 8.0
+AUTO_RETRY_UNDERHAND_MAX_M = 0.65
+AUTO_RETRY_OVERHEAD_MIN_M = 1.5
 
 _BALL_COLUMNS = ("ball_3d", "ball_3d_valid")
 _PLAYER_COLUMNS = (
@@ -175,6 +179,12 @@ class AutomaticEvents:
     coverage: NDArray[np.bool_]
 
 
+@dataclass(frozen=True, slots=True)
+class AutomaticPointEvents:
+    events: tuple[GeometryEvent, ...]
+    retry_candidates: frozenset[str]
+
+
 def detect_events(scene: HitterScene) -> AutomaticEvents:
     events, coverage = analyze_ball_events(
         scene.ball, scene.ball_valid, scene.fps, players=scene.players
@@ -198,15 +208,16 @@ def _shot_side(scene: HitterScene, event: BallEvent) -> int:
         scene, frame=event.frame, frame_uncertainty=0, court_side=0
     )
     if hitter.resolution_status == "resolved":
-        side = hitter.evidence_json["best_contact"]["player_side"]
-        return int(side)
+        side = int(hitter.evidence_json["best_contact"]["player_side"])
+        if side:
+            return side
     # A confident side does not require choosing between two nearby partners.
     # Accept a supported contact away from the net on the ball's own half.
     y = float(scene.ball[event.frame, 1])
     if (
-        not ({"player_far", "player_unavailable"} & set(event.flags))
-        and abs(y) > HITTER_THRESHOLDS.net_zone_m
-    ):
+        hitter.resolution_status == "resolved"
+        or not ({"player_far", "player_unavailable"} & set(event.flags))
+    ) and abs(y) > HITTER_THRESHOLDS.net_zone_m:
         return 1 if y > 0 else -1
     return 0
 
@@ -221,43 +232,57 @@ def _serve_candidate(event: BallEvent, side: int, profile: CourtNetProfile) -> b
     )
 
 
+def _retry_candidate(event: BallEvent) -> bool:
+    _, _, height = cast(list[float], event.features["ball_position_m"])
+    vx, vy, _ = cast(list[float], event.features["velocity_before_mps"])
+    return hypot(vx, vy) <= AUTO_RETRY_MAX_INCOMING_MPS and (
+        height <= AUTO_RETRY_UNDERHAND_MAX_M or height >= AUTO_RETRY_OVERHEAD_MIN_M
+    )
+
+
+def auto_point_settings() -> dict[str, Any]:
+    return {
+        "hitter_rule_version": HITTER_THRESHOLDS.rule_version,
+        "netward_mps": AUTO_NETWARD_MPS,
+        "baseline_tolerance_m": AUTO_BASELINE_TOLERANCE_M,
+        "serve_min_height_m": AUTO_SERVE_MIN_HEIGHT_M,
+        "retry_max_incoming_mps": AUTO_RETRY_MAX_INCOMING_MPS,
+        "retry_underhand_max_m": AUTO_RETRY_UNDERHAND_MAX_M,
+        "retry_overhead_min_m": AUTO_RETRY_OVERHEAD_MIN_M,
+    }
+
+
 def auto_geometry_events(
     scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile
-) -> tuple[GeometryEvent, ...]:
+) -> AutomaticPointEvents:
     """Adapt the three-class rule without oracle point bounds or contact labels."""
     result: list[GeometryEvent] = []
-    first_serve: GeometryEvent | None = None
-    has_reply = False
+    started = False
+    retries: set[str] = set()
     for event in events:
         side = _shot_side(scene, event) if event.kind == "shot" else 0
         subtype = None
-        prior = result[-1] if result else None
+        source_id = f"rule:{event.frame}:{event.kind}"
         if event.kind == "shot" and _serve_candidate(event, side, profile):
-            retry = (
-                first_serve is not None
-                and not has_reply
-                and prior is not None
-                and side == first_serve.court_side
-                and prior.kind != "shot"
-                and (event.frame - prior.frame) / scene.fps >= AUTO_RESTART_GAP_S
-            )
-            if first_serve is None or retry:
+            if not started:
                 subtype = SERVE_SUBTYPES[0]
+            elif _retry_candidate(event):
+                retries.add(source_id)
         geometry_event = GeometryEvent(
-            f"rule:{event.frame}:{event.kind}",
+            source_id,
             event.frame,
             event.kind,
             subtype,
+            frame_uncertainty=(
+                float(CONTACT_TIME_GUARD_FRAMES) if event.kind == "bounce" else 0.0
+            ),
             court_side=side,
             status="uncertain" if "spans_ball_gap" in event.flags else None,
-            in_point=first_serve is not None or event.kind == "shot",
+            in_point=started or event.kind == "shot",
         )
-        if subtype is not None and first_serve is None:
-            first_serve = geometry_event
-        elif event.kind == "shot" and first_serve is not None and subtype is None:
-            has_reply = True
+        started |= subtype is not None
         result.append(geometry_event)
-    return tuple(result)
+    return AutomaticPointEvents(tuple(result), frozenset(retries))
 
 
 def generate_automatic_rows(root: Path) -> Iterator[dict[str, Any]]:

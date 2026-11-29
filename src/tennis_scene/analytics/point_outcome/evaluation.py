@@ -16,24 +16,25 @@ from src.tennis_scene.analytics.ingest.score_adapter import (
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Release
 from src.tennis_scene.analytics.metrics import TerminalCause
+from src.tennis_scene.analytics.point_outcome.evidence import (
+    CONTACT_TIME_GUARD_FRAMES,
+    LINE_GUARD_M,
+    NET_PLANE_GUARD_M,
+)
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.point_outcome.inputs import (
-    AUTO_BASELINE_TOLERANCE_M,
-    AUTO_NETWARD_MPS,
-    AUTO_RESTART_GAP_S,
-    AUTO_SERVE_MIN_HEIGHT_M,
-    HITTER_THRESHOLDS,
     auto_event_provenance,
     auto_geometry_events,
+    auto_point_settings,
     detect_events,
     digest_json,
     oracle_events,
     read_observations,
 )
 from src.tennis_scene.analytics.point_outcome.rules import (
-    LINE_GUARD_M,
     RULE_VERSION,
     SERVE_LEAD_IN_S,
+    SERVE_RESTART_GAP_S,
     CourtSide,
     InputMode,
     PointOutcome,
@@ -96,26 +97,28 @@ def infer_mode(
             "match_format": match_format,
             "estimator_version": RULE_VERSION,
             "line_guard_m": LINE_GUARD_M,
+            "contact_time_guard_frames": CONTACT_TIME_GUARD_FRAMES,
+            "net_plane_guard_m": NET_PLANE_GUARD_M,
             "serve_lead_in_s": SERVE_LEAD_IN_S,
         }
+        retries: frozenset[str] = frozenset()
         if mode == "oracle_v4":
             events, coverage = oracle_events(clip), clip.coverage
             provenance.update(
                 event_source="annotation",
                 event_component_sha256=clip.provenance["event_detection"]["sha256"],
+                contact_corroboration=auto_event_provenance(),
             )
         elif mode == "auto_events":
             scene = evidence.hitter_scene()
             automatic = detect_events(scene)
             coverage = automatic.coverage
-            events = auto_geometry_events(scene, automatic.events, profile)
+            automatic_points = auto_geometry_events(scene, automatic.events, profile)
+            events, retries = automatic_points.events, automatic_points.retry_candidates
             provenance.update(
                 event_detection=auto_event_provenance(),
-                hitter_rule_version=HITTER_THRESHOLDS.rule_version,
-                netward_mps=AUTO_NETWARD_MPS,
-                baseline_tolerance_m=AUTO_BASELINE_TOLERANCE_M,
-                serve_min_height_m=AUTO_SERVE_MIN_HEIGHT_M,
-                restart_gap_s=AUTO_RESTART_GAP_S,
+                point_event_settings=auto_point_settings(),
+                restart_gap_s=SERVE_RESTART_GAP_S,
                 raw_events_sha256=digest_json(
                     [asdict(event) for event in automatic.events]
                 ),
@@ -129,6 +132,7 @@ def infer_mode(
             mode=mode,
             profile=profile,
             match_format=match_format,
+            retry_candidates=retries,
         )
         predictions[clip.clip_id] = Prediction(
             clip.clip_id,
@@ -400,6 +404,13 @@ def _outcome_stats(rows: Sequence[dict[str, Any]], mode: InputMode) -> dict[str,
         "hold_reasons": dict(
             Counter(p["hold_reason"] for p, _ in points if p["hold_reason"] is not None)
         ),
+        "cause_hold_reasons": dict(
+            Counter(
+                p["cause_hold_reason"]
+                for p, _ in points
+                if p["cause_hold_reason"] is not None
+            )
+        ),
     }
 
 
@@ -466,6 +477,8 @@ def evaluate(
                 and prediction["winner_side"] != reference["winner_side"]
             ):
                 errors.append("wrong_winner_side")
+            if prediction["cause_hold_reason"]:
+                errors.append(prediction["cause_hold_reason"])
             if reference["terminal_gt"] and reference["terminal_gt"][
                 "terminal_cause"
             ] not in ("unknown", prediction["terminal_cause"]):

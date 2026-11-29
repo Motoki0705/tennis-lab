@@ -215,3 +215,181 @@ def test_receiving_volley_of_a_serve_after_net_crossing_is_a_violation() -> None
         "serve_volleyed_before_bounce",
     )
     assert (result.winner_side, result.terminal_frame) == (1, 50)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_first_own_half_bounce_stops_point_even_if_ball_then_crosses(
+    direction: int,
+) -> None:
+    events = [
+        *_START,
+        event(72, "bounce", "bounce"),
+        event(112, "bounce", "bounce"),
+    ]
+    events = [replace(e, court_side=direction * e.court_side) for e in events]
+    positions = {**_START_POS, 72: (0.0, -2.0, 0.05), 112: (1.0, 3.0, 0.05)}
+    knots = {f: (x * direction, y * direction, z) for f, (x, y, z) in positions.items()}
+    outcome = predict(events, knots)
+    assert (
+        outcome.terminal_cause,
+        outcome.cause_detail,
+        outcome.terminal_frame,
+        outcome.winner_side,
+    ) == ("other", "failed_to_clear_no_net", 72, direction)
+    assert predict(events, knots, gap=slice(63, 65)).winner_side is None
+
+
+def test_own_half_bounce_near_net_keeps_cause_and_winner_open() -> None:
+    events = [*_START, event(72, "bounce", "bounce")]
+    knots = {**_START_POS, 66: (0.0, -0.10, 0.8), 72: (0.0, -0.8, 0.05)}
+    outcome = predict(events, knots)
+    assert outcome.hold_reason == "self_court_bounce"
+    assert outcome.winner_side is None
+
+
+def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> None:
+    events = [
+        *_START,
+        replace(event(70, "bounce", "bounce"), frame_uncertainty=4, status="probable"),
+    ]
+    knots = {
+        **_START_POS,
+        66: (1.0, 11.4, 0.45),
+        68: (1.0, 11.8, 0.23),
+        69: (1.0, 12.15, 0.12),
+        70: (1.0, 12.35, 0.03),
+        71: (1.0, 12.55, 0.14),
+        73: (1.0, 12.85, 0.31),
+    }
+    outcome = predict(events, knots)
+    assert (outcome.terminal_cause, outcome.winner_side, outcome.terminal_event_id) == (
+        "out_long",
+        1,
+        "e70",
+    )
+    assert predict(events, knots, gap=slice(69, 70)).winner_side is None
+    knots[69] = (1.0, 11.98, 0.12)
+    assert predict(events, knots).hold_reason == "near_line"
+
+
+def test_resolved_out_winner_can_keep_out_direction_uncertain() -> None:
+    event_window = replace(event(72, "bounce", "bounce"), frame_uncertainty=1)
+    knots = {
+        **_START_POS,
+        71: (5.35, 12.8, 0.12),
+        72: (5.49, 13.0, 0.04),
+        73: (5.63, 13.2, 0.15),
+    }
+    outcome = predict([*_START, event_window], knots)
+    assert (outcome.terminal_cause, outcome.winner_side, outcome.hold_reason) == (
+        "unknown",
+        1,
+        None,
+    )
+    assert outcome.cause_hold_reason == "out_direction_uncertain"
+
+
+def test_automatic_fault_can_resume_only_with_same_side_serve_candidate() -> None:
+    # Both possible service boxes end at Y=6.4. Wrong-box side is immaterial.
+    first = replace(_SERVE, frame_uncertainty=1)
+    events = [
+        first,
+        event(36, "bounce"),
+        event(44, "shot", side=-1),
+        event(69, "shot", side=1),
+        event(99, "net", "net_fault"),
+    ]
+    trajectory = track(
+        {
+            20: (0.0, 11.0, 2.0),
+            36: (1.0, -7.7, 0.06),
+            44: (1.0, -10.5, 0.8),
+            69: (2.0, 11.0, 2.0),
+            99: (0.0, 0.0, 0.85),
+        }
+    )
+    held = predict_point(
+        trajectory,
+        events,
+        mode="auto_events",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+    )
+    assert held.hold_reason == "service_fault_followed_by_return"
+    decided = predict_point(
+        trajectory,
+        events,
+        mode="auto_events",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        retry_candidates={"e44", "e69"},
+    )
+    assert (decided.terminal_cause, decided.winner_side) == ("double_fault", -1)
+    assert [
+        (a.source_event_id, a.serve_number, a.fault_cause)
+        for a in decided.serve_attempts
+    ] == [
+        ("e20", 1, "long"),
+        ("e69", 2, "net"),
+    ]
+
+
+def test_proven_out_precedes_an_unassigned_automatic_shot() -> None:
+    candidate = event(96, "shot", side=0)
+    bounce = event(72, "bounce", "bounce")
+    knots = {**_START_POS, 72: (0.0, 14.0, 0.03), 96: (1.0, 17.0, 1.2)}
+    outcome = predict([*_START, bounce, candidate], knots, mode="auto_events")
+    assert (outcome.terminal_cause, outcome.winner_side) == ("out_long", 1)
+    assert (
+        predict([*_START, candidate], knots, mode="auto_events").hold_reason
+        == "contact_side_unknown"
+    )
+
+
+def test_automatic_net_stop_tolerates_small_y_sign_change_at_the_net() -> None:
+    events = [*_START, event(55, "net"), event(68, "bounce")]
+    knots = {**_START_POS, 55: (0.0, 0.02, 0.9), 68: (0.0, 0.06, 0.04)}
+    outcome = predict(events, knots, mode="auto_events")
+    assert (outcome.terminal_cause, outcome.terminal_frame) == ("net_error", 55)
+    knots[59] = (0.0, 0.8, 0.75)
+    assert predict(events, knots, mode="auto_events").winner_side is None
+
+
+def test_probable_service_let_uses_soft_tennis_tape_and_legal_bounce() -> None:
+    let = replace(
+        event(45, "net", "service_let"),
+        status="probable",
+        frame_uncertainty=1,
+    )
+    bounce = replace(event(65, "bounce", "bounce"), in_point=False)
+    replay = event(105, "shot", "serve_overhead", 1)
+    fault = event(125, "net", "net_fault")
+    knots = {
+        20: (2.0, 11.0, 2.6),
+        43: (0.15, 0.8, 1.23),
+        44: (0.05, 0.4, 1.18),
+        45: (0.0, 0.02, 1.09),
+        46: (-0.1, -0.1, 1.06),
+        47: (-0.2, -0.24, 1.01),
+        63: (-1.7, -3.8, 0.23),
+        64: (-1.8, -3.9, 0.14),
+        65: (-1.9, -4.0, 0.05),
+        66: (-2.0, -4.1, 0.15),
+        67: (-2.1, -4.2, 0.25),
+        105: (2.0, 11.0, 2.5),
+        125: (0.0, 0.1, 0.7),
+    }
+    events = [_SERVE, let, bounce, replay, fault]
+    result = predict(events, knots)
+    assert [
+        (a.serve_number, a.replay_index, a.result) for a in result.serve_attempts
+    ] == [
+        (1, 0, "let"),
+        (1, 1, "fault"),
+    ]
+    assert result.serve_attempts[0].corroborating_bounce_frame == 65
+    assert result.hold_reason == "first_fault_without_second_serve"
+    for f in (44, 45, 46):
+        x, y, _ = knots[f]
+        knots[f] = (x, y, 1.35)
+    assert predict(events, knots).hold_reason == "serve_restart_unresolved"
