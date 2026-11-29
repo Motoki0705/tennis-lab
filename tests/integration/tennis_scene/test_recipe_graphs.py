@@ -1,4 +1,4 @@
-"""Compare complete recipe declarations with checked-in plan snapshots."""
+"""Compare complete recipe declarations with plans from the pre-split checkout."""
 
 from __future__ import annotations
 
@@ -117,9 +117,47 @@ def _snapshot(
 
 def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))["cases"][case]
+    # Ball points v5 updates the assembler, default current settings and connected ports.
+    expected_nodes: list[str] = []
+    for node in expected["nodes"]:
+        if node.startswith("ball_points/"):
+            node = node.replace("BallPointsInputAssembler@3", "BallPointsInputAssembler@4")
+            node = node.replace(
+                "settings:9746094f41980f26640dead6146b9852f494dd68d12d10cfb82f54f809716a25",
+                "settings:1f0b17af7003f0186781820922a182f136d57277781422491d34e3a408d354ad",
+            )
+        elif node.startswith("player_triangulation "):
+            # Triangulation identity uses only its four component and assembler settings.
+            node = node.replace(
+                "settings:41eb230a8a2cbe6da89956726033b0f9dd1b32ea85b0889406b8e3ee30bb7a98",
+                "settings:4373935bcd4e45eda625f6c05d8c04ba88996683894eb0b209d8d90540fc3d6a",
+            )
+            node = node.replace(
+                "settings:7856c4cd627d31b2bed85c9b99c67418c48e75811570c46b728b0c06705968d8",
+                "settings:e61cc0dec2b312997e9dad1bb45cd00a2a5b1bbb7babae6f506a3e1803a5cc7c",
+            )
+        elif node.startswith("body_placement "):
+            # Placement identity adds the six orientation and solver comparison settings.
+            node = node.replace(
+                "settings:cc87d9549b16c60463b6c9303b3e2c6011868175c0e76d9b5d25b761825dec95",
+                "settings:268b576d9e28bba668244a1ecf5a954a8cc5bf029ee4a1f209fae4c4332df71e",
+            )
+            node = node.replace(
+                "settings:98ed87ea3e00970163cbb4d6e2e43c965f0b03a28544510d08fb0633a3c302ec",
+                "settings:d21a6e5c2eae2544b6a9d5703fed1fc56dc289d54e2277b51fe22b4845d7acc7",
+            )
+            node = node.replace(
+                "settings:c011b73514ad57051aff7d42bb2601aff6232de199bb7cf4a7697866234f89db",
+                "settings:3fd56fb015095c7456aa9f7b4391ebc889873e8374f47d8c12186a2d9bb3bcf9",
+            )
+            node = node.replace(
+                "settings:a5f3bd19d68473a14eb3efef832fb612f4bd515fb248258cf724f3e1dc44cd08",
+                "settings:2e6d12e60ae9a85157aa3df9936f9cad7c62a93c74ccddbd9d038ab84eb3fc0c",
+            )
+        expected_nodes.append(node.replace("ball_points@4", "ball_points@5"))
     assert actual["scene_node"] == expected["scene_node"]
     assert actual["publication_models"] == expected["publication_models"]
-    assert actual["nodes"] == expected["nodes"]
+    assert actual["nodes"] == expected_nodes
 
 
 @pytest.mark.parametrize(
