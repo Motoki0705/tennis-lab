@@ -23,9 +23,9 @@ from pipeline_qualification_video import render  # type: ignore[import-not-found
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore

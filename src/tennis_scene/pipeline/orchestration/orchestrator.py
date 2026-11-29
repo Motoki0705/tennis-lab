@@ -15,18 +15,6 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesModule,
     appearance_feature_settings,
 )
-from src.tennis_scene.pipeline.definition import (
-    binds_appearance_media,
-    check_shared_side_execution,
-    component_override_identity,
-    enabled_model_assets,
-    person_detection_settings,
-    person_pose_feature_settings,
-    publication_model_identities,
-    standard_definition,
-    standard_scene_node,
-    validate_override_names,
-)
 from src.tennis_scene.pipeline.direct_annotation import saved_scene, scene_receipt
 from src.tennis_scene.pipeline.imports import BallAnnotationImporter
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
@@ -38,7 +26,21 @@ from src.tennis_scene.pipeline.provenance.source_identity import (
     compatible_source_digests,
     source_digests,
 )
-from src.tennis_scene.pipeline.recipes import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.recipes.assets import (
+    enabled_model_assets,
+    person_detection_settings,
+    person_pose_feature_settings,
+    publication_model_identities,
+)
+from src.tennis_scene.pipeline.recipes.registry import STANDARD_RECIPE, recipe_directory
+from src.tennis_scene.pipeline.recipes.standard import (
+    binds_appearance_media,
+    check_shared_side_execution,
+    component_override_identity,
+    standard_definition,
+    standard_scene_node,
+    validate_override_names,
+)
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.inference_runtime import ModelEventHook

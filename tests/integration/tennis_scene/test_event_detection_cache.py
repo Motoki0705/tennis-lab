@@ -21,10 +21,6 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
 )
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
-)
 from src.tennis_scene.pipeline.orchestration import orchestrator
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     DatasetClipInputs,
@@ -38,6 +34,8 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance import source_identity
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole

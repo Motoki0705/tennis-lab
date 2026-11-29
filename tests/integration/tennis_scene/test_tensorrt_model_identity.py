@@ -9,11 +9,11 @@ from typing import Any
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.definition import (
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.recipes.assets import (
     enabled_model_assets,
     standard_model_components,
 )
-from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.runtime.model_resources import (
     clip_tensorrt,
     dino_tensorrt,

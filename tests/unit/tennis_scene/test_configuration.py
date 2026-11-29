@@ -19,8 +19,8 @@ from src.tasks.player_association.association.config import (
 from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.configuration.visualization import parse_visualize_tasks_config
-from src.tennis_scene.pipeline.definition import standard_model_components
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import standard_model_components
 from src.utils.configuration import (
     UnknownConfigurationKeyError,
 )
