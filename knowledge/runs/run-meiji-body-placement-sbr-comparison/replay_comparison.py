@@ -131,15 +131,19 @@ def _write_shot(
             players.yaw[rows],
             regressor,
         )[0]
+    rotation = arrays["final_root_body_to_court"][rows][0]
+    root_valid = arrays["root_valid"][rows][0]
+    azimuth = np.rad2deg(np.arctan2(rotation[:, 1, 0], rotation[:, 0, 0]))
     np.savez(
         folder / f"{window['id']}.npz",
         frame=arrays["frame"][rows[1]],
         vertices_court_m=vertices,
         mesh_valid=mesh_valid,
-        root_valid=arrays["root_valid"][rows][0],
+        root_valid=root_valid,
         root_reason=arrays["root_reason"][rows][0],
         final_step_deg=np.rad2deg(arrays["final_step_rad"][rows][0]),
         source_step_deg=np.rad2deg(arrays["source_step_rad"][rows][0]),
+        root_axis_azimuth_deg=np.where(root_valid, azimuth, np.nan),
         correction_rad=arrays["yaw_correction_rad"][rows][0],
         measured=arrays["measured_joints_court_m"][rows][0],
         measured_valid=arrays["measured_joints_valid"][rows][0],
@@ -360,7 +364,7 @@ def run_clip(
                             window,
                             placed,
                             trace,
-                            np.asarray(body.root_regressor[None, :], dtype=np.float32),
+                            np.atleast_2d(body.root_regressor)[:1].astype(np.float32),
                         )
                 evidence[case] = report
                 print(f"{name} {case} replay {replay_cpu:.1f} CPU s", flush=True)
@@ -454,6 +458,20 @@ def run(args: argparse.Namespace) -> None:
             "Use one thread per BLAS instance for the fixed cost comparison"
         )
     args.output.mkdir(parents=True, exist_ok=True)
+    finished = args.output / "phase1-replay.json"
+    if finished.is_file() and not args.pilot_only:
+        prior = read_json(finished)
+        if not args.reuse or prior["identity"] != identity:
+            raise ValueError(
+                "Completed replay does not match the current inputs and code"
+            )
+        if set(prior["clip_reports_sha256"]) != set(pin["clips"]):
+            raise ValueError("Completed replay inventory is missing clips")
+        for name, digest in prior["clip_reports_sha256"].items():
+            if dual_sha256(args.output / name / "report.json") != digest:
+                raise ValueError(f"Completed replay receipt changed for {name}")
+        print("Reusing complete phase 1 replay", flush=True)
+        return
     commit = head()
     pilot = plan["pilot"]
     names = list(
@@ -506,7 +524,7 @@ def run(args: argparse.Namespace) -> None:
                     "The replay reached its CPU allocation after a clip batch"
                 )
     write_json(
-        args.output / "phase1-replay.json",
+        finished,
         {
             "code_commit": commit,
             "identity": identity,

@@ -37,3 +37,11 @@ Sの候補は急変を増やさず①–④を満たし、validationのroot/mesh
 - 既存unitを再利用する。守る契約は、純yawで向き項の正規化が一致すること、合成データでsource急変を直しつつ急旋回を保つこと、窓・再試行・診断まで作業量に入り、欠測境界を跨がないこと。`test_temporal.py::{test_pure_yaw_matches_legacy_across_wrap_and_quaternion_sign,test_final_rotation_fit_corrects_source_flip_and_preserves_fast_turn,test_residual_work_includes_boundary_diagnostics_and_retries}`、`test_stages.py::test_motion_in_court_basis_preserves_fast_turn_and_boundaries`、`test_metrics.py`、`test_replay.py`をCPUで実行する。
 - run内の検証では、条件による入力・位置項の変化、予算過剰、maskの違いによる見かけの急変低減、読込・描画時の時刻ずれを検出する。小さい手計算例と1clipのCPU計測を先に使い、全69本の外挿と実測を記録する。長時間の実行は親CLIのlocal jobを用いる。初回の全軸予算はCPU 8時間、GPUは今回使わない。
 - 固定した急変・旋回・スイングの代表窓とclip_016 ID 3の欠測境界を、同一時刻・同じcropの4視点で並べる。B0と候補を同じ画面に置き、最終回転の時間変化とmesh平面投影を比べる。採点mask固定前の動画は探索用と明記する。Blender exportの頂点補間崩れ（clip_024など、#2743）は配置の棄却に数えない。
+
+## CPU replayの再現
+
+`repro.sh pin BENCHMARKS BODY_MODELS OUTPUT` で公開版と人物入力を確認する。`repro.sh pilot BENCHMARKS BODY_MODELS OUTPUT CPU_SECONDS [WORKERS]` で先行計測を行う。`repro.sh phase1 BENCHMARKS BODY_MODELS OUTPUT CPU_SECONDS [WORKERS]` で全69本のS系列、固定validationのB/R系列、初期動画を出力する。`BENCHMARKS` はv1とv5の親ディレクトリ、`BODY_MODELS` は保存版と同じ標準geometry資産、`OUTPUT` はworktreeの出力先。各コマンドを `parent.local_jobs start` に渡す。再実行では同じ入力とreplayコードのSHA-256を持つ完了済みclipを再利用し、残りのclipを処理する。
+
+除外joint再投影はclip・カメラごとに同じmesh有効player-frameで比較する。共通行のp95差の最大を2 px幅と比べ、残差の点数とカメラ背後の点数を残す。全jointがfit外だった視点の点は補助診断に使う。
+
+`replay/clip_*/report.json` に全設定・条件別の入力配列SHA-256・収束診断・費用を残す。`phase1/` の `solver-clips.csv` はclipごとの費用とcoverage、`coverage-changes.csv` は回復・新規棄却区間（終点排他）、`solver.json` は全clip集計と016の区間詳細。`validation-non-heading.json` は各clipの共通有効行と固定モーション窓を含む。動画のファイルハッシュ・fps・4視点の入力PTSは `preview/video-receipt.json` に残す。
