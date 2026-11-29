@@ -29,6 +29,11 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
+from src.tennis_scene.analytics.statistics_outcome_gt import (
+    GtRef,
+    OutcomeGtPolicy,
+    attempt_gt_ref,
+)
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
 from src.tennis_scene.analytics.statistics_scoring import (
     Game,
@@ -51,6 +56,11 @@ SHOT_SUBTYPES = tuple(
 )
 SHOT_ROLES = ("serve", "return", "rally")
 CAUSES = (*SHOT_ERRORS, "double_fault", "unreturned", "other")
+_GT_ROUTES = frozenset({ConfirmationRoute.GT_TERMINAL, ConfirmationRoute.GT_SERVE})
+_LANDING_CALL_METRICS = (
+    "conditional.landing_out_rate",
+    "conditional.landing_geometry_out_rate",
+)
 _NUMBERED_POINT_METRICS = {
     "serve.first_in_rate",
     "serve.first_point_win_rate",
@@ -70,6 +80,43 @@ class Sample:
     pairs: tuple[int, ...] = ()
     number_basis: str | None = None
     route: ConfirmationRoute | None = None
+    outcome_gt: tuple[GtRef, ...] = ()
+
+
+def _with_outcome_gt(
+    sample: Sample, refs: Iterable[GtRef | None], *, used: bool | None = None
+) -> Sample:
+    """Record the GT labels of a sample whose result came through a GT route.
+
+    ``used`` marks a fixed-route sample whose underlying fact came from the GT.
+    """
+    if not (sample.route in _GT_ROUTES if used is None else used):
+        return sample
+    found = tuple(
+        sorted({ref for ref in refs if ref is not None}, key=lambda ref: ref.label_id)
+    )
+    if not found:
+        raise ValueError(f"GT route {sample.route} has no GT label reference")
+    return replace(sample, outcome_gt=found)
+
+
+def _outcome_gt_sources(samples: Iterable[Sample]) -> dict[str, Any]:
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    drafts = set()
+    for sample in samples:
+        for kind in sorted({ref.source_kind for ref in sample.outcome_gt}):
+            counts[kind]["candidates"] += 1
+            if sample.numerator_ids is not None:
+                counts[kind]["adopted"] += 1
+                if kind == "ai_draft" and sample.id is not None:
+                    drafts.add(sample.id)
+    return {
+        "outcome_gt_sources": {
+            kind: {"candidates": count["candidates"], "adopted": count["adopted"]}
+            for kind, count in sorted(counts.items())
+        },
+        "draft_unit_ids": sorted(drafts),
+    }
 
 
 def _result(event_id: int, value: bool, **evidence: Any) -> Sample:
@@ -202,6 +249,10 @@ def _cell(
                 "team_pair_assignment_ids",
                 {item for sample in rows for item in sample.pairs},
             ),
+            (
+                "outcome_gt_label_ids",
+                {ref.label_id for sample in rows for ref in sample.outcome_gt},
+            ),
         ):
             if ids:
                 source_ids[f"{purpose}_support_{suffix}"] = sorted(ids)
@@ -215,6 +266,14 @@ def _cell(
     for route in (*policy.independent, *policy.outcome_dependent):
         if route.value in routes:
             routes[route.value]["outcome_dependent"] = route in policy.outcome_dependent
+    for key, group in routes.items():
+        members = [
+            sample
+            for sample in population
+            if _sample_route(sample) == key and sample.outcome_gt
+        ]
+        if members:
+            group.update(_outcome_gt_sources(members))
     if dependent:
         excluded_units = {
             sample.id: {
@@ -223,6 +282,15 @@ def _cell(
                 **(
                     {"numbering_basis": sample.number_basis}
                     if sample.number_basis
+                    else {}
+                ),
+                **(
+                    {
+                        "outcome_gt_label_source_kinds": sorted(
+                            {ref.source_kind for ref in sample.outcome_gt}
+                        )
+                    }
+                    if sample.outcome_gt
                     else {}
                 ),
             }
@@ -411,7 +479,14 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
             if not second
             else "serve_number_or_result_unknown",
         )
-    return replace(sample, number_basis=basis, attempts=support, route=route)
+    sample = replace(sample, number_basis=basis, attempts=support, route=route)
+    return _with_outcome_gt(sample, (attempt_gt_ref(attempt) for attempt in attempts))
+
+
+def _gt_hold(point: CanonicalPoint) -> str | None:
+    """The reason a run's GT policy held this point's label, if it did."""
+    hold: str | None = only_known(view.outcome_gt_hold for view in point.local)
+    return hold
 
 
 def _point_result(
@@ -478,19 +553,29 @@ def _point_result(
         if result is None:
             return _unknown(
                 event_id,
-                "double_fault_status_unknown" if double_fault else "ace_status_unknown",
+                _gt_hold(point)
+                or (
+                    "double_fault_status_unknown"
+                    if double_fault
+                    else "ace_status_unknown"
+                ),
             )
-        route = CONFIRMATION_POLICIES[metric_id].choose(
+        underlying = [
             view.double_fault_route if double_fault else view.ace_route
             for view in point.local
-        )
-        return _result(
-            event_id,
-            result,
-            attempts=attempts,
-            shots=point.return_evidence_ids,
-            pairs=pairs,
-            route=route,
+        ]
+        route = CONFIRMATION_POLICIES[metric_id].choose(underlying)
+        return _with_outcome_gt(
+            _result(
+                event_id,
+                result,
+                attempts=attempts,
+                shots=point.return_evidence_ids,
+                pairs=pairs,
+                route=route,
+            ),
+            point.outcome_gt,
+            used=any(item in _GT_ROUTES for item in underlying),
         )
     if point.winner is None:
         return _unknown(event_id, "winner_unknown")
@@ -505,36 +590,40 @@ def _point_result(
         return _excluded(event_id, "point_won")
     if metric_id == "point.terminal_cause_count":
         cause = only_known(view.cause for view in point.local)
+        unknown_reason = only_known(view.cause_unknown_reason for view in point.local)
         return (
-            _unknown(event_id, "terminal_cause_unknown")
+            _unknown(event_id, unknown_reason or "terminal_cause_unknown")
             if cause is None
-            else _result(
-                event_id,
-                cause == filters["terminal_cause"],
-                pairs=pairs,
-                route=CONFIRMATION_POLICIES[metric_id].choose(
-                    view.cause_route for view in point.local if view.cause == cause
+            else _with_outcome_gt(
+                _result(
+                    event_id,
+                    cause == filters["terminal_cause"],
+                    pairs=pairs,
+                    route=CONFIRMATION_POLICIES[metric_id].choose(
+                        view.cause_route for view in point.local if view.cause == cause
+                    ),
+                    shots=tuple(
+                        sorted(
+                            {
+                                key
+                                for view in point.local
+                                for key in view.terminal_event_ids
+                                if view.cause == cause
+                            }
+                        )
+                    ),
+                    attempts=tuple(
+                        sorted(
+                            {
+                                key
+                                for view in point.local
+                                for key in view.terminal_attempt_ids
+                                if view.cause == cause
+                            }
+                        )
+                    ),
                 ),
-                shots=tuple(
-                    sorted(
-                        {
-                            key
-                            for view in point.local
-                            for key in view.terminal_event_ids
-                            if view.cause == cause
-                        }
-                    )
-                ),
-                attempts=tuple(
-                    sorted(
-                        {
-                            key
-                            for view in point.local
-                            for key in view.terminal_attempt_ids
-                            if view.cause == cause
-                        }
-                    )
-                ),
+                point.outcome_gt,
             )
         )
     assessment = only_known(view.assessment for view in point.local)
@@ -573,16 +662,19 @@ def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
     if result is None:
         return _unknown(attempt_id, "return_result_unknown")
     assert point.id is not None
-    return _result(
-        attempt_id,
-        result,
-        points=(point.id,),
-        shots=point.return_evidence_ids,
-        attempts=point.serve_attempt_ids,
-        pairs=point.pair_evidence(subject.id) if subject.kind == "pair" else (),
-        route=CONFIRMATION_POLICIES["return.in_play_rate"].choose(
-            view.return_route for view in point.local
+    return _with_outcome_gt(
+        _result(
+            attempt_id,
+            result,
+            points=(point.id,),
+            shots=point.return_evidence_ids,
+            attempts=point.serve_attempt_ids,
+            pairs=point.pair_evidence(subject.id) if subject.kind == "pair" else (),
+            route=CONFIRMATION_POLICIES["return.in_play_rate"].choose(
+                view.return_route for view in point.local
+            ),
         ),
+        point.outcome_gt,
     )
 
 
@@ -618,7 +710,9 @@ def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:
     )
     if values is None:
         return _unknown(point.id, "rally_boundaries_or_contacts_unknown")
-    return Sample(point.id, values)
+    return _with_outcome_gt(
+        Sample(point.id, values), point.outcome_gt, used=point.terminal_from_gt
+    )
 
 
 def _shot_bins(shot: Contact) -> dict[str, str]:
@@ -715,7 +809,7 @@ def _shot_population(
     requires_role = metric_id not in (
         "conditional.point_win_rate",
         "conditional.landing_point_win_rate",
-        "conditional.landing_out_rate",
+        *_LANDING_CALL_METRICS,
     )
     if role is None and requires_role:
         return _unknown(shot.id, "shot_role_unknown")
@@ -745,6 +839,35 @@ def _shot_sample(
         return _result(shot.id, shot.subtype == filters["shot_subtype"])
     attempts = tuple(row["id"] for row in shot.attempts)
     policy = CONFIRMATION_POLICIES[metric_id]
+    return _with_outcome_gt(
+        _shot_result(metric_id, shot, filters, attempts, policy), shot.outcome_gt
+    )
+
+
+def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
+    """S4's line call as a candidate. It is never a confirmed line call."""
+    if shot.geometry is None:
+        return _unknown(shot.id, "geometry_missing")
+    call = shot.geometry["landing_result"]
+    if call == "uncertain":
+        return _unknown(shot.id, "geometry_line_call_uncertain")
+    if call not in ("in", *OUT_CAUSES):
+        return _unknown(shot.id, "geometry_line_call_unavailable")
+    requested = filters.get("landing_result")
+    return _result(
+        shot.id, call in OUT_CAUSES if requested is None else call == requested
+    )
+
+
+def _shot_result(
+    metric_id: str,
+    shot: Contact,
+    filters: dict[str, Any],
+    attempts: tuple[int, ...],
+    policy: ConfirmationPolicy,
+) -> Sample:
+    if metric_id == "conditional.landing_geometry_out_rate":
+        return _geometry_call_sample(shot, filters)
     if metric_id == "conditional.landing_out_rate":
         line = shot.landing_call
         if line not in ("in", *OUT_CAUSES):
@@ -848,10 +971,14 @@ def _shot_point_sample(
         actor, _ = _shot_owner(credit, subject)
         if actor is None or credit.eligibility_reason is not None:
             return _unknown(point.id, "unreturned_attribution_unknown")
-        return _result(
-            point.id,
-            actor == subject.id,
-            shots=tuple(sorted({credit.id, *(shot.id for shot in eligible)})),
+        return _with_outcome_gt(
+            _result(
+                point.id,
+                actor == subject.id,
+                shots=tuple(sorted({credit.id, *(shot.id for shot in eligible)})),
+            ),
+            point.outcome_gt,
+            used=point.terminal_from_gt,
         )
     sides = {_shot_owner(shot, subject)[1] for shot in eligible} - {None}
     if point.winner is None:
@@ -901,7 +1028,7 @@ def _filters(
                 if metric_id == "conditional.shot_error_rate":
                     for role in (*SHOT_ROLES, "non_serve"):
                         yield {**condition, "shot_role": role}
-                elif metric_id == "conditional.landing_out_rate":
+                elif metric_id in _LANDING_CALL_METRICS:
                     yield condition
                     for result in OUT_CAUSES:
                         yield {**condition, "landing_result": result}
@@ -919,9 +1046,14 @@ _SHOT_POINT_METRICS = {
 
 
 def aggregate_statistics(
-    tables: Tables, *, generation: str
+    tables: Tables, *, generation: str, outcome_gt: OutcomeGtPolicy | None
 ) -> tuple[StatisticsInput, list[Cell]]:
-    data = statistics_input(tables)
+    """Build every cell. ``outcome_gt=None`` uses no GT and never a default policy."""
+    data = statistics_input(tables, outcome_gt=outcome_gt)
+    run_filters = {
+        "generation": generation,
+        "outcome_gt_policy": outcome_gt.to_json() if outcome_gt is not None else None,
+    }
     games, opportunities = score_populations(data.points, tables["match_contexts"][0])
     points = {point.id: point for point in data.points if point.id is not None}
     subjects = (
@@ -940,7 +1072,7 @@ def aggregate_statistics(
                         definition,
                         Subject("point", str(point_id)),
                         [_rally_sample(metric_id, point)],
-                        {"generation": generation},
+                        dict(run_filters),
                     )
                 )
             continue
@@ -981,7 +1113,7 @@ def aggregate_statistics(
                         definition,
                         subject,
                         samples,
-                        {**filters, "generation": generation},
+                        {**filters, **run_filters},
                     )
                 )
     return data, cells

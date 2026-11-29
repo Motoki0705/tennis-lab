@@ -49,6 +49,7 @@ EXPECTED_IDS = {
     "point.unforced_error_count",
     "conditional.shot_error_rate",
     "conditional.landing_out_rate",
+    "conditional.landing_geometry_out_rate",
     "conditional.landing_point_win_rate",
 }
 
@@ -174,6 +175,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
     record = _partial_win_rate()
     for metric_id in (
         "conditional.landing_out_rate",
+        "conditional.landing_geometry_out_rate",
         "conditional.landing_point_win_rate",
     ):
         rule = METRIC_DEFINITIONS[metric_id].to_record()["rules"]["observed_landing"]
@@ -184,14 +186,14 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
                 "numerator_ball_event_ids": [11],
                 "denominator_ball_event_ids": [11, 12, 13, 14],
             }
-            if metric_id == "conditional.landing_out_rate"
+            if metric_id != "conditional.landing_point_win_rate"
             else record.source_ids
         )
         assert (
             replace(
                 record,
                 metric_id=metric_id,
-                definition_version="3",
+                definition_version=METRIC_DEFINITIONS[metric_id].definition_version,
                 filters=filters,
                 bin_version="bins-v1",
                 source_ids=source_ids,

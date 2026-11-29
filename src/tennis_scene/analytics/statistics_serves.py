@@ -6,8 +6,15 @@ from collections import defaultdict
 
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_outcome_gt import (
+    OUTCOME_GT_ATTEMPT_SOURCE,
+    SERVE_GT_CONFLICT,
+)
 
 NUMBER_DEPENDS_ON_RESULT = "serve_number_depends_on_own_result"
+OUTCOME_GT_NUMBERING = "outcome_gt_reviewed_sequence"
+# Reviewed attempts state their own context, so S3's context holds do not apply.
+REVIEWED_ATTEMPT_SOURCES = ("manual_confirmed", OUTCOME_GT_ATTEMPT_SOURCE)
 _CONTEXT_HOLDS = {
     "serve_after_live_play",
     "contradictory_serve_sequence",
@@ -18,8 +25,10 @@ _CONTEXT_HOLDS = {
 
 def serve_context_hold(attempt: Row) -> str | None:
     evidence = attempt["evidence_json"]
-    if attempt["source_kind"] == "manual_confirmed":
+    if attempt["source_kind"] in REVIEWED_ATTEMPT_SOURCES:
         return None
+    if "outcome_gt_conflict" in evidence:
+        return SERVE_GT_CONFLICT
     if "source_time" in evidence.get("overlapping_conflicts", ()):
         return "ambiguous_serve_time_match"
     for key in ("point_context_reason", "result_reason"):
@@ -32,6 +41,8 @@ def serve_context_hold(attempt: Row) -> str | None:
 def serve_outcome_route(attempt: Row) -> ConfirmationRoute:
     if attempt["source_kind"] == "manual_confirmed":
         return ConfirmationRoute.REVIEWED_SERVE
+    if attempt["source_kind"] == OUTCOME_GT_ATTEMPT_SOURCE:
+        return ConfirmationRoute.GT_SERVE
     if attempt["evidence_json"].get("result_reason") == "certain_in_point_return":
         return ConfirmationRoute.SERVE_BY_RETURN
     if attempt["result"] == "fault" and attempt["fault_cause"] in (
@@ -111,6 +122,11 @@ def serve_number_evidence(attempt: Row) -> tuple[str, str | None]:
         return basis, "serve_number_unknown"
     if attempt["source_kind"] == "manual_confirmed":
         return "manual_confirmed", None
+    if (
+        attempt["source_kind"] == OUTCOME_GT_ATTEMPT_SOURCE
+        and evidence["outcome_gt"]["numbered"]
+    ):
+        return OUTCOME_GT_NUMBERING, None
     if basis == "confirmed_start_and_transitions" or (
         basis == "manual_serve_transition"
         and evidence.get("start_frame_confirmed") is not None
