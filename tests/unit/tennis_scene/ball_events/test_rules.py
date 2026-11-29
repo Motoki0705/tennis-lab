@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.ball_events import detect_ball_events
-from src.tennis_scene.ball_events.rules import PlayerEvidence
+from src.tennis_scene.ball_events.observations import PlayerEvidence
+from src.tennis_scene.ball_events.rules import detect_ball_events
 
 FPS = 60.0
 CONTACT = 12

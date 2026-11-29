@@ -1,8 +1,8 @@
 # 規則によるボールイベント検出
 
-`detect_scene_events(scene)` は [SceneResult v2・v3](../README.md#sceneresult-v3)
-から打球（`shot`）、バウンド（`bounce`）、ネット接触（`net`）の候補を返す。
-`detect_ball_events(ball_3d, valid, fps)` は合成軌跡などのボールのみの入力に使う。
+`detect_scene_events(scene)` は [SceneResult v2以降](../README.md#sceneresult-v2)のボールと人物の配列・有効性maskを使い、
+打球（`shot`）、バウンド（`bounce`）、ネット接触（`net`）の候補を返す。
+[`rules.detect_ball_events(ball_3d, valid, fps)`](rules.py) は合成軌跡などのボールのみの入力に使う。
 どちらもコート座標のメートル単位で判定し、入力の0始まりのframeを保持する。
 
 - バウンドは[既存の高さ極小検出](../../utils/rendering/trajectory_analysis.py)を使い、鉛直速度の負から正への反転を確認する。

@@ -28,7 +28,7 @@ from src.tennis_scene.evaluation.ball3d.court import (
     CourtLineObservations,
     CourtViewObservations,
 )
-from src.tennis_scene.ground_truth import (
+from src.tennis_scene.ground_truth.contracts import (
     ReferenceIdentity,
     ReferencePosition,
     UserReference,

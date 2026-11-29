@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.metrics import (
     MetricRecord,
     unique_point_bins,
 )
-from src.tennis_scene.ball_event_schema import (
+from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_SUBTYPES_BY_KIND_V4,
     EVENT_SUBTYPES_V4,

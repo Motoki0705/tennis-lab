@@ -238,7 +238,7 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 
 ### 明治4カメラのイベント注釈版
 
-固定した `multiview-v2`（v3生成）または `multiview-v3`（v4生成）と69クリップの注釈からCPUで派生版を作ります。
+[注釈版ごとの固定manifest](pipeline/README.md#ボールイベントの設定)と69クリップの注釈からCPUで派生版を作ります。
 動画、既存のコンポーネント、既存のexportはhard linkで共有し、クリップごとのscene indexで新しいexportを採用します。
 
 ```bash
@@ -322,7 +322,7 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 [`MultiviewSceneRenderer`](visualization/rendering/multiview.py)は、3〜5台の同期済み入力を左、
 既存rendererの3D表示を右に並べ、全パネルを同じ元frame番号で描画します。
 camera IDと動画を明示的に対応付け、sceneと動画の解像度・FPS・frame数が異なる場合は拒否します。
-SceneResult v2・v3の有効性maskを既存rendererへそのまま渡します。
+保存済みSceneResultの有効性maskを既存rendererへそのまま渡します。
 README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 [LOESS導入後の再生成・比較記録](../../knowledge/nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md)を参照してください。
 
@@ -355,7 +355,7 @@ README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 `manifest.json` にclipの選定、表示した `scene_assembly`、候補と追跡のartifact IDと版、動画SHA-256、元フレームでの指標を保存します。
 `--clip clip_012` などを指定すると、選定済みのclipだけを描画できます。複数指定も可能です。
 
-旧経路は各clipの `annotations/tennis_scene/scene.json` で採用したSceneResult v2・v3の系譜をたどり、
+旧経路は各clipの `annotations/tennis_scene/scene.json` で採用したSceneResult v2〜v4の系譜をたどり、
 exportと描画に使う `scene_assembly`・カメラの版を照合します。
 3D関節がなければ残存する2Dトラックと初回の停止理由を表示します。
 採用中のシーンに有効なボール3Dがある場合は、カメラ行列を照合して同じ球を両側に表示します。
@@ -384,9 +384,9 @@ exportと描画に使う `scene_assembly`・カメラの版を照合します。
 ## 他の入口
 
 - PostgreSQL の分析用スキーマ、指標辞書、照会・エクスポート CLI は [analytics](analytics/README.md) を参照してください。
-- [player_view](visualization/player_view/README.ja.md): 元動画なしで保存済みv2の人物・球・時刻・mask・頭部姿勢用資産を共通bundleへ書き出す。
+- [player_view](visualization/player_view/README.ja.md): 保存済みsceneの人物・球・時刻・mask・頭部姿勢用資産を共通bundleへ書き出す。
 - [evaluation](evaluation/README.md): 固定入力でのball 3D CPU replay・LOVO採点・比較可視化。
-- [ball_events](ball_events/README.md): 保存済みSceneResult v2・v3から打球・バウンド・ネット接触を規則で検出。
+- [ball_events](ball_events/README.md): 保存済みsceneから打球・バウンド・ネット接触を規則で検出。
 - [player pose evaluation](evaluation/player_pose/README.md): 固定SMPL再射影データによる人物検出・2D pose採点。
 - [ground_truth](ground_truth/README.md): 人間提供の評価用正解の厳格な reader（再構成入力への接続なし）。
 - [generate_dataset](generate_dataset/README.md): 構造化clipへの増分疑似アノテーション。

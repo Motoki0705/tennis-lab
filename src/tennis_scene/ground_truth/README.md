@@ -6,7 +6,7 @@
 
 ## 公開 API
 
-`src.tennis_scene.ground_truth` から import します。
+データ型は [`contracts.py`](contracts.py)、読み込み関数は [`reader.py`](reader.py) から import します。
 
 | API | 契約 |
 |---|---|
@@ -74,8 +74,8 @@ camera ごとの件数も行データと照合します。推定区間の frame 
 ローカル動画の明示的な対応、`ground_truth_path` と `pinned_json_sha256` は保存済み参照の場所と hash です。
 
 ```python
-from src.tennis_scene.ground_truth import (
-    ReferenceIdentity,
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
+from src.tennis_scene.ground_truth.reader import (
     load_user_reference,
     sha256_file,
 )

@@ -16,7 +16,9 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     appearance_feature_settings,
 )
 from src.tennis_scene.pipeline.direct_annotation import saved_scene, scene_receipt
-from src.tennis_scene.pipeline.imports import BallAnnotationImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import (
+    BallAnnotationImporter,
+)
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     InputSnapshot,
     prepare_clip_source,
@@ -69,7 +71,9 @@ if TYPE_CHECKING:
     from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
     from src.tennis_scene.pipeline.runtime.batching import SourceMemory
     from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
-    from src.tennis_scene.pipeline.video_court_side import VideoCourtSideArtifact
+    from src.tennis_scene.pipeline.video_court_side.artifact import (
+        VideoCourtSideArtifact,
+    )
 
 
 class TennisSceneOrchestrator:
@@ -205,7 +209,7 @@ class TennisSceneOrchestrator:
         return scene, archive
 
     def prepare_video_court(self) -> VideoCourtArtifact | None:
-        from src.tennis_scene.pipeline.video_court import prepare_video_court
+        from src.tennis_scene.pipeline.video_court.prepare import prepare_video_court
         if self.config.video_court is None:
             return None
         key = (self.config.video_court, self.config.video_court_drift, self.code_identity)

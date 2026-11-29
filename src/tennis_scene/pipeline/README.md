@@ -57,24 +57,26 @@ component名の一覧は`contracts.STANDARD_COMPONENTS`が正本で、`pipeline.
 
 ## ボールイベントの設定
 
-`scene_assembly` が作るSceneResult v2を `event_detection` が受け取り、
-[SceneResult v3](../README.md#sceneresult-v3) を `exports.scene` へ渡す。
+`event_detection` は `scene_assembly` のSceneResult v2を受け取り、次の版を `exports.scene` へ渡す。
 シーンを生成・採用する全recipeで `event_detection.method` を明示する。
 TensorRTのモデルexportではイベント方式の指定は不要。
 
-| method | 設定と判定可能フレーム |
-|---|---|
-| `rule` | [コート座標の規則](../ball_events/README.md)を使う。規則が前後の速度を照合できたフレームと、短い欠測で接触位置を推定できたフレームが判定可能。 |
-| `refiner` | `checkpoint` はCHECKPOINT root相対、`checkpoint_sha256` は完全ハッシュ、`fps_tolerance` は許容差Hz。3クラスのRefinerが確率を返した全フレームが判定可能。 |
-| `annotation` | `annotation_directory` と `annotation_benchmark_manifest` はDATA root相対。注釈JSONと同梱のschemaを読み、固定版 `meiji_4cam/multiview-v2` のmanifestから全カメラのIDと映像SHA-256を照合する。明示した `clip_id` と元FPS・全フレーム数はsceneおよびmanifestに照合し、`unlabelable` の両端を含む範囲を判定不能とする。 |
+| `event_detection.method` | 注釈ディレクトリのスキーマ | 固定manifest（DATA root相対） | 出力 |
+|---|---|---|---|
+| `rule` | — | — | [SceneResult v3](../README.md#sceneresult-v3) |
+| `refiner` | — | — | SceneResult v3 |
+| `annotation` | `meiji_event_labels.v1.schema.json` | `tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2/manifest.json` | SceneResult v3 |
+| `annotation` | `meiji_event_labels.v2.schema.json` | `tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3/manifest.json` | [SceneResult v4](../README.md#sceneresult-v4) |
 
-各項目は `event_detection` 配下で指定する。例としてRefinerの実測59.94 fpsを許容するには
-`event_detection.fps_tolerance=0.06` を使う。注釈のID・カメラ・根拠文は
-コンポーネントJSONの `payload.event_evidence` に保存する。
-明治4カメラでは `annotation_benchmark_manifest` に
-`tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2/manifest.json` を指定する。
+`rule` は[コート座標の規則](../ball_events/README.md)を使う。前後の速度を照合できたフレームと、短い欠測で接触位置を推定できたフレームが判定可能。
+`refiner` の `checkpoint` はCHECKPOINT root相対、`checkpoint_sha256` は完全ハッシュ、`fps_tolerance` は許容差Hz。
+実測59.94 fpsを許容するには `event_detection.fps_tolerance=0.06` を使う。3クラスの確率を返した全フレームが判定可能。
+
+`annotation` は `event_detection.annotation_directory` と `event_detection.annotation_benchmark_manifest` をDATA root相対で指定する。
+注釈ディレクトリに対応するスキーマを1つ置き、表の固定manifestのSHA-256、clip ID、全カメラのIDと映像SHA-256、元FPSと全フレーム数を照合する。
+注釈v2はmanifestに記録された元v1注釈のSHA-256も照合する。`unlabelable` は両端を含む範囲を判定不能とする。
+注釈のID・カメラ・根拠文は `payload.event_evidence` に、manifestのSHA-256は注釈の来歴に保存する。
 ベンチマークがDATA root外を指すローカルリンク上にある場合は、同じ内容のmanifestをDATA root内に置いて指定する。
-照合に使ったmanifestのSHA-256は注釈の来歴に含める。
 
 ## 実行計画と入口
 

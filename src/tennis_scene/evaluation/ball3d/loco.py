@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.ground_truth import ReferenceIdentity
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
 from src.tennis_scene.pipeline.components.ball.ball_evidence import BallHeatmapEvidence
 from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     reconstruct_ball,

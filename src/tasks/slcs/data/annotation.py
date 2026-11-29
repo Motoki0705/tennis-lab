@@ -22,7 +22,7 @@ from src.tennis_scene.generate_dataset.manifest import (
     UnsupportedDatasetVersionError,
     load_dataset_manifest,
 )
-from src.tennis_scene.generate_dataset.pseudo_annotation import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
 )
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
@@ -186,7 +186,7 @@ def load_slcs_annotation(
     scene = load_scene_result(annotation_scene_path(annotation_dir, marker))
     if scene.schema_version < 2:
         raise DatasetManifestError(
-            f"{manifest.clip_id}: SLCS reads only SceneResult v2 or v3, got v{scene.schema_version}"
+            f"{manifest.clip_id}: SLCS requires SceneResult v2 or later, got v{scene.schema_version}"
         )
     context = scene.metadata.get("court_reference")
     if not isinstance(context, dict) or tuple(context.get("camera_ids", ())) != tuple(manifest.camera_ids):
