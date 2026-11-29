@@ -18,6 +18,10 @@
 
 下流は `event_detection.method=rule` の既定 `RuleThresholds` と同じ関数を全視点・各foldへ適用し、shot・bounce・net接触を±2 source frameで1対1照合する。#2363の球依存を含まない3D関節列から左右hipの中点と両wristを作り、全条件・foldで共有する。#2363の人物再構成失敗clipは同じruleの球単独経路を使う。人物入力のdescriptor、来歴、共通幾何への座標一致を照合する。全イベント注釈を使う評価に加え、外部参照の各statusまたはAI目視で既知のcamera-frameが1台以上あるフレームに評価coverageを絞った値を出す。後者ではcoverageから外れた事象・予測も落ちるため、少数の監査フレームでの感度として扱う。 [#2363の人物再構成](../run-i2363-trt-player-video/README.md) · [event呼び出し](predict.py)
 
+## valの設定選択規則
+
+W系は既定の約60 FHD pxのゲートを中心に約40・60・80 pxを比較する。G系はfitとlinkの許容幅を同方向に動かした3設定を比較する。各設定でK=1・8を実行し、外部2D参照 `observed` のshot・bounce・netの各窓について、2D F1・2D欠測率・LOCO failure・coverageのC比を使う。1ポイントを超える最大劣化が最小になる設定を優先し、同値ならKペアの全体quality平均で選ぶ。qualityは10 px F1、LOCO coverage、`1 − LOCO failure` の平均。G8-contは確定したG8の `enable_turns` だけをfalseにする。方式の推奨には3つの全体指標でC以上、いずれかで1ポイント以上改善、かつイベント窓の最大劣化1ポイント以内を求める。該当がなければCを選ぶ。設定・幅・規則の正本は固定計画。 [固定計画](plan.json)
+
 ## 再現手順
 
 固定検出store・#2831の幾何inventory・#2363のアーカイブを読み取り専用で使う。`--output` は `outputs/` 配下の新しい作業ディレクトリ。予測・視認用動画はそこで保存し、Gitには集計とdigestを残す。準備と各評価は親CLIの独立ローカルjobとして実行する。 `repro.sh` はCPUの数値計算スレッドを1にし、1分割分のchecksummed mmapを保持できるようopen fileのsoft limitを確保する。 [実行入口](repro.sh)
@@ -38,7 +42,7 @@ PYTHONPATH=.agents/ops .venv/bin/python -m parent.local_jobs start --name meiji-
   bash "$run/repro.sh" val "${inputs[@]}" --output "$out"
 ```
 
-準備の終了後にval探索を開始する。本実行のtest条件はval完了時の `val/selection-candidate.json` を [selection.json](selection.json) としてコミットしてから固定した。新しい場所での独立再現では、valログと新しい選択候補を照合し、その実行用branchに採点前の選択ファイルをコミットして `test` を一括起動する。日時・実測コストの違いを含めて別実行として保存する。 `test` は既存のtestディレクトリへの再実行を拒否する。比較動画にはvalの保存予測を用いる。
+準備の終了後にval探索を開始する。val完了時の `val/selection-candidate.json` を `selection.json` としてコミットすると、固定testを起動できる。新しい場所での独立再現では、valログと新しい選択候補を照合し、その実行用branchに採点前の選択ファイルをコミットして `test` を一括起動する。日時・実測コストの違いを含めて別実行として保存する。 `test` は既存のtestディレクトリへの再実行を拒否する。比較動画にはvalの保存予測を用いる。
 
 ```bash
 PYTHONPATH=.agents/ops .venv/bin/python -m parent.local_jobs start --name meiji-fixed-test -- \
