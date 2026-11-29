@@ -42,11 +42,11 @@ def save(path: Path, value: Any) -> None:
     )
 
 
-def numbering_by_basis(cells: list[dict[str, Any]]) -> dict[str, Any]:
+def confirmation_cell_sums(cells: list[dict[str, Any]], key: str) -> dict[str, Any]:
     by_basis: dict[str, Any] = {}
     for cell in cells:
-        evidence = cell["filters"].get("serve_number_evidence", {})
-        for basis, counts in evidence.get("by_basis", {}).items():
+        evidence = cell["filters"]["confirmation_evidence"]
+        for basis, counts in evidence.get(key, {}).items():
             total = by_basis.setdefault(
                 basis,
                 {
@@ -81,12 +81,16 @@ def metrics_coverage(cells: list[dict[str, Any]]) -> dict[str, Any]:
                 unknown.update(row["unknown_by_reason"])
                 excluded.update(row["excluded_by_reason"])
             counts = {
+                "definition_version": rows[0]["definition_version"],
                 **{key: sum(row[key] for row in rows) for key in COUNTS},
                 "cells_by_status": dict(Counter(row["status"] for row in rows)),
                 "unknown_by_reason": dict(unknown),
                 "excluded_by_reason": dict(excluded),
+                "confirmation_route_cell_sums": confirmation_cell_sums(
+                    rows, "by_route"
+                ),
             }
-            numbering = numbering_by_basis(rows)
+            numbering = confirmation_cell_sums(rows, "by_numbering_basis")
             if numbering:
                 counts["numbering_cell_sums_by_basis"] = numbering
             if metric.startswith(("serve.", "return.")):
@@ -96,15 +100,13 @@ def metrics_coverage(cells: list[dict[str, Any]]) -> dict[str, Any]:
                             key: row[key]
                             for key in ("subject_id", "id", "status", *COUNTS)
                         },
-                        **(
-                            {
-                                "serve_number_evidence": row["filters"][
-                                    "serve_number_evidence"
-                                ]
-                            }
-                            if "serve_number_evidence" in row["filters"]
-                            else {}
-                        ),
+                        "confirmation_evidence": {
+                            key: value
+                            for key, value in row["filters"][
+                                "confirmation_evidence"
+                            ].items()
+                            if key != "excluded_units"
+                        },
                     }
                     for row in rows
                 ]
@@ -445,6 +447,50 @@ def run() -> None:
             "cells_by_status": dict(Counter(row["status"] for row in rows)),
         }
 
+    cell = next(
+        row
+        for row in cells
+        if (row["metric_id"], row["subject_type"], row["subject_id"])
+        == ("conditional.landing_out_rate", "team", "B")
+        and row["filters"]["bins"] == {"landing_lane": "right"}
+        and "landing_result" not in row["filters"]
+    )
+    exclusion = json.loads(
+        call(
+            "evidence-excluded-landing",
+            "metrics",
+            "evidence",
+            "--owner-team",
+            owner,
+            "--id",
+            str(cell["id"]),
+        )
+    )
+    rejected = [
+        item
+        for item in exclusion["evidence"]
+        if item["group"] == "excluded_ball_event_ids"
+    ]
+    if (
+        cell["denominator"]
+        or not rejected
+        or [item["id"] for item in rejected]
+        != cell["source_ids"]["excluded_ball_event_ids"]
+    ):
+        raise ValueError("Dependent line confirmations were not exposed as exclusions")
+    details = cell["filters"]["confirmation_evidence"]["excluded_units"]
+    for item in rejected:
+        record = item["record"]
+        if record["confirmation"] != details[str(item["id"])] or not all(
+            camera["source_frame"] is not None for camera in record["source"]["cameras"]
+        ):
+            raise ValueError("Excluded landing could not be traced")
+    excluded_landing = {
+        "snapshot_id": cell["id"],
+        "units": len(rejected),
+        "example": details[str(rejected[0]["id"])],
+    }
+
     attempts = exported["serve_attempts"]
     points = report["point_results"]
     summary = {
@@ -528,6 +574,7 @@ def run() -> None:
             )
         },
         "examples": examples,
+        "excluded_landing_example": excluded_landing,
         "timing_seconds": timings,
     }
     save(args.output / "metrics-coverage.json", metrics_coverage(cells))

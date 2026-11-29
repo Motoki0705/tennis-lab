@@ -3410,6 +3410,16 @@
       "total_clips": 69,
       "unit": "adopted_in_point_shots"
     },
+    "shots.independently_confirmed_landing_call": {
+      "available": 0,
+      "clip_ids": [],
+      "clip_rate": 0.0,
+      "clips_available": 0,
+      "rate": 0.0,
+      "total": 226,
+      "total_clips": 69,
+      "unit": "adopted_in_point_shots_with_observed_landing"
+    },
     "shots.pair": {
       "available": 302,
       "clip_ids": [
@@ -3732,9 +3742,9 @@
     }
   },
   "cells_by_status": {
-    "complete": 52,
-    "partial": 775,
-    "unavailable": 531
+    "complete": 43,
+    "partial": 313,
+    "unavailable": 1002
   },
   "clip_count": 69,
   "clips_by_split": {
@@ -3750,9 +3760,8 @@
   "coverage": {
     "pair": {
       "cells_by_status": {
-        "complete": 2,
-        "partial": 220,
-        "unavailable": 100
+        "partial": 92,
+        "unavailable": 230
       },
       "subjects": [
         "[\"player_01\",\"player_03\"]",
@@ -3761,9 +3770,8 @@
     },
     "player": {
       "cells_by_status": {
-        "complete": 5,
-        "partial": 352,
-        "unavailable": 219
+        "partial": 146,
+        "unavailable": 430
       },
       "subjects": [
         "player_01",
@@ -3774,9 +3782,9 @@
     },
     "team": {
       "cells_by_status": {
-        "complete": 21,
-        "partial": 203,
-        "unavailable": 98
+        "complete": 19,
+        "partial": 75,
+        "unavailable": 228
       },
       "subjects": [
         "A",
@@ -3796,7 +3804,34 @@
           "bins": {
             "contact_height": "0.5-1.0m"
           },
-          "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b"
+          "confirmation_evidence": {
+            "by_route": {
+              "confirmed_score_and_contact_condition": {
+                "adopted": 27,
+                "candidates": 27,
+                "excluded_by_reason": {},
+                "outcome_dependent": false,
+                "unknown_by_reason": {}
+              },
+              "unconfirmed": {
+                "adopted": 0,
+                "candidates": 42,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "contact_height_boundary_spanned": 21,
+                  "contact_not_certain": 2,
+                  "court_roster_incomplete": 1,
+                  "global_identity_unresolved": 1,
+                  "multiple_unresolved_shots": 7,
+                  "point_contact_bounds_unconfirmed": 8,
+                  "serve_restart_interrupted": 2
+                }
+              }
+            },
+            "population": "subject_points_with_a_contact_in_the_selected_bin",
+            "unit": "point"
+          },
+          "generation": "b394beeaf1e8060a7c9bdc634518cc2e208f00830d50ead4d937cc2ea646fa81"
         },
         "id": 325,
         "metric_id": "conditional.point_win_rate",
@@ -3936,7 +3971,32 @@
           "bins": {
             "contact_height": "0.5-1.0m"
           },
-          "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b"
+          "confirmation_evidence": {
+            "by_route": {
+              "confirmed_score_and_contact_condition": {
+                "adopted": 17,
+                "candidates": 17,
+                "excluded_by_reason": {},
+                "outcome_dependent": false,
+                "unknown_by_reason": {}
+              },
+              "unconfirmed": {
+                "adopted": 0,
+                "candidates": 52,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "contact_height_boundary_spanned": 25,
+                  "contact_not_certain": 1,
+                  "hitter_unresolved": 2,
+                  "multiple_unresolved_shots": 2,
+                  "point_contact_bounds_unconfirmed": 22
+                }
+              }
+            },
+            "population": "subject_points_with_a_contact_in_the_selected_bin",
+            "unit": "point"
+          },
+          "generation": "b394beeaf1e8060a7c9bdc634518cc2e208f00830d50ead4d937cc2ea646fa81"
         },
         "id": 330,
         "metric_id": "conditional.point_win_rate",
@@ -4045,7 +4105,33 @@
           "bins": {
             "contact_height": "0.5-1.0m"
           },
-          "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b"
+          "confirmation_evidence": {
+            "by_route": {
+              "confirmed_score_and_contact_condition": {
+                "adopted": 27,
+                "candidates": 27,
+                "excluded_by_reason": {},
+                "outcome_dependent": false,
+                "unknown_by_reason": {}
+              },
+              "unconfirmed": {
+                "adopted": 0,
+                "candidates": 42,
+                "excluded_by_reason": {},
+                "unknown_by_reason": {
+                  "contact_height_boundary_spanned": 21,
+                  "contact_not_certain": 2,
+                  "court_pair_unresolved": 2,
+                  "multiple_unresolved_shots": 7,
+                  "point_contact_bounds_unconfirmed": 8,
+                  "serve_restart_interrupted": 2
+                }
+              }
+            },
+            "population": "subject_points_with_a_contact_in_the_selected_bin",
+            "unit": "point"
+          },
+          "generation": "b394beeaf1e8060a7c9bdc634518cc2e208f00830d50ead4d937cc2ea646fa81"
         },
         "id": 324,
         "metric_id": "conditional.point_win_rate",
@@ -4174,7 +4260,15 @@
       "source_frame_lookups": 124
     }
   },
-  "generation": "a91bff63eee398350086f0a9416df611a119347f469a81ee23be1997147e017b",
+  "excluded_landing_example": {
+    "example": {
+      "reason": "outcome_dependent_confirmation",
+      "route": "continued_play"
+    },
+    "snapshot_id": 1192,
+    "units": 21
+  },
+  "generation": "b394beeaf1e8060a7c9bdc634518cc2e208f00830d50ead4d937cc2ea646fa81",
   "geometry_availability": {
     "analysis_contact_position": {
       "available": 327,
@@ -4422,7 +4516,7 @@
   },
   "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
   "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
-  "replay_sha256": "3bb1e04fbff8e05ad1bea3e4ef44c4bdb6cfb279f939ffee11ed7d8521974ee2",
+  "replay_sha256": "e837405f9b4d9cbfc0241bb15f56fd52c36df63ee4089a8f1e5105c3c79088e8",
   "serve_context_holds": {
     "serve_after_live_play": 2,
     "serve_restart_interrupted": 6
@@ -4432,20 +4526,21 @@
     "service_let": 3
   },
   "snapshot_count": 1358,
-  "source_head": "c9d76f7a4ffc1b4451e0dfe587b3bd5b5c530d4a",
+  "source_head": "4eb475fb28f874668ec46cdf03038ea28bcd9ed8",
   "timing_seconds": {
-    "attributions": 2.959,
-    "db-check": 2.472,
-    "db-upgrade": 2.771,
-    "evidence-pair": 3.429,
-    "evidence-player": 3.468,
-    "evidence-team": 3.394,
-    "export": 3.338,
-    "gen-first": 7.016,
-    "gen-second": 5.519,
-    "geometry": 30.31,
-    "hitter": 97.415,
-    "identity": 20.908,
-    "ingest": 111.608
+    "attributions": 4.737,
+    "db-check": 4.003,
+    "db-upgrade": 4.517,
+    "evidence-excluded-landing": 4.966,
+    "evidence-pair": 5.127,
+    "evidence-player": 4.864,
+    "evidence-team": 5.147,
+    "export": 5.305,
+    "gen-first": 11.159,
+    "gen-second": 9.831,
+    "geometry": 28.087,
+    "hitter": 71.779,
+    "identity": 97.396,
+    "ingest": 146.124
   }
 }
