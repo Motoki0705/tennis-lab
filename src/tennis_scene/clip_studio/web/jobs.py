@@ -22,7 +22,7 @@ from src.tennis_scene.clip_studio.web.exporting import (
     export_interruptibly,
 )
 from src.tennis_scene.clip_studio.web.service import Editor
-from src.tennis_scene.configuration import AudioSyncRuntimeConfig
+from src.tennis_scene.configuration.clip_studio import AudioSyncRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import register_exported_clip
 
 LOGGER = logging.getLogger(__name__)

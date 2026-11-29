@@ -1,7 +1,8 @@
 # Research Library — Web UI
 
 タスクごとの実験・知識グラフ・関連論文・横断summaryを閲覧するNext.js / React Flow UI。
-保存形式は [knowledge/README.md](../README.md) が正本。
+保存形式は [ノード・レジストリ・summary](../docs/format.md) と
+[Papers・引用探索](../docs/papers-and-citations.md) を参照。
 
 ![研究ライブラリの実験一覧](assets/library.png)
 
@@ -77,6 +78,7 @@ KNOWLEDGE_DIR="$PWD/.citation-e2e" npm run dev
 
 ![WASB 比較対象のランキング](assets/wasb-citation-ranking.png)
 
-一覧のDOMはページ単位、グラフは可視範囲だけを描画する。現在の200ノード規模では
-サーバがMarkdownを読み、検索用本文もclientへ渡す。数千〜数万ノードに拡大する際は
-本文取得と検索をサーバ側に分離する必要がある。別途生成したindexを正本として維持しない。
+一覧のDOMはページ単位、グラフは可視範囲だけを描画する。
+サーバがMarkdownを読み、検索用本文もclientへ渡す。
+ライブラリが大規模になった際は本文取得と検索をサーバ側に分離する必要がある。
+検索用にindexを生成する場合は、保存済みMarkdownを正本とする。

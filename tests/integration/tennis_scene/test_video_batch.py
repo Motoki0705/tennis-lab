@@ -119,7 +119,7 @@ def test_player_only_batch_publishes_and_reuses_both_clips(tmp_path: Path, monke
 
 
 def shared_batch_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
 
     pipeline, paths, _, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
@@ -465,9 +465,9 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
 def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="player", *, drift=False):
     import src.tennis_scene.pipeline.video_court_side as side_api
-    from src.tennis_scene.pipeline.definition import standard_definition
     from src.tennis_scene.pipeline.orchestration.clip_inputs import prepare_clip_source
     from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.utils.checksum import dual_sha256
@@ -694,10 +694,10 @@ def test_shared_products_changed_after_last_node_cannot_be_exported(tmp_path, mo
 
 @pytest.mark.parametrize("boundary", ["after_identity", "during_definition"])
 def test_publication_and_plan_cannot_adopt_different_weight_snapshots(tmp_path, monkeypatch, boundary):
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
     from src.tennis_scene.pipeline.orchestration import orchestrator as orchestration
     from src.tennis_scene.pipeline.orchestration import video_batch as batch
     from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
 
     pipeline, dataset, _, stages, events = harness(tmp_path, monkeypatch)

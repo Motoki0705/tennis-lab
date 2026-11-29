@@ -12,7 +12,9 @@ import yaml
 from player_association_clips import track_sheet  # type: ignore[import-not-found]
 
 from src.tasks.player_association.evaluation.labels import ReviewedTrack, materialize
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec

@@ -1,0 +1,360 @@
+{
+  "version": 1,
+  "clip_id": "video_000/clip_062",
+  "candidate_sha256": "9e348fdfc3433ba3b11ccff73692518c71eea86a03da821c844688cd08d157a4",
+  "camera_ids": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+  ],
+  "players": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "frames": [
+    {
+      "frame": 0,
+      "present": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "review_file": "f0000_candidates.jpg",
+      "review_sha256": "3b90035b90d979636a2ef24ae1062a630c311cd1eee2c22b8fe36763aad6508f",
+      "candidates": [
+        {
+          "candidate_index": 0,
+          "support": [
+            [
+              0,
+              "A"
+            ],
+            [
+              0,
+              "A"
+            ],
+            [
+              1,
+              "A"
+            ],
+            [
+              0,
+              "A"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 1,
+          "support": [
+            [
+              1,
+              "B"
+            ],
+            [
+              2,
+              "B"
+            ],
+            [
+              3,
+              "B"
+            ],
+            [
+              4,
+              "B"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 2,
+          "support": [
+            [
+              2,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              4,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3,
+          "support": [
+            [
+              3,
+              "D"
+            ],
+            [
+              1,
+              "D"
+            ],
+            [
+              0,
+              "D"
+            ],
+            [
+              1,
+              "D"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 4,
+          "support": [
+            [
+              4,
+              "C"
+            ],
+            [
+              3,
+              "C"
+            ],
+            [
+              2,
+              "C"
+            ],
+            [
+              3,
+              "C"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 5,
+          "support": [
+            [
+              5,
+              "background"
+            ],
+            [
+              4,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              -1,
+              "-"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 6,
+          "support": [
+            [
+              6,
+              "background"
+            ],
+            [
+              5,
+              "background"
+            ],
+            [
+              5,
+              "background"
+            ],
+            [
+              2,
+              "background"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 7,
+          "support": [
+            [
+              7,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              5,
+              "background"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "frame": 107,
+      "present": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "review_file": "f0107_candidates.jpg",
+      "review_sha256": "aaad5a31988baab7b5053f0c56f9981ef2813ba4e990ce325d0c38021045d962",
+      "candidates": [
+        {
+          "candidate_index": 817,
+          "support": [
+            [
+              1019,
+              "A"
+            ],
+            [
+              720,
+              "A"
+            ],
+            [
+              652,
+              "A"
+            ],
+            [
+              660,
+              "A"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 818,
+          "support": [
+            [
+              1020,
+              "background"
+            ],
+            [
+              726,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              665,
+              "background"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 819,
+          "support": [
+            [
+              1021,
+              "background"
+            ],
+            [
+              725,
+              "background"
+            ],
+            [
+              656,
+              "background"
+            ],
+            [
+              664,
+              "background"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 820,
+          "support": [
+            [
+              1022,
+              "B"
+            ],
+            [
+              721,
+              "B"
+            ],
+            [
+              653,
+              "B"
+            ],
+            [
+              663,
+              "B"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 821,
+          "support": [
+            [
+              1023,
+              "C"
+            ],
+            [
+              723,
+              "C"
+            ],
+            [
+              654,
+              "C"
+            ],
+            [
+              662,
+              "C"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 822,
+          "support": [
+            [
+              1026,
+              "background"
+            ],
+            [
+              724,
+              "background"
+            ],
+            [
+              655,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 823,
+          "support": [
+            [
+              1027,
+              "D"
+            ],
+            [
+              722,
+              "D"
+            ],
+            [
+              651,
+              "D"
+            ],
+            [
+              661,
+              "D"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -14,7 +14,7 @@ from src.tennis_scene.pipeline.components.ball.ball_points import (
     BallPointsInput,
     BallPointsModule,
 )
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.observations import (
     gather_balls,

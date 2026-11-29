@@ -11,14 +11,22 @@ from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationInput,
 )
 from src.tennis_scene.pipeline.components.court.court_kp import CourtDetectionInput
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionInput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionInput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesInput,
     PersonFeaturesInput,
 )
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingInput
-from src.tennis_scene.pipeline.components.player_selection import PlayerSelectionInput
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationInput
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingInput,
+)
+from src.tennis_scene.pipeline.components.people.player_selection import (
+    PlayerSelectionInput,
+)
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationInput,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext
 from src.utils.video.reader import OpenCVDecodeIdentity
 

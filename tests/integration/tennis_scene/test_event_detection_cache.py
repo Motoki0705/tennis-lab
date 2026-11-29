@@ -16,14 +16,10 @@ from src.tasks.ball_refiner_3d.model_io.contracts import RefinerPrediction
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_schema import EventSource
 from src.tennis_scene.ball_events import annotation as meiji_annotation
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.components.event_detection import (
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
     EventDetectionConfig,
-)
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
 )
 from src.tennis_scene.pipeline.orchestration import orchestrator
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
@@ -38,6 +34,8 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance import source_identity
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole

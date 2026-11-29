@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 
 from src.submodules.visualization.review.store import PoseReviewStore, exact_sample
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
 
 from .conftest import replace_payload
 
