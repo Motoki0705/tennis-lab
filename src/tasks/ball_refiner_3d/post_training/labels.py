@@ -67,12 +67,12 @@ class Annotations:
         meta = scene.metadata.get("ball_events")
         if (
             not isinstance(meta, dict)
-            or scene.schema_version not in (3, 4)
+            or scene.schema_version not in (3, 4, 5)
             or meta.get("source") != "annotation"
             or meta.get("statuses") != list(STATUSES)
         ):
             raise ValueError(
-                "Post-training requires v3 or v4 human event annotations"
+                "Post-training requires v3, v4 or v5 human event annotations"
             )
         frames, kinds, statuses, subtypes, coverage = (
             scene.ball_event_frame,
@@ -114,10 +114,10 @@ class Annotations:
 
         if meta.get("classes") != list(EVENT_CLASSES_V4):
             raise ValueError(
-                "Post-training requires v4 human annotations with standard classes"
+                "Post-training requires v4 or v5 human annotations with standard classes"
             )
         if scene.ball_event_in_point is not None:
-            raise ValueError("SceneResult v4 must not include ball_event_in_point")
+            raise ValueError(f"SceneResult v{scene.schema_version} must not include ball_event_in_point")
         parsed_events: list[Event] = []
         unknown_frames: list[int] = []
         for frame, kind, status, subtype in zip(

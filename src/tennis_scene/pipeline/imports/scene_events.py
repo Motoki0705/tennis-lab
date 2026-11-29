@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import fields
 from pathlib import Path
 from typing import Any, cast
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 import numpy as np
 
@@ -26,6 +25,8 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_export import (
     export_scene,
     validate_scene_export,
+    verify_scene_archive_extension,
+    write_scene_archive_extension,
 )
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
@@ -35,39 +36,22 @@ from src.utils.io import json_value
 def _save_extension(scene: SceneResult, path: Path, *, base: Path) -> None:
     """Append event members to a copy of the validated v2 ZIP archive."""
     validate_scene_result_arrays(scene)
-    shutil.copyfile(base, path)
-    with ZipFile(path, "a", compression=ZIP_DEFLATED) as archive:
-        if len(set(archive.namelist())) != len(archive.namelist()) or any(
-            name.startswith("ball_event_") for name in archive.namelist()
-        ):
-            raise ValueError("Base v2 archive already has event members or duplicate members")
-        for name in BALL_EVENT_FIELDS:
-            value = getattr(scene, name)
-            if value is not None:
-                with archive.open(f"{name}.npy", "w") as member:
-                    np.lib.format.write_array(member, value, allow_pickle=False)
-    path.with_suffix(".metadata.json").write_text(
-        json.dumps(scene.metadata, ensure_ascii=False, indent=2), encoding="utf-8",
+    with ZipFile(base) as archive:
+        if any(name.startswith("ball_event_") for name in archive.namelist()):
+            raise ValueError("Base v2 archive already has event members")
+    write_scene_archive_extension(
+        base, path,
+        arrays={
+            name: value for name in BALL_EVENT_FIELDS
+            if (value := getattr(scene, name)) is not None
+        },
+        metadata=scene.metadata,
     )
 
 
 def verify_archive_extension(base: Path, derived: Path) -> int:
     """Check that every original NPY member has identical bytes."""
-    with ZipFile(base) as old, ZipFile(derived) as new:
-        original = set(old.namelist())
-        added = set(new.namelist()) - original
-        if not original <= set(new.namelist()) or not added or not added <= {
-            f"{name}.npy" for name in BALL_EVENT_FIELDS
-        }:
-            raise ValueError("Derived NPZ has unexpected member names")
-        for name in original:
-            with old.open(name) as before, new.open(name) as after:
-                while block := before.read(4 * 1024**2):
-                    if block != after.read(len(block)):
-                        raise ValueError(f"Derived NPZ changed v2 array {name}: {derived}")
-                if after.read(1):
-                    raise ValueError(f"Derived NPZ changed the size of v2 array {name}: {derived}")
-    return len(original)
+    return verify_scene_archive_extension(base, derived, added_fields=BALL_EVENT_FIELDS, require_all=False)
 
 
 def _base_v2_archive(store_root: Path, index: dict[str, Any], assembly: Any) -> Path:

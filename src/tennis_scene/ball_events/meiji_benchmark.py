@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -46,11 +47,14 @@ from src.tennis_scene.pipeline.provenance.source_identity import (
     source_digests,
 )
 from src.tennis_scene.schema import SceneResult
+from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 BASE_SUMS_SHA256 = "cbdb16b047a18747cda008a285c773cd7c3aa894fbed469b79122576daf4d295"
 V3_SUMS_SHA256 = "c5f1ed00f27c1ff5666630018c2fd5100ed381eda5453c46bb3216ed99539929"
+V4_MANIFEST_SHA256 = "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+V4_SUMS_SHA256 = "06a1ba201881cfe8cf873e721adc07d5367c0ae9e3893aaaf0570d098648eaae"
 ANNOTATION_SCHEMA_SHA256 = "bacedb5ef378ba50529cb3607600f3a54ae0902696fcb9d402a5e5fc64180779"
 ANNOTATION_SCHEMA_V2_SHA256 = "72b22465d7a9d6728dc4fc8eb8d3f368c9de19a3feec5ab49a5d607e2407945c"
 CLIP_IDS = tuple(f"video_000/clip_{index:03}" for index in range(69))
@@ -77,12 +81,22 @@ def _require_digest(path: Path, expected: str) -> None:
         raise ValueError(f"SHA-256 mismatch: {path}")
 
 
-def _read_sums(path: Path) -> dict[Path, str]:
+def read_benchmark_sums(path: Path, *, expected_sha256: str | None = None) -> dict[Path, str]:
+    content = path.read_bytes()
+    if expected_sha256 is not None and sha256(content).hexdigest() != expected_sha256:
+        raise ValueError(f"SHA-256 mismatch: {path}")
     files: dict[Path, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in content.decode("utf-8").splitlines():
         digest, name = line.split("  ", maxsplit=1)
         relative = Path(name)
-        if relative.is_absolute() or ".." in relative.parts or relative in files:
+        if (
+            re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            or relative == Path(".")
+            or name != relative.as_posix()
+            or relative.is_absolute()
+            or ".." in relative.parts
+            or relative in files
+        ):
             raise ValueError(f"Invalid or duplicate checksum path: {name}")
         files[relative] = digest
     return files
@@ -103,7 +117,7 @@ class BenchmarkInputs:
         _require_digest(sums_path, BASE_SUMS_SHA256)
         if tuple(row["clip_id"] for row in manifest["clips"]) != CLIP_IDS:
             raise ValueError("Expected the fixed 69-clip Meiji multiview-v2 manifest")
-        return cls(root, manifest, _read_sums(sums_path))
+        return cls(root, manifest, read_benchmark_sums(sums_path))
 
     @classmethod
     def read_v3(cls, root: Path) -> BenchmarkInputs:
@@ -114,7 +128,21 @@ class BenchmarkInputs:
         _require_digest(sums_path, V3_SUMS_SHA256)
         if tuple(row["clip_id"] for row in manifest["clips"]) != CLIP_IDS:
             raise ValueError("Expected the fixed 69-clip Meiji multiview-v3 manifest")
-        return cls(root, manifest, _read_sums(sums_path))
+        return cls(root, manifest, read_benchmark_sums(sums_path))
+
+    @classmethod
+    def read_v4(cls, root: Path) -> BenchmarkInputs:
+        root = root.resolve()
+        manifest: dict[str, Any] = read_pinned_json(root / "manifest.json", V4_MANIFEST_SHA256)
+        files = read_benchmark_sums(root / "SHA256SUMS", expected_sha256=V4_SUMS_SHA256)
+        if (
+            manifest["benchmark_id"] != "meiji_4cam/multiview-v4"
+            or manifest["scene_schema_version"] != 4
+            or tuple(row["clip_id"] for row in manifest["clips"]) != CLIP_IDS
+            or files.get(Path("manifest.json")) != V4_MANIFEST_SHA256
+        ):
+            raise ValueError("Expected the fixed 69-clip Meiji multiview-v4 manifest")
+        return cls(root, manifest, files)
 
     def stage(
         self,
@@ -142,13 +170,13 @@ class BenchmarkInputs:
         return shared
 
     def clip_paths(self, row: dict[str, Any]) -> Path:
-        """Match pinned media and the clip manifest to the selected v2 scene."""
+        """Match pinned media and the clip manifest to the selected scene."""
         clip_id: str = row["clip_id"]
         video, name = clip_id.split("/")
         clip = Path("videos") / video / "clips" / name
         relative = clip / "scene/scene.json"
         if Path(row["scene"]["path"]) != relative or self.files[relative] != row["scene"]["sha256"]:
-            raise ValueError(f"Unexpected v2 scene index for {row['clip_id']}")
+            raise ValueError(f"Unexpected scene index for {row['clip_id']}")
         clip_json = clip / "clip.json"
         if self.files[clip_json] != row["clip_json"]["sha256"] or Path(row["clip_json"]["path"]) != clip_json:
             raise ValueError(f"Unexpected clip manifest for {row['clip_id']}")
@@ -177,7 +205,7 @@ class BenchmarkInputs:
         for role, asset in index["exports"]["scene"]["files"].items():
             path = str(relative.parent / asset["path"])
             if row["exports"][f"scene/{role}"] != {**asset, "path": path}:
-                raise ValueError(f"v2 export disagrees with the pinned benchmark: {row['clip_id']}")
+                raise ValueError(f"Scene export disagrees with the pinned benchmark: {row['clip_id']}")
         return relative
 
 
@@ -388,7 +416,7 @@ def _verify_existing(
         raise ValueError("Existing benchmark was built from different code or inputs")
     if {row["clip_id"]: row["ball_events"]["annotation_sha256"] for row in manifest["clips"]} != digests:
         raise ValueError("Existing benchmark was built from different event annotations")
-    sums = _read_sums(output / "SHA256SUMS")
+    sums = read_benchmark_sums(output / "SHA256SUMS")
     actual = {path.relative_to(output) for path in output.rglob("*") if path.is_file()} - {Path("SHA256SUMS")}
     if set(sums) != actual:
         raise ValueError("Existing benchmark SHA256SUMS does not describe every file")
@@ -619,7 +647,7 @@ def _verify_existing_v4(
         raise ValueError("Existing benchmark was built from different code or inputs")
     if {row["clip_id"]: row["ball_events"]["annotation_sha256"] for row in manifest["clips"]} != digests:
         raise ValueError("Existing benchmark was built from different event annotations")
-    sums = _read_sums(output / "SHA256SUMS")
+    sums = read_benchmark_sums(output / "SHA256SUMS")
     actual = {path.relative_to(output) for path in output.rglob("*") if path.is_file()} - {Path("SHA256SUMS")}
     if set(sums) != actual:
         raise ValueError("Existing benchmark SHA256SUMS does not describe every file")

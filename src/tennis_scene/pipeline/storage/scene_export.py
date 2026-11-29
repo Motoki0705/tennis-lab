@@ -6,11 +6,14 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import fields
 from pathlib import Path
+from typing import Any
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
@@ -28,6 +31,53 @@ def validate_scene_reference(scene: SceneResult, reference: ArtifactRef) -> None
             f"SceneResult v{version} requires a scene_result v{version} artifact, "
             f"got {reference.schema} version {reference.version!r}"
         )
+
+
+def write_scene_archive_extension(
+    base: Path,
+    path: Path,
+    *,
+    arrays: Mapping[str, NDArray[Any]],
+    metadata: dict[str, Any],
+) -> None:
+    """Append new NPY members to an archive copy in a private staging directory."""
+    metadata_text = json.dumps(metadata, ensure_ascii=False, indent=2)
+    shutil.copyfile(base, path)
+    with ZipFile(path, "a", compression=ZIP_DEFLATED) as archive:
+        names = archive.namelist()
+        if len(set(names)) != len(names) or any(f"{name}.npy" in names for name in arrays):
+            raise ValueError(f"Base archive has duplicate or already present members: {base}")
+        for name, value in arrays.items():
+            with archive.open(f"{name}.npy", "w") as member:
+                np.lib.format.write_array(member, value, allow_pickle=False)
+    path.with_suffix(".metadata.json").write_text(metadata_text, encoding="utf-8")
+
+
+def verify_scene_archive_extension(
+    base: Path, derived: Path, *, added_fields: tuple[str, ...], require_all: bool = True
+) -> int:
+    """Compare every original NPY member byte for byte and check the field inventory."""
+    with ZipFile(base) as old, ZipFile(derived) as new:
+        original, current = set(old.namelist()), set(new.namelist())
+        added = current - original
+        allowed = {f"{name}.npy" for name in added_fields}
+        if (
+            len(original) != len(old.namelist())
+            or len(current) != len(new.namelist())
+            or not original <= current
+            or not added
+            or not added <= allowed
+            or (require_all and added != allowed)
+        ):
+            raise ValueError(f"Derived NPZ has unexpected or duplicate members: {derived}")
+        for name in sorted(original):
+            with old.open(name) as before, new.open(name) as after:
+                while block := before.read(4 * 1024**2):
+                    if block != after.read(len(block)):
+                        raise ValueError(f"Derived NPZ changed original array {name}: {derived}")
+                if after.read(1):
+                    raise ValueError(f"Derived NPZ changed the size of original array {name}: {derived}")
+    return len(original)
 
 
 def validate_scene_export(scene: SceneResult, path: Path) -> None:

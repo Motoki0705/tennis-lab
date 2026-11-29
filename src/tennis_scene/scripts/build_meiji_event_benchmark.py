@@ -1,4 +1,4 @@
-"""Build the fixed Meiji multiview-v3 or multiview-v4 release on CPU."""
+"""Build the fixed Meiji multiview-v3, v4 or v5 release on CPU."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ from pathlib import Path
 from src.tennis_scene.ball_events.meiji_benchmark import (
     build_meiji_benchmark,
     build_meiji_v4_benchmark,
+)
+from src.tennis_scene.player_identity.meiji_benchmark import (
+    GROUND_TRUTH_PATH,
+    build_meiji_v5_benchmark,
 )
 from src.utils.configuration import (
     BoundaryPathField,
@@ -30,7 +34,11 @@ PATH_BOUNDARY = NonHydraPathBoundary(
         ),
         BoundaryPathField(
             "annotations", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
-            must_exist=True, allow_role_root=True,
+            must_exist=True, allow_role_root=True, required=False,
+        ),
+        BoundaryPathField(
+            "identity_gt", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, required=False,
         ),
         BoundaryPathField(
             "output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.DIRECTORY,
@@ -43,12 +51,18 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 def main(argv: list[str] | None = None) -> None:
     meiji = PROJECT_ROOT / "data/tennis_multiview/processed/meiji_4cam"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=("v3", "v4"), default="v3")
+    parser.add_argument("--version", choices=("v3", "v4", "v5"), default="v3")
     parser.add_argument("--base", type=Path, default=None)
-    parser.add_argument("--annotations", type=Path, default=None)
+    parser.add_argument("--annotations", type=Path, default=None,
+                        help="Annotation directory for v3/v4 or the pinned GT JSON file for v5")
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args(argv)
-    if args.version == "v4":
+    if args.version == "v5":
+        default_base = meiji / "benchmarks/multiview-v4"
+        default_annotations = PROJECT_ROOT / GROUND_TRUTH_PATH
+        default_output = meiji / "benchmarks/multiview-v5"
+        builder = build_meiji_v5_benchmark
+    elif args.version == "v4":
         default_base = meiji / "benchmarks/multiview-v3"
         default_annotations = meiji / "dataset/videos/video_000/clip_000-068_ball_events_v2"
         default_output = meiji / "benchmarks/multiview-v4"
@@ -61,23 +75,24 @@ def main(argv: list[str] | None = None) -> None:
     base = (args.base or default_base).expanduser().resolve()
     annotations = (args.annotations or default_annotations).expanduser().resolve()
     output = (args.output or default_output).expanduser().resolve()
+    annotation_field = "identity_gt" if args.version == "v5" else "annotations"
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
         data_root=base,
         checkpoint_root=PROJECT_ROOT,
-        artifact_root=annotations,
+        artifact_root=annotations.parent if args.version == "v5" else annotations,
         output_root=output,
         cache_root=PROJECT_ROOT,
         external_asset_root=PROJECT_ROOT,
     )
     paths = PATH_BOUNDARY.validate(
-        {"base": base, "annotations": annotations, "output": output},
+        {"base": base, annotation_field: annotations, "output": output},
         resolver=PathResolver(roots),
     )
     output = paths.declared("output").path
     existed = output.exists()
     manifest = builder(
-        paths.declared("base").path, paths.declared("annotations").path, output,
+        paths.declared("base").path, paths.declared(annotation_field).path, output,
     )
     print(json.dumps({
         "status": "verified" if existed else "created",
@@ -86,6 +101,7 @@ def main(argv: list[str] | None = None) -> None:
         "provenance": manifest["provenance"],
         "verification": manifest["verification"],
         "ball_events": manifest["ball_events"],
+        **({"player_identities": manifest["player_identities"]} if args.version == "v5" else {}),
         "splits": {split: {key: value for key, value in manifest["splits"][split].items() if key != "clip_ids"}
                    for split in ("train", "val", "test")},
     }, indent=2))

@@ -172,7 +172,7 @@ sideはball観測だけで決め、最低evidence、referenceとの接続性、�
 
 [schema.py](schema.py)と[archive.py](archive.py)がスキーマ・I/Oを所有します。
 
-`metadata.scene_schema_version=2`、`3`、`4` のsceneは、再構成の有効性を次のmaskで明示します。
+`metadata.scene_schema_version` が2以上のsceneは、再構成の有効性を次のmaskで明示します。
 versionのない旧archiveはv1で、maskを持ちません（v1にmaskがあれば拒否します）。
 maskや理由コードが欠けた・矛盾したarchiveは保存・読込とも拒否します。
 
@@ -228,7 +228,7 @@ v3の疎なイベント配列を詳細イベント検出向けに拡張し、ポ
 | `ball_event_subtype` | E / uint8 | 13クラス（`serve_overhead`, `serve_underhand`, `groundstroke_forehand`, `groundstroke_backhand`, `volley_forehand`, `volley_backhand`, `volley_center`, `smash`, `service_let`, `net_in`, `net_fault`, `bounce`, `unknown`） |
 | `ball_event_side` | E / int8 | 打者のコート側（`shot` は -1/+1/0、それ以外は 0） |
 
-v4 では `ball_event_in_point` および `ball_event_score` を持ちません（`source="annotation"`、`metadata.ball_events.version=2`）。`rule`・`refiner` 経路および既存 `multiview-v3` は引き続き SceneResult v3（`metadata.ball_events.version=1`）を維持し、`load_scene_result` は v1〜v4 の全版を読み込めます。利用側は `metadata.ball_events.classes`・`metadata.ball_events.subtypes` に記録された版ごとの列挙順で読み出せます。
+v4 では `ball_event_in_point` および `ball_event_score` を持ちません（`source="annotation"`、`metadata.ball_events.version=2`）。`rule`・`refiner` 経路および既存 `multiview-v3` は引き続き SceneResult v3（`metadata.ball_events.version=1`）を使います。利用側は `metadata.ball_events.classes`・`metadata.ball_events.subtypes` に記録された版ごとの列挙順で読み出せます。
 
 ### 明治4カメラのイベント注釈版
 
@@ -246,6 +246,70 @@ v4 では `ball_event_in_point` および `ball_event_score` を持ちません�
 `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3`（および `multiview-v4`）に、注釈・基準入力・
 ハッシュ・集計・train/val/testのclip IDを記したmanifestと `SHA256SUMS` を保存します。
 同じcommitと入力で既存の派生版を再検証できます。`--output` で新しい同一ファイルシステム上の出力先を指定できます。
+
+## SceneResult v5
+
+`metadata.scene_schema_version=5` は v4 の再構成・有効性 mask・13 クラスイベントに、
+動画スコープでの匿名選手 ID を加えます。P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ内トラック ID です。
+`load_scene_result` は v1〜v5 の全版を扱います。v1〜v4 では同一性の配列と予約キー `metadata.player_identities` を拒否します。
+
+| 配列 | shape / dtype | 内容 |
+|---|---|---|
+| `player_global_id_index` | P / int32 | `metadata.player_identities.registry_ids` への0始まりインデックス。確定トラック以外は `-1` |
+| `player_identity_status` | P / uint8 | 0 `accepted`、1 `unresolved`、2 `new_identity`、3 `mixed_track` |
+| `player_identity_score` | P / float32 | 有限のスコア。未解決の注釈は `0.0` |
+| `player_identity_margin` | P / float32 | 有限のマージン。確定トラック以外と `margin_kind="none"` は `0.0` |
+| `player_frame_global_id_index` | P,T / int32 | 元フレームごとの同じレジストリへのインデックス。未確定は `-1` |
+
+`metadata.player_identities` には `version=1`、`identity_scope`、`source`（`annotation` または `auto_link`）、
+`registry_version`、順序付きの `registry_ids`、`statuses`、`method`、`margin_kind`（`none`、`swap_margin`、`row_margin`）、
+`links_manifest_sha256`、P 軸順の `per_player` を保存します。各行には `local_player_index`、`player_track_id`、
+`status`、`global_player_id`（確定以外は JSON の `null`）、`purity`、`frame_intervals`、`reason` が入ります。
+`purity` は確定トラックが `pure`、混合トラックが `mixed`、その他が `pure` または `unknown` です。
+
+`local_player_index` は 0 始まりの P 軸の行番号です。`player_track_id` は `player_track_ids[local_player_index]` の値で、
+クリップ内の全行で一意です。#2748 の `HitterScene` から推定した打者の `local_player_id` は `player_track_id` に対応します。
+
+`accepted` のトラックは全フレームで同じ ID を持ち、同一クリップの `accepted` 行同士で ID は一意です。
+`mixed_track` の `frame_intervals` は `start_frame`、`end_frame`、`global_player_id` を持つ
+重複しない半開区間で、少なくとも2つの異なる ID を含みます。区間外は `-1` で、
+混合行と他のトラックは同一フレームに同じ ID を持てます。その他の行の `frame_intervals` は空です。
+打球を選手へ帰属する際は、打者のローカルインデックスと元フレームで `player_frame_global_id_index[p, t]` を引き、
+`-1` の場合は集計を保留します。グローバル ID を照合する範囲は `identity_scope` です。
+
+### 明治4カメラの選手同一性注釈版
+
+リポジトリのルートで実行します。凍結した `multiview-v4` と
+[独立4視点 GT](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/gt_cross_clip.json) を
+[コードで固定した SHA-256](player_identity/meiji_benchmark.py) に照合してから CPU で生成します。
+
+```bash
+.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v5
+```
+
+既定の出力は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5` です。
+既存の動画・コンポーネント・export を v4 とハードリンク共有し、各クリップの `scene/scene.json` で v5 を採用します。
+全69クリップで元の NPY メンバーがバイト単位で一致し、v4 の train/val/test 47/11/11 割当を引き継ぎます。
+同じコマンドを再実行すると全ファイルのチェックサム・リンク・シーン内容を検証し、`status="verified"` を返します。
+`--output` で v4 と同一ファイルシステム上の別ディレクトリにも生成できます。
+
+`manifest.json` の `player_identities` に件数とサイドカーのパス・SHA-256 を記録します。
+公開サイドカーは `schema` と `schema_version=1` で識別します。#2746 の実験用
+[`contract.py`](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/contract.py) の版とは独立に管理します。
+
+| `videos/video_000/` のファイル | `schema` | フィールド |
+|---|---|---|
+| `identity_registry.json` | `tennis_scene.identity_registry.v1` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
+| `player_identity_links.json` | `tennis_scene.player_identity_links.v1` | 同じレジストリの3フィールド、`identity_registry_sha256`、`base_manifest_sha256`、`annotation_sha256`、`source`、`method`、`margin_kind`、`statuses`、`links` |
+
+`links` の各行は `clip_id` と、上記 `per_player` と同じフィールドを持ちます。
+クリップごとに `local_player_index` の順に並び、打者推定の `local_player_id` は `player_track_id` で照合します。
+[`load_player_identity_sidecars`](player_identity/sidecars.py) に manifest の2つの SHA-256 を渡すと、
+ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
+レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
+
+275 件が `accepted` で、`clip_062` の P=0 が `mixed_track`（`[0,271)` は `player_04`、
+`[271,430)` は `player_02`）です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
 
 ## 同期入力と3Dの並列表示
 

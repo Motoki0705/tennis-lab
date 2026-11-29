@@ -14,11 +14,16 @@ from src.tasks.base.model_io.court_keypoint_contract import (
     validate_neural_court_observation_order,
 )
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
+from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.schema import (
     SCENE_MASK_FIELDS,
     SCENE_REASON_FIELDS,
     SceneResult,
     validate_scene_result_arrays,
+)
+
+_VERSIONED_ARRAYS = (
+    *SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS, *PLAYER_IDENTITY_FIELDS,
 )
 
 
@@ -102,7 +107,7 @@ def save_scene_result(result: SceneResult, path: str | Path) -> None:
     )
     arrays.update({
         name: getattr(result, name)
-        for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS)
+        for name in _VERSIONED_ARRAYS
         if getattr(result, name) is not None
     })
 
@@ -126,15 +131,18 @@ def load_scene_result(path: str | Path) -> SceneResult:
         raise TypeError(f"Scene metadata must be a JSON object: {sidecar_path}")
 
     _validate_observation_order(metadata)
+    version = metadata.get("scene_schema_version", 1)
     with np.load(archive_path, allow_pickle=False) as archive:
-        if metadata.get("scene_schema_version", 1) in (2, 3, 4):
+        if version == 5 and len(set(archive.files)) != len(archive.files):
+            raise ValueError("SceneResult v5 archive has duplicate array names")
+        if version in (2, 3, 4, 5):
             for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS):
                 expected = np.bool_ if name in SCENE_MASK_FIELDS else np.uint8
                 if name not in archive.files or archive[name].dtype != expected:
                     raise ValueError(f"v2 archive requires {name} with dtype {expected}")
         extension: dict[str, Any] = {
             name: _optional_array(archive, name)
-            for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS, *BALL_EVENT_FIELDS)
+            for name in _VERSIONED_ARRAYS
         }
         result = SceneResult(
             num_frames=int(archive["num_frames"]),
@@ -171,7 +179,7 @@ def load_scene_result(path: str | Path) -> SceneResult:
             human_kp_2d=_optional_array(archive, "human_kp_2d", dtype=np.float32),
             human_kp_vis=_optional_array(archive, "human_kp_vis", dtype=np.float32),
             player_track_ids=_optional_array(
-                archive, "player_track_ids", dtype=np.int32
+                archive, "player_track_ids", dtype=None if version == 5 else np.int32
             ),
             player_kp_3d=_optional_array(archive, "player_kp_3d", dtype=np.float32),
             **extension,
