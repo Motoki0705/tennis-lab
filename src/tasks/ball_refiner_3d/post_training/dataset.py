@@ -73,6 +73,7 @@ class MeijiBenchmark:
         supported = {
             ("meiji_4cam/multiview-v3", 3),
             ("meiji_4cam/multiview-v4", 4),
+            ("meiji_4cam/multiview-v5", 5),
         }
         if (
             manifest["schema"] != "tennis_multiview_benchmark_v1"
@@ -81,7 +82,7 @@ class MeijiBenchmark:
             or manifest["provenance"]["method"] != "annotation"
             or manifest["splits"]["seed"] != 42
         ):
-            raise ValueError("Require the published annotated Meiji v3 or v4 benchmark")
+            raise ValueError("Require a published annotated Meiji v3, v4 or v5 benchmark")
         scene_version = int(manifest["scene_schema_version"])
         rows = manifest["clips"]
         clips = {row["clip_id"]: row for row in rows}

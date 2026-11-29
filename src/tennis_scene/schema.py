@@ -21,6 +21,7 @@ from src.tasks.base.model_io import (
     write_model_artifact_court_keypoint_contract,
 )
 from src.tennis_scene.ball_event_schema import validate_scene_ball_events
+from src.tennis_scene.player_identity_schema import validate_scene_player_identities
 
 COURT_REFERENCE_PROVENANCE_KEY = "court_reference_provenance"
 
@@ -104,7 +105,7 @@ class SceneResult:
     ball_rejection_code: NDArray[np.uint8] | None = None
 
     # Optional in the dataclass so historical v1/v2 archives and artifacts can
-    # omit these fields. The v3/v4 validator enforces the columns for each source.
+    # omit these fields. Newer schemas enforce the columns for each source.
     ball_event_frame: NDArray[np.int32] | None = field(default=None, metadata={"artifact_optional": True})
     ball_event_kind: NDArray[np.uint8] | None = field(default=None, metadata={"artifact_optional": True})
     ball_event_coverage: NDArray[np.bool_] | None = field(default=None, metadata={"artifact_optional": True})
@@ -115,12 +116,19 @@ class SceneResult:
     ball_event_subtype: NDArray[np.uint8] | None = field(default=None, metadata={"artifact_optional": True})
     ball_event_side: NDArray[np.int8] | None = field(default=None, metadata={"artifact_optional": True})
 
+    # Required in v5 and absent in earlier archives and component artifacts.
+    player_global_id_index: NDArray[np.int32] | None = field(default=None, metadata={"artifact_optional": True})
+    player_identity_status: NDArray[np.uint8] | None = field(default=None, metadata={"artifact_optional": True})
+    player_identity_score: NDArray[np.float32] | None = field(default=None, metadata={"artifact_optional": True})
+    player_identity_margin: NDArray[np.float32] | None = field(default=None, metadata={"artifact_optional": True})
+    player_frame_global_id_index: NDArray[np.int32] | None = field(default=None, metadata={"artifact_optional": True})
+
     @property
     def schema_version(self) -> int:
         if not isinstance(self.metadata, dict):
             raise TypeError("Scene metadata must be a dictionary")
         value = self.metadata.get("scene_schema_version", 1)
-        if type(value) is not int or value not in (1, 2, 3, 4):
+        if type(value) is not int or value not in (1, 2, 3, 4, 5):
             raise ValueError("Unsupported SceneResult schema version")
         return value
 
@@ -135,7 +143,7 @@ SCENE_REASON_FIELDS = (
 
 
 def validate_scene_result_arrays(result: SceneResult) -> None:
-    """V2 and v3 require explicit reconstruction validity, including empty scenes.
+    """V2 and later require explicit reconstruction validity, including empty scenes.
 
     Versionless historical archives are v1 and retain their original contract.
     Validity is never inferred from zero-filled geometry or 2D visibility.
@@ -146,6 +154,7 @@ def validate_scene_result_arrays(result: SceneResult) -> None:
         present = [name for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS) if getattr(result, name) is not None]
         if present:
             raise ValueError(f"v1 scenes have no reconstruction validity fields: {present}")
+        validate_scene_player_identities(result, version=version)
         return
     frames = result.num_frames
     if frames < 1 or not np.isfinite(result.fps) or result.fps <= 0 or min(result.width, result.height) < 1:
@@ -216,6 +225,7 @@ def validate_scene_result_arrays(result: SceneResult) -> None:
         raise ValueError("v2 ball 3D requires at least two views")
     if (masks["player_valid"].any() or masks["player_kp_3d_vis"].any() or masks["ball_3d_valid"].any()) and not isinstance(result.metadata.get("court_reference"), dict):
         raise ValueError("v2 valid geometry requires a resolved camera reference")
+    validate_scene_player_identities(result, version=version)
 
 
 def attach_court_keypoint_provenance(

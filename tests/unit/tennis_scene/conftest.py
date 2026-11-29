@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from numpy.typing import NDArray
@@ -53,3 +55,59 @@ def v2_scene() -> SceneResult:
         ball_rejection_code=np.array([0, 1, 1], np.uint8),
         metadata={"scene_schema_version": 2, "court_reference": {"camera_ids": ["near", "far"]}},
     )
+
+
+@pytest.fixture
+def v4_scene(v2_scene: SceneResult) -> SceneResult:
+    from src.tennis_scene.ball_event_schema import (
+        EVENT_CLASSES_V4,
+        EVENT_SUBTYPES_V4,
+        ball_event_metadata,
+    )
+
+
+    provenance = {
+        "code_commit": "a" * 40,
+        "annotation_sha256": "b" * 64,
+        "labeler": "codex",
+        "labeler_original": "Codex gpt-6.2-sol (xhigh)",
+    }
+    return replace(
+        v2_scene,
+        metadata={
+            **v2_scene.metadata,
+            "scene_schema_version": 4,
+            "ball_events": ball_event_metadata("annotation", provenance, scene_version=4),
+        },
+        ball_event_frame=np.array([0, 1, 1, 2], np.int32),
+        ball_event_kind=np.array(
+            [EVENT_CLASSES_V4.index(k) for k in ("shot", "bounce", "net", "unknown")],
+            np.uint8,
+        ),
+        ball_event_coverage=np.array([True, True, False]),
+        ball_event_status=np.array([0, 0, 1, 2], np.uint8),
+        ball_event_frame_uncertainty=np.array([1, 1, 2, 3], np.uint8),
+        ball_event_subtype=np.array(
+            [EVENT_SUBTYPES_V4.index(s) for s in ("serve_overhead", "bounce", "service_let", "unknown")],
+            np.uint8,
+        ),
+        ball_event_side=np.array([-1, 0, 0, 0], np.int8),
+    )
+
+
+@pytest.fixture
+def four_player_v4(v4_scene: SceneResult) -> SceneResult:
+    player_fields = (
+        "player_position", "player_yaw", "smpl_body_pose", "smpl_global_orient",
+        "smpl_betas", "smpl_vertices_local", "human_kp_2d", "human_kp_vis",
+        "player_kp_3d", "player_observed", "player_valid", "player_heading_valid",
+        "player_kp_3d_vis", "player_smpl_valid", "player_rejection_code",
+        "player_kp_3d_rejection_code",
+    )
+    scene = replace(
+        v4_scene, player_track_ids=np.array([21, 7, 15, 43], dtype=np.int32),
+        **{name: np.repeat(getattr(v4_scene, name), 4, axis=0) for name in player_fields},
+    )
+    scene.player_position[0, 0, 0] = -0.0
+    scene.player_position[1, 0] = [3.0, -2.0, 0.5]
+    return scene

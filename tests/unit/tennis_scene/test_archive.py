@@ -403,46 +403,10 @@ def test_v1_scene_rejects_validity_fields(tmp_path: Path) -> None:
         save_scene_result(scene, tmp_path / "scene.npz")
 
 
-def _v4(scene: SceneResult) -> SceneResult:
-    from src.tennis_scene.ball_event_schema import (
-        EVENT_CLASSES_V4,
-        EVENT_SUBTYPES_V4,
-        ball_event_metadata,
-    )
-
-    provenance: dict[str, Any] = {
-        "code_commit": "a" * 40,
-        "annotation_sha256": "b" * 64,
-        "labeler": "codex",
-        "labeler_original": "Codex gpt-6.2-sol (xhigh)",
-    }
-    return replace(
-        scene,
-        metadata={
-            **scene.metadata,
-            "scene_schema_version": 4,
-            "ball_events": ball_event_metadata("annotation", provenance, scene_version=4),
-        },
-        ball_event_frame=np.array([0, 1, 1, 2], np.int32),
-        ball_event_kind=np.array(
-            [EVENT_CLASSES_V4.index(k) for k in ("shot", "bounce", "net", "unknown")],
-            np.uint8,
-        ),
-        ball_event_coverage=np.array([True, True, False]),
-        ball_event_status=np.array([0, 0, 1, 2], np.uint8),
-        ball_event_frame_uncertainty=np.array([1, 1, 2, 3], np.uint8),
-        ball_event_subtype=np.array(
-            [EVENT_SUBTYPES_V4.index(s) for s in ("serve_overhead", "bounce", "service_let", "unknown")],
-            np.uint8,
-        ),
-        ball_event_side=np.array([-1, 0, 0, 0], np.int8),
-    )
-
-
 def test_v4_roundtrip_preserves_detailed_subtypes_and_omits_in_point(
-    tmp_path: Path, v2_scene: SceneResult,
+    tmp_path: Path, v4_scene: SceneResult,
 ) -> None:
-    expected = _v4(v2_scene)
+    expected = v4_scene
     path = tmp_path / "scene_v4.npz"
     save_scene_result(expected, path)
     actual = load_scene_result(path)
@@ -474,15 +438,15 @@ def test_v4_roundtrip_preserves_detailed_subtypes_and_omits_in_point(
     ],
 )
 def test_v4_rejects_in_point_or_incompatible_kind_subtype_pairs(
-    overrides: dict[str, Any], message: str, tmp_path: Path, v2_scene: SceneResult,
+    overrides: dict[str, Any], message: str, tmp_path: Path, v4_scene: SceneResult,
 ) -> None:
-    scene = _v4(v2_scene)
+    scene = v4_scene
     with pytest.raises(ValueError, match=message):
         save_scene_result(replace(scene, **overrides), tmp_path / "bad_v4.npz")
 
 
-def test_v4_rejects_non_annotation_source(tmp_path: Path, v2_scene: SceneResult) -> None:
-    scene = _v4(v2_scene)
+def test_v4_rejects_non_annotation_source(tmp_path: Path, v4_scene: SceneResult) -> None:
+    scene = v4_scene
     scene.metadata["ball_events"]["source"] = "rule"
     with pytest.raises(ValueError, match="require source='annotation'"):
         save_scene_result(scene, tmp_path / "bad_source_v4.npz")
