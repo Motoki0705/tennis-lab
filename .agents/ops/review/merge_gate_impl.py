@@ -519,7 +519,6 @@ def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
                     and not target["issues"]
                 )
             )
-            and target.get("main_ci", {}).get("status") == "success"
         ):
             return object_value(target)
     raise ValueError(f"PR #{pr}: automatic post-merge confirmation is missing")

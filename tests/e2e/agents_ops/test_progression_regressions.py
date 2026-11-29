@@ -137,6 +137,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
     elif fault == "issue_open":
         remote["issues"]["10"].update(state="open", state_reason=None)
     elif fault == "main_ci":
+        # Confirmation does not wait for or judge the merge commit's main CI.
         remote["prs"][0]["statusCheckRollup"][0]["conclusion"] = "FAILURE"
     p.save(remote)
     p.env.pop("AGENT_AUTO_MERGE", None)  # Confirmation has no merge permission.
@@ -144,6 +145,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
         p.env["PARENT_FAIL_GET_PATH"] = (
             "repos/o/r/commits/" + remote["prs"][0]["merge_commit_sha"]
         )
+    confirmed = fault in {None, "main_ci"}
     before = len(p.calls())
     response = p.cli(
         "merge-confirm",
@@ -158,7 +160,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
     else:
         assert response.returncode == 0, response.stderr
         value = json.loads(response.stdout)
-        if fault is None:
+        if confirmed:
             assert value["status"] == "completed"
         else:
             assert value["status"] in {"parent_wait", "running"}
@@ -166,7 +168,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
                 next(t for t in value["prs"] if t["number"] == 100)["stage"]
                 == "parent_wait"
             )
-        if fault is None:
+        if confirmed:
             with registry(p).locked() as saved:
                 # The production completion consumer reads the new receipt, not legacy approval.
                 check = importlib.import_module(
@@ -174,7 +176,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
                 ).completion
                 for n in numbers:
                     assert check(saved, "o/r", 1, n)["issues_confirmed"]
-    if fault is None:
+    if confirmed:
         capture_file = (
             registry(p).directory
             / "progressions"
@@ -191,7 +193,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
             if entry["record"]["kind"] == "result"
         ]
         assert results and all(r["data"]["observer"] == "machine" for r in results)
-    if fault is None:
+    if confirmed:
         import sys
 
         script = p.root / "confirm-completion.py"

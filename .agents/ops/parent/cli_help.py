@@ -57,7 +57,7 @@ EXAMPLES = {
     "merge-continue": "merge-continue --run-id RUN --instruction-file fixes.md --wait\nmajorごとの修正commit・検証結果・親の判断を記す。同じrunで現HEADのマージ条件へ進む。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。\n正式レビューの障害復旧は merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md。終了したラウンド番号は merge-status の review.round を使う。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "wait-merge": "wait-merge --run-id RUN --after 1\n最後に受け取った通知ID以降のイベントを待つ。",
-    "merge-confirm": "merge-confirm --prs 1250 --wait\n切替前にマージ済みのPRのmerge commit・Issue終了・main CIを後確認する。",
+    "merge-confirm": "merge-confirm --prs 1250 --wait\n切替前にマージ済みのPRのmerge commit・Issue終了を後確認する。",
     "notify": 'notify --spec notification.json\n共通項目は schema_version=1, key, kind, summary, evidence（証拠コメントURL配列）, resolves（質問key配列）, details。\nkind別のdetails:\n  question: question, resume_condition\n  agreement: change, impact, answers（source, quoteの配列）\n  impact: result, decision, next_action, affected, achievements, remaining\n  completion: achievements, artifacts（https URL配列）, remaining。\n完了通知の例（証拠は同じ親の機械記録のURL、成果物はその実URLに置換）\n{"schema_version":1,"key":"completion","kind":"completion","summary":"合意範囲を検証した","evidence":["https://github.com/OWNER/REPO/issues/1234#issuecomment-5678"],"resolves":[],"details":{"achievements":["品質比較を完了"],"artifacts":["https://github.com/OWNER/REPO/pull/1250"],"remaining":[]}}',
     "stop": "stop --child 1217 --spec stop.json\nJSONの5項目は reason, facts, impact, resume_condition, next_action（すべて文章）。Issueと依存する作業を保留する。",
     "resume": "resume --child 1217 --spec resume.json\nreason, facts, impact, resume_condition, next_action に再開条件が満たされた根拠と次の操作を記す。",

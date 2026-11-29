@@ -57,8 +57,7 @@ class Backend:
         self.reports: list[str] = ["repaired"]
         self.reviews: list[str] = ["approve"]
         self.dependencies: list[bool] = [True]
-        self.main_ci = "success"
-        self.main_observations: list[dict[str, Any]] = []
+        self.mergeable: dict[int, bool | None] = dict.fromkeys(numbers, True)
         self.closed = True
         self.local_error: str | None = None
         self.rate_once = False
@@ -95,25 +94,23 @@ class Backend:
             "head": {"sha": self.heads[number]},
             "merged": number in self.merged,
             "merge_commit_sha": "a" * 40 if number in self.merged else None,
+            "mergeable": self.mergeable[number],
         }
 
-    def ci(self, number: int, head: str, *, main: bool = False) -> dict[str, Any]:
-        self.calls.append(("main_ci" if main else "ci", number, head))
+    def ci(self, number: int, head: str) -> dict[str, Any]:
+        self.calls.append(("ci", number, head))
         if self.rate_once:
             self.rate_once = False
             raise RateWait(1180.0, "primary")
-        result = {
-            "status": self.main_ci if main else self.next(self.checks[number]),
-            "head": head,
-            "checks": [],
-        }
-        if main and self.main_observations:
-            observation = self.next(self.main_observations)
-            result.update(observation)
-        return result
-
-    def rerun_workflow(self, run_id: int) -> None:
-        self.calls.append(("rerun", run_id))
+        # "missing" is a HEAD whose pull_request workflow never started.
+        observed = self.next(self.checks[number])
+        status, reasons = {
+            "success": ("success", []),
+            "failure": ("failure", ["ci_python_failure"]),
+            "pending": ("pending", ["ci_python_pending"]),
+            "missing": ("pending", ["ci_python_missing"]),
+        }[observed]
+        return {"status": status, "head": head, "checks": [], "reasons": reasons}
 
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None:
         self.calls.append(("shape", target["number"]))
@@ -143,6 +140,8 @@ class Backend:
         self.heads[target["number"]] = format(
             self.repair_count[target["number"]] + 10, "040x"
         )
+        # The repair push resolves a conflict with main.
+        self.mergeable[target["number"]] = True
         return {
             "outcome": self.next(self.reports),
             "head_sha": self.heads[target["number"]],
@@ -210,8 +209,11 @@ def test_request_runs_to_post_merge_notification_without_parent(tmp_path: Path) 
     assert result["status"] == "completed"
     assert backend.review_count == 1
     assert backend.repair_count[11] == 0
-    assert ("main_ci", 11, "a" * 40) in backend.calls
+    # Only the PR HEAD's CI is observed; the merge commit's main CI is not awaited.
+    assert [c for c in backend.calls if c[0] == "ci"] == [("ci", 11, "1" * 40)]
+    assert clock.sleeps == []
     assert ("issues_completed", 11) in backend.calls
+    assert "main_ci" not in result["targets"]["11"]
     assert backend.calls[-1] == ("notify", "completed")
     assert read(path)["events"][-1]["delivered"] is True
 
@@ -235,6 +237,65 @@ def test_ci_and_conflict_repairs_change_head_without_rereview_or_resolve(
     assert [c for c in backend.calls if c[0] == "merge"] == [
         ("merge", 11, backend.heads[11])
     ]
+
+
+def test_conflict_without_started_ci_repairs_then_waits_for_new_head_ci(
+    tmp_path: Path,
+) -> None:
+    # GitHub starts no pull_request workflow for a conflicting HEAD. The
+    # controller must not wait for the CI timeout on a check that never runs.
+    path, backend, clock = setup(tmp_path)
+    head = backend.heads[11]
+    backend.checks[11] = ["missing", "pending", "success"]
+    backend.mergeable[11] = False
+    result = run(path, backend, clock)
+    assert result["status"] == "completed"
+    repairs = [c for c in backend.calls if c[0] == "repair"]
+    assert len(repairs) == 1
+    assert repairs[0][3] == {"reason": "conflict", "head": head}
+    fixed = backend.heads[11]
+    assert [c for c in backend.calls if c[0] == "ci"] == [
+        ("ci", 11, head),
+        ("ci", 11, fixed),
+        ("ci", 11, fixed),
+    ]
+    assert [c for c in backend.calls if c[0] == "merge"] == [("merge", 11, fixed)]
+    assert clock.sleeps == [60]
+    assert backend.review_count == 1
+
+
+@pytest.mark.parametrize("mergeable", [True, None])
+def test_missing_ci_without_a_known_conflict_keeps_waiting(
+    tmp_path: Path, mergeable: bool | None
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    backend.checks[11] = ["missing", "missing", "success"]
+    backend.mergeable[11] = mergeable
+    if mergeable is None:
+        # GitHub's mergeability calculation finishes before the merge check.
+        backend.gates[11] = [None]
+    result = run(path, backend, clock)
+    assert result["status"] == "completed"
+    assert backend.repair_count[11] == 0
+    assert clock.sleeps == [60, 60]
+    assert [c for c in backend.calls if c[0] == "merge"] == [
+        ("merge", 11, backend.heads[11])
+    ]
+
+
+def test_running_ci_on_a_conflicting_head_finishes_before_conflict_repair(
+    tmp_path: Path,
+) -> None:
+    # A started check still reports a result; the conflict is repaired after it.
+    path, backend, clock = setup(tmp_path)
+    head = backend.heads[11]
+    backend.checks[11] = ["pending", "success"]
+    backend.mergeable[11] = False
+    backend.gates[11] = ["conflict", None]
+    assert run(path, backend, clock)["status"] == "completed"
+    repairs = [c for c in backend.calls if c[0] == "repair"]
+    assert [r[3] for r in repairs] == [{"reason": "conflict", "head": head}]
+    assert clock.sleeps == [60]
 
 
 def test_three_repairs_per_pr_other_pr_continues(tmp_path: Path) -> None:
@@ -325,19 +386,13 @@ def test_major_requires_explicit_continue_without_restarting_review(
     assert read(path)["decisions"][-1]["changes"]["11"]["files"] == 2
 
 
-@pytest.mark.parametrize("failure", ["issue", "main"])
-def test_post_merge_failure_notifies_parent(tmp_path: Path, failure: str) -> None:
+def test_open_issue_after_merge_notifies_parent(tmp_path: Path) -> None:
     path, backend, clock = setup(tmp_path)
-    if failure == "issue":
-        backend.closed = False
-    else:
-        backend.main_ci = "failure"
+    backend.closed = False
     result = run(path, backend, clock)
     assert result["status"] == "parent_wait"
-    assert result["targets"]["11"]["reason"] == (
-        "main_ci_failed" if failure == "main" else "issue_not_completed"
-    )
-    assert not any(c[0] == "rerun" for c in backend.calls)
+    assert result["targets"]["11"]["reason"] == "issue_not_completed"
+    assert result["targets"]["11"]["resume_stage"] == "post_merge_wait"
     assert clock.sleeps == []
     assert backend.merged == {11}
     assert backend.repair_count[11] == 0
@@ -371,15 +426,13 @@ def test_observation_retries_reset_after_a_successful_poll(
             "success",
         ]
     )
-    observe_ci = backend.ci
 
-    def ci(number: int, head: str, *, main: bool = False) -> dict[str, Any]:
-        if main:
-            return observe_ci(number, head, main=True)
+    def ci(number: int, head: str) -> dict[str, Any]:
         outcome = next(outcomes)
         if isinstance(outcome, Exception):
             raise outcome
-        return {"status": outcome, "head": head, "checks": []}
+        reasons = ["ci_python_pending"] if outcome == "pending" else []
+        return {"status": outcome, "head": head, "checks": [], "reasons": reasons}
 
     monkeypatch.setattr(backend, "ci", ci)
     assert run(path, backend, clock)["status"] == "completed"
@@ -403,9 +456,12 @@ def test_observation_retains_retry_budget_across_restart_and_pauses_at_limit(
     def unavailable(*args: Any, **kwargs: Any) -> Any:
         raise error
 
-    monkeypatch.setattr(
-        backend, "dependency" if stage == "dependency_wait" else "ci", unavailable
-    )
+    observation = {
+        "ci_wait": "ci",
+        "dependency_wait": "dependency",
+        "post_merge_wait": "issues_completed",
+    }[stage]
+    monkeypatch.setattr(backend, observation, unavailable)
 
     def interrupt_poll(delay: float) -> None:
         target = read(path)["targets"]["11"]
@@ -502,77 +558,7 @@ def test_transient_failure_only_retries_before_external_effect(
         else:
             assert result["targets"]["11"]["reason"] == "recovery_required"
             assert [call[0] for call in backend.calls].count("merge") == 1
-            assert not any(call[0] == "main_ci" for call in backend.calls)
-
-
-def cancelled_main(attempt: int) -> dict[str, Any]:
-    return {
-        "status": "cancelled_before_start",
-        "run": {"id": 41, "run_attempt": attempt},
-    }
-
-
-def test_main_ci_rerun_intent_precedes_write_and_prevents_resend_on_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path, backend, clock = setup(tmp_path)
-    backend.main_observations = [
-        cancelled_main(2),
-        cancelled_main(2),
-        {"status": "pending", "run": {"id": 41, "run_attempt": 3}},
-        {"status": "success", "run": {"id": 41, "run_attempt": 3}},
-    ]
-    rerun = backend.rerun_workflow
-
-    def request_rerun(run_id: int) -> None:
-        assert read(path)["targets"]["11"]["main_ci_reruns"] == [
-            {"run_id": 41, "run_attempt": 2, "at": 1000}
-        ]
-        rerun(run_id)
-
-    def interrupt(delay: float) -> None:
-        clock.sleep(delay)
-        raise InterruptedError("restart after requesting rerun")
-
-    monkeypatch.setattr(backend, "rerun_workflow", request_rerun)
-    with pytest.raises(InterruptedError, match="restart after requesting rerun"):
-        Engine(path, backend, clock=clock, sleep=interrupt).run()
-    assert run(path, backend, clock)["status"] == "completed"
-    assert clock.sleeps == [60, 60, 60]
-    assert [call for call in backend.calls if call[0] == "rerun"] == [("rerun", 41)]
-
-
-@pytest.mark.parametrize(
-    "scenario", ["run_cancelled_again", "unchanged_attempt", "api_error"]
-)
-def test_main_ci_rerun_stops_without_waiting_for_ci_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
-) -> None:
-    path, backend, clock = setup(tmp_path)
-    backend.main_observations = [cancelled_main(1)]
-    if scenario == "run_cancelled_again":
-        backend.main_observations.extend([cancelled_main(2), cancelled_main(3)])
-    rerun = backend.rerun_workflow
-
-    def request_rerun(run_id: int) -> None:
-        rerun(run_id)
-        if scenario == "api_error":
-            raise github.GitHubHTTPError("rerun", 503, "unavailable")
-
-    monkeypatch.setattr(backend, "rerun_workflow", request_rerun)
-    result = run(path, backend, clock)
-    target = result["targets"]["11"]
-    assert target["reason"] == "main_ci_cancelled_before_start"
-    assert target["resume_stage"] == "post_merge_wait"
-    assert result["events"][-1]["reason"] == target["reason"]
-    attempts = [1, 2] if scenario == "run_cancelled_again" else [1]
-    assert [row["run_attempt"] for row in target["main_ci_reruns"]] == attempts
-    assert [call[0] for call in backend.calls].count("rerun") == len(attempts)
-    if scenario == "api_error":
-        assert "HTTP 503" in target["error"]
-        assert clock.sleeps == []
-    else:
-        assert clock.sleeps == [60, 60]
+            assert not any(call[0] == "issues_completed" for call in backend.calls)
 
 
 @pytest.mark.parametrize("effect", [False, True])
@@ -671,14 +657,14 @@ def test_wait_merge_releases_checkout_until_the_next_event(
     assert gate.wait(path, after=1)["events"] == [{"id": 2, "kind": "completed"}]
 
 
-def test_checkout_update_during_main_ci_notifies_and_resumes_same_merge(
+def test_checkout_update_during_ci_wait_notifies_and_resumes_same_progression(
     tmp_path: Path, guarded_checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     initial, backend, clock = setup(tmp_path)
     state = read(initial)
     path = tmp_path / "progressions" / state["id"] / "state.json"
     save(path, state)
-    backend.main_ci = "pending"
+    backend.checks[11] = ["pending"]
     gate = importlib.import_module("lib.ops_review.merge_gate_impl")
     live = importlib.import_module("lib.ops_review.progression_backend")
 
@@ -733,12 +719,9 @@ def test_checkout_update_during_main_ci_notifies_and_resumes_same_merge(
     assert gate.main() == 75
     paused = read(path)
     target = paused["targets"]["11"]
-    assert (target["stage"], target["resume_stage"]) == (
-        "parent_wait",
-        "post_merge_wait",
-    )
-    assert target["merge_commit"] == "a" * 40
-    assert target["main_ci"]["status"] == "pending"
+    assert (target["stage"], target["resume_stage"]) == ("parent_wait", "ci_wait")
+    assert target["ci"]["status"] == "pending"
+    assert not backend.merged
     (notice,) = paused["events"]
     assert notice["kind"] == "parent_wait" and notice["delivered"] is True
     assert "checkout HEAD changed during wait" in notice["reason"]
@@ -748,11 +731,9 @@ def test_checkout_update_during_main_ci_notifies_and_resumes_same_merge(
     ]
     assert run(path, backend, clock)["status"] == "parent_wait"
 
-    backend.main_ci = "success"
+    backend.checks[11] = ["success"]
     resumed = Engine(path, backend, clock=clock, sleep=clock.sleep)
-    resumed.continue_run(
-        "Resume the saved post-merge confirmation from the new checkout"
-    )
+    resumed.continue_run("Resume the saved CI wait from the new checkout")
     assert resumed.run()["status"] == "completed"
     assert backend.review_count == 1
     assert [call for call in backend.calls if call[0] == "merge"] == [
@@ -775,7 +756,6 @@ def test_get_scope_ignores_unrelated_issues(tmp_path: Path) -> None:
                     in {
                         "pr",
                         "ci",
-                        "main_ci",
                         "human",
                         "dependencies",
                         "issues_completed",
@@ -806,7 +786,7 @@ def test_human_control_pauses_saved_stages_before_further_effects(
     assert result["status"] == "parent_wait"
     assert backend.review_count == 0 and backend.repair_count[11] == 0
     assert not any(
-        c[0] in {"merge", "recover_repair", "main_ci", "issues_completed"}
+        c[0] in {"merge", "recover_repair", "issues_completed"}
         for c in backend.calls
     )
 
@@ -851,9 +831,12 @@ class KnowledgeBackend(Backend):
         self.calls.append(("confirm_knowledge", target["number"]))
 
     def issue_states(self, issues: list[int]) -> dict[str, Any]:
-        return {
-            str(n): {"state": "closed", "state_reason": "completed"} for n in issues
-        }
+        state = (
+            {"state": "closed", "state_reason": "completed"}
+            if self.closed
+            else {"state": "open", "state_reason": None}
+        )
+        return {str(n): dict(state) for n in issues}
 
 
 def knowledge_setup(tmp_path: Path) -> tuple[Path, KnowledgeBackend, Clock]:
@@ -941,11 +924,11 @@ def test_unsuccessful_knowledge_ci_does_not_merge_or_repair(
     assert not backend.merged and backend.repair_count[11] == 0
 
 
-def test_knowledge_merge_recovers_main_ci_wait_without_another_submission(
+def test_knowledge_merge_waits_for_issue_close_without_another_submission(
     tmp_path: Path,
 ) -> None:
     path, backend, clock = knowledge_setup(tmp_path)
-    backend.main_ci = "pending"
+    backend.closed = False
 
     def interrupted(delay: float) -> None:
         clock.sleep(delay)
@@ -955,12 +938,24 @@ def test_knowledge_merge_recovers_main_ci_wait_without_another_submission(
         Engine(path, backend, clock=clock, sleep=interrupted).run()
     saved = read(path)["targets"]["11"]
     assert saved["stage"] == "post_merge_wait"
-    assert saved["main_ci"]["status"] == "pending"
-    assert ("main_ci", 11, saved["merge_commit"]) in backend.calls
+    assert saved["issue_states"]["111"]["state"] == "open"
     assert not saved.get("issues_confirmed")
-    backend.main_ci = "success"
+    backend.closed = True
     verified = Engine(path, backend, clock=clock, sleep=clock.sleep).run()
+    target = verified["targets"]["11"]
     assert verified["status"] == "completed"
-    assert verified["targets"]["11"]["main_ci"]["head"] == saved["merge_commit"]
+    assert target["issues_confirmed"] is True and "main_ci" not in target
     assert [c[0] for c in backend.calls].count("merge") == 1
+    assert [c[0] for c in backend.calls].count("confirm_knowledge") == 2
     assert backend.review_count == 0
+
+
+def test_knowledge_issue_close_wait_pauses_at_its_deadline(tmp_path: Path) -> None:
+    path, backend, clock = knowledge_setup(tmp_path)
+    backend.closed = False
+    result = run(path, backend, clock)
+    target = result["targets"]["11"]
+    assert target["reason"] == "issue_not_completed"
+    assert target["resume_stage"] == "post_merge_wait"
+    assert sum(clock.sleeps) == module.ISSUE_CLOSE_TIMEOUT
+    assert [c[0] for c in backend.calls].count("merge") == 1

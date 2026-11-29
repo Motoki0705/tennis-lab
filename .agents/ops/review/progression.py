@@ -27,8 +27,8 @@ REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
 MERGEABILITY_DELAYS = (5, 10, 15, 30, 30, 60)
 TRANSIENT_READ_DELAYS = (10, 20, 40, 60, 60)
-MAIN_CI_RERUN_LIMIT = 2
-MAIN_CI_RERUN_GRACE = 2 * POLL_SECONDS
+# Knowledge PRs observe GitHub closing their issues after the merge.
+ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
 
@@ -55,8 +55,7 @@ class Backend(Protocol):
     def local(self, state: dict[str, Any]) -> str | None: ...
     def review(self, state: dict[str, Any], directory: Path) -> dict[str, Any]: ...
     def pr(self, number: int) -> dict[str, Any]: ...
-    def ci(self, number: int, head: str, *, main: bool = False) -> dict[str, Any]: ...
-    def rerun_workflow(self, run_id: int) -> None: ...
+    def ci(self, number: int, head: str) -> dict[str, Any]: ...
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None: ...
     def human(self, state: dict[str, Any], target: dict[str, Any]) -> str | None: ...
     def dependency(self, target: dict[str, Any]) -> bool: ...
@@ -596,6 +595,11 @@ class Engine:
         ci = self.backend.ci(target["number"], head)
         target["ci"] = ci
         if ci["status"] == "pending":
+            # GitHub starts no pull_request workflow while the PR conflicts, so
+            # a conflicting HEAD without a Python check never gets a CI result.
+            if "ci_python_missing" in ci["reasons"] and pr.get("mergeable") is False:
+                self.start_repair(target, "conflict")
+                return
             if self.clock() - target["ci_since"] >= CI_TIMEOUT:
                 self.pause(target, "ci_timeout", resume="ci_wait")
             else:
@@ -786,73 +790,33 @@ class Engine:
         self.save()
 
     def post_merge(self, target: dict[str, Any]) -> None:
+        # Completion confirms the merge and its issues; main CI is not awaited.
         if target.get("merged_at") is None:
             target["merged_at"] = self.clock()
             self.save()
         if self.knowledge:
             states = self.backend.issue_states(target["related_issues"])
             target["issue_states"] = states
-            issues_closed = all(
+            if not all(
                 states[str(n)] == {"state": "closed", "state_reason": "completed"}
                 for n in target["issues"]
-            )
+            ):
+                if self.clock() - target["merged_at"] >= ISSUE_CLOSE_TIMEOUT:
+                    self.pause(target, "issue_not_completed")
+                else:
+                    self.later(target)
+                return
+            pr = self.backend.pr(target["number"])
+            if (
+                pr.get("merged") is not True
+                or pr.get("merge_commit_sha") != target["merge_commit"]
+                or pr["head"]["sha"] != target["merge_head"]
+            ):
+                self.pause(target, "knowledge merge result changed")
+                return
+            self.backend.confirm_knowledge(target, pr)
         elif not self.backend.issues_completed(target):
             self.pause(target, "issue_not_completed")
             return
-        else:
-            issues_closed = True
-        ci = self.backend.ci(target["number"], target["merge_commit"], main=True)
-        target["main_ci"] = ci
-        if ci["status"] == "success" and issues_closed:
-            if self.knowledge:
-                pr = self.backend.pr(target["number"])
-                if (
-                    pr.get("merged") is not True
-                    or pr.get("merge_commit_sha") != target["merge_commit"]
-                    or pr["head"]["sha"] != target["merge_head"]
-                ):
-                    self.pause(target, "knowledge merge result changed")
-                    return
-                self.backend.confirm_knowledge(target, pr)
-            target.update(stage="completed", issues_confirmed=bool(target["issues"]))
-            self.save()
-        elif ci["status"] == "failure":
-            self.pause(target, "main_ci_failed")
-        elif ci["status"] == "cancelled_before_start":
-            self.rerun_main_ci(target, ci["run"])
-        elif ci["status"] not in {"pending", "success"}:
-            raise ValueError("unknown main CI observation")
-        elif self.clock() - target["merged_at"] >= CI_TIMEOUT:
-            self.pause(
-                target, "main_ci_timeout" if issues_closed else "issue_not_completed"
-            )
-        else:
-            self.later(target)
-
-    def rerun_main_ci(self, target: dict[str, Any], run: dict[str, Any]) -> None:
-        run_id, run_attempt = run["id"], run["run_attempt"]
-        history = target.setdefault("main_ci_reruns", [])
-        reason = "main_ci_cancelled_before_start"
-        now = self.clock()
-        for attempt in history:
-            if (attempt["run_id"], attempt["run_attempt"]) != (run_id, run_attempt):
-                continue
-            remaining = attempt["at"] + MAIN_CI_RERUN_GRACE - now
-            if remaining <= 0:
-                self.pause(target, reason)
-            else:
-                self.later(target, min(POLL_SECONDS, remaining))
-            return
-        if len(history) >= MAIN_CI_RERUN_LIMIT:
-            self.pause(target, reason)
-            return
-        # A lost response or controller restart may leave this POST applied.
-        history.append({"run_id": run_id, "run_attempt": run_attempt, "at": now})
+        target.update(stage="completed", issues_confirmed=bool(target["issues"]))
         self.save()
-        try:
-            self.backend.rerun_workflow(run_id)
-        except Exception as exc:
-            target["error"] = str(exc)
-            self.pause(target, reason)
-        else:
-            self.later(target)

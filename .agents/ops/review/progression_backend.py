@@ -16,11 +16,7 @@ from issues.cli import GitHubHTTPError
 from lib import knowledge_ci
 from lib.d_capacity import CapacityError
 from lib.ops_review import knowledge_evidence, knowledge_records
-from lib.ops_review.merge_gate_policy import (
-    auto_merge,
-    latest_push_ci_run,
-    python_ci_errors,
-)
+from lib.ops_review.merge_gate_policy import auto_merge, python_ci_errors
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     MERGEABILITY_UNKNOWN,
@@ -31,7 +27,7 @@ from lib.ops_review.progression import (
 from lib.repair_turn import parse_report
 from lib.repair_turn import request as repair_request
 from parent.execution import authorization
-from parent.github import GitHub, GitHubWriteError
+from parent.github import GitHub
 from parent.policy import child_stopped, closing_issues, digest, number, object_value
 from parent.session import ParentSession
 from parent.state import Store
@@ -81,15 +77,6 @@ class ProgressionGitHub(GitHub):
         if not isinstance(rows, list) or len(rows) > 1:
             raise ValueError("sub_issues response must be a page of at most one issue")
         return bool(rows and self.identity(rows[0]) != parent)
-
-    def rerun_workflow(self, run_id: int) -> None:
-        endpoint = f"repos/{self.repo}/actions/runs/{number(run_id)}/rerun"
-        response = self._write_response("POST", endpoint, {})
-        if response.status != 201:
-            raise GitHubWriteError(
-                f"workflow rerun expected HTTP 201, got HTTP {response.status}",
-                status=response.status,
-            )
 
 
 class LiveBackend:
@@ -179,59 +166,21 @@ class LiveBackend:
             page += 1
         return rows
 
-    def ci(self, number: int, head: str, *, main: bool = False) -> dict[str, Any]:
+    def ci(self, number: int, head: str) -> dict[str, Any]:
         checks = self.checks(head)
-        run = None
-        jobs: list[dict[str, Any]] = []
-        cancelled = False
-        if main:
-            base = self.state["targets"][str(number)]["base_ref"]
-            run = latest_push_ci_run(
-                self.runs(head, event="push", branch=base), head, base
-            )
-            if run is None:
-                checks = []
-            else:
-                suite = run["check_suite_id"]
-                checks = [
-                    c for c in checks if c.get("check_suite", {}).get("id") == suite
-                ]
-                cancelled = (
-                    run["status"] == "completed" and run["conclusion"] == "cancelled"
-                )
-                if cancelled or (run["run_attempt"] > 1 and checks):
-                    jobs = self.jobs(run)
-                    # Reruns share a suite; job IDs identify this attempt's checks.
-                    job_ids = {job["id"] for job in jobs}
-                    checks = [c for c in checks if c["id"] in job_ids]
         errors = python_ci_errors(checks, head)
-        if cancelled and not jobs:
-            status, errors = (
-                "cancelled_before_start",
-                ("ci_python_cancelled_before_start",),
-            )
-        elif cancelled and errors:
-            status, errors = "failure", ("ci_python_cancelled",)
-        elif not errors:
+        if not errors:
             status = "success"
         elif set(errors) <= {"ci_python_missing", "ci_python_pending"}:
             status = "pending"
         else:
             status = "failure"
-        result: dict[str, Any] = {
+        return {
             "status": status,
             "head": head,
             "checks": checks,
             "reasons": list(errors),
         }
-        if run is not None:
-            result["run"] = {
-                key: run[key] for key in ("id", "run_attempt", "status", "conclusion")
-            }
-        return result
-
-    def rerun_workflow(self, run_id: int) -> None:
-        self.gh.rerun_workflow(run_id)
 
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None:
         if pr.get("state") != "open" or pr.get("merged"):
@@ -344,17 +293,10 @@ class LiveBackend:
                 return False
         return True
 
-    def runs(
-        self, head: str, *, event: str | None = None, branch: str | None = None
-    ) -> list[dict[str, Any]]:
-        endpoint = f"repos/{self.repo}/actions/runs?head_sha={head}"
-        if event:
-            endpoint += f"&event={event}"
-        if branch:
-            from urllib.parse import quote
-
-            endpoint += "&branch=" + quote(branch, safe="")
-        return self.paged(endpoint, "workflow_runs")
+    def runs(self, head: str) -> list[dict[str, Any]]:
+        return self.paged(
+            f"repos/{self.repo}/actions/runs?head_sha={head}", "workflow_runs"
+        )
 
     def paged(self, endpoint: str, key: str) -> list[dict[str, Any]]:
         rows = []
@@ -709,7 +651,7 @@ class LiveBackend:
             # In older intents merge_base was also the base verified by CI.
             verified_base = target.get("verified_base", target["merge_base"])
             try:
-                knowledge_ci.require_unchanged_base(
+                knowledge_ci.require_ancestor_base(
                     Path(self.state["checkout"]), verified_base, actual_base
                 )
             except ValueError as exc:

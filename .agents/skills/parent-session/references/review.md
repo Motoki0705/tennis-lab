@@ -29,13 +29,13 @@
 }
 ```
 
-CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、すべてが担当範囲内であることを確認する。PRタイトルやコミットメッセージから閉じるIssueも本文に明記する。別リポジトリへの閉鎖、未解決の指定、本文にない閉鎖対象、実装付随PRの閉鎖指定があれば保留する。現HEADの `Knowledge library` が成功すると、CLIは検証済みの比較元から `main` への差分を調べる。監視パス外の前進だけなら、既存の成功結果でマージする。マージ直前に、実行根拠、`AGENT_AUTO_MERGE`、`needs-human`、停止指定、閉鎖対象とPR本文、現HEADの成功run・attemptと `main` の差分を再照合する。 [記録専用PRのCI](../../../ops/lib/README.md#ナレッジ記録専用prのci)
+CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、すべてが担当範囲内であることを確認する。PRタイトルやコミットメッセージから閉じるIssueも本文に明記する。別リポジトリへの閉鎖、未解決の指定、本文にない閉鎖対象、実装付随PRの閉鎖指定があれば保留する。現HEADの `Knowledge library` が成功し、検証済みの比較元が `main` の祖先なら、その後に `main` が進んでいても `main` を取り込まずに既存の成功結果でマージする。マージ直前に、実行根拠、`AGENT_AUTO_MERGE`、`needs-human`、停止指定、閉鎖対象とPR本文、現HEADの成功run・attemptと比較元の祖先関係を再照合する。 [記録専用PRのCI](../../../ops/lib/README.md#ナレッジ記録専用prのci)
 
-待機と続行には同じrun IDで `merge-status`、`wait-merge`、`merge-continue` を使う。完了済みのCI結果から監視パスが変わったと判明した場合は、直ちに `parent_wait` になる。マージ送信前なら、PRブランチに `main` を取り込み、新HEADでPR本文の実行証拠と親の受入確認を更新する。同じ形式のJSONを `merge-continue --run-id RUN --instruction-file verified.json --wait` に渡す。マージ応答喪失やmain CI待機の再照合だけを続けるときは、同じrunに続行理由を渡す。
+待機と続行には同じrun IDで `merge-status`、`wait-merge`、`merge-continue` を使う。コンフリクトがある場合や、比較元が `main` の祖先だと確認できない場合は `parent_wait` になる。マージ送信前なら、PRブランチに `main` を取り込み、新HEADでPR本文の実行証拠と親の受入確認を更新する。同じ形式のJSONを `merge-continue --run-id RUN --instruction-file verified.json --wait` に渡す。マージ応答喪失の再照合だけを続けるときは、同じrunに続行理由を渡す。
 
 保留中のPRが実装混在に変わったら、`review-inspect` で候補になったことを確認し、通常どおり `review-request` を行う。CLIはPRがopenで未マージ、専用controllerが停止済み、マージ送信の記録がないことを確認したうえで、そのPRの専用予約を `transferred` として終え、正式レビューに渡す。送信済みの場合は専用runでマージ結果を照合する。
 
-マージ後はmerge commitに対する `main` pushのフル `Python` CIの成功を待つ。merge commit、CI結果、関連Issueの状態は `status.completion.knowledge_merges` で参照できる。Issueを閉じるPRでは `closed/completed` の確認が必要。実装PRに付随する記録PRでは、参照したIssueの観測状態を表示する。
+マージ後は `main` のCIを待たない。merge commitと関連Issueの状態は `status.completion.knowledge_merges` で参照できる。Issueを閉じるPRでは `closed/completed` の確認が必要。実装PRに付随する記録PRでは、参照したIssueの観測状態を表示する。
 
 ## 通知を受けたら
 
@@ -45,13 +45,13 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 |---|---|
 | approve、`ci_wait`、`dependency_wait` | CLIが現HEADのPython CI・先行Issue/PRを確認する。待ちの間は独立作業を進め、次の通知を `wait-merge --run-id RUN --after 通知ID` で受ける。 |
 | major | 採用した指摘を統合担当へ渡す。親は `wait-worker` の終了後、修正commitとローカルの回帰テストまたは再現結果を元の指摘と照合する。対象外の指摘には理由を記す。受入条件の変更が必要なら人間に確認する。全件を処理したら、修正後のPR CI完了前でも同じrunに `merge-continue --run-id RUN --instruction-file fixes.md --wait` を出す。controllerが新HEADのPR CIを待ち、失敗時は作成ワーカーの自動修正に進む。 |
-| CI失敗・競合 | CLIは登録された作成ワーカーの同じsessionを修正ターンのhighで再開し、push後は新HEADのCIへ戻る。自動修正はPR単位でCI・gate合算3回。作成ワーカーがない場合や上限に達した場合は、親が失敗箇所と残作業を判断する。 |
+| CI失敗・競合 | CLIは登録された作成ワーカーの同じsessionを修正ターンのhighで再開し、push後は新HEADのCIへ戻る。競合でPR CIが起動しない場合も、CIのタイムアウトを待たずに修正へ進む。自動修正はPR単位でCI・gate合算3回。作成ワーカーがない場合や上限に達した場合は、親が失敗箇所と残作業を判断する。 |
 | `parent_wait` | `merge-status --run-id RUN` のイベントと理由を読む。停止・権限不足は解除条件を確認し、起動やマージの応答喪失は [保存状態から復旧](recovery.md) する。 |
 
 一時障害で正式レビューの結果が出なかった場合、`merge-continue --retry-review ROUND` を同じrunに明示して再試行できる。[終了・回収の照合と再試行上限](../../../ops/review/README.md#正式レビューの障害復旧)を参照する。
 
 `merge-continue --prs` で一部のPRを再開するときも、controllerは同じレビューrunに含まれる全PRのリースを取る。手動ワーカーの監視と競合したら、表示されたPRの `wait-worker` の結果を照合してから続行する。起動後の競合は `parent_wait` の通知に対象PRと理由が残る。
 
-approveまたはmajor処理後、現HEADのCI・依存・マージ条件が揃えば、そのHEADを指定してマージする。マージ後は**merge commit**のmain CIと対象Issueの `closed/completed` を確認する。この後確認と、親全体の [受入](finish.md) は別の記録になる。
+approveまたはmajor処理後、現HEADのPR CI・依存・マージ条件が揃えば、そのHEADを指定してマージする。CIの成功後に `main` が進んでも、コンフリクトがなければ `main` を取り込まず、CIもやり直さない。マージ後は `main` のCIを待たず、merge commitと対象Issueの `closed/completed` を確認する。この後確認と、親全体の [受入](finish.md) は別の記録になる。
 
 回数・時間・コストを調べるときは `merge-status.review_usage` を読む。各回の起動、延べ実行時間、入力・キャッシュ済み入力・出力と、PRごとのマージ観測までの経過時間を区別する。
