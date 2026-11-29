@@ -17,10 +17,23 @@ from src.tennis_scene.analytics.ingest.score_adapter import (
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
 from src.tennis_scene.analytics.metrics import TerminalCause
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide, FaultCause
+from src.tennis_scene.analytics.point_outcome.rules import (
+    AttemptResult,
+    CourtSide,
+    FaultCause,
+)
 
 GT_SCHEMA = "tennis_point_outcome_gt"
 TERMINAL_GT_SHA256 = "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02"
+
+
+@dataclass(frozen=True, slots=True)
+class GroundTruthAttempt:
+    serve_number: int | None
+    replay_index: int | None
+    result: AttemptResult
+    fault_cause: FaultCause | None
+    source_event_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +49,7 @@ class GroundTruthPoint:
     provenance: str
     winner_consistency: str
     undetermined_reason: str | None
+    serve_attempts: tuple[GroundTruthAttempt, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +76,12 @@ def _event(
     return event
 
 
-def _validate_attempts(raw: object, events: dict[str, V4Event]) -> None:
+def _validate_attempts(
+    raw: object, events: dict[str, V4Event]
+) -> tuple[GroundTruthAttempt, ...]:
     if not isinstance(raw, list):
         raise ValueError("serve_attempts must be a list")
+    attempts = []
     used: set[str] = set()
     previous = -1
     previous_attempt: tuple[int, int, str] | None = None
@@ -115,6 +132,16 @@ def _validate_attempts(raw: object, events: dict[str, V4Event]) -> None:
                 raise ValueError("Serve evidence must identify consecutive V4 serves")
             used.add(event.source_event_id)
             previous = event.frame
+        attempts.append(
+            GroundTruthAttempt(
+                number,
+                replay,
+                result,
+                fault,
+                event.source_event_id if event is not None else None,
+            )
+        )
+    return tuple(attempts)
 
 
 def _read_point(row: dict[str, Any], clip: ScoredClip) -> GroundTruthPoint:
@@ -180,7 +207,7 @@ def _read_point(row: dict[str, Any], clip: ScoredClip) -> GroundTruthPoint:
         or (cause == "double_fault" and contact.subtype not in SERVE_SUBTYPES)
     ):
         raise ValueError("Invalid deciding contact for this point")
-    _validate_attempts(row["serve_attempts"], adopted)
+    attempts = _validate_attempts(row["serve_attempts"], adopted)
 
     confidence = row["confidence"]
     provenance = row["provenance"]
@@ -221,6 +248,7 @@ def _read_point(row: dict[str, Any], clip: ScoredClip) -> GroundTruthPoint:
         provenance=provenance,
         winner_consistency=consistency,
         undetermined_reason=reason,
+        serve_attempts=attempts,
     )
 
 

@@ -5,91 +5,13 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
 from src.tennis_scene.analytics.point_outcome.__main__ import main
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
-from tests.support.tennis_scene.analytics_ingest import (
-    digest,
-    make_ingest_fixture,
-    write_json,
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    GroundTruthAttempt,
+    load_ground_truth,
 )
-
-
-@pytest.fixture
-def gt_inputs(tmp_path: Path) -> tuple[ScoredVideo, dict[str, Any]]:
-    fixture = make_ingest_fixture(tmp_path)
-    release = read_v4(
-        fixture.root,
-        manifest_sha256=fixture.manifest_sha256,
-        verify_scene_exports=False,
-    )
-    video = read_scores(release, fixture.projects, fixture.resolver())
-    rows = []
-    for clip in video.clips:
-        score = clip.confirmed
-        assert score is not None
-        rows.append(
-            {
-                "clip_id": clip.v4.clip_id,
-                "point_key": "point",
-                "match_point_key": clip.match_point_key,
-                "terminal_cause": "unknown",
-                "cause_detail": None,
-                "undetermined_reason": "clip_truncated",
-                "deciding_contact_event_id": None,
-                "deciding_contact_side": None,
-                "winner_side": -1,
-                "winner_team": score.winner,
-                "terminal_event_id": None,
-                "terminal_frame": None,
-                "terminal_time_s": None,
-                "serve_attempts": [],
-                "confidence": "low",
-                "rationale": "Point leaves view.",
-                "evidence": {"cameras": ["cam0"], "frames": [0]},
-                "provenance": "human_reviewed",
-                "reviewer": "human:fixture",
-                "winner_consistency": "consistent",
-            }
-        )
-    rows[0].update(
-        terminal_cause="net_error",
-        undetermined_reason=None,
-        deciding_contact_event_id="e006",
-        deciding_contact_side=1,
-        terminal_event_id="e007",
-        terminal_frame=26,
-        terminal_time_s=26 / 30,
-        serve_attempts=[
-            {
-                "serve_number": 1,
-                "replay_index": 0,
-                "result": "let",
-                "fault_cause": None,
-                "source_event_id": "e001",
-            },
-            {
-                "serve_number": 1,
-                "replay_index": 1,
-                "result": "in",
-                "fault_cause": None,
-                "source_event_id": "e004",
-            },
-        ],
-    )
-    return video, {
-        "schema": "tennis_point_outcome_gt",
-        "version": 1,
-        "dataset_id": video.release.dataset_id,
-        "video_id": video.release.video_id,
-        "inputs": {
-            "v4_manifest_sha256": video.release.manifest_sha256,
-            "projects_sha256": video.projects_sha256,
-        },
-        "protocol": "knowledge/runs/fixture/README.md",
-        "points": rows,
-    }
+from tests.support.tennis_scene.analytics_ingest import digest, write_json
 
 
 def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
@@ -112,6 +34,12 @@ def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
     assert (first.confidence, first.provenance) == ("high", "human_corrected")
     assert (second.terminal_cause, second.terminal_frame) == ("unknown", None)
     assert (second.confidence, second.provenance) == ("low", "ai_draft")
+    # The validated attempts are exposed in order with their V4 serve events.
+    assert first.serve_attempts == (
+        GroundTruthAttempt(1, 0, "let", None, "e001"),
+        GroundTruthAttempt(1, 1, "in", None, "e004"),
+    )
+    assert second.serve_attempts == ()
     file.write_bytes(file.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="Terminal GT SHA-256 mismatch"):
         load_ground_truth(file, video, expected_sha256=checksum)

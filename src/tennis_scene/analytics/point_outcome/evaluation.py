@@ -228,6 +228,22 @@ def score_chains(
     }
 
 
+def point_eligibility(video: ScoredVideo) -> dict[str, tuple[bool, bool]]:
+    """Return score and outcome eligibility; a repeated point counts once."""
+    eligibility = {}
+    seen: set[str] = set()
+    for clip in video.clips:
+        key = clip.match_point_key
+        duplicate = key is not None and key in seen
+        if key is not None:
+            seen.add(key)
+        eligibility[clip.v4.clip_id] = (
+            key is not None and not duplicate,
+            not duplicate and clip.score_status != "not_point",
+        )
+    return eligibility
+
+
 def _ratio(num: float, denom: int) -> float | None:
     return num / denom if denom else None
 
@@ -497,13 +513,11 @@ def evaluate(
         for scenario, policies in timelines.items()
     }
     rows = []
-    seen: set[str] = set()
+    eligibility = point_eligibility(video)
     for clip in video.clips:
         clip_id = clip.v4.clip_id
         key = clip.match_point_key
-        duplicate = key is not None and key in seen
-        if key is not None:
-            seen.add(key)
+        score_eligible, outcome_eligible = eligibility[clip_id]
         available = clip_id in selected
         reference = _reference(video, clip, gt) if available else {}
         point_outcomes = (
@@ -541,8 +555,8 @@ def evaluate(
                 "split": clip.v4.split,
                 "point_key": POINT_KEY,
                 "match_point_key": key,
-                "score_eligible": key is not None and not duplicate,
-                "outcome_eligible": not duplicate and clip.score_status != "not_point",
+                "score_eligible": score_eligible,
+                "outcome_eligible": outcome_eligible,
                 "reference": reference,
                 "predictions": point_outcomes,
                 "error_types": error_types,

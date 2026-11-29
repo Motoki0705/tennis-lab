@@ -16,6 +16,11 @@ from sqlalchemy import Engine, insert, select, update
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import generate_statistics
+from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.point_outcome.stored import (
+    read_persisted_run,
+    stored_outcome,
+)
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
 from src.tennis_scene.player_identity.export import write_identity_outputs
@@ -277,6 +282,26 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
     assert attempt["evidence_json"]["number_reason"] == "rule_first_serve_after_oracle_clip"
     assert all(event["point_id"] == point["id"] for event in saved["ball_events"])
     assert shot["in_point"]
+
+    # The stored evaluator reads the GT-free statistics scope and rebuilds the
+    # rule outcome with the persisted serve frames and scoring teams.
+    with postgres_db.connect() as connection:
+        records = export_records(
+            connection,
+            ingest_run_id=run["ingest_run_id"],
+            owner_team_id=int(owner),
+            include_metric_snapshots=False,
+            mode="auto",
+        )
+    persisted = read_persisted_run(records)
+    assert persisted.boundaries == "oracle_clip"
+    [stored] = persisted.clips["video_000/clip_000"].points
+    assert stored.outcome == stored_outcome(prediction)
+    assert (stored.outcome.cause_detail, stored.outcome.winner_side) == ("serve_ace", 1)
+    assert [(item.frame, item.attempt.result) for item in stored.attempts] == [
+        (SERVE, "in")
+    ]
+    assert (stored.server_team, stored.winner_team) == ("A", "A")
 
     generate = [
         "metrics",

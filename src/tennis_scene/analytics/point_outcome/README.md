@@ -49,6 +49,24 @@ Development scope evaluates train and validation. Omitted test points act as chr
 
 (A) supplies confirmed point winners. (B) uses each mode's predicted court-side winners. Both apply the same anchor policies. For the provisional winner-side metric the confirmed winner and serving team from projects map using the oracle serve annotation. The frozen labels supply the reference winner side, cause and terminal time for the full evaluation. Accuracy reports the decided and full reference denominators. Held predictions count as false negatives for known cause labels. Cause F1 excludes unknown GT causes and its macro mean uses labels with GT support in the group. Terminal time errors report absolute median, 90th percentile and maximum in frames and seconds where both prediction and reference are present. Point outcome metrics are also reported for the high-confidence GT subset. The score report uses the full chronology and includes exact before/after accuracy, boundary precision/recall, runs of wrong emitted or non-exact after states, recovery attempts and their exact-after rate.
 
+### Stored Auto predictions
+
+Production Auto ingest stores the rule points itself (see [Infer points from the rule stream](../README.md#infer-points-from-the-rule-stream)). `evaluate-stored` scores what one Auto ingest persisted, without rerunning inference:
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate-stored \
+  --benchmark "$benchmark" --projects "$meiji/projects.json" \
+  --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
+  --ingest-run <auto run id> --owner-team <id> > outputs/point-outcome/stored.json
+```
+
+The evaluator reads the GT-free scope with the statistics export and checks it against the Auto input policy. It rebuilds each prediction's outcome from its columns and evidence and checks that the stored serve attempts match it. The references come from the V4 release named by the frozen GT, so the Auto clips must have the same clip IDs, frame counts, rates and splits. Outcome eligibility matches the evaluation above. Every report groups the results by train, val, test and overall.
+
+- With oracle clip boundaries, the same evaluation code scores the winner side, cause, terminal time and the (A)/(B) score chains on the stored outcomes.
+- Serve attempts are paired with the GT attempts one to one, nearest first. The match window is half the 0.85 s restart gap, so no two rule attempts can fall in one window. The report gives recall, precision, frame errors, serve number, `in/fault/let` and fault cause. An unmatched reference attempt counts as undecided.
+- For boundaries, the report gives the number of points per clip, merged points and the first-serve frame error of the primary point. It also gives whether that point contains the GT terminal frame. The primary point is the clip's only point under oracle boundaries. Under observed boundaries, it is the point that contains the first GT serve, or the GT terminal frame when the GT has no serve.
+- Server and winner teams name the first stage that went wrong: `side_undecided`, `side_wrong`, `team_unresolved:<reason>` or `pair_mapping_wrong`, where the side is right but the A/B pair is not. The reference server side is the court side of the first GT serve.
+
 ## PostgreSQL
 
 Upgrade the database and ingest S1 using the [analytics README](../README.md). Add `--ingest-run <id> --owner-team <id>` to the evaluation command to store (B). The writer checks the ingest pins and clip/point keys. It writes `point_outcome_predictions` and `point_score_predictions` in one transaction, recording estimator version, mode, input hash and source settings. Score rows identify the point prediction and anchor policy. Replaying the same inputs returns the existing rows. Conflicting evidence under the same pins fails.

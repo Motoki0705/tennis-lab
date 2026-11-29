@@ -1,4 +1,4 @@
-"""Generate a frozen automatic event stream or run a point-outcome evaluation."""
+"""Generate a frozen automatic event stream or evaluate point outcomes."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import get_args
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
-from src.tennis_scene.analytics.export import write_csv, write_json
+from src.tennis_scene.analytics.export import export_records, write_csv, write_json
 from src.tennis_scene.analytics.geometry_v4 import MEIJI_V4_MANIFEST_SHA256
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
@@ -28,6 +28,10 @@ from src.tennis_scene.analytics.point_outcome.inputs import (
 )
 from src.tennis_scene.analytics.point_outcome.rules import RULE_VERSION, InputMode
 from src.tennis_scene.analytics.point_outcome.store import persist_predictions
+from src.tennis_scene.analytics.point_outcome.stored import (
+    evaluate_persisted,
+    read_persisted_run,
+)
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import (
@@ -93,11 +97,7 @@ def _evaluate(
         raise ValueError("Full evaluation requires the frozen --terminal-gt")
     if args.terminal_gt is None and args.terminal_gt_sha256 is not None:
         raise ValueError("--terminal-gt-sha256 requires --terminal-gt")
-    if (
-        args.terminal_gt_sha256 is not None
-        and args.terminal_gt_sha256 != TERMINAL_GT_SHA256
-    ):
-        raise ValueError("--terminal-gt-sha256 differs from the frozen Meiji pin")
+    _check_gt_pin(args)
     if args.rows_csv is not None and args.rows_csv.exists():
         raise FileExistsError(f"CSV destination already exists: {args.rows_csv}")
     release = read_v4(benchmark, verify_scene_exports=False)
@@ -184,6 +184,52 @@ def _evaluate(
     )
 
 
+def _check_gt_pin(args: argparse.Namespace) -> None:
+    if (
+        args.terminal_gt_sha256 is not None
+        and args.terminal_gt_sha256 != TERMINAL_GT_SHA256
+    ):
+        raise ValueError("--terminal-gt-sha256 differs from the frozen Meiji pin")
+
+
+def _evaluate_stored(args: argparse.Namespace, resolver: PathResolver) -> None:
+    """Score the rule points one Auto ingest persisted against the V4 reference."""
+    _check_gt_pin(args)
+    release = read_v4(args.benchmark, verify_scene_exports=False)
+    video = read_scores(
+        release, args.projects, resolver, projects_sha256=args.projects_sha256
+    )
+    gt = load_ground_truth(args.terminal_gt, video)
+    engine = analytics_engine()
+    try:
+        with engine.connect() as connection:
+            records = export_records(
+                connection,
+                ingest_run_id=args.ingest_run,
+                owner_team_id=args.owner_team,
+                include_metric_snapshots=False,
+                mode="auto",
+            )
+    finally:
+        engine.dispose()
+    run = read_persisted_run(records)
+    write_json(
+        sys.stdout,
+        {
+            "schema": "tennis_point_outcome_stored_evaluation",
+            "version": 1,
+            "ingest_run_id": run.ingest_run_id,
+            "auto_manifest_sha256": run.manifest_sha256,
+            "point_inference": run.point_inference,
+            "v4_manifest_sha256": release.manifest_sha256,
+            "projects_sha256": video.projects_sha256,
+            "terminal_gt_sha256": gt.sha256,
+            "terminal_gt_protocol": gt.protocol,
+            **evaluate_persisted(run, video, gt),
+        },
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -193,18 +239,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     run = commands.add_parser(
         "evaluate", help="estimate points and compare score chains"
     )
-    for command in (raw, run):
+    stored = commands.add_parser(
+        "evaluate-stored",
+        help="score the rule points persisted by one Auto ingest on every split",
+    )
+    for command in (raw, run, stored):
         command.add_argument("--benchmark", required=True, type=Path)
-    run.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
-    run.add_argument("--projects", required=True, type=Path)
-    run.add_argument("--projects-sha256", default=MEIJI_PROJECTS_SHA256)
+    for command in (run, stored):
+        command.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
+        command.add_argument("--projects", required=True, type=Path)
+        command.add_argument("--projects-sha256", default=MEIJI_PROJECTS_SHA256)
+        command.add_argument("--terminal-gt-sha256")
     run.add_argument("--scope", choices=("development", "full"), default="development")
     run.add_argument("--mode", choices=(*MODES, "both"), default="both")
     run.add_argument("--terminal-gt", type=Path)
-    run.add_argument("--terminal-gt-sha256")
     run.add_argument("--rows-csv", type=Path)
     run.add_argument("--ingest-run", type=int)
     run.add_argument("--owner-team", type=int)
+    stored.add_argument("--terminal-gt", required=True, type=Path)
+    stored.add_argument("--ingest-run", required=True, type=int)
+    stored.add_argument("--owner-team", required=True, type=int)
     args = parser.parse_args(argv)
     try:
         values = {
@@ -241,6 +295,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "clips": list(generate_automatic_rows(args.benchmark)),
                 },
             )
+        elif args.command == "evaluate-stored":
+            _evaluate_stored(args, resolver)
         else:
             _evaluate(args, args.benchmark, resolver)
     except (KeyError, OSError, SQLAlchemyError, TypeError, ValueError) as error:
