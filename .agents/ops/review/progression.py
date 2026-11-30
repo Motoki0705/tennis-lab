@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from issues.cli import GitHubHTTPError, GitHubTransportError, repo_name
 from lib.d_capacity import CapacityError
 from lib.review_settings import run_id, validate_selection
+from lib.state_files import read_observed_text
 from parent.execution import validate_authorization
 from parent.github import GitHubWriteError
 from parent.policy import nonempty, number, object_value
@@ -91,9 +92,7 @@ class Backend(Protocol):
 
 
 def read(path: Path) -> dict[str, Any]:
-    value = json.loads(
-        path.read_text(encoding="utf-8"), object_pairs_hook=unique_object
-    )
+    value = json.loads(read_observed_text(path), object_pairs_hook=unique_object)
     if not isinstance(value, dict):
         raise ValueError("progression state must be an object")
     return value

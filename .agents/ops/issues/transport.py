@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -187,6 +188,12 @@ class HTTPClient:
 
     def redact_json(self, text: str) -> str:
         """Also scrub credentials reconstructed by JSON escape decoding."""
+        from parent import metrics
+
+        with metrics.timed("github.redact"):
+            return self._redact_json(text)
+
+    def _redact_json(self, text: str) -> str:
         text = self.redact(text)
         try:
             value = json.loads(text)
@@ -321,6 +328,42 @@ class HTTPClient:
     ) -> HTTPResponse:
         from parent import metrics
 
+        if not metrics.enabled():
+            return self._exchange_response(
+                session, method, url, payload, headers, plain_text, None
+            )
+        started = time.perf_counter()
+        response: HTTPResponse | None = None
+        # The body's length as received, before decoding and redaction.
+        received = [0]
+        try:
+            with metrics.timed("github.http"):
+                response = self._exchange_response(
+                    session, method, url, payload, headers, plain_text, received
+                )
+            return response
+        finally:
+            metrics.github_exchange(
+                method,
+                url,
+                _API_URL,
+                response,
+                time.perf_counter() - started,
+                received[0],
+            )
+
+    def _exchange_response(
+        self,
+        session: requests.Session,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: Mapping[str, str] | None,
+        plain_text: bool,
+        received: list[int] | None,
+    ) -> HTTPResponse:
+        from parent import metrics
+
         if method == "GET":
             metrics.count("github_get_requests")
         # requests' default adapter has zero retries. Redirects must not move
@@ -370,7 +413,10 @@ class HTTPClient:
         try:
             # Receiving headers ends transport retries, including status=200
             # followed by a read timeout, truncated body or connection reset.
-            text = response.content.decode("utf-8")
+            content = response.content
+            if received is not None:
+                received[0] = len(content)
+            text = content.decode("utf-8")
             body = self.redact(text) if plain_text else self.redact_json(text)
         except (requests.RequestException, UnicodeError) as exc:
             return HTTPResponse(

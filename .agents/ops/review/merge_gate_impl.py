@@ -27,6 +27,7 @@ from lib.ops_review.progression import (
     save,
 )
 from lib.review_settings import run_id
+from parent import metrics
 from parent.execution import authorization
 from parent.policy import closing_issues, dependencies, nonempty, object_value
 from parent.session import ParentSession
@@ -49,12 +50,15 @@ def controller_lock(path: Path) -> Iterator[None]:
     with path.with_suffix(".lock").open("a") as lock:
         os.chmod(lock.name, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="controller")
         except BlockingIOError as exc:
             raise ControllerRunning(
                 "automatic progression controller is already running"
             ) from exc
-        yield
+        try:
+            yield
+        finally:
+            metrics.closed(lock)
 
 
 def knowledge_states(store: Store, row: dict[str, Any]) -> Iterator[dict[str, Any]]:

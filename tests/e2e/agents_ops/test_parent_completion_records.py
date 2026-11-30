@@ -70,8 +70,15 @@ def test_unsplit_manual_parent_finishes_with_no_candidate_and_retries_without_re
     g, p = gate_env, gate_env.review.p
     requirement_body = importlib.import_module("parent.execution").requirement_body
     before = requirement_body(p.state()["issues"]["1"]["body"])
-    merged = g.cli("merge")
+    log = p.root / "metrics.jsonl"
+    merged = g.cli("merge", PARENT_METRICS_FILE=str(log))
     assert merged.returncode == 0, merged.stderr
+    # merge-continue measures the progression's controller lock and state reads.
+    (row,) = [json.loads(line) for line in log.read_text().splitlines()]
+    assert row["command"] == "merge-continue"
+    assert row["locks"]["controller:ex"]["acquisitions"] >= 1
+    assert row["locks"]["controller:ex"]["held_at_exit"] == 0
+    assert row["files"]["progression_state"]["count"] >= 1
     spec = finish_for(p)
     if combined:
         evidence = json.loads(
