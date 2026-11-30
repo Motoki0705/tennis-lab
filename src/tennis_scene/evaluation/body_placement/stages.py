@@ -22,17 +22,10 @@ from src.utils.geometry.matrices import SMPL_Y_UP_TO_COURT_Z_UP
 from src.utils.geometry.triangulation import PointRejection
 
 from .heading import (
-    TorsoDirection as TorsoDirection,
-)
-from .heading import (
-    face_signed_heading as face_signed_heading,
-)
-from .heading import (
+    face_signed_heading,
     heading_reference_columns,
     physical_heading_rad,
-)
-from .heading import (
-    torso_direction as torso_direction,
+    torso_direction,
 )
 from .metrics import InputSupport, distribution
 from .replay import PlacementClip
