@@ -39,7 +39,10 @@ from src.tennis_scene.unsegmented.media import (
 from src.utils.checksum import dual_sha256
 from src.utils.io import load_json, write_json_atomic
 
-DETECTOR_HEAD = "d77c27dda1d9fc59a244a57e3792d6924fe8b59a"
+IMPLEMENTATION_HEADS = (
+    "d77c27dda1d9fc59a244a57e3792d6924fe8b59a",
+    "96d286ef7230a5bdc1fb55fabb0d1ae6c1ffbdd8",
+)
 DETECTOR_PIN = "dc2f1a6c52cd2afe08e92147892b6e4e6bd2899eafbf0ee56b9297b5da8343e2"
 MEDIA_PIN = "6a4328cdac9619b0692575d703705b1c07086d69c0a431c05332118645f8c62c"
 ALIGNMENT_PIN = "3b10d430436f7730dcac678a4741a5d1b9905ad6f9f56052f60bb16427b547c2"
@@ -120,13 +123,13 @@ def main() -> None:
     began = perf_counter()
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     if (
-        head != DETECTOR_HEAD
+        head not in IMPLEMENTATION_HEADS
         or POINT_INFERENCE_VERSION != "analytics.point_rule.v3"
         or subprocess.check_output(
             ["git", "status", "--porcelain", "--", "src"], text=True
         )
     ):
-        raise ValueError("Run from the fixed C6 review merge with the frozen C3 rule")
+        raise ValueError("Use a pinned implementation checkout and the frozen C3 rule")
     if args.workers < 1:
         raise ValueError("Use at least one CPU worker")
     output = args.output.resolve()
