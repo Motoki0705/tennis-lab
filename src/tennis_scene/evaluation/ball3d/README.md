@@ -146,3 +146,16 @@ availability across conditions. Group the predicted original frame indices
 by clip and kind and pass them to `score_rule_events` with the scoring-only
 event references. It reuses the existing one-to-one event matcher at ±2 frames
 and reports P/R/F1, timing error and support. The `net` class represents contact.
+
+## Compare two 3D timelines
+
+Use [coverage.py](coverage.py) to align a detector trajectory to another frame
+grid. A donor supplies a half-open time interval, its FPS and separate masks
+for detector-supported and available XYZ. The nearest donor sample must be
+within half a frame. Time outside donor intervals and invalid samples remain
+missing. Donor intervals may have gaps and must be disjoint.
+
+`compare_ball` measures recall against all valid reference frames and computes
+errors in meters on their intersection. `summarize_ball_coverage` pools frames
+before reporting recall and error quantiles. Use `span_coverage` on the detector
+mask to count observed frames and the longest gap in a reference interval.
