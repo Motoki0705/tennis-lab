@@ -23,7 +23,7 @@ from lib.state_files import (
 
 from . import metrics
 from .execution import validate_authorization
-from .policy import digest
+from .policy import digest, object_value
 from .registry_native import (
     NativeRegistry,
 )
@@ -320,6 +320,9 @@ class Store:
 
     def focus(self, key: str) -> None:
         self._focus = key.casefold()
+        if self._rows is not None:
+            # Validate the selected record before the first GitHub lookup.
+            self._rows.get(self._focus)
 
     @contextmanager
     def _files(self, *, create: bool = False) -> Iterator[_RegistryFiles]:
@@ -390,24 +393,33 @@ class Store:
         with self._hold_lock("ownership.lock", fcntl.LOCK_EX):
             yield
 
+    def _open_native(
+        self, stack: ExitStack, *, writable: bool = False
+    ) -> NativeRegistry:
+        try:
+            files = stack.enter_context(self._files())
+        except FileNotFoundError:
+            if writable:
+                raise
+            root_fd = lock_fd = None
+        else:
+            self._verify_files(files)
+            root_fd = files.root.fd
+            lock_fd = files.lock.fileno() if writable and files.lock else None
+        return stack.enter_context(NativeRegistry.open(self.path, root_fd, lock_fd))
+
     def _open_rows(self, stack: ExitStack, *, writable: bool = False) -> _Rows:
         with metrics.timed("registry.read"):
-            try:
-                files = stack.enter_context(self._files())
-            except FileNotFoundError:
-                if writable:
-                    raise
-                root_fd = lock_fd = None
-            else:
-                self._verify_files(files)
-                root_fd = files.root.fd
-                lock_fd = files.lock.fileno() if writable and files.lock else None
-            native = stack.enter_context(
-                NativeRegistry.open(self.path, root_fd, lock_fd)
-            )
+            native = self._open_native(stack, writable=writable)
             if writable and self._expiry_journal:
                 native.request("recover_expiry")
-            return _Rows(native, native.request("load"))
+            rows = _Rows(native, native.request("load"))
+            if rows.metadata["version"] == 1:
+                # The monolithic v1 reader validated all saved evidence before
+                # allowing a command to contact GitHub or change ownership.
+                for key in rows:
+                    rows[key]
+            return rows
 
     @contextmanager
     def _using(self, rows: _Rows) -> Iterator[Store]:
@@ -507,23 +519,29 @@ class Store:
         with ExitStack() as stack:
             return bool(self._open_rows(stack).metadata["exists"])
 
-    def read_record(self, key: str) -> dict[str, Any] | None:
+    def read_record(self, key: str, *, casefold: bool = False) -> dict[str, Any] | None:
         """Read the named durable record without changing the active view."""
-        with ExitStack() as stack:
-            return self._open_rows(stack).get(key.casefold())
+        with metrics.timed("registry.read"), ExitStack() as stack:
+            native = self._open_native(stack)
+            native.request("load", validate=False)
+            row = native.request("get", key=key, casefold=casefold)
+            return None if row is None else object_value(row)
 
     def read_data(self) -> dict[str, Any]:
         """Materialize all records for callers that scan the entire registry."""
-        with ExitStack() as stack:
-            rows = self._open_rows(stack)
-            return {"version": rows.metadata["version"], "parents": dict(rows)}
+        with metrics.timed("registry.read"), ExitStack() as stack:
+            native = self._open_native(stack)
+            metadata = native.request("load", validate=False)
+            return {
+                "version": metadata["version"],
+                "parents": {
+                    key: native.request("get", key=key) for key in metadata["keys"]
+                },
+            }
 
     def migrate(self) -> None:
         self.require_transaction()
         if self.version == 1:
-            # A failed evidence check must leave no migration backup or rows.
-            for _row in self.parents.values():
-                pass
             self._save(migrate=True)
 
     def save(self) -> None:

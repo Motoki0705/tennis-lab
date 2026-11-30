@@ -168,6 +168,61 @@ def test_index_and_target_lookup_do_not_parse_an_unrelated_record(
         assert failure.value.reason == "registry_json"
 
 
+def test_legacy_read_preserves_partial_records_and_original_keys(
+    state: Any, tmp_path: Path
+) -> None:
+    row = {"tasks": {"4": {"delegated": True}}}
+    data: dict[str, Any] = {"version": 1, "parents": {"O/R#1": row}}
+    path = tmp_path / "registry.json"
+    write(path, data)
+    store = state.Store(tmp_path)
+    assert store.read_data() == data
+    assert store.read_record("o/r#1") is None
+    assert store.read_record("o/r#1", casefold=True) == row
+    with (
+        pytest.raises(state.RegistryStateError, match="invalid parent-session record"),
+        store.snapshot(),
+    ):
+        pytest.fail("partial record was admitted as an ownership snapshot")
+    data["parents"]["o/r#1"] = {"tasks": {}}
+    write(path, data)
+    assert store.read_data() == data
+    with pytest.raises(state.RegistryStateError, match="missing or ambiguous"):
+        store.read_record("o/r#1", casefold=True)
+
+
+def test_split_read_still_requires_matching_ownership_fields(
+    state: Any, tmp_path: Path
+) -> None:
+    row = record("old") | {"generation": 0, "status": "pending"}
+    paths = split(tmp_path, {"O/R#1": row})
+    store = state.Store(tmp_path)
+    assert store.read_record("O/R#1") == row
+    with (
+        pytest.raises(state.RegistryStateError, match="invalid parent-session record"),
+        store.snapshot(),
+    ):
+        pytest.fail("invalid ownership was admitted")
+    write(paths["O/R#1"], row | {"generation": 1})
+    with pytest.raises(state.RegistryStateError) as failure:
+        store.read_data()
+    assert failure.value.reason == "registry_mismatch"
+
+
+def test_legacy_snapshot_validates_evidence_before_returning(
+    state: Any, tmp_path: Path
+) -> None:
+    row = record("owner") | {"reviews": [{"request": {"schema_version": 99}}]}
+    write(tmp_path / "registry.json", {"version": 1, "parents": {"o/r#1": row}})
+    store = state.Store(tmp_path)
+    assert store.read_record("o/r#1") == row
+    with (
+        pytest.raises(state.RegistryStateError, match="malformed saved review request"),
+        store.locked(),
+    ):
+        pytest.fail("malformed review was admitted")
+
+
 def test_failed_migration_preserves_v1_and_its_backup(
     state: Any, tmp_path: Path
 ) -> None:

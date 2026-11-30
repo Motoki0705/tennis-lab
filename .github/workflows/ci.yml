@@ -236,17 +236,18 @@ jobs:
           npm ci --prefix scripts/ci_metrics --no-audit --no-fund
           scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
 
+      - name: Install registry for Python tests
+        run: install -Dm 755 .ci-plan/tl-registry .native/bin/tl-registry
+
       - name: Test
         # Long dataset generation/recovery integrations are run explicitly.
-        # The isolated checkout resolves its binary just like a developer tree.
         env:
           UV_CACHE_HIT: ${{ steps.setup-uv.outputs.cache-hit }}
-        run: |
-          install -Dm 755 .ci-plan/tl-registry .native/bin/tl-registry
-          .venv/bin/python -m scripts.ci_metrics run \
-          --output .ci-metrics/shard-${{ matrix.shard }}/tests --workers "$CI_WORKERS" \
-          --shard-index ${{ matrix.shard }} --shard-count "$CI_SHARD_COUNT" \
-          --shard-weights scripts/ci_metrics/cpu-file-times.json \
+        run: >-
+          .venv/bin/python -m scripts.ci_metrics run
+          --output .ci-metrics/shard-${{ matrix.shard }}/tests --workers "$CI_WORKERS"
+          --shard-index ${{ matrix.shard }} --shard-count "$CI_SHARD_COUNT"
+          --shard-weights scripts/ci_metrics/cpu-file-times.json
           --lane-plan .ci-plan/plan.json
 
       - name: Summarize test measurements
@@ -334,16 +335,18 @@ jobs:
         timeout-minutes: 8
         run: bash scripts/ci_metrics/install_system_deps.sh
 
+      - name: Install registry for Python tests
+        run: install -Dm 755 .ci-plan/tl-registry .native/bin/tl-registry
+
       - name: Test
         # Long dataset generation/recovery integrations are run explicitly.
         env:
           UV_CACHE_HIT: ${{ steps.setup-uv.outputs.cache-hit }}
-        run: |
-          install -Dm 755 .ci-plan/tl-registry .native/bin/tl-registry
-          .venv/bin/python -m scripts.ci_metrics run \
-          --output .ci-metrics/shard-system-deps/tests --workers "$CI_WORKERS" \
-          --shard-index "$CI_SHARD_COUNT" --shard-count "$CI_SHARD_COUNT" \
-          --shard-weights scripts/ci_metrics/cpu-file-times.json \
+        run: >-
+          .venv/bin/python -m scripts.ci_metrics run
+          --output .ci-metrics/shard-system-deps/tests --workers "$CI_WORKERS"
+          --shard-index "$CI_SHARD_COUNT" --shard-count "$CI_SHARD_COUNT"
+          --shard-weights scripts/ci_metrics/cpu-file-times.json
           --lane-plan .ci-plan/plan.json
 
       - name: Summarize test measurements

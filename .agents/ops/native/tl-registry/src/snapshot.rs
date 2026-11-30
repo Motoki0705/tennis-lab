@@ -16,34 +16,49 @@ pub(crate) struct Owner {
 }
 
 impl Owner {
-    pub fn read(value: &Value, index: bool) -> Result<Self> {
-        let invalid =
-            || Error::format("invalid ownership index entry or parent-session data types");
-        let fields = value.as_object().ok_or_else(invalid)?;
-        if index && fields.len() != 3 {
-            return Err(invalid());
-        }
-        let session = fields
-            .get("session")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(invalid)?;
-        let status = fields
-            .get("status")
-            .and_then(Value::as_str)
-            .filter(|s| matches!(*s, "active" | "released" | "ended" | "handoff_pending"))
-            .ok_or_else(invalid)?;
-        let generation = fields
-            .get("generation")
-            .and_then(Value::as_number)
-            .filter(|n| n.as_str().bytes().all(|digit| digit.is_ascii_digit()) && n.as_str() != "0")
-            .ok_or_else(invalid)?;
-        Ok(Self {
+    fn fields(value: &Value) -> Option<Self> {
+        let fields = value.as_object()?;
+        let session = fields.get("session")?.as_str()?;
+        let status = fields.get("status")?.as_str()?;
+        let generation = fields.get("generation")?.as_number().filter(|n| {
+            n.as_str()
+                .trim_start_matches('-')
+                .bytes()
+                .all(|digit| digit.is_ascii_digit())
+        })?;
+        Some(Self {
             session: session.to_owned(),
             status: status.to_owned(),
             generation: generation.clone(),
         })
     }
+
+    pub fn indexed(value: &Value) -> Result<Self> {
+        Self::fields(value)
+            .filter(|_| value.as_object().is_some_and(|fields| fields.len() == 3))
+            .ok_or_else(|| Error::format("invalid ownership index entry"))
+    }
+
+    fn validate(self, key: &str) -> Result<Self> {
+        if !known_status(&self.status) {
+            return Err(Error::format(format!(
+                "invalid parent-session record: {key}"
+            )));
+        }
+        if self.session.is_empty()
+            || self.generation.as_str().starts_with('-')
+            || self.generation.as_str() == "0"
+        {
+            return Err(Error::format(format!(
+                "invalid parent-session data types: {key}"
+            )));
+        }
+        Ok(self)
+    }
+}
+
+fn known_status(status: &str) -> bool {
+    matches!(status, "active" | "released" | "ended" | "handoff_pending")
 }
 
 pub(crate) fn unique_sessions<'a>(owners: impl IntoIterator<Item = &'a Owner>) -> bool {
@@ -59,8 +74,18 @@ pub(crate) fn record_path(key: &str) -> String {
     format!("parents/{:x}.json", Sha256::digest(encoded))
 }
 
-pub(crate) fn record_owner(value: &Value) -> Result<Owner> {
-    let owner = Owner::read(value, false)?;
+pub(crate) fn record_owner(key: &str, value: &Value) -> Result<Owner> {
+    if ["session", "status", "generation", "tasks", "reviews"]
+        .iter()
+        .any(|field| value.get(field).is_none())
+        || !value["status"].as_str().is_some_and(known_status)
+    {
+        return Err(Error::format(format!(
+            "invalid parent-session record: {key}"
+        )));
+    }
+    let invalid = || Error::format(format!("invalid parent-session data types: {key}"));
+    let owner = Owner::fields(value).ok_or_else(invalid)?.validate(key)?;
     if !value["tasks"]
         .as_object()
         .is_some_and(|tasks| tasks.values().all(Value::is_object))
@@ -69,7 +94,7 @@ pub(crate) fn record_owner(value: &Value) -> Result<Owner> {
             !matches!(origin.as_str(), Some("register" | "handoff" | "dispatcher"))
         })
     {
-        return Err(Error::format("invalid parent-session record"));
+        return Err(invalid());
     }
     Ok(owner)
 }
@@ -77,13 +102,20 @@ pub(crate) fn record_owner(value: &Value) -> Result<Owner> {
 #[derive(Clone)]
 pub(crate) struct Record {
     pub disk_key: String,
-    pub owner: Owner,
+    owner: Option<Owner>,
+    validated: bool,
     path: String,
     file: Option<PinnedFile>,
     value: OnceCell<Rc<Value>>,
 }
 
 impl Record {
+    pub fn owner(&self) -> &Owner {
+        self.owner
+            .as_ref()
+            .expect("validated parent has ownership fields")
+    }
+
     pub fn read(&self, reads: &mut Reads) -> Result<&Value> {
         if self.value.get().is_none() {
             let file = self
@@ -91,7 +123,7 @@ impl Record {
                 .as_ref()
                 .expect("unmaterialized record owns a file");
             let value = file.json(&self.path, reads)?;
-            let ownership = serde_json::to_value(&self.owner).expect("owner serializes as JSON");
+            let ownership = serde_json::to_value(self.owner()).expect("owner serializes as JSON");
             if ["session", "status", "generation"]
                 .iter()
                 .any(|key| value[key] != ownership[key])
@@ -102,7 +134,9 @@ impl Record {
                     "parent ownership index disagrees with its record; restore the saved migration/transaction backup",
                 ));
             }
-            record_owner(&value)?;
+            if self.validated {
+                record_owner(&self.disk_key, &value)?;
+            }
             let _ = self.value.set(Rc::new(value));
         }
         Ok(self.value.get().expect("record was materialized"))
@@ -126,6 +160,7 @@ impl Record {
 
 pub(crate) struct Snapshot {
     pub version: u8,
+    pub validated: bool,
     index_file: Option<PinnedFile>,
     pub split_index: Option<Value>,
     pub rows: BTreeMap<String, Record>,
@@ -136,16 +171,24 @@ pub(crate) struct View<'a> {
     version: u8,
     exists: bool,
     owners: BTreeMap<&'a str, &'a Owner>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keys: Option<Vec<&'a str>>,
 }
 
 impl Snapshot {
-    pub fn read(files: &mut Files, previous: Option<&Self>, reads: &mut Reads) -> Result<Self> {
+    pub fn read(
+        files: &mut Files,
+        previous: Option<&Self>,
+        validated: bool,
+        reads: &mut Reads,
+    ) -> Result<Self> {
         files.verify()?;
         let stamp = files.stat(INDEX)?;
         let unchanged = previous.filter(|s| same_stamp(s.stamp(), stamp));
         if let Some(snapshot) = unchanged.filter(|snapshot| snapshot.version == 1) {
             return Ok(Self {
                 version: 1,
+                validated,
                 index_file: snapshot.index_file.clone(),
                 split_index: None,
                 rows: snapshot.rows.clone(),
@@ -158,6 +201,7 @@ impl Snapshot {
         let Some(file) = &index_file else {
             return Ok(Self {
                 version: 1,
+                validated,
                 index_file,
                 split_index: None,
                 rows: BTreeMap::new(),
@@ -193,22 +237,37 @@ impl Snapshot {
         };
         let mut rows = BTreeMap::new();
         for (disk_key, value) in entries {
-            let key = casefold(&disk_key);
+            let key = if validated {
+                casefold(&disk_key)
+            } else {
+                disk_key.clone()
+            };
             if rows.contains_key(&key) {
                 return Err(Error::format(format!(
                     "registry contains a repository alias collision: {key}"
                 )));
             }
             let row = if version == 1 {
+                let owner = if validated {
+                    Some(record_owner(&disk_key, &value)?)
+                } else {
+                    None
+                };
                 Record {
                     disk_key,
-                    owner: record_owner(&value)?,
+                    owner,
+                    validated,
                     path: INDEX.to_owned(),
                     file: None,
                     value: OnceCell::from(Rc::new(value)),
                 }
             } else {
-                let owner = Owner::read(&value, true)?;
+                let owner = Owner::indexed(&value)?;
+                let owner = Some(if validated {
+                    owner.validate(&disk_key)?
+                } else {
+                    owner
+                });
                 let old = previous
                     .and_then(|s| s.rows.get(&key))
                     .filter(|row| row.disk_key == disk_key);
@@ -235,6 +294,7 @@ impl Snapshot {
                     Record {
                         disk_key,
                         owner,
+                        validated,
                         path,
                         file: Some(file),
                         value: OnceCell::new(),
@@ -243,13 +303,14 @@ impl Snapshot {
             };
             rows.insert(key, row);
         }
-        if !unique_sessions(rows.values().map(|row| &row.owner)) {
+        if validated && !unique_sessions(rows.values().map(Record::owner)) {
             return Err(Error::format(
                 "registry contains multiple active parents for one session",
             ));
         }
         Ok(Self {
             version,
+            validated,
             index_file,
             split_index: (version == 2).then_some(index),
             rows,
@@ -285,13 +346,27 @@ impl Snapshot {
             owners: self
                 .rows
                 .iter()
-                .map(|(key, row)| (key.as_str(), &row.owner))
+                .filter(|_| self.validated)
+                .map(|(key, row)| (key.as_str(), row.owner()))
                 .collect(),
+            keys: (!self.validated).then(|| self.rows.keys().map(String::as_str).collect()),
         }
     }
 
     pub fn read_row(&self, key: &str, reads: &mut Reads) -> Result<Option<&Value>> {
         self.rows.get(key).map(|row| row.read(reads)).transpose()
+    }
+
+    pub fn read_folded_row(&self, key: &str, reads: &mut Reads) -> Result<Option<&Value>> {
+        let key = casefold(key);
+        let mut matches = self.rows.iter().filter(|(name, _)| casefold(name) == key);
+        let row = matches.next();
+        if matches.next().is_some() {
+            return Err(Error::format(
+                "manual worker parent is missing or ambiguous",
+            ));
+        }
+        row.map(|(_, record)| record.read(reads)).transpose()
     }
 
     pub fn changed(&self, after: &Self, reads: &mut Reads) -> Result<BTreeSet<String>> {

@@ -511,7 +511,7 @@ def test_registry_migration_preserves_claims_reservations_and_unknown_fields(
     path.write_text(json.dumps(old))
     state_mod = importlib.import_module("parent.state")
     with state_mod.Store(path.parent).locked() as store:
-        assert store.data["version"] == 1
+        assert store.version == 1
         assert store.parents == old["parents"]
         assert json.loads(path.read_text())["version"] == 1
         store.save()

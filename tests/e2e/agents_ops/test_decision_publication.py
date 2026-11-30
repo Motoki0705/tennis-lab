@@ -1469,17 +1469,15 @@ def test_parent_cli_checks_owner_and_never_captures_its_own_publication(
     log = env.capture()
     monkeypatch.chdir(env.root)
     monkeypatch.setattr(cli, "session_identity", lambda _: "codex:current-owner")
-    monkeypatch.setattr(
-        cli.Store,
-        "read_data",
-        lambda _: {
+    worker_journal.atomic(
+        env.state / "registry.json",
+        {
+            "version": 1,
             "parents": {
-                "o/r#1": {
-                    "session": "codex:current-owner"
-                    if authorized
-                    else "codex:another-owner"
-                }
-            }
+                "o/r#1": recovery_owner(
+                    session="codex:current-owner" if authorized else "codex:another-owner"
+                ),
+            },
         },
     )
     monkeypatch.setattr(publication, "GitHub", lambda _: env.github)

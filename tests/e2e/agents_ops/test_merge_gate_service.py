@@ -18,6 +18,7 @@ from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, progression_path
 from tests.e2e.agents_ops.test_wait_worker import connected, listening
+from tests.support.agents_ops.native_registry import place_registry
 
 ROOT = OPS.parents[1]
 OPS_PATHS = [
@@ -114,8 +115,9 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
         OPS,
         p.repo / ".agents/ops",
         symlinks=True,
-        ignore=shutil.ignore_patterns("__pycache__"),
+        ignore=shutil.ignore_patterns("__pycache__", "target"),
     )
+    place_registry(p.repo)
     for source in OPS_PATHS[1:]:
         target = p.repo / source
         target.parent.mkdir(parents=True, exist_ok=True)

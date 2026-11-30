@@ -67,7 +67,7 @@ def target(
 ) -> Target:
     # Atomic registry files are sufficient for observation. No operation,
     # registry or session locks, network calls, or state writes are needed.
-    row = store.read_record(key)
+    row = store.read_record(key, casefold=True)
     if row is None:
         raise ValueError("manual worker parent is missing or ambiguous")
     name = worker_slots.select(row, child, worker, creating=after_run == "none")

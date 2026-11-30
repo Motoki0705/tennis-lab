@@ -53,7 +53,7 @@ fn plan(
     let mut changes = Vec::new();
     for (key, current) in &snapshot.rows {
         if !updates.contains_key(key) {
-            owners.insert(key.as_str(), current.owner.clone());
+            owners.insert(key.as_str(), current.owner().clone());
             if version == 2 && (snapshot.version == 1 || current.disk_key != *key) {
                 changes.push(Change {
                     path: record_path(key),
@@ -64,7 +64,7 @@ fn plan(
     }
     for (key, update) in updates {
         if let Some(row) = update {
-            owners.insert(key, record_owner(row)?);
+            owners.insert(key, record_owner(key, row)?);
             if version == 2 {
                 let old = snapshot.rows.get(key);
                 let unchanged = if let Some(old) = old {

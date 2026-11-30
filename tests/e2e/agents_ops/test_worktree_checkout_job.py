@@ -30,6 +30,7 @@ from tests.e2e.agents_ops.test_git_sync import control as control
 from tests.e2e.agents_ops.test_git_sync import control_factory as control_factory
 from tests.e2e.agents_ops.test_git_sync import sync as sync
 from tests.e2e.agents_ops.test_worktree_cleanup import FAKE_RUNNER
+from tests.support.agents_ops.native_registry import place_registry
 
 
 @dataclass
@@ -110,8 +111,9 @@ def expiry(sync: SyncEnv, monkeypatch: pytest.MonkeyPatch) -> ExpiryWorld:
         ROOT / ".agents/ops",
         ops,
         dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("__pycache__"),
+        ignore=shutil.ignore_patterns("__pycache__", "target"),
     )
+    place_registry(sync.repo)
     (ops / "dispatcher/__main__.py").write_bytes(fake_dispatcher)
     assert not git(sync.repo, "diff", "--name-only", "HEAD")
     work = sync.repo / ".claude/worktrees/expired"

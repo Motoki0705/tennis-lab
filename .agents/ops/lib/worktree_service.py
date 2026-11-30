@@ -6,6 +6,8 @@ import json
 import shutil
 from pathlib import Path
 
+from runtime.context import native_binary
+
 # The ops tree includes the runner, configuration, prompts and schemas. The
 # worker follow-up's read-only queue reader is the only source import outside it.
 OPS_SOURCE_PATHS = (
@@ -29,9 +31,10 @@ def worktree_properties(
     checkout.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if checkout.exists() or checkout.is_symlink():
         raise ValueError(f"service checkout already exists: {checkout}")
-    git, ln = shutil.which("git"), shutil.which("ln")
-    if git is None or ln is None:
-        raise ValueError("pinned checkout service requires git and ln")
+    git, ln, install = (shutil.which(tool) for tool in ("git", "ln", "install"))
+    if git is None or ln is None or install is None:
+        raise ValueError("pinned checkout service requires git, ln and install")
+    registry = native_binary("tl-registry")
     return [
         _exec_property(
             "ExecStartPre",
@@ -57,6 +60,16 @@ def worktree_properties(
         ),
         _exec_property(
             "ExecStartPre", ln, "--symbolic", "--", venv, checkout / ".venv"
+        ),
+        _exec_property(
+            "ExecStartPre",
+            install,
+            "-D",
+            "-m",
+            "755",
+            "--",
+            registry,
+            checkout / ".native/bin" / registry.name,
         ),
         _exec_property(
             "ExecStopPost",

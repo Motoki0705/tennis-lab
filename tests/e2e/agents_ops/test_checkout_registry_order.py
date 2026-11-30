@@ -20,6 +20,7 @@ from tests.e2e.agents_ops.test_git_sync import wait_file, wait_for_flock
 from tests.e2e.agents_ops.test_ops_control import ControlEnv
 from tests.e2e.agents_ops.test_ops_control import control_factory as control_factory
 from tests.support.agents_ops.checkout_cli import ROOT, line
+from tests.support.agents_ops.native_registry import place_registry
 
 
 @dataclass
@@ -61,8 +62,9 @@ def world(control_factory: Any) -> World:
         ROOT / ".agents/ops",
         control.repo / ".agents/ops",
         dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("__pycache__"),
+        ignore=shutil.ignore_patterns("__pycache__", "target"),
     )
+    place_registry(control.repo)
     (control.repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
     base = Path(control.environment["XDG_STATE_HOME"]) / "tennis-lab-agents"
     result = World(

@@ -80,9 +80,21 @@ impl Server {
             .ok_or_else(|| Error::protocol("registry is not loaded"))
     }
 
+    fn validated(&self) -> Result<&Snapshot> {
+        self.current().and_then(|snapshot| {
+            if snapshot.validated {
+                Ok(snapshot)
+            } else {
+                Err(Error::protocol(
+                    "operation requires a validated registry view",
+                ))
+            }
+        })
+    }
+
     fn suspend(&self) -> Result<()> {
         self.files.locked()?;
-        if !self.current()?.matches(&self.files)? {
+        if !self.validated()?.matches(&self.files)? {
             return Err(registry_changed());
         }
         Ok(())
@@ -90,10 +102,10 @@ impl Server {
 
     fn refresh(&mut self, focus: Option<&str>, reads: &mut Reads) -> Result<Payload<'_>> {
         self.files.locked()?;
-        if self.current()?.matches(&self.files)? {
+        if self.validated()?.matches(&self.files)? {
             return Ok(Payload::Empty);
         }
-        let after = Snapshot::read(&mut self.files, self.current.as_ref(), reads)?;
+        let after = Snapshot::read(&mut self.files, self.current.as_ref(), true, reads)?;
         let before = self.current()?;
         if before.version != after.version {
             return Err(registry_changed());
@@ -133,12 +145,12 @@ impl Server {
         let mut merged: BTreeMap<_, _> = after
             .rows
             .iter()
-            .map(|(key, row)| (key.as_str(), row.owner.clone()))
+            .map(|(key, row)| (key.as_str(), row.owner().clone()))
             .collect();
         for (key, value) in &owners {
             if !changed.contains(key) {
                 if let Some(owner) = value {
-                    merged.insert(key, Owner::read(owner, true)?);
+                    merged.insert(key, Owner::indexed(owner)?);
                 } else {
                     merged.remove(key.as_str());
                 }
@@ -168,7 +180,11 @@ impl Server {
         };
         match op.as_str() {
             "load" => {
-                self.current = Some(Snapshot::read(&mut self.files, None, reads)?);
+                let validated = request
+                    .get("validate")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                self.current = Some(Snapshot::read(&mut self.files, None, validated, reads)?);
                 Ok(Payload::View(self.current()?.view()))
             }
             "get" => {
@@ -176,17 +192,20 @@ impl Server {
                     .get("key")
                     .and_then(Value::as_str)
                     .ok_or_else(|| Error::protocol("missing registry key"))?;
-                Ok(self
-                    .current()?
-                    .read_row(key, reads)?
-                    .map_or(Payload::Empty, Payload::Row))
+                let snapshot = self.current()?;
+                let value = if request.get("casefold").and_then(Value::as_bool) == Some(true) {
+                    snapshot.read_folded_row(key, reads)?
+                } else {
+                    snapshot.read_row(key, reads)?
+                };
+                Ok(value.map_or(Payload::Empty, Payload::Row))
             }
             "worker_tasks" | "review_refs" => {
                 let keys = request
                     .get("keys")
                     .and_then(Value::as_array)
                     .ok_or_else(|| Error::protocol("missing projection keys"))?;
-                let snapshot = self.current()?;
+                let snapshot = self.validated()?;
                 let mut projection = BTreeMap::new();
                 for key in keys {
                     let key = key
@@ -243,6 +262,7 @@ impl Server {
                 let snapshot = self
                     .current
                     .as_ref()
+                    .filter(|snapshot| snapshot.validated)
                     .ok_or_else(|| Error::protocol("registry is not loaded"))?;
                 self.pending = Some(Transaction::prepare(
                     &mut self.files,
@@ -259,10 +279,11 @@ impl Server {
                     .pending
                     .take()
                     .ok_or_else(|| Error::protocol("no prepared registry save"))?;
-                pending.publish(&self.files, self.current()?)?;
+                pending.publish(&self.files, self.validated()?)?;
                 self.current = Some(Snapshot::read(
                     &mut self.files,
                     self.current.as_ref(),
+                    true,
                     reads,
                 )?);
                 Ok(Payload::View(self.current()?.view()))

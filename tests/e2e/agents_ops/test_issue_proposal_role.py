@@ -64,7 +64,7 @@ def test_supervisor_rechecks_proposal_role_immediately_before_spawn(
     runtime = importlib.import_module("dispatcher.runtime").Runtime(Path(job["runner"]))
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job["id"])
     calls: list[Any] = []
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", lambda *a, **kw: calls.append(a))
     with pytest.raises(ValueError, match="proposal"):
         runtime.execute(job, 0)
     assert calls == [] and d.job()["cancelled_before_start"]
