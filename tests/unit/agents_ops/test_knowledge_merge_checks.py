@@ -103,7 +103,7 @@ def test_pr_execution_evidence_diagnoses_section_format(
     monkeypatch: pytest.MonkeyPatch, body: str, reason: str
 ) -> None:
     monkeypatch.syspath_prepend(str(OPS))
-    evidence = importlib.import_module("review.knowledge_evidence")
+    evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
     with pytest.raises(ValueError, match=reason):
         evidence._execution_body(body, HEAD)
 

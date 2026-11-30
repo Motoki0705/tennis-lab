@@ -215,7 +215,7 @@ def test_local_queue_policy_has_one_operational_source_and_preserves_colab() -> 
 
 def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
     issue_format = importlib.import_module("issues.format")
-    evidence = importlib.import_module("review.knowledge_evidence")
+    evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
     workers = PARENT_SKILL.parent / "references/workers.md"
     guidance = issue_format.raw_section(
         workers.read_text(encoding="utf-8"), "ナレッジ記録PRの作成"
