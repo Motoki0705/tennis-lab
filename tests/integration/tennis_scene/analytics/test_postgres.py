@@ -1272,7 +1272,7 @@ def test_snapshot_writes_and_cli_validate_metric_evidence(
         session.rollback()
 
         invalid = good_record.to_record()
-        invalid.update(metric_id="point.played_count", numerator=3, value=3)
+        invalid.update(metric_id="point.played_count", definition_version="2", numerator=3, value=3)
         session.add(
             MetricSnapshot(owner_team_id=team, match_context_id=match, **invalid)
         )

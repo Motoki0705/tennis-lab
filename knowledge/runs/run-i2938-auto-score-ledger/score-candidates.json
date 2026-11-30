@@ -133,11 +133,31 @@
     }
   },
   "cells": {
+    "c3_reviewed": {
+      "cells": 1686,
+      "code_commit": "1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9",
+      "estimate_kind": {
+        "bounds": 54,
+        "reference": 56,
+        "unavailable": 1576
+      },
+      "played_count": {
+        "A": 69.0,
+        "B": 69.0
+      },
+      "report_sha256": "a247d4db0508f12a26ad7868a950ebc0843a102335962b5c5c46c59ecb718e5f",
+      "statistics_version": "analytics_statistics.v9",
+      "status": {
+        "complete": 2,
+        "partial": 54,
+        "unavailable": 1630
+      }
+    },
     "candidates": {
       "cells": 1686,
       "estimate_kind": {
-        "bounds": 18,
-        "reference": 110,
+        "bounds": 72,
+        "reference": 56,
         "unavailable": 1558
       },
       "played_count": {
@@ -146,8 +166,8 @@
       },
       "status": {
         "complete": 2,
-        "partial": 120,
-        "unavailable": 1564
+        "partial": 54,
+        "unavailable": 1630
       }
     },
     "changes": {
@@ -160,7 +180,8 @@
         "score.match_point_conversion_rate": 2
       },
       "estimate_transitions": {
-        "reference->reference": 110,
+        "bounds->bounds": 54,
+        "reference->reference": 56,
         "unavailable->bounds": 18,
         "unavailable->unavailable": 1558
       },
@@ -169,50 +190,131 @@
       "shared": 1686,
       "status_transitions": {
         "complete->complete": 2,
-        "partial->partial": 108,
-        "unavailable->partial": 12,
-        "unavailable->unavailable": 1564
+        "partial->partial": 54,
+        "unavailable->unavailable": 1630
       }
     },
     "score_cells": [
       {
-        "denominator": 3,
+        "denominator": 0,
         "estimate_kind": "bounds",
-        "lower_bound": 0.2,
-        "metric_id": "game.service_win_rate",
-        "numerator": 1,
-        "status": "partial",
-        "subject_id": "A",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "game_boundaries_unresolved": 1,
-          "score_candidates_ambiguous": 2
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 5,
+          "outside_played_games": 5
         },
-        "upper_bound": 0.3333333333333333,
-        "value": null
-      },
-      {
-        "denominator": 2,
-        "estimate_kind": "bounds",
         "lower_bound": 0.0,
         "metric_id": "game.service_win_rate",
         "numerator": 0,
-        "status": "partial",
+        "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 5
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outside_played_games": 5
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1
+            }
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "A",
+        "subject_type": "team",
+        "unknown_by_reason": {
+          "game_boundaries_unresolved": 1
+        },
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 4,
+          "outside_played_games": 6
+        },
+        "lower_bound": 0.0,
+        "metric_id": "game.service_win_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 4,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 4
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 6,
+            "excluded_by_reason": {
+              "outside_played_games": 6
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1
+            }
+          }
+        },
+        "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
         "unknown_by_reason": {
-          "game_boundaries_unresolved": 1,
-          "score_candidates_ambiguous": 2
+          "game_boundaries_unresolved": 1
         },
-        "upper_bound": 0.5,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.service_win_rate",
         "numerator": 0,
+        "scoring_route": {
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
@@ -226,9 +328,31 @@
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.service_win_rate",
         "numerator": 0,
+        "scoring_route": {
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
@@ -240,43 +364,125 @@
         "value": null
       },
       {
-        "denominator": 2,
+        "denominator": 0,
         "estimate_kind": "bounds",
-        "lower_bound": 0.5,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 4,
+          "outside_played_games": 6
+        },
+        "lower_bound": 0.0,
         "metric_id": "game.return_win_rate",
-        "numerator": 2,
-        "status": "partial",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 4,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 4
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 6,
+            "excluded_by_reason": {
+              "outside_played_games": 6
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1
+            }
+          }
+        },
+        "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
         "unknown_by_reason": {
-          "game_boundaries_unresolved": 1,
-          "score_candidates_ambiguous": 2
+          "game_boundaries_unresolved": 1
         },
         "upper_bound": 1.0,
         "value": null
       },
       {
-        "denominator": 3,
+        "denominator": 0,
         "estimate_kind": "bounds",
-        "lower_bound": 0.6666666666666666,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 5,
+          "outside_played_games": 5
+        },
+        "lower_bound": 0.0,
         "metric_id": "game.return_win_rate",
-        "numerator": 2,
-        "status": "partial",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 5
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outside_played_games": 5
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1
+            }
+          }
+        },
+        "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
         "unknown_by_reason": {
-          "game_boundaries_unresolved": 1,
-          "score_candidates_ambiguous": 2
+          "game_boundaries_unresolved": 1
         },
-        "upper_bound": 0.8,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.return_win_rate",
         "numerator": 0,
+        "scoring_route": {
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
@@ -290,9 +496,31 @@
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.return_win_rate",
         "numerator": 0,
+        "scoring_route": {
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
@@ -304,47 +532,119 @@
         "value": null
       },
       {
-        "denominator": 2,
+        "denominator": 0,
         "estimate_kind": "bounds",
-        "lower_bound": 0.2,
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 57,
+          "outcome_dependent_confirmation": 12
+        },
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
-        "numerator": 2,
-        "status": "partial",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 12,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 12
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 57,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 57
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 10
-        },
-        "upper_bound": 1.0,
-        "value": null
-      },
-      {
-        "denominator": 2,
-        "estimate_kind": "bounds",
-        "lower_bound": 1.0,
-        "metric_id": "score.break_point_conversion_rate",
-        "numerator": 2,
-        "status": "partial",
-        "subject_id": "B",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 2
-        },
+        "unknown_by_reason": {},
         "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "bounds",
-        "lower_bound": 1.0,
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 65,
+          "outcome_dependent_confirmation": 4
+        },
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
         "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 4,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 4
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 65,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 65
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "B",
+        "subject_type": "team",
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.break_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 23,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 23
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "pair_participation_unknown": 45,
-          "score_candidates_ambiguous": 1
+          "pair_participation_unknown": 45
         },
         "upper_bound": 1.0,
         "value": null
@@ -352,61 +652,45 @@
       {
         "denominator": 0,
         "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
+        },
         "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
         "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 23,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 23
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "pair_participation_unknown": 45,
-          "score_candidates_ambiguous": 1
-        },
-        "upper_bound": 0.0,
-        "value": null
-      },
-      {
-        "denominator": 2,
-        "estimate_kind": "bounds",
-        "lower_bound": 0.0,
-        "metric_id": "score.break_point_saved_rate",
-        "numerator": 0,
-        "status": "partial",
-        "subject_id": "A",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 2
-        },
-        "upper_bound": 0.0,
-        "value": null
-      },
-      {
-        "denominator": 2,
-        "estimate_kind": "bounds",
-        "lower_bound": 0.0,
-        "metric_id": "score.break_point_saved_rate",
-        "numerator": 0,
-        "status": "partial",
-        "subject_id": "B",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 10
-        },
-        "upper_bound": 0.8,
-        "value": null
-      },
-      {
-        "denominator": 0,
-        "estimate_kind": "bounds",
-        "lower_bound": 1.0,
-        "metric_id": "score.break_point_saved_rate",
-        "numerator": 0,
-        "status": "unavailable",
-        "subject_id": "[\"player_01\",\"player_03\"]",
-        "subject_type": "pair",
-        "unknown_by_reason": {
-          "pair_participation_unknown": 45,
-          "score_candidates_ambiguous": 1
+          "pair_participation_unknown": 45
         },
         "upper_bound": 1.0,
         "value": null
@@ -414,77 +698,117 @@
       {
         "denominator": 0,
         "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 65,
+          "outcome_dependent_confirmation": 4
+        },
         "lower_bound": 0.0,
         "metric_id": "score.break_point_saved_rate",
         "numerator": 0,
-        "status": "unavailable",
-        "subject_id": "[\"player_02\",\"player_04\"]",
-        "subject_type": "pair",
-        "unknown_by_reason": {
-          "pair_participation_unknown": 45,
-          "score_candidates_ambiguous": 1
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 4,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 4
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 65,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 65
+            },
+            "unknown_by_reason": {}
+          }
         },
-        "upper_bound": 0.0,
-        "value": null
-      },
-      {
-        "denominator": 5,
-        "estimate_kind": "bounds",
-        "lower_bound": 0.2,
-        "metric_id": "score.game_point_conversion_rate",
-        "numerator": 3,
-        "status": "partial",
+        "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 12
-        },
-        "upper_bound": 0.75,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
-        "denominator": 6,
+        "denominator": 0,
         "estimate_kind": "bounds",
-        "lower_bound": 0.11764705882352941,
-        "metric_id": "score.game_point_conversion_rate",
-        "numerator": 2,
-        "status": "partial",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 57,
+          "outcome_dependent_confirmation": 12
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.break_point_saved_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 12,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 12
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 57,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 57
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 15
-        },
-        "upper_bound": 0.6363636363636364,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
-        "denominator": 1,
+        "denominator": 0,
         "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
+        },
         "lower_bound": 0.0,
-        "metric_id": "score.game_point_conversion_rate",
+        "metric_id": "score.break_point_saved_rate",
         "numerator": 0,
-        "status": "partial",
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 23,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 23
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
+        "status": "unavailable",
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "pair_participation_unknown": 45,
-          "score_candidates_ambiguous": 1
-        },
-        "upper_bound": 0.5,
-        "value": null
-      },
-      {
-        "denominator": 1,
-        "estimate_kind": "bounds",
-        "lower_bound": 0.5,
-        "metric_id": "score.game_point_conversion_rate",
-        "numerator": 1,
-        "status": "partial",
-        "subject_id": "[\"player_02\",\"player_04\"]",
-        "subject_type": "pair",
-        "unknown_by_reason": {
-          "pair_participation_unknown": 45,
-          "score_candidates_ambiguous": 1
+          "pair_participation_unknown": 45
         },
         "upper_bound": 1.0,
         "value": null
@@ -492,39 +816,312 @@
       {
         "denominator": 0,
         "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.break_point_saved_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 23,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 23
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "[\"player_02\",\"player_04\"]",
+        "subject_type": "pair",
+        "unknown_by_reason": {
+          "pair_participation_unknown": 45
+        },
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 52,
+          "outcome_dependent_confirmation": 17
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.game_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 17,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 17
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 52,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 52
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "A",
+        "subject_type": "team",
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 48,
+          "outcome_dependent_confirmation": 21
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.game_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 21,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 21
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 48,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 48
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "B",
+        "subject_type": "team",
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 22,
+          "outcome_dependent_confirmation": 2
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.game_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 2,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 2
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 22,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 22
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "[\"player_01\",\"player_03\"]",
+        "subject_type": "pair",
+        "unknown_by_reason": {
+          "pair_participation_unknown": 45
+        },
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 22,
+          "outcome_dependent_confirmation": 2
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.game_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 2,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 2
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 22,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 22
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "[\"player_02\",\"player_04\"]",
+        "subject_type": "pair",
+        "unknown_by_reason": {
+          "pair_participation_unknown": 45
+        },
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 67,
+          "outcome_dependent_confirmation": 2
+        },
         "lower_bound": 0.0,
         "metric_id": "score.match_point_conversion_rate",
         "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 2,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 2
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 67,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 67
+            },
+            "unknown_by_reason": {}
+          }
+        },
         "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 2
-        },
+        "unknown_by_reason": {},
         "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 66,
+          "outcome_dependent_confirmation": 3
+        },
         "lower_bound": 0.0,
         "metric_id": "score.match_point_conversion_rate",
         "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 3,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 3
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 66,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 66
+            },
+            "unknown_by_reason": {}
+          }
+        },
         "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "score_candidates_ambiguous": 3
-        },
+        "unknown_by_reason": {},
         "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 24
+        },
         "lower_bound": null,
         "metric_id": "score.match_point_conversion_rate",
         "numerator": 0,
+        "scoring_route": {
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 24,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 24
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
@@ -537,9 +1134,30 @@
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 24
+        },
         "lower_bound": null,
         "metric_id": "score.match_point_conversion_rate",
         "numerator": 0,
+        "scoring_route": {
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 24,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 24
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 45,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "pair_participation_unknown": 45
+            }
+          }
+        },
         "status": "unavailable",
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
@@ -549,25 +1167,9 @@
         "upper_bound": null,
         "value": null
       }
-    ],
-    "single_chain": {
-      "cells": 1686,
-      "estimate_kind": {
-        "reference": 110,
-        "unavailable": 1576
-      },
-      "played_count": {
-        "A": 69.0,
-        "B": 69.0
-      },
-      "status": {
-        "complete": 2,
-        "partial": 108,
-        "unavailable": 1576
-      }
-    }
+    ]
   },
-  "code_commit": "7535f4fd10677c020787ab534b13564b84f6fc97",
+  "code_commit": "fc952d77ac672e3f9c6b487a7e4b1c9edf71371c",
   "development": {
     "policies": {
       "service": {
@@ -923,13 +1525,13 @@
         "service": {
           "court_side": 1,
           "frame": 131,
-          "pair_assignment_id": 778,
+          "pair_assignment_id": 2,
           "team": "A"
         },
         "winner": {
           "court_side": 1,
           "frame": 326,
-          "pair_assignment_id": 778,
+          "pair_assignment_id": 2,
           "team": "A"
         }
       },
@@ -979,7 +1581,7 @@
         "service": {
           "court_side": 1,
           "frame": 92,
-          "pair_assignment_id": 781,
+          "pair_assignment_id": 5,
           "team": "A"
         },
         "winner": null
@@ -1030,13 +1632,13 @@
         "service": {
           "court_side": 1,
           "frame": 78,
-          "pair_assignment_id": 784,
+          "pair_assignment_id": 8,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 1466,
-          "pair_assignment_id": 786,
+          "pair_assignment_id": 10,
           "team": "B"
         }
       },
@@ -1086,13 +1688,13 @@
         "service": {
           "court_side": 1,
           "frame": 86,
-          "pair_assignment_id": 790,
+          "pair_assignment_id": 14,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 300,
-          "pair_assignment_id": 789,
+          "pair_assignment_id": 13,
           "team": "B"
         }
       },
@@ -1188,13 +1790,13 @@
         "service": {
           "court_side": 1,
           "frame": 156,
-          "pair_assignment_id": 805,
+          "pair_assignment_id": 29,
           "team": "B"
         },
         "winner": {
           "court_side": 1,
           "frame": 253,
-          "pair_assignment_id": 808,
+          "pair_assignment_id": 32,
           "team": "B"
         }
       },
@@ -1244,7 +1846,7 @@
         "service": {
           "court_side": 1,
           "frame": 109,
-          "pair_assignment_id": 811,
+          "pair_assignment_id": 35,
           "team": "B"
         },
         "winner": null
@@ -1295,13 +1897,13 @@
         "service": {
           "court_side": 1,
           "frame": 158,
-          "pair_assignment_id": 826,
+          "pair_assignment_id": 50,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 316,
-          "pair_assignment_id": 825,
+          "pair_assignment_id": 49,
           "team": "A"
         }
       },
@@ -1351,7 +1953,7 @@
         "service": {
           "court_side": 1,
           "frame": 64,
-          "pair_assignment_id": 828,
+          "pair_assignment_id": 52,
           "team": "B"
         },
         "winner": null
@@ -1402,7 +2004,7 @@
         "service": {
           "court_side": 1,
           "frame": 83,
-          "pair_assignment_id": 839,
+          "pair_assignment_id": 63,
           "team": "B"
         },
         "winner": null
@@ -1453,13 +2055,13 @@
         "service": {
           "court_side": 1,
           "frame": 73,
-          "pair_assignment_id": 844,
+          "pair_assignment_id": 68,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 531,
-          "pair_assignment_id": 859,
+          "pair_assignment_id": 83,
           "team": "A"
         }
       },
@@ -1509,13 +2111,13 @@
         "service": {
           "court_side": 1,
           "frame": 141,
-          "pair_assignment_id": 863,
+          "pair_assignment_id": 87,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 1059,
-          "pair_assignment_id": 865,
+          "pair_assignment_id": 89,
           "team": "A"
         }
       },
@@ -1565,7 +2167,7 @@
         "service": {
           "court_side": 1,
           "frame": 109,
-          "pair_assignment_id": 869,
+          "pair_assignment_id": 93,
           "team": "B"
         },
         "winner": null
@@ -1616,7 +2218,7 @@
         "service": {
           "court_side": -1,
           "frame": 184,
-          "pair_assignment_id": 880,
+          "pair_assignment_id": 104,
           "team": "A"
         },
         "winner": null
@@ -1667,7 +2269,7 @@
         "service": {
           "court_side": -1,
           "frame": 131,
-          "pair_assignment_id": 883,
+          "pair_assignment_id": 107,
           "team": "A"
         },
         "winner": null
@@ -1718,7 +2320,7 @@
         "service": {
           "court_side": -1,
           "frame": 105,
-          "pair_assignment_id": 886,
+          "pair_assignment_id": 110,
           "team": "A"
         },
         "winner": null
@@ -1815,13 +2417,13 @@
         "service": {
           "court_side": -1,
           "frame": 182,
-          "pair_assignment_id": 897,
+          "pair_assignment_id": 121,
           "team": "A"
         },
         "winner": {
           "court_side": 1,
           "frame": 336,
-          "pair_assignment_id": 901,
+          "pair_assignment_id": 125,
           "team": "B"
         }
       },
@@ -1871,13 +2473,13 @@
         "service": {
           "court_side": -1,
           "frame": 174,
-          "pair_assignment_id": 903,
+          "pair_assignment_id": 127,
           "team": "A"
         },
         "winner": {
           "court_side": 1,
           "frame": 364,
-          "pair_assignment_id": 909,
+          "pair_assignment_id": 133,
           "team": "B"
         }
       },
@@ -1927,7 +2529,7 @@
         "service": {
           "court_side": -1,
           "frame": 141,
-          "pair_assignment_id": 911,
+          "pair_assignment_id": 135,
           "team": "B"
         },
         "winner": null
@@ -1978,7 +2580,7 @@
         "service": {
           "court_side": -1,
           "frame": 112,
-          "pair_assignment_id": 914,
+          "pair_assignment_id": 138,
           "team": "B"
         },
         "winner": null
@@ -2029,7 +2631,7 @@
         "service": {
           "court_side": -1,
           "frame": 114,
-          "pair_assignment_id": 920,
+          "pair_assignment_id": 144,
           "team": "B"
         },
         "winner": null
@@ -2126,7 +2728,7 @@
         "service": {
           "court_side": -1,
           "frame": 127,
-          "pair_assignment_id": 939,
+          "pair_assignment_id": 163,
           "team": "B"
         },
         "winner": null
@@ -2177,7 +2779,7 @@
         "service": {
           "court_side": -1,
           "frame": 237,
-          "pair_assignment_id": 942,
+          "pair_assignment_id": 166,
           "team": "B"
         },
         "winner": null
@@ -2228,13 +2830,13 @@
         "service": {
           "court_side": -1,
           "frame": 145,
-          "pair_assignment_id": 947,
+          "pair_assignment_id": 171,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 410,
-          "pair_assignment_id": 947,
+          "pair_assignment_id": 171,
           "team": "B"
         }
       },
@@ -2284,7 +2886,7 @@
         "service": {
           "court_side": -1,
           "frame": 99,
-          "pair_assignment_id": 950,
+          "pair_assignment_id": 174,
           "team": "B"
         },
         "winner": null
@@ -2335,13 +2937,13 @@
         "service": {
           "court_side": -1,
           "frame": 65,
-          "pair_assignment_id": 960,
+          "pair_assignment_id": 184,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 215,
-          "pair_assignment_id": 960,
+          "pair_assignment_id": 184,
           "team": "B"
         }
       },
@@ -2391,7 +2993,7 @@
         "service": {
           "court_side": -1,
           "frame": 156,
-          "pair_assignment_id": 962,
+          "pair_assignment_id": 186,
           "team": "B"
         },
         "winner": null
@@ -2442,7 +3044,7 @@
         "service": {
           "court_side": -1,
           "frame": 146,
-          "pair_assignment_id": 965,
+          "pair_assignment_id": 189,
           "team": "B"
         },
         "winner": null
@@ -2493,7 +3095,7 @@
         "service": {
           "court_side": -1,
           "frame": 151,
-          "pair_assignment_id": 973,
+          "pair_assignment_id": 197,
           "team": "B"
         },
         "winner": null
@@ -2544,13 +3146,13 @@
         "service": {
           "court_side": -1,
           "frame": 147,
-          "pair_assignment_id": 976,
+          "pair_assignment_id": 200,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 262,
-          "pair_assignment_id": 976,
+          "pair_assignment_id": 200,
           "team": "B"
         }
       },
@@ -2600,13 +3202,13 @@
         "service": {
           "court_side": -1,
           "frame": 135,
-          "pair_assignment_id": 978,
+          "pair_assignment_id": 202,
           "team": "B"
         },
         "winner": {
           "court_side": 1,
           "frame": 396,
-          "pair_assignment_id": 979,
+          "pair_assignment_id": 203,
           "team": "A"
         }
       },
@@ -2656,7 +3258,7 @@
         "service": {
           "court_side": -1,
           "frame": 107,
-          "pair_assignment_id": 980,
+          "pair_assignment_id": 204,
           "team": "B"
         },
         "winner": null
@@ -2707,13 +3309,13 @@
         "service": {
           "court_side": -1,
           "frame": 83,
-          "pair_assignment_id": 982,
+          "pair_assignment_id": 206,
           "team": "B"
         },
         "winner": {
           "court_side": 1,
           "frame": 1056,
-          "pair_assignment_id": 993,
+          "pair_assignment_id": 217,
           "team": "A"
         }
       },
@@ -2763,7 +3365,7 @@
         "service": {
           "court_side": 1,
           "frame": 174,
-          "pair_assignment_id": 998,
+          "pair_assignment_id": 222,
           "team": "A"
         },
         "winner": null
@@ -2814,13 +3416,13 @@
         "service": {
           "court_side": 1,
           "frame": 140,
-          "pair_assignment_id": 1010,
+          "pair_assignment_id": 234,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 369,
-          "pair_assignment_id": 1009,
+          "pair_assignment_id": 233,
           "team": "B"
         }
       },
@@ -2870,13 +3472,13 @@
         "service": {
           "court_side": 1,
           "frame": 111,
-          "pair_assignment_id": 1012,
+          "pair_assignment_id": 236,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 271,
-          "pair_assignment_id": 1011,
+          "pair_assignment_id": 235,
           "team": "B"
         }
       },
@@ -2930,13 +3532,13 @@
         "service": {
           "court_side": 1,
           "frame": 76,
-          "pair_assignment_id": 1015,
+          "pair_assignment_id": 239,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 291,
-          "pair_assignment_id": 1014,
+          "pair_assignment_id": 238,
           "team": "B"
         }
       },
@@ -3036,7 +3638,7 @@
         "service": {
           "court_side": 1,
           "frame": 87,
-          "pair_assignment_id": 1020,
+          "pair_assignment_id": 244,
           "team": "B"
         },
         "winner": null
@@ -3087,7 +3689,7 @@
         "service": {
           "court_side": 1,
           "frame": 151,
-          "pair_assignment_id": 1025,
+          "pair_assignment_id": 249,
           "team": "B"
         },
         "winner": null
@@ -3138,13 +3740,13 @@
         "service": {
           "court_side": 1,
           "frame": 103,
-          "pair_assignment_id": 1028,
+          "pair_assignment_id": 252,
           "team": "B"
         },
         "winner": {
           "court_side": 1,
           "frame": 370,
-          "pair_assignment_id": 1028,
+          "pair_assignment_id": 252,
           "team": "B"
         }
       },
@@ -3194,7 +3796,7 @@
         "service": {
           "court_side": 1,
           "frame": 62,
-          "pair_assignment_id": 1031,
+          "pair_assignment_id": 255,
           "team": "B"
         },
         "winner": null
@@ -3249,7 +3851,7 @@
         "service": {
           "court_side": 1,
           "frame": 76,
-          "pair_assignment_id": 1034,
+          "pair_assignment_id": 258,
           "team": "B"
         },
         "winner": null
@@ -3308,13 +3910,13 @@
         "service": {
           "court_side": -1,
           "frame": 186,
-          "pair_assignment_id": 1039,
+          "pair_assignment_id": 263,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 294,
-          "pair_assignment_id": 1039,
+          "pair_assignment_id": 263,
           "team": "A"
         }
       },
@@ -3372,13 +3974,13 @@
         "service": {
           "court_side": -1,
           "frame": 91,
-          "pair_assignment_id": 1046,
+          "pair_assignment_id": 270,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 419,
-          "pair_assignment_id": 1046,
+          "pair_assignment_id": 270,
           "team": "A"
         }
       },
@@ -3436,13 +4038,13 @@
         "service": {
           "court_side": -1,
           "frame": 95,
-          "pair_assignment_id": 1048,
+          "pair_assignment_id": 272,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 810,
-          "pair_assignment_id": 1048,
+          "pair_assignment_id": 272,
           "team": "A"
         }
       },
@@ -3500,7 +4102,7 @@
         "service": {
           "court_side": -1,
           "frame": 124,
-          "pair_assignment_id": 1051,
+          "pair_assignment_id": 275,
           "team": "A"
         },
         "winner": null
@@ -3613,13 +4215,13 @@
         "service": {
           "court_side": -1,
           "frame": 131,
-          "pair_assignment_id": 1057,
+          "pair_assignment_id": 281,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 752,
-          "pair_assignment_id": 1057,
+          "pair_assignment_id": 281,
           "team": "A"
         }
       },
@@ -3677,7 +4279,7 @@
         "service": {
           "court_side": -1,
           "frame": 65,
-          "pair_assignment_id": 1060,
+          "pair_assignment_id": 284,
           "team": "B"
         },
         "winner": null
@@ -3736,7 +4338,7 @@
         "service": {
           "court_side": -1,
           "frame": 75,
-          "pair_assignment_id": 1063,
+          "pair_assignment_id": 287,
           "team": "B"
         },
         "winner": null
@@ -3795,7 +4397,7 @@
         "service": {
           "court_side": -1,
           "frame": 144,
-          "pair_assignment_id": 1065,
+          "pair_assignment_id": 289,
           "team": "B"
         },
         "winner": null
@@ -3854,7 +4456,7 @@
         "service": {
           "court_side": -1,
           "frame": 112,
-          "pair_assignment_id": 1067,
+          "pair_assignment_id": 291,
           "team": "B"
         },
         "winner": null
@@ -3913,7 +4515,7 @@
         "service": {
           "court_side": -1,
           "frame": 73,
-          "pair_assignment_id": 1076,
+          "pair_assignment_id": 300,
           "team": "B"
         },
         "winner": null
@@ -4014,13 +4616,13 @@
         "service": {
           "court_side": 1,
           "frame": 112,
-          "pair_assignment_id": 1084,
+          "pair_assignment_id": 308,
           "team": "A"
         },
         "winner": {
           "court_side": 1,
           "frame": 199,
-          "pair_assignment_id": 1084,
+          "pair_assignment_id": 308,
           "team": "A"
         }
       },
@@ -4070,13 +4672,13 @@
         "service": {
           "court_side": 1,
           "frame": 146,
-          "pair_assignment_id": 1086,
+          "pair_assignment_id": 310,
           "team": "A"
         },
         "winner": {
           "court_side": 1,
           "frame": 707,
-          "pair_assignment_id": 1086,
+          "pair_assignment_id": 310,
           "team": "A"
         }
       },
@@ -4126,7 +4728,7 @@
         "service": {
           "court_side": 1,
           "frame": 33,
-          "pair_assignment_id": 1089,
+          "pair_assignment_id": 313,
           "team": "B"
         },
         "winner": null
@@ -4177,13 +4779,13 @@
         "service": {
           "court_side": 1,
           "frame": 39,
-          "pair_assignment_id": 1094,
+          "pair_assignment_id": 318,
           "team": "B"
         },
         "winner": {
           "court_side": 1,
           "frame": 236,
-          "pair_assignment_id": 1094,
+          "pair_assignment_id": 318,
           "team": "B"
         }
       },
@@ -4233,13 +4835,13 @@
         "service": {
           "court_side": -1,
           "frame": 154,
-          "pair_assignment_id": 1095,
+          "pair_assignment_id": 319,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 394,
-          "pair_assignment_id": 1095,
+          "pair_assignment_id": 319,
           "team": "A"
         }
       },
@@ -4289,7 +4891,7 @@
         "service": {
           "court_side": -1,
           "frame": 113,
-          "pair_assignment_id": 1097,
+          "pair_assignment_id": 321,
           "team": "A"
         },
         "winner": null
@@ -4340,13 +4942,13 @@
         "service": {
           "court_side": -1,
           "frame": 173,
-          "pair_assignment_id": 1100,
+          "pair_assignment_id": 324,
           "team": "B"
         },
         "winner": {
           "court_side": -1,
           "frame": 267,
-          "pair_assignment_id": 1100,
+          "pair_assignment_id": 324,
           "team": "B"
         }
       },
@@ -4396,7 +4998,7 @@
         "service": {
           "court_side": -1,
           "frame": 150,
-          "pair_assignment_id": 1102,
+          "pair_assignment_id": 326,
           "team": "B"
         },
         "winner": null
@@ -4447,13 +5049,13 @@
         "service": {
           "court_side": 1,
           "frame": 163,
-          "pair_assignment_id": 1141,
+          "pair_assignment_id": 365,
           "team": "A"
         },
         "winner": {
           "court_side": -1,
           "frame": 283,
-          "pair_assignment_id": 1140,
+          "pair_assignment_id": 364,
           "team": "B"
         }
       },
@@ -4503,13 +5105,13 @@
         "service": {
           "court_side": 1,
           "frame": 116,
-          "pair_assignment_id": 1143,
+          "pair_assignment_id": 367,
           "team": "A"
         },
         "winner": {
           "court_side": 1,
           "frame": 595,
-          "pair_assignment_id": 1157,
+          "pair_assignment_id": 381,
           "team": "A"
         }
       },
@@ -4559,7 +5161,7 @@
         "service": {
           "court_side": 1,
           "frame": 87,
-          "pair_assignment_id": 1160,
+          "pair_assignment_id": 384,
           "team": "B"
         },
         "winner": null
@@ -4614,7 +5216,7 @@
         "service": {
           "court_side": 1,
           "frame": 26,
-          "pair_assignment_id": 1163,
+          "pair_assignment_id": 387,
           "team": "B"
         },
         "winner": null

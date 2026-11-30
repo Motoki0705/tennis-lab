@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from collections import Counter
@@ -24,6 +25,7 @@ from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 Row = dict[str, Any]
 SPLITS = ("train", "val", "test")
 HOLD_AFTER_STOP = "score_chain_interrupted"
+C3_HEAD = "1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9"
 
 
 def _read(path: Path) -> Any:
@@ -39,6 +41,10 @@ def _mask_test(clips: list[Row], points: list[Row]) -> list[Row]:
             "winner_team": None,
             "evidence_json": {
                 **point["evidence_json"],
+                "server_side": None,
+                "winner_side": None,
+                "server_frame": None,
+                "winner_frame": None,
                 "server_team_missing_reason": None,
                 "hold_reason": None,
             },
@@ -243,23 +249,31 @@ def main() -> None:
             raise ValueError(
                 "The staged ingest must use the observation policy chosen in development"
             )
-        final_stats, previous_stats = (
+        final_stats, c3_stats = (
             _read(args.statistics),
             _read(args.baseline_statistics),
         )
         if (
             final_stats["statistics_version"] != "analytics_statistics.v10"
-            or previous_stats["statistics_version"] != "analytics_statistics.v9"
+            or c3_stats["statistics_version"] != "analytics_statistics.v9"
             or final_stats["ingest_run_id"] != run["id"]
-            or final_stats["clips_by_split"] != previous_stats["clips_by_split"]
-            or final_stats["manifest_sha256"] != previous_stats["manifest_sha256"]
-            or not final_stats["input_policy"]["oracle_clip_boundaries"]
-            or not previous_stats["input_policy"]["oracle_clip_boundaries"]
+            or any(
+                final_stats[key] != c3_stats[key]
+                for key in ("clips_by_split", "manifest_sha256", "identity_manifest_sha256")
+            )
+            or any(
+                report["mode"] != "auto"
+                or report["projects_json_sha256"] is not None
+                or not report["input_policy"]["oracle_clip_boundaries"]
+                for report in (final_stats, c3_stats)
+            )
         ):
             raise ValueError(
                 "The cell comparison requires the same Auto manifest and oracle split"
             )
-        before, after = _cells(previous_stats), _cells(final_stats)
+        before, after = _cells(c3_stats), _cells(final_stats)
+        with args.baseline_statistics.open("rb") as handle:
+            c3_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
         rows = _rows(
             clips,
             points,
@@ -292,7 +306,12 @@ def main() -> None:
                 for split in SPLITS
             },
             "cells": {
-                "single_chain": _counts(before),
+                "c3_reviewed": {
+                    "code_commit": C3_HEAD,
+                    "statistics_version": c3_stats["statistics_version"],
+                    "report_sha256": c3_sha256,
+                    **_counts(before),
+                },
                 "candidates": _counts(after),
                 "changes": _changes(before, after),
                 "score_cells": [
@@ -311,6 +330,10 @@ def main() -> None:
                             "upper_bound",
                             "unknown_by_reason",
                         )
+                    }
+                    | {
+                        "excluded_by_reason": row["excluded_by_reason"],
+                        "scoring_route": row["filters"]["confirmation_evidence"]["by_route"],
                     }
                     for row in final_stats["metric_snapshots"]
                     if row["metric_id"].startswith(("game.", "score."))
