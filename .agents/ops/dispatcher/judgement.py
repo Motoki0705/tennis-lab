@@ -26,7 +26,12 @@ if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
     require()
 
 from lib.state_files import StateFileError, create_state_directory  # noqa: E402
-from parent.execution import POLICY_VERSION, execution_input, record_autonomous, sha256  # noqa: E402
+from parent.execution import (  # noqa: E402
+    POLICY_VERSION,
+    execution_input,
+    record_autonomous,
+    sha256,
+)
 from parent.github import GitHub  # noqa: E402
 from parent.policy import digest, nonempty, number, object_value  # noqa: E402
 from parent.record_writer import write_record  # noqa: E402
@@ -49,7 +54,13 @@ from .collect import (  # noqa: E402
 )
 from .diagnostics import report_failure  # noqa: E402
 from .records import DETAIL_KEYS, comment_body, owned_comment, read_json  # noqa: E402
-from .schema import REQUIREMENTS, execution_context, source_url, strings, validate  # noqa: E402
+from .schema import (  # noqa: E402
+    REQUIREMENTS,
+    execution_context,
+    source_url,
+    strings,
+    validate,
+)
 from .state import client_for, repository_scope, require_client  # noqa: E402
 
 RESULT_VERSION = 2

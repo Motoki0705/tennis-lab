@@ -29,7 +29,13 @@ if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
 
     require()
 
-from runtime.context import HOME_ENV, child_command, current, ops_root, repo_root  # noqa: E402
+from runtime.context import (  # noqa: E402
+    HOME_ENV,
+    child_command,
+    current,
+    ops_root,
+    repo_root,
+)
 
 from . import (  # noqa: E402
     agent,
