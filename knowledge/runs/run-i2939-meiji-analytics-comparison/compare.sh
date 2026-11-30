@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the implementation checkout after preparing the three contexts.
+# Run from the implementation checkout after preparing the four contexts.
 set -euo pipefail
 out=${OUT:?directory containing the ingest responses}
 .venv/bin/python -m src.tennis_scene.analytics.comparison \
@@ -9,4 +9,5 @@ out=${OUT:?directory containing the ingest responses}
   --terminal-gt-sha256 "${TERMINAL_GT_SHA256:?}" --owner-team "${OWNER:?}" \
   --gt-context "$(jq -er .match_context_id "$out/gt-ingest.json")" \
   --hybrid-context "$(jq -er .match_context_id "$out/hybrid-ingest.json")" \
-  --auto-context "$(jq -er .match_context_id "$out/auto-ingest.json")" "$@"
+  --auto-context "$(jq -er .match_context_id "$out/auto-ingest.json")" \
+  --observed-context "$(jq -er .match_context_id "$out/auto-observed-ingest.json")" "$@"

@@ -20,8 +20,12 @@ analytics db upgrade
 analytics db check > "$out/db-check.json"
 args=(--release-root "$release" --manifest-sha256 "$manifest" --owner-team "$owner")
 identity_args=(--auto-identity-dir "$links" --identity-links-sha256 "$links_pin")
-timed "$out/auto-ingest.seconds" ingest --mode auto "${args[@]}" "${identity_args[@]}" \
-  --clip-boundaries oracle --match-settings "$settings" > "$out/auto-ingest.json"
+for boundaries in oracle observed; do
+  name=auto
+  if [[ $boundaries == observed ]]; then name=auto-observed; fi
+  timed "$out/$name-ingest.seconds" ingest --mode auto "${args[@]}" "${identity_args[@]}" \
+    --clip-boundaries "$boundaries" --match-settings "$settings" > "$out/$name-ingest.json"
+done
 for mode in gt hybrid; do
   sidecars=()
   if [[ $mode == hybrid ]]; then sidecars=("${identity_args[@]}"); fi
