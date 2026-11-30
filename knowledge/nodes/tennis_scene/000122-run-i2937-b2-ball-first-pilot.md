@@ -2,7 +2,7 @@
 id: run-i2937-b2-ball-first-pilot
 type: run
 task: tennis_scene
-sequence: 121
+sequence: 122
 recorded_at: '2026-11-30'
 title: 未分割のMeiji video_000でB2ボール先行1段目を5分試験実行し、全長投入の可否を判定
 issue: 2937

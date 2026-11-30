@@ -2,7 +2,7 @@
 id: run-i2937-auto-point-rule-stream
 type: run
 task: tennis_scene
-sequence: 120
+sequence: 121
 recorded_at: '2026-11-30'
 title: Meiji v5 69クリップでAutoの状態機械ポイントを保存・統計化し部品精度を評価
 issue: 2937
