@@ -1,0 +1,202 @@
+{
+  "job_id": "20261130T080258Z_0a464f5f8613_registry-c5-register-profile",
+  "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+  "driver": {
+    "path": "tests/benchmarks/agents_ops/parent_profile.py",
+    "sha256": "05aadfcf493e89ff7eadb45d3594e2fd2b1dca8caca30e72b98096b6eab99a53",
+    "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+    "committed": true
+  },
+  "state": {
+    "records": 68,
+    "total_bytes": 28192363,
+    "max_bytes": 9944642
+  },
+  "executed_repro_sha256": "0d89bc8b731beee909de350c6f91f66c8da8c1c69f242e756c16021be7e98ba9",
+  "native_sha256": "9b9f7c9896e7201a7b16fb55fc064733b201591cc4465c2683d1ccaa9aacfa5c",
+  "conditions": [
+    {
+      "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+      "command": "register",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "overhead": false,
+      "metrics_enabled": true,
+      "processes": 30,
+      "errors": 0,
+      "wall_p50": 7.1779805,
+      "wall_p95": 7.45050175,
+      "cpu_p50": 0.9104835,
+      "cpu_p95": 1.19603295,
+      "rss_mib_p95": 143.94140625,
+      "minflt_p50": 21185.5,
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 5.478191499999999,
+      "registry_reads_p50": 10.0,
+      "registry_bytes_p50": 28279679.0,
+      "progression_reads_p50": 0.0,
+      "locks": {
+        "operation:ex": {
+          "acquisitions_p50": 3.0,
+          "wait_p95": 2.1e-05,
+          "hold_p95": 6.556775149999999
+        },
+        "ownership:ex": {
+          "acquisitions_p50": 2.0,
+          "wait_p95": 5.23497865,
+          "hold_p95": 1.36288875
+        },
+        "registry:ex": {
+          "acquisitions_p50": 28.0,
+          "wait_p95": 0.2636784,
+          "hold_p95": 0.5542296999999999
+        }
+      },
+      "at_cpu_p95": {
+        "cpu_seconds": 1.214883,
+        "wall_seconds": 6.986166,
+        "groups": {
+          "registry": 0.178422,
+          "github": 0.072743,
+          "import": 0.172743,
+          "subprocess": 0.003701,
+          "other_sections": 0.0,
+          "interpreter_startup": 0.042454,
+          "unattributed": 0.702398,
+          "children_and_exit": 0.042421
+        }
+      },
+      "groups_mean": {
+        "registry": 0.181307,
+        "github": 0.043925,
+        "import": 0.195747,
+        "subprocess": 0.004092,
+        "other_sections": 0.0,
+        "interpreter_startup": 0.04159,
+        "unattributed": 0.435241,
+        "children_and_exit": 0.043459
+      }
+    }
+  ],
+  "combined_register": {
+    "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+    "command": "register",
+    "concurrency": 5,
+    "latency_ms": 50,
+    "cache": "warm",
+    "overhead": false,
+    "metrics_enabled": true,
+    "processes": 45,
+    "errors": 0,
+    "wall_p50": 7.291248,
+    "wall_p95": 7.487977,
+    "cpu_p50": 0.918134,
+    "cpu_p95": 1.2203503999999998,
+    "rss_mib_p95": 144.3984375,
+    "minflt_p50": 21200.0,
+    "github_requests_p50": 17.0,
+    "github_get_304_p50": 0.0,
+    "lock_wait_p95": 5.4963326,
+    "registry_reads_p50": 10.0,
+    "registry_bytes_p50": 28279679.0,
+    "progression_reads_p50": 0.0,
+    "locks": {
+      "operation:ex": {
+        "acquisitions_p50": 3.0,
+        "wait_p95": 2.88e-05,
+        "hold_p95": 6.5942978
+      },
+      "ownership:ex": {
+        "acquisitions_p50": 2.0,
+        "wait_p95": 5.2581452,
+        "hold_p95": 1.3639968
+      },
+      "registry:ex": {
+        "acquisitions_p50": 28.0,
+        "wait_p95": 0.2667812,
+        "hold_p95": 0.5574981999999999
+      }
+    },
+    "at_cpu_p95": {
+      "cpu_seconds": 1.221067,
+      "wall_seconds": 7.308065,
+      "groups": {
+        "registry": 0.17466,
+        "github": 0.078719,
+        "import": 0.204243,
+        "subprocess": 0.004186,
+        "other_sections": 0.0,
+        "interpreter_startup": 0.041817,
+        "unattributed": 0.666143,
+        "children_and_exit": 0.051297
+      }
+    },
+    "groups_mean": {
+      "registry": 0.184591,
+      "github": 0.045094,
+      "import": 0.199124,
+      "subprocess": 0.004219,
+      "other_sections": 0.0,
+      "interpreter_startup": 0.042484,
+      "unattributed": 0.436488,
+      "children_and_exit": 0.047988
+    }
+  },
+  "profile": {
+    "clock": "cpu",
+    "processes": 5,
+    "instrumented_group_cpu_seconds_total": 60.012692027,
+    "board": {
+      "seconds": 43.748857813,
+      "share": 0.7289934234797729
+    },
+    "validate_names": {
+      "function": ".agents/ops/board/names.py:validate_names",
+      "calls": 111,
+      "cumtime": 44.496291552
+    },
+    "one_edit_apart": {
+      "function": ".agents/ops/board/names.py:one_edit_apart",
+      "calls": 2208900,
+      "cumtime": 37.605070847
+    }
+  },
+  "host": [
+    {
+      "phase": "start",
+      "time": "2026-11-30T17:02:59+09:00",
+      "cpu_psi": [
+        "some avg10=5.02 avg60=5.52 avg300=7.63 total=14586283370",
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+      ],
+      "io_psi": [
+        "some avg10=5.36 avg60=5.84 avg300=4.95 total=6672626670",
+        "full avg10=5.00 avg60=5.41 avg300=4.39 total=4589721229"
+      ],
+      "loadavg": [
+        5.74,
+        7.7,
+        10.63
+      ]
+    },
+    {
+      "phase": "end",
+      "time": "2026-11-30T17:05:44+09:00",
+      "cpu_psi": [
+        "some avg10=6.46 avg60=8.15 avg300=7.81 total=14600199091",
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+      ],
+      "io_psi": [
+        "some avg10=7.50 avg60=9.98 avg300=6.90 total=6688395421",
+        "full avg10=6.37 avg60=8.49 avg300=5.96 total=4603291880"
+      ],
+      "loadavg": [
+        9.73,
+        8.36,
+        10.37
+      ]
+    }
+  ]
+}
