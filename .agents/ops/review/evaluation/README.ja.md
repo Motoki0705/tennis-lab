@@ -67,11 +67,10 @@ Codex自身は通常のローカルCLI transcriptを別途保存する場合が�
 raw runtimeとstateはcommitしない。
 
 ```bash
-export PYTHONPATH=.agents/ops
 EVAL_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/tennis-lab-agents/review-evaluation/minimum"
-.venv/bin/python -m lib.ops_review.evaluation verify --repo .
-.venv/bin/python -m lib.ops_review.evaluation init --state-dir "$EVAL_STATE"
-.venv/bin/python -m lib.ops_review.evaluation prepare --repo . --state-dir "$EVAL_STATE" --case 1699
+tl review-evaluation verify --repo .
+tl review-evaluation init --state-dir "$EVAL_STATE"
+tl review-evaluation prepare --repo . --state-dir "$EVAL_STATE" --case 1699
 ```
 
 最初の起動前に、親のケース別選択を
@@ -92,9 +91,9 @@ pilot比率で補正し、残りの組と追加枠を再見積もりする。
 別ターンの親の実行指示後にだけ実行する:
 
 ```bash
-.venv/bin/python -m lib.ops_review.evaluation run --repo . --state-dir "$EVAL_STATE" \
+tl review-evaluation run --repo . --state-dir "$EVAL_STATE" \
   --case 1699 --model gpt-6-astra --parent-instruction-file parent-execution.txt --execute
-.venv/bin/python -m lib.ops_review.evaluation status --state-dir "$EVAL_STATE"
+tl review-evaluation status --state-dir "$EVAL_STATE"
 # 次にSolのpilotを実行し、再見積もりを確認してから残りを逐次実行する。
 ```
 
@@ -163,11 +162,11 @@ AI未起動の操作が元runの使用量を再請求する入力は拒否する
 コード変更後の完了済み実験は、次の明示的な読み取り専用経路で再集計する。
 
 ```bash
-.venv/bin/python -m lib.ops_review.evaluation report --state-dir "$EVAL_STATE" --repo . \
+tl review-evaluation report --state-dir "$EVAL_STATE" --repo . \
   --recorded-provenance knowledge/reports/review-model-comparison-20261111/provenance.json \
   --parent-adjudications knowledge/reports/review-model-comparison-20261111/adjudications.json \
   --output reanalysis.json
-.venv/bin/python -m lib.ops_review.evaluation check-publication --repo . --base origin/main
+tl review-evaluation check-publication --repo . --base origin/main
 ```
 
 公開provenanceと元ledger・コード・catalog・protocol・非公開入力を照合し、保存final・event・runtimeを
@@ -192,7 +191,7 @@ coverageを昇格させず、証拠待ちも捏造しない。現在の担当権
 元parent stateを明示して再生成する場合:
 
 ```bash
-.venv/bin/python -m lib.ops_review.evaluation audit-reuse \
+tl review-evaluation audit-reuse \
   --parent-state-dir "$PARENT_STATE" --output reuse-audit.json
 ```
 

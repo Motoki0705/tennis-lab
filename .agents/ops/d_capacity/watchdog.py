@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import fcntl
 import json
@@ -20,6 +29,7 @@ from lib.d_capacity import (
     sample,
 )
 from lib.windows_toast import ToastError, ToastNotSent, send_windows_toast
+from runtime.resident import handover_due
 
 INTERVAL_SECONDS = 30
 
@@ -158,6 +168,8 @@ def main() -> int:
             while True:
                 observe(args.state_file)
                 time.sleep(INTERVAL_SECONDS)
+                if handover_due("d-capacity-watchdog"):
+                    return 0
     except OSError as exc:
         print(
             f"D: watchdog state unavailable at {args.state_file}: {exc}",
@@ -167,4 +179,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

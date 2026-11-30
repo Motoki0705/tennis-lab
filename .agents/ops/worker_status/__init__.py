@@ -1,6 +1,5 @@
-"""Read-only, public projections of parent delegations and common runner turns."""
+"""Read-only, public projections of parent delegations and common runner turns.
 
-from .collector import collect_status
-from .safety import StatusError
-
-__all__ = ["StatusError", "collect_status"]
+The API lives in ``worker_status.collector`` and ``worker_status.safety``. The
+package itself imports nothing, so ``tl worker-status`` checks its launch first.
+"""

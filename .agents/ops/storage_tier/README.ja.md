@@ -166,26 +166,21 @@ installerは/optのhelper/config、system unitのtennis-data-mount.service依存
 
 ## CLI
 
-実行したい実装があるcheckoutから、dry-runも含めて必ず有限の
-[checkout launcher](../lib/README.md#既存cliと新規jobの接続) を使う。
+dry-runも含め、全subcommandを `tl storage-tier` で起動する（[運用入口の起動](../lib/README.md#運用入口の起動)）。
+`tl` は有効なruntime世代を、設定済みのメインcheckoutに対して実行する。
 
-linked worktreeのコード/configを使い、`--repo` でmainを指定できる。mainの更新は不要。
+linked worktreeのコード/configをメインcheckoutに対して試す場合は、明示した開発モードで起動する。どちらも更新しない。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops" PYTHONDONTWRITEBYTECODE=1
-R="$(git rev-parse --path-format=absolute --git-common-dir)"
-R="$(dirname "$R")"
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier --repo "$R")
+S=(tl --dev "$PWD" storage-tier)
 "${S[@]}" scan
 ```
 
-user serviceのコード参照先はmainのままなので、有効化前にmain側にもレビュー済みの常駐/参照設定と実装が必要。
-worktreeのCLI成功だけでserviceも更新済みとは扱わない。他人のdirtyファイルは変更せず、所有者と反映を調整する。
+user serviceは `origin/main` から作った有効世代を実行する。有効化前に、レビュー済みの常駐/参照設定をmainへmergeする。
+開発モードのCLI成功だけでserviceも更新済みとは扱わない。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops"
-export PYTHONDONTWRITEBYTECODE=1
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier)
+S=(tl storage-tier)
 "${S[@]}" scan
 "${S[@]}" mirror data/ball_detection/example-v1 --dry-run
 "${S[@]}" mirror data/ball_detection/example-v1
@@ -205,7 +200,7 @@ S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/pytho
 directoryもO_NOATIMEで読み、計測不能は0bytesとせず明示エラーにする。これらは掃除の対象外のままである。
 `index --dry-run` は選んだE:単位だけをhashし、サイズ・ファイル数・tree digest・atime保持を出す。
 dry-runはlock・manifest・ディレクトリ・記録・コピーを作らない。
-終了コードは0=成功または保持、1=安全条件・照合の失敗、2=構文、75=launcherなし。E:未mountはdry-runでも失敗する。
+終了コードは0=成功または保持、1=安全条件・照合の失敗、2=構文、78=`tl` 外からの起動。E:未mountはdry-runでも失敗する。
 
 移行後に `activate` で `.storage-tier/active.json` を作る。単位を明示しない実際の日次 `cycle` はこの有効化を必須とする。
 共通の `PathResolver` と非Hydra入力境界が、

@@ -7,11 +7,11 @@
 リポジトリのルートから実行する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory add --spec add.json --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory update --spec update.json
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory delete --layer gotcha --slug example --reason '参照先の仕様へ統合済み'
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory batch --spec - < operations.json
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory repair-index --reason '生成文書のずれを修復' --dry-run
+tl shared-memory add --spec add.json --dry-run
+tl shared-memory update --spec update.json
+tl shared-memory delete --layer gotcha --slug example --reason '参照先の仕様へ統合済み'
+tl shared-memory batch --spec - < operations.json
+tl shared-memory repair-index --reason '生成文書のずれを修復' --dry-run
 ```
 
 | コマンド | JSON と適用条件 |
@@ -60,14 +60,14 @@ PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory repair-index --reason '
 
 `--dry-run` では fetch、適用、生成、コミット・差分検査までを実行して同じ形式で報告する。`dry_run` は `true`、`pr`・`url`・`merge_sha` は `null`。GitHub への変更操作は発生しない。
 
-検査や公開の失敗は標準エラー出力に理由を出して `1`、引数の誤りは `2`、[checkout lock](../lib/README.md#対話cliの保護) の取得失敗は `75` を返す。push 後に止まった場合はエラーにブランチ名と、取得済みなら PR 番号を含める。応答が不確かだった場合は、その PR とブランチの状態を確認してから再実行する。
+検査や公開の失敗は標準エラー出力に理由を出して `1`、引数の誤りは `2`、`tl` を経由しない起動は `78`（[運用入口の起動](../lib/README.md#運用入口の起動)）を返す。push 後に止まった場合はエラーにブランチ名と、取得済みなら PR 番号を含める。応答が不確かだった場合は、その PR とブランチの状態を確認してから再実行する。
 
 次のコマンドで手元の共有memoryを点検できる。`audit` は壊れた引用、鮮度、上限の使用量を JSON で返す。期限切れや検査違反があれば終了コードは `1`。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory validate
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory sync-index --check
-PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory audit
+tl shared-memory validate
+tl shared-memory sync-index --check
+tl shared-memory audit
 .venv/bin/python -m pytest tests/unit/agents_ops/test_shared_memory_core.py \
   tests/e2e/agents_ops/test_shared_memory_publish.py \
   tests/e2e/agents_ops/test_agents_docs.py \
@@ -101,18 +101,17 @@ PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory audit
 
 ### 手動実行と状態
 
-メインcheckoutから [有限jobのlauncher](../lib/README.md#既存cliと新規jobの接続) 経由で実行する。
+`tl` で起動する（[運用入口の起動](../lib/README.md#運用入口の起動)）。
 
 ```bash
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/shared_memory/autodream_job.py run --force --dry-run
+tl shared-memory-autodream run --force --dry-run
 ```
 
 `--dry-run` はトリガー、シグナル、発火時の計画と公開前検査を JSON で返す。PR とマージは発生せず、統合の基準を進めない。件数や間隔は `--min-main-commits`、`--min-memory-commits`、`--min-days` で変更できる。runner は既定1800秒で停止し、外側の監視にも15秒の回収猶予込みで上限を設ける。手動起動では `--runner-timeout`（秒）を指定できる。
 
 状態と排他 lock は `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/shared-memory/` に置く。試験時は `--state-dir` で差し替えられる。`autodream_state.json`（schema version 2）に最終起動、結果、トリガーの計測、直近の確定した PR とマージの SHA、失敗詳細を記録する。成功時の `last_completed_at` は統合または無変更の確認時刻、`last_consolidated_sha` はマージ確定の SHA または無変更を確認した `main` の SHA。
 
-runner・検証・公開の失敗は `failed` と詳細を記録して非ゼロで終了する。runner の詳細は状態ディレクトリの `agent-runs/` に残る。排他競合は標準エラー出力に理由を出す。launcher を経由しない起動は終了コード `75` で拒否する。
+runner・検証・公開の失敗は `failed` と詳細を記録して非ゼロで終了する。runner の詳細は状態ディレクトリの `agent-runs/` に残る。排他競合は標準エラー出力に理由を出す。`tl` を経由しない起動は終了コード `78` で拒否する。
 
 ### 中断時の復旧
 

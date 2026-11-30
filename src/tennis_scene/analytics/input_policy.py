@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -13,33 +14,65 @@ from src.tennis_scene.analytics.events import (
     statistically_eligible,
     validate_coverage,
 )
-from src.tennis_scene.analytics.metrics import TERMINAL_CAUSES_BY_SOURCE
+from src.tennis_scene.analytics.metrics import (
+    POINT_RULE_SOURCE,
+    TERMINAL_CAUSES_BY_SOURCE,
+)
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
+from src.tennis_scene.analytics.point_outcome.auto_point import (
+    stored_outcome,
+    stored_rule_contact_sha256,
+)
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_ANCHOR_POLICY,
+    AUTO_SCORE_SOURCE,
+    AUTO_SCORE_VERSION,
+    LEGACY_SCORE_VERSION,
+    SCORE_EVIDENCE,
+    reconstruct_auto_ledger,
+    score_columns,
+    score_configuration,
+    score_evidence,
+)
+from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
+from src.tennis_scene.analytics.point_outcome.rule_evidence import (
+    resolve_rule_teams,
+    serve_attempt_evidence,
+    serve_number_reasons,
+)
+from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
+from src.tennis_scene.analytics.point_outcome.scoring import POLICIES, AnchorPolicy
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 MODES = ("gt", "hybrid", "auto")
 _OUTCOME_GT_FACTS = ("terminal_cause", "serve_attempt")
 _UNKNOWN_SOURCE = "unknown"
 _GT_TERMINAL = tuple(
-    source for source in TERMINAL_CAUSES_BY_SOURCE if source != _UNKNOWN_SOURCE
+    source
+    for source in TERMINAL_CAUSES_BY_SOURCE
+    if source not in (_UNKNOWN_SOURCE, POINT_RULE_SOURCE)
 )
 _GT = {
     "events": ("annotation",),
     "hitter": ("rule",),
     "player_id": ("annotation",),
     "score": ("projects_json",),
+    "point_winner": ("projects_json",),
     "terminal_cause": (*_GT_TERMINAL, *GT_SOURCE_KINDS),
     "line_call": ("geometry", *_GT_TERMINAL, *GT_SOURCE_KINDS),
     "serve_attempt": ("manual_confirmed", "derived_v4_score", *GT_SOURCE_KINDS),
 }
+# The point state machine decides the winner, terminal cause and serve
+# attempts. Score reconstruction is a separate estimator.
 _AUTO: dict[str, tuple[str, ...]] = {
     "events": ("rule", "model"),
     "hitter": ("rule", "model"),
     "player_id": ("auto_link",),
-    "score": (),
-    "terminal_cause": (),
+    "score": (AUTO_SCORE_SOURCE,),
+    "point_winner": (POINT_RULE_SOURCE,),
+    "terminal_cause": (POINT_RULE_SOURCE,),
     "line_call": ("geometry",),
-    "serve_attempt": (),
+    "serve_attempt": (POINT_RULE_SOURCE,),
 }
 
 
@@ -49,6 +82,7 @@ class InputPolicy:
     sources: Mapping[str, tuple[str, ...]]
     oracle_clip_boundaries: bool
     outcome_gt: OutcomeGtPolicy | None = None
+    score_anchor_policy: AnchorPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in MODES or type(self.oracle_clip_boundaries) is not bool:
@@ -57,6 +91,17 @@ class InputPolicy:
             raise ValueError(f"Input policy must specify every fact: {', '.join(_GT)}")
         sources = {}
         for fact, values in self.sources.items():
+            if (
+                self.mode == "hybrid"
+                and isinstance(values, (list, tuple))
+                and POINT_RULE_SOURCE in values
+            ):
+                raise ValueError(
+                    f"Hybrid cannot select point_rule for {fact}: "
+                    "each Hybrid clip uses one annotation stream"
+                )
+            if self.mode == "hybrid" and isinstance(values, (list, tuple)) and AUTO_SCORE_SOURCE in values:
+                raise ValueError("Hybrid cannot select auto_score: score restoration requires an Auto ingest")
             allowed = (
                 _GT[fact]
                 if self.mode == "gt"
@@ -78,6 +123,12 @@ class InputPolicy:
             sources[fact] = tuple(sorted(values))
         if len(sources["events"]) != 1:
             raise ValueError("Select one contact stream source for each generation")
+        if self.score_anchor_policy not in (*POLICIES, None):
+            raise ValueError("Unknown score anchor policy")
+        if self.mode == "auto" and self.score_anchor_policy in ("P1", "P2"):
+            raise ValueError("Auto input policy rejects confirmed score anchors (P1/P2)")
+        if AUTO_SCORE_SOURCE in sources["score"] and self.score_anchor_policy != AUTO_ANCHOR_POLICY:
+            raise ValueError("The auto_score source requires an explicit P0 policy")
         if self.outcome_gt is not None:
             if self.mode == "auto":
                 raise ValueError("Auto input policy rejects outcome GT")
@@ -97,6 +148,7 @@ class InputPolicy:
         oracle: bool = True,
         sources: Mapping[str, tuple[str, ...]] | None = None,
         outcome_gt: OutcomeGtPolicy | None = None,
+        score_anchor_policy: AnchorPolicy | None = None,
     ) -> InputPolicy:
         if sources is None:
             if mode == "hybrid":
@@ -112,7 +164,9 @@ class InputPolicy:
                 }
             else:
                 sources = {**_AUTO, "events": (event_source,)}
-        return cls(mode, sources, oracle, outcome_gt)
+        if mode == "auto" and score_anchor_policy is None and AUTO_SCORE_SOURCE in sources.get("score", ()):
+            score_anchor_policy = AUTO_ANCHOR_POLICY
+        return cls(mode, sources, oracle, outcome_gt, score_anchor_policy)
 
     def require(self, fact: str, source: object) -> None:
         if source not in self.sources[fact]:
@@ -121,18 +175,22 @@ class InputPolicy:
             )
 
     def to_record(self) -> dict[str, Any]:
-        return {
+        record = {
             "mode": self.mode,
             "sources": {fact: list(sources) for fact, sources in self.sources.items()},
             "oracle_clip_boundaries": self.oracle_clip_boundaries,
             "outcome_gt": self.outcome_gt.to_json() if self.outcome_gt else None,
         }
+        if self.score_anchor_policy is not None:
+            record["score_anchor_policy"] = self.score_anchor_policy
+        return record
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> InputPolicy:
         return cls(
             record["mode"], record["sources"], record["oracle_clip_boundaries"],
             OutcomeGtPolicy.from_json(record["outcome_gt"]),
+            record.get("score_anchor_policy"),
         )
 
 
@@ -161,6 +219,201 @@ def validate_input_scope(ingest: Mapping[str, Any], mode: str) -> None:
         ingest_mode == "auto" or ingest["projects_json_sha256"] is None
     ):
         raise ValueError(f"{mode} requires an ingest with a pinned projects.json")
+
+
+def _validate_rule_point(
+    point: Mapping[str, Any],
+    clip: Mapping[str, Any],
+    prediction: Mapping[str, Any],
+    stream: Mapping[str, Any],
+    events: Mapping[str, Mapping[str, Any]],
+    attempts: Sequence[Mapping[str, Any]],
+    pairs: Sequence[Mapping[str, Any]],
+    policy: InputPolicy,
+) -> None:
+    """Check that ledger facts are backed by the same covered detector output."""
+    policy.require("point_winner", POINT_RULE_SOURCE)
+    provenance = prediction["provenance_json"]
+    evidence = point["evidence_json"]
+    segment = evidence.get("segment")
+    boundaries = "oracle_clip" if policy.oracle_clip_boundaries else "observed"
+    inference = clip["metadata_json"].get("point_inference", {})
+    if (
+        stream["source_kind"] != "rule"
+        or stream["producer"] != AUTO_SOURCE
+        or prediction["clip_id"] != point["clip_id"]
+        or stream["clip_id"] != point["clip_id"]
+        or prediction["point_key"] != point["point_key"]
+        or prediction["match_point_key"] != point["match_point_key"]
+        or prediction["estimator_version"] != provenance.get("estimator_version")
+        or prediction["input_sha256"] != digest_json(provenance)
+        or evidence.get("source") != POINT_RULE_SOURCE
+        or inference.get("source") != POINT_RULE_SOURCE
+        or inference.get("boundaries") != boundaries
+        or provenance.get("boundaries") != boundaries
+        or provenance.get("segment") != segment
+        or any(
+            provenance.get(f"stream_{key}") != stream[key]
+            for key in ("producer", "producer_version", "input_sha256")
+        )
+        or provenance.get("coverage") != stream["coverage"]
+    ):
+        raise ValueError("State-machine point provenance disagrees with its rule stream")
+
+    outcome = stored_outcome(prediction)
+    terminal = outcome.terminal_frame
+    if (
+        not isinstance(segment, dict)
+        or not 0 <= segment["start"] <= point["end_frame"] < segment["end"] <= clip["num_frames"]
+        or point["start_frame"] != segment["start"]
+        or point["end_frame"] != (terminal if terminal is not None else segment["end"] - 1)
+        or point["terminal_cause"] != outcome.terminal_cause
+        or evidence.get("server_side") != outcome.server_side
+        or evidence.get("winner_side") != outcome.winner_side
+        or evidence.get("winner_frame") != terminal
+        or any(
+            field not in evidence or evidence[field] != getattr(outcome, field)
+            for field in ("cause_detail", "confidence", "hold_reason", "cause_hold_reason")
+        )
+    ):
+        raise ValueError("State-machine point facts disagree with the cited prediction")
+
+    def contact(
+        source_id: str, *, covered: bool = False, member: bool = False,
+    ) -> Mapping[str, Any]:
+        event = events.get(source_id)
+        if (
+            event is None
+            or event["event_stream_id"] != stream["id"]
+            or not segment["start"] <= event["frame"] < segment["end"]
+            or (covered and not statistically_eligible(event))
+            or (member and (event["point_id"] != point["id"] or event["in_point"] is not True))
+        ):
+            raise ValueError("State-machine evidence cites a contact outside its eligible rule stream")
+        return event
+
+    decided = outcome.winner_side is not None or outcome.terminal_cause != _UNKNOWN_SOURCE
+    # A contact that corroborates a stop can lie after the stored terminal frame.
+    if [
+        contact(source, covered=decided)["id"] for source in outcome.evidence_event_ids
+    ] != evidence.get("evidence_ball_event_ids"):
+        raise ValueError("State-machine point evidence disagrees with the cited contacts")
+    for role, source_id in (
+        ("terminal", outcome.terminal_event_id),
+        ("deciding_contact", outcome.deciding_contact_event_id),
+    ):
+        event_id = (
+            contact(source_id, covered=True, member=True)["id"]
+            if source_id is not None else None
+        )
+        if (
+            evidence.get(f"{role}_source_event_id") != source_id
+            or evidence.get(f"{role}_ball_event_id") != event_id
+        ):
+            raise ValueError("State-machine terminal evidence disagrees with the cited contacts")
+
+    _validate_rule_attempts(
+        point, prediction["id"], attempts, outcome.serve_attempts, segment["opening"], contact,
+    )
+    first_serve = (
+        contact(outcome.serve_attempts[0].source_event_id)["frame"]
+        if outcome.serve_attempts else None
+    )
+    teams, team_evidence = resolve_rule_teams(
+        pairs, outcome.server_side, first_serve, outcome.winner_side, terminal,
+    )
+    if (
+        any(point[field] != value for field, value in teams.items())
+        or any(field not in evidence or evidence[field] != value for field, value in team_evidence.items())
+    ):
+        raise ValueError("State-machine scoring team disagrees with the court pair")
+
+
+def _validate_rule_attempts(
+    point: Mapping[str, Any],
+    prediction_id: int,
+    rows: Sequence[Mapping[str, Any]],
+    attempts: Sequence[ServeAttempt],
+    opening: str,
+    contact: Callable[..., Mapping[str, Any]],
+) -> None:
+    message = f"Point {point['id']}: serve attempts differ from the cited prediction"
+    if len(rows) != len(attempts):
+        raise ValueError(message)
+    for index, (row, attempt, reason) in enumerate(
+        zip(
+            sorted(rows, key=lambda row: row["attempt_index"]), attempts,
+            serve_number_reasons(attempts, opening), strict=True,
+        )
+    ):
+        serve = contact(attempt.source_event_id, covered=True, member=True)
+        outcome = (
+            contact(attempt.outcome_event_id, covered=attempt.result != "unknown")
+            if attempt.outcome_event_id is not None else None
+        )
+        expected = serve_attempt_evidence(
+            attempt, prediction_id, reason, serve["id"],
+            outcome["id"] if outcome is not None else None,
+        )
+        if (
+            row["source_kind"] != POINT_RULE_SOURCE
+            or row["clip_id"] != point["clip_id"]
+            or row["attempt_index"] != index
+            or row["ball_event_id"] != serve["id"] or serve["kind"] != "shot"
+            or row["serve_number"] != attempt.serve_number
+            or row["replay_index"] != attempt.replay_index
+            or row["result"] != attempt.result
+            or row["fault_cause"] != attempt.fault_cause
+            or row["evidence_json"] != expected
+        ):
+            raise ValueError(message)
+
+
+def _validate_auto_scores(
+    tables: Mapping[str, Sequence[dict[str, Any]]], policy: InputPolicy
+) -> None:
+    run = tables["ingest_runs"][0]
+    summary = run["summary_json"]
+    config = summary.get(SCORE_EVIDENCE)
+    if config is None:
+        if any(
+            point["score_source"] == AUTO_SCORE_SOURCE or SCORE_EVIDENCE in point["evidence_json"]
+            for point in tables["points"]
+        ) or any(SCORE_EVIDENCE in clip["metadata_json"] for clip in tables["clips"]):
+            raise ValueError("Automatic scores require a versioned reconstruction")
+        # Earlier Auto ingests retain their point outcomes without a score.
+        return
+    policy.require("score", AUTO_SCORE_SOURCE)
+    [match] = tables["match_contexts"]
+    estimator = config.get("estimator_version")
+    if estimator not in (LEGACY_SCORE_VERSION, AUTO_SCORE_VERSION):
+        raise ValueError(f"Unsupported Auto score estimator {estimator!r}. Reingest the pinned observations.")
+    if (
+        policy.mode != "auto"
+        or config != score_configuration(
+            match["rules_json"], match["first_server"],
+            legacy=estimator == LEGACY_SCORE_VERSION,
+        )
+        or policy.score_anchor_policy != config["anchor_policy"]
+        or run["derived_inputs_sha256"] != digest_json(summary)
+    ):
+        raise ValueError("Score reconstruction policy or match settings disagree with the ingest")
+    ledger = reconstruct_auto_ledger(
+        summary, tables["clips"], tables["points"], tables["team_pair_assignments"],
+    )
+    for point in tables["points"]:
+        state = ledger.points[point["id"]]
+        if (
+            any(point[key] != value for key, value in score_columns(state).items())
+            or point["evidence_json"].get(SCORE_EVIDENCE) != score_evidence(state)
+        ):
+            raise ValueError("Automatic score disagrees with the stored rule point sequence")
+    for clip in tables["clips"]:
+        missing = ledger.empty_clips.get(clip["id"])
+        if clip["metadata_json"].get(SCORE_EVIDENCE) != (
+            score_evidence(missing) if missing is not None else None
+        ):
+            raise ValueError("Missing point score evidence disagrees with the Auto timeline")
 
 
 def validate_inputs(
@@ -192,13 +445,13 @@ def validate_inputs(
             policy.require("score", "projects_json")
         if metadata.get("manual_point_supplement") is not None:
             policy.require("terminal_cause", "manual_confirmed")
-    clip_frames = {clip["id"]: clip["num_frames"] for clip in tables["clips"]}
+    clips = {clip["id"]: clip for clip in tables["clips"]}
     streams = {stream["id"]: stream for stream in tables["event_streams"]}
-    if {stream["clip_id"] for stream in streams.values()} != clip_frames.keys():
+    if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
     for stream in streams.values():
         policy.require("events", stream["source_kind"])
-        frames = clip_frames[stream["clip_id"]]
+        frames = clips[stream["clip_id"]]["num_frames"]
         validate_coverage(stream["coverage"], frames)
         if stream["status"] != coverage_status(stream["coverage"], frames):
             raise ValueError("Event stream status disagrees with its coverage")
@@ -221,12 +474,52 @@ def validate_inputs(
             and not frame_in_coverage(event["frame"], event_stream["coverage"])
         ):
             raise ValueError("Eligible event is outside stream coverage. Reingest the pinned release.")
-    if policy.mode == "auto" and tables["points"]:
-        raise ValueError(
-            "Auto point ledger inputs require the state-machine integration"
-        )
+    predictions = {row["id"]: row for row in tables["point_outcome_predictions"]}
+    attempts_by_point = defaultdict(list)
+    for attempt in tables["serve_attempts"]:
+        policy.require("serve_attempt", attempt["source_kind"])
+        attempts_by_point[attempt["point_id"]].append(attempt)
+    events_by_clip: dict[int, dict[str, dict[str, Any]]] = defaultdict(dict)
+    for event in tables["ball_events"]:
+        events_by_clip[event["clip_id"]][event["source_event_id"]] = event
+    pairs_by_clip: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for row in tables["team_pair_assignments"]:
+        pairs_by_clip[row["clip_id"]].append(row)
+    stream_digests: dict[int, str] = {}
     for point in tables["points"]:
-        policy.require("score", point["score_source"])
+        attempts = attempts_by_point[point["id"]]
+        if point["outcome_prediction_id"] is None:
+            policy.require("score", point["score_source"])
+            if point["score_source"] == AUTO_SCORE_SOURCE:
+                raise ValueError("An automatic score must belong to a state-machine point")
+            if point["winner_team"] is not None:
+                policy.require("point_winner", point["score_source"])
+            if any(attempt["source_kind"] == POINT_RULE_SOURCE for attempt in attempts):
+                raise ValueError("A rule serve attempt must belong to a state-machine point")
+        else:
+            if point["score_source"] is not None:
+                policy.require("score", point["score_source"])
+            prediction = predictions.get(point["outcome_prediction_id"])
+            cited = (
+                streams.get(prediction["event_stream_id"])
+                if prediction is not None
+                else None
+            )
+            if prediction is None or cited is None:
+                raise ValueError(
+                    "A state-machine point must cite its prediction and the clip's event stream"
+                )
+            clip, events = clips[point["clip_id"]], events_by_clip[point["clip_id"]]
+            _validate_rule_point(point, clip, prediction, cited, events, attempts,
+                                 pairs_by_clip[point["clip_id"]], policy)
+            stream_id = cited["id"]
+            if stream_id not in stream_digests:
+                stream_digests[stream_id] = stored_rule_contact_sha256(
+                    cited, [row for row in events.values() if row["event_stream_id"] == stream_id],
+                    clip["num_frames"], clip["fps"],
+                )
+            if prediction["provenance_json"].get("contacts_sha256") != stream_digests[stream_id]:
+                raise ValueError("State-machine prediction disagrees with the rule stream contact digest")
         if point["terminal_cause_source"] != _UNKNOWN_SOURCE:
             policy.require("terminal_cause", point["terminal_cause_source"])
         if point["error_assessment_source"] is not None:
@@ -258,5 +551,4 @@ def validate_inputs(
             for anchor in evidence.get("anchors", ()):
                 if anchor.get("projects_json_sha256") is not None:
                     policy.require("score", "projects_json")
-    for attempt in tables["serve_attempts"]:
-        policy.require("serve_attempt", attempt["source_kind"])
+    _validate_auto_scores(tables, policy)

@@ -32,6 +32,10 @@ from src.tennis_scene.analytics.input_policy import (
     validate_inputs,
 )
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    SCORE_EVIDENCE,
+    available_score,
+)
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
@@ -44,12 +48,13 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v7"
+STATISTICS_VERSION = "analytics_statistics.v10"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
     "clips",
     "points",
+    "point_outcome_predictions",
     "event_streams",
     "ball_events",
     "shot_hitter_estimates",
@@ -284,11 +289,12 @@ def _point_result(point: PointFacts) -> Row:
         "score_status": point.row["score_status"],
         "score_source": point.row["score_source"],
         "score_before": point.row["score_before_json"]
-        if point.row["score_status"] == "confirmed"
+        if available_score(point.row)
         else None,
         "score_after": point.row["score_after_json"]
-        if point.row["score_status"] == "confirmed"
+        if available_score(point.row)
         else None,
+        SCORE_EVIDENCE: point.row["evidence_json"].get(SCORE_EVIDENCE),
         "server_team": point.server,
         "winner_team": point.winner,
         "terminal_cause": point.cause,
@@ -407,7 +413,10 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
                 (
                     point.clip["id"],
                     point.row[name]
-                    if point.row["score_status"] == "confirmed"
+                    if (
+                        point.row["score_status"] == "confirmed"
+                        or (name != "end_frame" and available_score(point.row))
+                    )
                     else None,
                 )
                 for point in data.local_points.values()
@@ -874,6 +883,16 @@ class _Evidence:
                     ),
                     "binding": _point_result(view),
                     "serve_attempts": view.attempts,
+                    **(
+                        {
+                            "outcome_prediction": self.rows["point_outcome_predictions"][prediction_id],
+                            "event_stream": self.rows["event_streams"][
+                                self.rows["point_outcome_predictions"][prediction_id]["event_stream_id"]
+                            ],
+                        }
+                        if (prediction_id := view.row["outcome_prediction_id"]) is not None
+                        else {}
+                    ),
                 }
                 for view in point.local
             ],
@@ -935,7 +954,7 @@ def statistics_evidence(
         raise ValueError(f"No metric snapshot {snapshot_id} in the requested scope")
     snapshot = rows[0]
     if snapshot["archived"]:
-        raise ValueError("Archived metric evidence predates input policies. Regenerate with metrics generate.")
+        raise ValueError("Archived metric evidence uses a previous contract. Regenerate with metrics generate.")
     policy = snapshot_policy(snapshot["filters"])
     tables, current_policy = _statistics_tables(
         connection, snapshot["match_context_id"], owner_team_id,

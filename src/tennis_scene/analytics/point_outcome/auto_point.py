@@ -1,0 +1,425 @@
+"""Infer points from a persisted rule contact stream.
+
+Auto ingest and the point-outcome evaluation call the same functions, so the
+evaluation scores exactly what production stores.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, fields
+from typing import Any, Literal
+
+from src.tennis_scene.analytics.events import (
+    EventStream,
+    StreamEvent,
+    coverage_intervals,
+    statistically_eligible,
+)
+from src.tennis_scene.analytics.geometry import (
+    BallTrajectory,
+    GeometryEvent,
+    MatchFormat,
+)
+from src.tennis_scene.analytics.hitter import HitterScene
+from src.tennis_scene.analytics.point_outcome.evidence import (
+    CONTACT_TIME_GUARD_FRAMES,
+    LINE_GUARD_M,
+)
+from src.tennis_scene.analytics.point_outcome.inputs import (
+    AUTO_SOURCE,
+    ObservationClip,
+    auto_event_provenance,
+    auto_geometry_events,
+    auto_point_settings,
+    detect_events,
+    digest_json,
+    serve_candidates,
+)
+from src.tennis_scene.analytics.point_outcome.rules import (
+    RULE_VERSION,
+    SERVE_LEAD_IN_S,
+    SERVE_RESTART_GAP_S,
+    PointOutcome,
+    ServeAttempt,
+    predict_point,
+)
+from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS, BallEvent
+
+POINT_INFERENCE_VERSION = "analytics.point_rule.v3"
+# A serve candidate opens a new segment after this long without any shot.
+# Rally contacts follow each other within a few seconds; a new service
+# requires the ball to be retrieved and the server to set up.
+POINT_OPENING_GAP_S = 4.0
+# A second serve or a let replay comes from the server's previous position,
+# while the next point is served from the other service court or the other
+# end. An undecided point therefore continues into a segment whose serve
+# repeats the end and service court of its last serve attempt.
+CONTINUATION_RULE = "undecided_point_same_end_and_service_court"
+
+BoundaryKind = Literal["oracle_clip", "observed"]
+BOUNDARY_KINDS: tuple[BoundaryKind, ...] = ("oracle_clip", "observed")
+OUTCOME_COLUMNS = ("terminal_cause", "winner_side", "terminal_frame", "terminal_time_s")
+_EVIDENCE_EXTRAS = frozenset({"input_events", "retry_candidates"})
+_OUTCOME_FIELDS = frozenset(field.name for field in fields(PointOutcome))
+
+
+@dataclass(frozen=True, slots=True)
+class PointSegment:
+    """Half-open frame range searched for one point."""
+
+    start: int
+    end: int
+    opening: Literal["oracle_clip", "clip_start", "serve_after_gap"]
+    opening_frame: int | None = None
+    opening_side: int | None = None
+    merged_segments: int = 1
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.start < self.end or self.merged_segments < 1:
+            raise ValueError("A point segment requires a non-empty frame range")
+
+    def to_record(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class AutoPointInference:
+    point_key: str
+    segment: PointSegment
+    outcome: PointOutcome
+    events: tuple[GeometryEvent, ...]
+    retry_candidates: frozenset[str]
+    input_sha256: str
+    provenance: dict[str, Any]
+
+
+def stored_outcome(prediction: Mapping[str, Any]) -> PointOutcome:
+    """Rebuild the rule outcome from its columns and evidence."""
+    evidence = prediction["evidence_json"]
+    stored = evidence.keys() - _EVIDENCE_EXTRAS
+    if (
+        prediction["input_mode"] != "auto_events"
+        or stored & set(OUTCOME_COLUMNS)
+        or stored | set(OUTCOME_COLUMNS) != _OUTCOME_FIELDS
+    ):
+        raise ValueError(
+            f"Prediction {prediction['id']} does not hold one automatic rule outcome"
+        )
+    values = {name: evidence[name] for name in stored}
+    values.update({name: prediction[name] for name in OUTCOME_COLUMNS})
+    values["serve_attempts"] = tuple(
+        ServeAttempt(**attempt) for attempt in values["serve_attempts"]
+    )
+    values["evidence_event_ids"] = tuple(values["evidence_event_ids"])
+    return PointOutcome(**values)
+
+
+def point_inference_settings(boundaries: BoundaryKind) -> dict[str, Any]:
+    return {
+        "inference_version": POINT_INFERENCE_VERSION,
+        "estimator_version": RULE_VERSION,
+        "boundaries": boundaries,
+        "opening_gap_s": POINT_OPENING_GAP_S if boundaries == "observed" else None,
+        "continuation": CONTINUATION_RULE if boundaries == "observed" else None,
+        "point_event_settings": auto_point_settings(),
+        "line_guard_m": LINE_GUARD_M,
+        "contact_time_guard_frames": CONTACT_TIME_GUARD_FRAMES,
+        "net_plane_guard_m": DEFAULT_THRESHOLDS.net_plane_tolerance_m,
+        "serve_lead_in_s": SERVE_LEAD_IN_S,
+        "restart_gap_s": SERVE_RESTART_GAP_S,
+    }
+
+
+def rule_stream(observed: ObservationClip) -> EventStream:
+    """Run the V3 contact detector and keep its evidence for point inference."""
+    automatic = detect_events(observed.hitter_scene())
+    provenance = {
+        **auto_event_provenance(),
+        "adapter_version": "v3_contacts.v1",
+        "bounce_uncertainty_frames": CONTACT_TIME_GUARD_FRAMES,
+        "excluded_flags": ["spans_ball_gap"],
+    }
+    events = []
+    for event in automatic.events:
+        eligible = "spans_ball_gap" not in event.flags
+        events.append(
+            StreamEvent(
+                GeometryEvent(
+                    f"rule:{event.frame}:{event.kind}",
+                    event.frame,
+                    event.kind,
+                    status="probable" if eligible else "uncertain",
+                    frame_uncertainty=CONTACT_TIME_GUARD_FRAMES
+                    if event.kind == "bounce"
+                    else 0,
+                ),
+                eligible,
+                confidence=event.score,
+                evidence={"features": event.features, "flags": list(event.flags)},
+            )
+        )
+    return EventStream(
+        "rule",
+        AUTO_SOURCE,
+        digest_json(provenance),
+        observed.assembly_sha256,
+        observed.frames,
+        coverage_intervals(automatic.coverage),
+        tuple(events),
+        provenance=provenance,
+    )
+
+
+def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
+    """Rebuild the V3 detector output that the rule stream stored verbatim."""
+    if stream.source_kind != "rule" or stream.producer != AUTO_SOURCE:
+        raise ValueError(
+            "Point inference requires the V3 rule stream; other producers have no point model"
+        )
+    events = []
+    for record in stream.events:
+        contact, evidence = record.contact, record.evidence
+        if (
+            evidence.keys() != {"features", "flags"}
+            or record.confidence is None
+            or contact.source_event_id != f"rule:{contact.frame}:{contact.kind}"
+            or contact.kind not in ("shot", "bounce", "net")
+            or record.statistical_eligible != ("spans_ball_gap" not in evidence["flags"])
+        ):
+            raise ValueError(
+                f"Rule stream event {contact.source_event_id} lacks its detector evidence"
+            )
+        events.append(
+            BallEvent(
+                contact.kind,
+                contact.frame,
+                contact.frame / fps,
+                record.confidence,
+                dict(evidence["features"]),
+                tuple(evidence["flags"]),
+            )
+        )
+    return tuple(events)
+
+
+def _contact_sha256(contacts: Sequence[BallEvent]) -> str:
+    digest: str = digest_json([asdict(event) for event in contacts])
+    return digest
+
+
+def stored_rule_contact_sha256(
+    stream: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    frames: int,
+    fps: float,
+) -> str:
+    """Rebuild the detector input from the rule stream in its saved order."""
+    events = []
+    for row in sorted(rows, key=lambda row: row["id"]):
+        eligible = statistically_eligible(row)
+        is_bounce = row["kind"] == "bounce"
+        if (
+            row["time_s"] != row["frame"] / fps
+            or row["status"] != ("probable" if eligible else "uncertain")
+            or row["subtype"] is not None
+            or row["court_side"] != 0
+            or row["frame_uncertainty"] != (CONTACT_TIME_GUARD_FRAMES if is_bounce else 0)
+            or row["in_point"] != (eligible and row["point_id"] is not None)
+            or row["excluded_reason"] != (None if eligible else "event_not_statistically_eligible")
+        ):
+            raise ValueError(f"Stored rule contact {row['id']} disagrees with its detector evidence")
+        events.append(StreamEvent(
+            GeometryEvent(row["source_event_id"], row["frame"], row["kind"], status=row["status"]),
+            eligible, adopted_in_v4=row["adopted_in_v4"], confidence=row["confidence"],
+            evidence=row["provenance_json"]["event_evidence"],
+        ))
+    rebuilt = EventStream(
+        stream["source_kind"], stream["producer"], stream["producer_version"],
+        stream["input_sha256"], frames,
+        tuple((start, end) for start, end in stream["coverage"]),
+        tuple(events),
+    )
+    return _contact_sha256(rule_contacts(rebuilt, fps))
+
+
+def segment_points(
+    frames: int,
+    shot_frames: Sequence[int],
+    openings: Sequence[tuple[int, int]],
+    fps: float,
+) -> tuple[PointSegment, ...]:
+    """Split a timeline at serve candidates that follow a pause in play.
+
+    The first segment starts at frame 0. A later serve candidate opens a new
+    segment when no shot occurred during the preceding opening gap. A segment
+    without any shot is not a point candidate and is dropped.
+    """
+    gap = POINT_OPENING_GAP_S * fps
+    shots = sorted(shot_frames)
+    if any(frame not in shots for frame, _ in openings) or any(
+        not 0 <= shot < frames for shot in shots
+    ):
+        raise ValueError("Every serve candidate must be one of the clip's shots")
+    starts: list[tuple[int, int | None, int | None]] = [(0, None, None)]
+    for frame, side in sorted(openings):
+        earlier = [shot for shot in shots if shot < frame]
+        if not earlier:
+            starts[0] = (0, frame, side)
+        elif frame - earlier[-1] >= gap:
+            starts.append((frame, frame, side))
+    ends = [start for start, _, _ in starts[1:]] + [frames]
+    return tuple(
+        PointSegment(
+            start,
+            end,
+            "clip_start" if index == 0 else "serve_after_gap",
+            opening,
+            side,
+        )
+        for index, ((start, opening, side), end) in enumerate(
+            zip(starts, ends, strict=True)
+        )
+        if any(start <= shot < end for shot in shots)
+    )
+
+
+def _service_court(contact: BallEvent) -> int:
+    """Sign of the contact's court x: the service court for a serve."""
+    x = float(contact.features["ball_position_m"][0])
+    return (x > 0) - (x < 0)
+
+
+def _continues(
+    current: AutoPointInference,
+    following: PointSegment,
+    contacts: dict[str, BallEvent],
+) -> bool:
+    """Whether the next segment's serve repeats the undecided current point's."""
+    outcome = current.outcome
+    if outcome.winner_side is not None:
+        return False
+    if not outcome.serve_attempts:
+        # Nothing places a service in this segment, so it cannot be a point
+        # by itself: its serve went undetected or it holds dead-ball play.
+        return True
+    last = contacts[outcome.serve_attempts[-1].source_event_id]
+    opening = contacts[f"rule:{following.opening_frame}:shot"]
+    court = _service_court(last)
+    return (
+        following.opening_side == outcome.server_side
+        and court != 0
+        and _service_court(opening) == court
+    )
+
+
+def _infer_segment(
+    scene: HitterScene,
+    trajectory: BallTrajectory,
+    contacts: Sequence[BallEvent],
+    segment: PointSegment,
+    point_key: str,
+    profile: CourtNetProfile,
+    match_format: MatchFormat,
+    settings: dict[str, Any],
+    stream_input: dict[str, Any],
+) -> AutoPointInference:
+    selected = [
+        event for event in contacts if segment.start <= event.frame < segment.end
+    ]
+    automatic = auto_geometry_events(scene, selected, profile)
+    outcome = predict_point(
+        trajectory,
+        automatic.events,
+        mode="auto_events",
+        profile=profile,
+        match_format=match_format,
+        retry_candidates=automatic.retry_candidates,
+    )
+    provenance = {
+        **settings,
+        **stream_input,
+        "profile": profile.to_record(),
+        "match_format": match_format,
+        "segment": segment.to_record(),
+    }
+    return AutoPointInference(
+        point_key,
+        segment,
+        outcome,
+        automatic.events,
+        automatic.retry_candidates,
+        digest_json(provenance),
+        provenance,
+    )
+
+
+def infer_points(
+    scene: HitterScene,
+    trajectory: BallTrajectory,
+    stream: EventStream,
+    *,
+    profile: CourtNetProfile,
+    match_format: MatchFormat,
+    boundaries: BoundaryKind,
+) -> tuple[AutoPointInference, ...]:
+    """Run the point state machine on each segment of one clip's rule stream."""
+    if boundaries not in BOUNDARY_KINDS:
+        raise ValueError(f"Unknown point boundary source: {boundaries}")
+    contacts = rule_contacts(stream, scene.fps)
+    settings = point_inference_settings(boundaries)
+    stream_input = {
+        "stream_producer": stream.producer,
+        "stream_producer_version": stream.producer_version,
+        "stream_input_sha256": stream.input_sha256,
+        "contacts_sha256": _contact_sha256(contacts),
+        "coverage": [list(bounds) for bounds in stream.coverage],
+    }
+
+    def infer(segment: PointSegment, key: str) -> AutoPointInference:
+        return _infer_segment(
+            scene,
+            trajectory,
+            contacts,
+            segment,
+            key,
+            profile,
+            match_format,
+            settings,
+            stream_input,
+        )
+
+    if boundaries == "oracle_clip":
+        return (infer(PointSegment(0, stream.frames, "oracle_clip"), "point"),)
+    segments = segment_points(
+        stream.frames,
+        [
+            row.contact.frame for row in stream.events
+            if row.contact.kind == "shot" and row.statistical_eligible
+        ],
+        serve_candidates(scene, contacts, profile),
+        scene.fps,
+    )
+    by_id = {f"rule:{event.frame}:{event.kind}": event for event in contacts}
+    inferred: list[AutoPointInference] = []
+    index = 0
+    while index < len(segments):
+        segment = segments[index]
+        current = infer(segment, f"segment:{len(inferred)}")
+        while index + 1 < len(segments) and _continues(
+            current, segments[index + 1], by_id
+        ):
+            index += 1
+            segment = PointSegment(
+                segment.start,
+                segments[index].end,
+                segment.opening,
+                segment.opening_frame,
+                segment.opening_side,
+                segment.merged_segments + 1,
+            )
+            current = infer(segment, current.point_key)
+        inferred.append(current)
+        index += 1
+    return tuple(inferred)

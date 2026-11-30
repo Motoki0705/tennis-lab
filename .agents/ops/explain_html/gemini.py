@@ -16,8 +16,6 @@ import shlex
 import stat
 import subprocess
 import sys
-
-from runtime.context import ops_root
 import tempfile
 import time
 from dataclasses import asdict, dataclass
@@ -25,6 +23,8 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 from uuid import uuid4
+
+from runtime.context import ops_root
 
 sys.path.insert(0, str(ops_root() / "lib"))
 

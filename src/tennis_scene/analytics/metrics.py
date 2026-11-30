@@ -12,12 +12,15 @@ from typing import Any, Literal, Self, TypeAlias, get_args
 
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
+    SCORE_CANDIDATE_OUTCOMES,
+    ConfirmationRoute,
 )
 
 DEFINITION_VERSION = "1"
 
 MetricStatus = Literal["complete", "partial", "unavailable"]
 EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
+ScoreRateOutcome = Literal["lost", "outside", "won"]
 SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
@@ -31,7 +34,11 @@ TerminalCause = Literal[
     "other",
     "unknown",
 ]
-TerminalCauseSource = Literal["manual_confirmed", "derived_v4_score", "unknown"]
+TerminalCauseSource = Literal[
+    "manual_confirmed", "derived_v4_score", "point_rule", "unknown"
+]
+# Source of facts decided by the automatic point state machine.
+POINT_RULE_SOURCE = "point_rule"
 ErrorAssessment = Literal["forced", "unforced", "undetermined"]
 SourceId: TypeAlias = int | str
 
@@ -42,6 +49,10 @@ TERMINAL_CAUSES_BY_SOURCE: Mapping[TerminalCauseSource, tuple[TerminalCause, ...
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
             ),
             "derived_v4_score": ("net_error", "double_fault"),
+            # The automatic point state machine can decide every terminal category.
+            "point_rule": tuple(
+                cause for cause in get_args(TerminalCause) if cause != "unknown"
+            ),
             "unknown": ("unknown",),
         }
     )
@@ -104,8 +115,8 @@ _RULES: dict[str, dict[str, Any]] = {
         "partial": "Evaluable candidates and unknown candidates both exist.",
         "estimation": {
             "exact": "Value for the resolved observations under the metric definition.",
-            "reference": "The same calculation on allowed predicted contacts or identities. Its input evidence is estimated.",
-            "bounds": "Vary the outcome-dependent exclusions from all zero to all one and add them to the independent denominator. Other unknown and excluded units are outside this interval.",
+            "reference": "The same calculation on permitted estimated evidence such as contacts, identities, point outcomes or scores.",
+            "bounds": "Bound the rate using the admissible outcomes for each uncertain unit. Other unknown and excluded observations stay outside the interval.",
             "unavailable": "There is no admissible scalar value or interval.",
         },
         "counts": "candidate_count = resolved_count + unknown_count + sum(excluded_by_reason.values())",
@@ -178,11 +189,9 @@ _RULES: dict[str, dict[str, Any]] = {
         "excludes": ["earlier_serve_fault", "let_replay", "dead_ball"],
     },
     "score": {
-        "requires": [
-            "confirmed_game_boundaries",
-            "confirmed_score_before",
-            "scoring_rules",
-        ],
+        "requires": ["scoring_rules", "eligible_score_ledger"],
+        "confirmed": "Require a complete game from the confirmed ledger.",
+        "auto": "Use feasible transitions to identify possible opportunities and fully covered regular games. Vary the outcome-dependent units between wins and losses to bound rates within the accepted prefix.",
         "eligibility": "Evaluate actual played opportunities under the recorded rules. Separate regular games from tiebreaks or final games. Repeated break points after deuce count as separate played points.",
     },
     "conditional_points": {
@@ -266,11 +275,12 @@ _DEFINITIONS = (
     MetricDefinition(
         "point.played_count",
         "Valid points played by the team.",
-        "Points with confirmed valid point eligibility.",
+        "Points with valid eligibility from scores or rule segmentation.",
         "point",
         _TEAM,
         count_relation="exact_count",
         rules=("point",),
+        definition_version="2",
     ),
     MetricDefinition(
         "point.win_rate",
@@ -279,6 +289,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point",),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.point_win_rate",
@@ -287,6 +298,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.first_in_rate",
@@ -295,7 +307,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "serve.first_point_win_rate",
@@ -304,7 +316,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "serve.second_point_win_rate",
@@ -313,7 +325,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "serve.double_fault_count",
@@ -331,7 +343,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "serve.ace_count",
@@ -349,7 +361,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "ace"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "return.point_win_rate",
@@ -358,6 +370,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "return.in_play_rate",
@@ -366,7 +379,7 @@ _DEFINITIONS = (
         "serve_attempt",
         _PLAYER_TEAM,
         rules=("serve_attempts", "ace"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "shot.count",
@@ -395,7 +408,7 @@ _DEFINITIONS = (
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("shot_attempts", "shot_error"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "shot.unreturned_point_count",
@@ -441,6 +454,7 @@ _DEFINITIONS = (
         "game",
         _TEAM,
         rules=("score",),
+        definition_version="2",
     ),
     MetricDefinition(
         "game.return_win_rate",
@@ -449,6 +463,7 @@ _DEFINITIONS = (
         "game",
         _TEAM,
         rules=("score",),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.break_point_conversion_rate",
@@ -457,6 +472,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.break_point_saved_rate",
@@ -465,6 +481,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.game_point_conversion_rate",
@@ -473,6 +490,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.match_point_conversion_rate",
@@ -481,17 +499,18 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "point.terminal_cause_count",
-        "Points lost by the scoring side with the selected independently reviewed terminal cause.",
-        "Points lost by the scoring side with a reviewed terminal classification.",
+        "Points lost by the scoring side with the selected adjudicated terminal cause.",
+        "Points lost by the scoring side with a reviewed or rule terminal classification.",
         "point",
         _TEAM,
         count_relation="subset_count",
         rules=("point", "terminal_cause"),
         required_filters=("terminal_cause",),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "point.forced_error_count",
@@ -520,7 +539,7 @@ _DEFINITIONS = (
         rules=("shot_attempts", "shot_error", "shot_error_role"),
         bin_axes=tuple(axis for axis in _SHOT_AXES if axis != "shot_role"),
         required_filters=("shot_role",),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "conditional.landing_out_rate",
@@ -530,7 +549,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("observed_landing",),
         bin_axes=_LANDING_AXES,
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "conditional.landing_geometry_out_rate",
@@ -555,6 +574,9 @@ _DEFINITIONS = (
 
 METRIC_DEFINITIONS: Mapping[str, MetricDefinition] = MappingProxyType(
     {definition.metric_id: definition for definition in _DEFINITIONS}
+)
+SCORE_METRICS = frozenset(
+    definition.metric_id for definition in _DEFINITIONS if "score" in definition.rules
 )
 METRIC_DEFINITION_FIELDS = (
     *MetricDefinition.__dataclass_fields__,
@@ -733,6 +755,7 @@ class MetricRecord:
             raise ValueError("Estimate kind disagrees with the resolved observations")
 
     def _validate_bounds(self, definition: MetricDefinition, low: float, high: float) -> None:
+        confirmation = self.filters.get("confirmation_evidence")
         excluded_counts = {
             reason: count for reason, count in self.excluded_by_reason.items()
             if reason in OUTCOME_DEPENDENT_EXCLUSIONS and count
@@ -742,7 +765,6 @@ class MetricRecord:
             raise ValueError("Bounds require at least one outcome-dependent exclusion")
         denominator = definition.evidence_keys["denominator"]
         excluded = self.source_ids.get(f"excluded_{denominator.removeprefix('denominator_')}", [])
-        confirmation = self.filters.get("confirmation_evidence")
         units = confirmation.get("excluded_units") if isinstance(confirmation, dict) else None
         if (
             len(excluded) != excluded_count
@@ -753,9 +775,30 @@ class MetricRecord:
             or Counter(str(unit.get("reason")) for unit in units.values()) != excluded_counts
         ):
             raise ValueError("Bounds excluded units must agree with their evidence and reason counts")
+        for unit in units.values():
+            if SCORE_CANDIDATE_OUTCOMES in unit:
+                self._validate_score_candidate_outcomes(definition, unit)
         expected_low, expected_high = rate_bounds(self.numerator, self.denominator, excluded_count)
         if not (isclose(low, expected_low, rel_tol=1e-12) and isclose(high, expected_high, rel_tol=1e-12)):
             raise ValueError("Bounds endpoints disagree with the independent counts and excluded units")
+
+    def _validate_score_candidate_outcomes(
+        self, definition: MetricDefinition, unit: Mapping[str, Any],
+    ) -> None:
+        options = unit[SCORE_CANDIDATE_OUTCOMES]
+        route = (
+            ConfirmationRoute.AUTO_GAME_LEDGER if definition.unit == "game"
+            else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+        )
+        if (
+            self.metric_id not in SCORE_METRICS
+            or unit.get("route") != route.value
+            or not isinstance(options, list)
+            or any(option not in get_args(ScoreRateOutcome) for option in options)
+            or options != sorted(set(options))
+            or not {"won", "lost"}.intersection(options)
+        ):
+            raise ValueError("Score bound evidence requires a feasible outcome on the score route")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
         expected = (

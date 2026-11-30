@@ -19,7 +19,7 @@ def sync_cli(monkeypatch: pytest.MonkeyPatch) -> Any:
     return importlib.import_module("git_sync.cli")
 
 
-def test_notice_reports_the_last_holders_once_and_resets_after_success(
+def test_notice_reports_the_streak_once_and_resets_after_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sync_cli: Any
 ) -> None:
     class Clock:
@@ -47,48 +47,34 @@ def test_notice_reports_the_last_holders_once_and_resets_after_success(
         assert isinstance(streak, dict)
         return streak
 
-    old = {"entry": "python -m parent", "pid": 125, "mode": "read"}
-    last = {
-        "entry": "review/merge_gate.py",
-        "pid": 481,
-        "mode": "read",
-        "parent_issue": 2278,
-    }
-    assert skip("checkout_jobs_running", lock_holders=[old])["count"] == 1
-    assert skip("checkout_jobs_running", lock_holders=[last])["elapsed_seconds"] == 1800
+    assert skip("tracked_changes", paths=["app.py"])["count"] == 1
+    assert skip("git_operation_in_progress")["elapsed_seconds"] == 1800
     assert not notices
-    streak = skip("control_operation_running")
+    streak = skip("tracked_changes", paths=["app.py"])
     assert streak == {
         "count": 3,
         "since": "2026-11-23T00:00:00+00:00",
         "elapsed_seconds": 3600,
-        "last_lock_holders": [last],
         "notification": "sent",
     }
     [(title, body)] = notices
-    assert "git-sync" in title
-    for part in (
-        "3 consecutive skips",
-        "1:00:00",
-        "review/merge_gate.py",
-        "PID 481",
-        "parent #2278",
-    ):
+    assert title == "tennis-lab git-sync skipped"
+    for part in ("3 consecutive skips", "1:00:00", "tracked_changes"):
         assert part in body
-    assert "PID 125" not in body
+    assert "Repair the main checkout's Git state." in body
     events = [
         json.loads(line) for line in (directory / "runs.jsonl").read_text().splitlines()
     ]
     [notice] = [record for record in events if record["reason"] == "consecutive_skips"]
-    assert notice["last_lock_holders"] == [last]
+    assert "last_lock_holders" not in notice
     assert notice["count"] == 3 and notice["elapsed_seconds"] == 3600
 
-    assert skip("checkout_jobs_running", lock_holders=[old])["count"] == 4
+    assert skip("tracked_changes")["count"] == 4
     assert len(notices) == 1
     result = sync_cli.Journal(directory, root).finish("unchanged", "already_current")
     assert "skip_streak" not in result
     for count in (1, 2, 3):
-        assert skip("checkout_jobs_running", lock_holders=[old])["count"] == count
+        assert skip("tracked_changes")["count"] == count
     assert len(notices) == 2
 
 
@@ -113,7 +99,7 @@ def test_notice_retries_only_confirmed_non_delivery(
     monkeypatch.setattr(sync_cli, "send_windows_toast", notify)
     results = [
         sync_cli.Journal(tmp_path, tmp_path / "repo").finish(
-            "skipped", "checkout_jobs_running", lock_holders=[]
+            "skipped", "tracked_changes"
         )
         for _ in range(4)
     ]
@@ -135,7 +121,7 @@ def test_notice_preserves_retry_until_the_submission_boundary(
 
     def skip() -> None:
         sync_cli.Journal(tmp_path, tmp_path / "repo").finish(
-            "skipped", "checkout_jobs_running", lock_holders=[]
+            "skipped", "tracked_changes"
         )
 
     for _ in range(2):

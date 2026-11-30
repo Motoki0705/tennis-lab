@@ -271,6 +271,19 @@ def auto_point_settings() -> dict[str, Any]:
     }
 
 
+def serve_candidates(
+    scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile
+) -> tuple[tuple[int, int], ...]:
+    """Return the frame and court side of every shot that can open a service."""
+    return tuple(
+        (event.frame, side)
+        for event in events
+        if event.kind == "shot"
+        and (side := _shot_side(scene, event))
+        and _serve_candidate(event, side, profile)
+    )
+
+
 def auto_geometry_events(
     scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile
 ) -> AutomaticPointEvents:

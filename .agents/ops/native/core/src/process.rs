@@ -16,7 +16,7 @@ pub fn python_search_paths(root: &Path) -> [PathBuf; 2] {
     [root.join(".agents/ops"), root.to_path_buf()]
 }
 
-pub struct PythonEnvironment([(&'static str, Option<OsString>); 10]);
+pub struct PythonEnvironment([(&'static str, Option<OsString>); 11]);
 
 impl PythonEnvironment {
     pub fn new(
@@ -25,7 +25,7 @@ impl PythonEnvironment {
         source_root: &Path,
         generation: Option<(&str, &str)>,
         generation_fd: Option<RawFd>,
-        launch_ns: Option<u64>,
+        launch: Option<(u64, u32)>,
     ) -> Result<Self> {
         let python_path = env::join_paths(python_search_paths(source_root))?;
         Ok(Self([
@@ -46,7 +46,13 @@ impl PythonEnvironment {
             ("TL_RUNTIME_HOME", Some(layout.home.as_os_str().into())),
             (
                 "TL_RUNTIME_LAUNCH_NS",
-                launch_ns.map(|ns| ns.to_string().into()),
+                launch.map(|(ns, _)| ns.to_string().into()),
+            ),
+            // exec keeps the PID, so the entry can tell its own launch from an
+            // environment that a child inherited.
+            (
+                "TL_RUNTIME_LAUNCH_PID",
+                launch.map(|(_, pid)| pid.to_string().into()),
             ),
         ]))
     }

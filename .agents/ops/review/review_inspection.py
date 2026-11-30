@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from runtime.context import git_cwd
-
 from lib.ops_review import knowledge_records
 from lib.ops_review.merge_gate_impl import state_path, view
 from lib.ops_review.progression import read
@@ -13,6 +11,7 @@ from lib.ops_review.progression_backend import LiveBackend
 from parent.github import GitHub
 from parent.policy import object_value
 from parent.state import Store
+from runtime.context import repo_root
 
 
 def inspect_reviews(
@@ -40,7 +39,7 @@ def inspect_reviews(
                 raise ValueError("PR identity differs from request")
             draft = pr.get("draft")
             item["draft"] = draft if isinstance(draft, bool) else None
-            scope, _ = knowledge_records.assess(git_cwd(), gh.repo, pr)
+            scope, _ = knowledge_records.assess(repo_root(), gh.repo, pr)
             item["scope"] = {"records_only": scope.records_only, "reason": scope.reason}
             if pr.get("state") != "open":
                 item["excluded_reason"] = "not_open"

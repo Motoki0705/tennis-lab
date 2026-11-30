@@ -79,7 +79,7 @@ repo rootから手動親を起動する。Herdrの端末から起動すると担
 個別再開ではagy自身の `--conversation` または `/resume` を使う。担当登録や変更は起動した会話の
 ホスト側 `run_command` からparent CLIで行う。識別の前提は[parent CLI](../parent/README.md#agyの手動親)を参照。
 
-ランチャーはcheckoutの `.venv/bin/python` を検査し、未設定なら起動前にエラーを返す。
+ランチャーは `~/.local/bin/tl herdr-agy-tui` をexecする（hookは `tl herdr-agy-hook`）。`tl` が未導入なら起動前に終了78で止まる。
 手動親の `PreInvocation` は、専用のhook設定だけを置いた一時ディレクトリを `--add-dir` で渡して有効にする。
 起動した会話だけがこの設定を読み、一時ディレクトリは終了時に削除する。担当登録と引継ぎ受領ではこのランチャーを使う。
 未読件数の扱いは[掲示板の仕様](../board/README.md#agyのpreinvocationによる未読提示)を参照。
@@ -112,12 +112,13 @@ Codex 0.163.0の標準`SessionStart` hookは、実機では`/clear`直後では�
 新しい会話への切り替えが成功した後、次の入力を処理する前に、端末側から一度だけ通知する。
 clearに失敗した場合、`/compact`、自動圧縮、単なる画面消去では通知しない。
 
-起動元で`CODEX_TUI_SESSION_CLEAR_COMMAND`へ、実行可能な`codex_terminal_clear.py`の絶対パスを指定する。
+起動元で`CODEX_TUI_SESSION_CLEAR_COMMAND`へ、メインcheckoutの[codex-terminal-clear](codex-terminal-clear)の絶対パスを指定する。
 設定値は単一の実行ファイルで、引数・シェル式・repo由来のhook設定として解釈しない。
+このwrapperは `~/.local/bin/tl herdr-codex-terminal-clear` をexecし、有効世代のcallbackを実行する。
 通常のCodex hookの承認状態は変更しない。
 
 ```bash
-CODEX_TUI_SESSION_CLEAR_COMMAND="$(realpath .agents/ops/herdr_labels/codex_terminal_clear.py)" \
+CODEX_TUI_SESSION_CLEAR_COMMAND="$HOME/projects/tennis-lab/.agents/ops/herdr_labels/codex-terminal-clear" \
   /absolute/path/to/patched/codex
 ```
 
@@ -236,9 +237,9 @@ UIのメニューにある`reload config`でクライアントのローカル設
 `agent list` / `pane read` / `pane get`で**自分の会話**を確認してから実行する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent display bind \
+tl parent display bind \
   --herdr-session default --pane <確認したpane_id> --terminal <確認したterminal_id>
-PYTHONPATH=.agents/ops .venv/bin/python -m parent display sync
+tl parent display sync
 ```
 
 識別子の入力・上書きは不要で、bind対象は実行中の自分のsessionだけ。

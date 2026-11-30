@@ -8,8 +8,8 @@ from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.point_outcome.evaluation import (
     Prediction,
-    _outcome_stats,
     evaluate,
+    outcome_statistics,
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
@@ -106,9 +106,17 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
 
 
 def test_terminal_error_quantiles_use_absolute_offsets_in_each_timebase() -> None:
-    rows = [
-        {
-            "reference": {
+    points = [
+        (
+            {
+                "winner_side": 1,
+                "terminal_cause": "net_error",
+                "terminal_frame": 120 + offset,
+                "terminal_time_s": (120 + offset) / fps,
+                "hold_reason": None,
+                "cause_hold_reason": None,
+            },
+            {
                 "winner_side": 1,
                 "terminal_gt": {
                     "terminal_cause": "net_error",
@@ -116,20 +124,10 @@ def test_terminal_error_quantiles_use_absolute_offsets_in_each_timebase() -> Non
                     "terminal_time_s": 120 / fps,
                 },
             },
-            "predictions": {
-                "oracle_v4": {
-                    "winner_side": 1,
-                    "terminal_cause": "net_error",
-                    "terminal_frame": 120 + offset,
-                    "terminal_time_s": (120 + offset) / fps,
-                    "hold_reason": None,
-                    "cause_hold_reason": None,
-                }
-            },
-        }
+        )
         for offset, fps in [(-3, 60), (9, 30), (15, 75)]
     ]
-    time = _outcome_stats(rows, "oracle_v4")["terminal_time"]
+    time = outcome_statistics(points)["terminal_time"]
     assert time["absolute_error_frames"] == pytest.approx(
         {"median": 9, "p90": 13.8, "max": 15}
     )

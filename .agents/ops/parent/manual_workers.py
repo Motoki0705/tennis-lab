@@ -28,7 +28,7 @@ from lib.d_capacity import REFUSED
 from lib.repair_turn import instruction as repair_instruction
 from lib.repair_turn import validate_contract as validate_repair_contract
 from lib.repair_turn import validate_request as validate_repair_request
-from runtime.context import ChildCommand, code_root, current, ops_root, runner_command
+from runtime.context import ChildCommand, current, ops_root, runner_command
 from worker_logs import service as worker_logs
 from worker_logs.ownership import publication_owner
 from worker_logs.sources import original as original_text
@@ -46,8 +46,6 @@ from .worker_instruction import PreparedInstruction, prepare_instruction
 
 RUNNER_LIB = ops_root() / "lib"
 RUNNER = RUNNER_LIB / "agent_exec.sh"
-# agent_exec.sh uses the interpreter beside its own checkout, regardless of --cwd.
-RUNNER_PYTHON = code_root() / ".venv/bin/python"
 MANUAL_REPAIR_TIMEOUT = 1800
 SUMMARY_KEYS = {
     "schema_version",
@@ -70,11 +68,8 @@ class RunnerEnvironmentUnavailable(ValueError):
 
 
 def require_runner_environment() -> None:
-    context = current()
-    executable = (
-        RUNNER_PYTHON if context.mode == "checkout" else context.runtime_home / "bin/tl"
-    )
-    for file in (RUNNER, executable):
+    # agent_exec.sh forwards to the launcher that started this process.
+    for file in (RUNNER, current().runtime_home / "bin/tl"):
         if not file.is_file() or not os.access(file, os.X_OK):
             raise RunnerEnvironmentUnavailable(
                 f"common runner requires an executable file: {file}"
