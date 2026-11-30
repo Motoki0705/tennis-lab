@@ -115,7 +115,7 @@ impl Transaction {
         expiry: bool,
         reads: &mut Reads,
     ) -> Result<Self> {
-        files.locked()?;
+        require_clear_journal(files)?;
         if !snapshot.matches(files)? {
             return Err(Error::conflict(
                 "parent registry changed before save; retry the command",
@@ -183,11 +183,6 @@ impl Transaction {
         let journal = if entries.is_empty() {
             None
         } else {
-            if files.stat(JOURNAL)?.is_some() {
-                return Err(journal_error(
-                    "a previous expiry transaction must be recovered",
-                ));
-            }
             let payload = serde_json::to_value(Journal {
                 schema_version: 1,
                 changes: entries,
@@ -203,7 +198,7 @@ impl Transaction {
     }
 
     pub fn publish(&self, files: &Files, snapshot: &Snapshot) -> Result<()> {
-        files.locked()?;
+        require_clear_journal(files)?;
         if !snapshot.matches(files)? {
             return Err(Error::conflict(
                 "parent registry changed before publication; retry the command",
@@ -240,6 +235,16 @@ impl Transaction {
 
 fn journal_error(detail: &'static str) -> Error {
     Error::registry("registry_expiry_journal", JOURNAL, detail)
+}
+
+pub(crate) fn require_clear_journal(files: &Files) -> Result<()> {
+    files.locked()?;
+    if files.stat(JOURNAL)?.is_some() {
+        return Err(journal_error(
+            "the worktree expiry transaction must be recovered before writing the parent registry",
+        ));
+    }
+    Ok(())
 }
 
 fn valid_target(path: &str) -> bool {

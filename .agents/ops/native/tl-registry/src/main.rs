@@ -10,11 +10,11 @@ use files::{Files, Reads};
 use json::Strict;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use snapshot::{Owner, Snapshot, View, project_reviews, project_tasks, unique_sessions};
+use snapshot::{Owner, Snapshot, View, project, unique_sessions};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Write};
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
-use transaction::{Transaction, Updates, recover_expiry};
+use transaction::{Transaction, Updates, recover_expiry, require_clear_journal};
 
 #[derive(Parser)]
 struct Args {
@@ -93,7 +93,7 @@ impl Server {
     }
 
     fn suspend(&self) -> Result<()> {
-        self.files.locked()?;
+        require_clear_journal(&self.files)?;
         if !self.validated()?.matches(&self.files)? {
             return Err(registry_changed());
         }
@@ -101,7 +101,7 @@ impl Server {
     }
 
     fn refresh(&mut self, focus: Option<&str>, reads: &mut Reads) -> Result<Payload<'_>> {
-        self.files.locked()?;
+        require_clear_journal(&self.files)?;
         if self.validated()?.matches(&self.files)? {
             return Ok(Payload::Empty);
         }
@@ -180,6 +180,9 @@ impl Server {
         };
         match op.as_str() {
             "load" => {
+                if self.files.writable() {
+                    require_clear_journal(&self.files)?;
+                }
                 let validated = request
                     .get("validate")
                     .and_then(Value::as_bool)
@@ -214,11 +217,7 @@ impl Server {
                     let row = snapshot
                         .read_row(key, reads)?
                         .ok_or_else(|| Error::protocol("unknown projection key"))?;
-                    let value = if op == "worker_tasks" {
-                        serde_json::json!({"tasks": project_tasks(row)})
-                    } else {
-                        project_reviews(row)
-                    };
+                    let value = project(row, op == "worker_tasks")?;
                     projection.insert(key.to_owned(), value);
                 }
                 Ok(Payload::Projection(projection))

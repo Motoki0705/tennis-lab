@@ -1398,7 +1398,8 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         "generation": row["generation"],
     }
     registry = save_registry(lab, row)
-    Store = importlib.import_module("parent.state").Store
+    state = importlib.import_module("parent.state")
+    Store = state.Store
     store = Store(registry.parent)
     with store.locked():
         store.migrate()
@@ -1432,13 +1433,32 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         with pytest.raises(Crash):
             lab.cleaner().run(cleanup=True)
     assert json.loads(registry.read_text())["parents"]["o/r#1"]["status"] == "active"
-    assert journal.exists()
+    with pytest.raises(state.RegistryStateError) as mismatch:
+        store.read_record("o/r#1")
+    assert mismatch.value.reason == "registry_mismatch"
+
+    (record,) = (registry.parent / "parents").glob("*.json")
+    before = {path: path.read_bytes() for path in (registry, record, journal)}
+    peer = parent_row() | {"session": "codex:other-parent"}
+    with (
+        pytest.raises(state.RegistryStateError) as caught,
+        Store(registry.parent).locked() as writer,
+    ):
+        writer.parents["o/r#2"] = peer
+        writer.save()
+    assert caught.value.reason == "registry_expiry_journal"
+    assert before == {path: path.read_bytes() for path in before}
+    assert list(record.parent.glob("*.json")) == [record]
+
     report = lab.run(cleanup=True)
     assert report["results"][0]["deleted"] is True
-    assert (
-        Store(registry.parent).read_data()["parents"]["o/r#1"]["status"] == "released"
-    )
+    released = store.read_data()["parents"]["o/r#1"]
+    assert released["status"] == "released"
     assert not journal.exists()
+    with Store(registry.parent).locked() as writer:
+        writer.parents["o/r#2"] = peer
+        writer.save()
+    assert store.read_data()["parents"] == {"o/r#1": released, "o/r#2": peer}
 
 
 def test_runner_claimed_during_rename_is_stopped_using_original_contract(

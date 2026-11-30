@@ -8,7 +8,7 @@
 |---|---|---|
 | `load` | 継承した `--root-fd` と書込み時の `--lock-fd`、構造の読取りには `validate: false` | `version`、索引の `exists`、casefold したキーごとの `owners`。構造の読取りでは元の `keys` |
 | `get` | `key`、必要なら `casefold: true` | 固定した記録、欠落なら `null`。casefold 後の複数一致はエラー |
-| `worker_tasks`、`review_refs` | `keys` | 指定した記録のうち、worker の参照パス・branch または review と進行の関連付けに必要なフィールド |
+| `worker_tasks`、`review_refs` | `keys` | worker の参照または進行の照合に使うフィールドと、指定した全記録の実行根拠 |
 | `suspend`、`refresh` | `refresh` は対象の `focus`。全体の場合は `null` | `suspend` は `null`。 `refresh` は反映候補の別親のキー配列、変更がなければ `null` |
 | `accept` | 反映候補のキーに対応するローカル編集 `local`、その他の所有者編集 `owners` | 照合後の `load` と同じ形式 |
 | `compare` | 以前の JSON を含む文字列 `expected_json`、現在の `live` | 一致の真偽値 |
@@ -23,6 +23,7 @@
 - 状態が未作成なら空の v1 として扱う。移行は明示操作で行い、v1 の記録を `registry-v1.backup.json` に残す。既存の backup が移行対象と異なる場合は拒否する。旧世代も引き続き読み書きできる。
 - JSON 文法、UTF-8、入れ子を含む重複キーは `registry_json`。形式と型、所有者の重複は `registry_format`。索引にある本体の欠落は `registry_record_missing`。本体と索引の所有者情報の不一致は `registry_mismatch`。v2 本体の内容は取得時に検査する。候補世代の状態検査では全記録を取得する。タスクの権限やレビュー設定の業務契約は Python の既存の検査を使う。
 - 旧 `read_data` 相当の構造の読取りは、v1 の部分レコードと元のキーを保持する。v2 の索引形式と索引・本体の所有者照合は適用する。snapshot と排他操作は所有者と業務データを検査し、v1 では取得時に全記録を検査する。
+- `worker_tasks` と `review_refs` は、未知のレビュー版や欠けた `request` を `registry_format` で拒否する。版1〜4の実行根拠を返し、Python は各記録のタスク権限、レビューの権限・設定・run ID を全件取得と同じ規則で検証してから結果を使う。
 
 ## ロック、再検証、保存
 
@@ -33,3 +34,5 @@ Python が `registry.lock` と従来の外側のロックを取得する。Pytho
 フォーカスした親と version の変更は競合になる。全体に依存する操作は、いずれかの変更で競合になる。別の親だけが変わった場合は、その親にローカル編集がなく、反映後に同一 session の重複が生じなければ取り込む。フォーカスした親の未保存編集と参照は保持する。
 
 ロック内で v2 の変更した本体と必要な索引を準備する。同じディレクトリの排他的に作成した一時ファイルに書き、fsync の後に本体、索引の順で rename する。索引公開までの失敗では公開した本体を旧内容へ戻す。v1 と移行 backup も一時ファイルの fsync と rename を使う。既存の worktree expiry の永続 journal は、同じ形式で未完了の更新を照合・再開できる。
+
+未完了の expiry journal がある間は、書込み用 `load`、`suspend`、`refresh`、保存を `registry_expiry_journal` で拒否する。復旧は期限切れ処理が従来の所有権ロックと registry の排他ロックを保持して行い、完了後に書込みを再開できる。

@@ -145,13 +145,17 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
 
     def __getitem__(self, key: str) -> dict[str, Any]:
         if key not in self.local and key in self.owners:
-            row = self.native.request("get", key=key)
-            _validate_evidence(row, self.native.path)
-            self.local[key] = row
+            self.local[key] = self.saved(key)
         result = self.local.get(key)
         if result is None:
             raise KeyError(key)
         return result
+
+    def saved(self, key: str) -> dict[str, Any] | None:
+        row: dict[str, Any] | None = self.native.request("get", key=key)
+        if row is not None:
+            _validate_evidence(row, self.native.path)
+        return row
 
     def __setitem__(self, key: str, row: dict[str, Any]) -> None:
         self.local[key.casefold()] = row
@@ -205,7 +209,10 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
             key for key in selected if key not in self.local and key not in cached
         ]
         if missing:
-            cached.update(self.native.request(op, keys=missing))
+            projected = self.native.request(op, keys=missing)
+            for row in projected.values():
+                _validate_evidence(row, self.native.path)
+            cached.update(projected)
         for key in selected:
             yield key, self[key] if key in self.local else cached[key]
 
@@ -243,8 +250,7 @@ class Store:
         )
 
     def saved_record(self, key: str) -> dict[str, Any] | None:
-        result: dict[str, Any] | None = self.parents.native.request("get", key=key)
-        return result
+        return self.parents.saved(key)
 
     def ownership_index(self) -> dict[str, dict[str, Any]]:
         rows = self.parents
@@ -504,6 +510,11 @@ class Store:
             except RegistryConflict as exc:
                 self.conflict(str(exc))
             except (ValueError, OSError, KeyError, TypeError) as exc:
+                if (
+                    isinstance(exc, RegistryStateError)
+                    and exc.reason == "registry_expiry_journal"
+                ):
+                    raise
                 raise RegistryConflict(
                     "parent registry could not be revalidated"
                 ) from exc

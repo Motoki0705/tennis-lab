@@ -100,8 +100,12 @@ impl Files {
         }
     }
 
+    pub fn writable(&self) -> bool {
+        self.lock.is_some()
+    }
+
     pub fn locked(&self) -> Result<()> {
-        if self.lock.is_none() {
+        if !self.writable() {
             return Err(Error::protocol(
                 "native registry writes require the locked descriptor",
             ));

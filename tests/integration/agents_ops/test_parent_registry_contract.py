@@ -223,6 +223,118 @@ def test_legacy_snapshot_validates_evidence_before_returning(
         pytest.fail("malformed review was admitted")
 
 
+@pytest.mark.parametrize(
+    ("lookup", "invalid", "message"),
+    [
+        ("worker_tasks", "task authorization", "expected a lowercase SHA-256 digest"),
+        ("worker_tasks", "review authorization", "expected a lowercase SHA-256 digest"),
+        ("review_refs", "task authorization", "expected a lowercase SHA-256 digest"),
+        ("review_refs", "review selection", "review settings must be an object"),
+        ("saved_record", "review run", "invalid source review run ID"),
+    ],
+)
+def test_v2_lookups_keep_saved_evidence_validation(
+    state: Any, tmp_path: Path, lookup: str, invalid: str, message: str
+) -> None:
+    row = record("peer")
+    authorization = {
+        "generation": 1,
+        "execution_basis_kind": "human_agreement",
+        "execution_basis_sha256": "a" * 64,
+    }
+    invalid_authorization = authorization | {"execution_basis_sha256": "bad"}
+    request = row["reviews"][0]["request"]
+    if invalid == "task authorization":
+        row["tasks"]["4"]["authorization"] = invalid_authorization
+    elif invalid == "review authorization":
+        request.update(schema_version=2, authorization=invalid_authorization)
+    else:
+        request.update(schema_version=3, authorization=authorization)
+        if invalid == "review run":
+            request.update(
+                schema_version=4,
+                review_selection={
+                    "kind": "recover",
+                    "source_run": "parent-2-" + "a" * 32,
+                    "source_request_sha256": "b" * 64,
+                    "candidates": [],
+                },
+                review_run_id="invalid",
+            )
+    split(tmp_path, {"o/r#2": row})
+    with (
+        state.Store(tmp_path).snapshot() as store,
+        pytest.raises(state.RegistryStateError, match=message) as failure,
+    ):
+        if lookup == "worker_tasks":
+            list(store.worker_tasks())
+        elif lookup == "review_refs":
+            list(store.review_refs("o/r"))
+        else:
+            store.saved_record("o/r#2")
+    assert failure.value.reason == "registry_format"
+
+
+def test_review_projection_revalidates_a_peer_after_unlocked_io(
+    state: Any, tmp_path: Path
+) -> None:
+    peer = record("peer")
+    files = split(tmp_path, {"o/r#1": record("owner"), "o/r#2": peer})
+    with state.Store(tmp_path).locked() as writer:
+        writer.focus("o/r#1")
+        assert [key for key, _ in writer.review_refs("o/r")] == ["o/r#1", "o/r#2"]
+        with writer.unlocked_read(), state.Store(tmp_path).locked():
+            replacement = tmp_path / "replacement.json"
+            write(replacement, peer | {"reviews": [{"request": {"schema_version": 99}}]})
+            replacement.replace(files["o/r#2"])
+        with pytest.raises(state.RegistryStateError, match="malformed saved review request"):
+            list(writer.review_refs("o/r"))
+
+
+def test_suspended_writer_rejects_new_expiry_journal(
+    state: Any, tmp_path: Path
+) -> None:
+    rows = {"o/r#1": record("owner"), "o/r#2": record("peer")}
+    files = split(tmp_path, rows)
+    index = tmp_path / "registry.json"
+    before = index.read_bytes()
+    expiry = rows["o/r#1"] | {"status": "released"}
+    after = json.loads(before)
+    after["parents"]["o/r#1"]["status"] = "released"
+    journal = tmp_path / "worktree-expiry-transaction.json"
+    with state.Store(tmp_path).locked() as writer:
+        writer.focus("o/r#2")
+        writer.parents["o/r#2"]["tasks"]["4"]["pending"] = True
+        with (
+            pytest.raises(state.RegistryStateError) as failure,
+            writer.unlocked_read(),
+            state.Store(tmp_path).locked(),
+        ):
+            # The legacy expiry writer can be interrupted after publishing the
+            # journal and before changing any of the registry fingerprints.
+            write(
+                journal,
+                {
+                    "schema_version": 1,
+                    "changes": [
+                        {
+                            "path": files["o/r#1"].relative_to(tmp_path).as_posix(),
+                            "before": rows["o/r#1"],
+                            "after": expiry,
+                        },
+                        {"path": index.name, "before": json.loads(before), "after": after},
+                    ],
+                },
+            )
+        assert failure.value.reason == "registry_expiry_journal"
+        with pytest.raises(state.RegistryConflict):
+            writer.save()
+    assert index.read_bytes() == before
+    assert json.loads(files["o/r#1"].read_bytes()) == rows["o/r#1"]
+    assert json.loads(files["o/r#2"].read_bytes()) == rows["o/r#2"]
+    assert journal.exists()
+
+
 def test_failed_migration_preserves_v1_and_its_backup(
     state: Any, tmp_path: Path
 ) -> None:

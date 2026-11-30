@@ -389,10 +389,8 @@ impl Snapshot {
     }
 }
 
-/// Return the fields used by worker path and branch checks. The Python caller
-/// still owns the worker enumeration, path resolution and redaction rules.
-pub(crate) fn project_tasks(value: &Value) -> Value {
-    fn project(task: &Value, include_helpers: bool) -> Value {
+fn project_tasks(value: &Value, worker_refs: bool) -> Value {
+    fn project_worker(task: &Value, include_helpers: bool) -> Value {
         let Some(task) = task.as_object() else {
             return task.clone();
         };
@@ -412,7 +410,7 @@ pub(crate) fn project_tasks(value: &Value) -> Value {
                 Value::Object(
                     helpers
                         .iter()
-                        .map(|(key, task)| (key.clone(), project(task, false)))
+                        .map(|(key, task)| (key.clone(), project_worker(task, false)))
                         .collect(),
                 )
             } else {
@@ -444,40 +442,59 @@ pub(crate) fn project_tasks(value: &Value) -> Value {
         )
     }
 
-    Value::Object(
-        value["tasks"]
-            .as_object()
-            .expect("validated tasks")
-            .iter()
-            .map(|(key, task)| (key.clone(), project(task, true)))
-            .collect(),
-    )
+    let tasks = value["tasks"].as_object().expect("validated tasks");
+    let fields = tasks.iter().filter_map(|(key, task)| {
+        let authorization = task.get("authorization");
+        if !worker_refs && authorization.is_none() {
+            return None;
+        }
+        let mut fields = if worker_refs {
+            project_worker(task, true)
+        } else {
+            Value::Object(Map::new())
+        };
+        if let Some(authorization) = authorization {
+            fields["authorization"] = authorization.clone();
+        }
+        Some((key.clone(), fields))
+    });
+    Value::Object(fields.collect())
 }
 
-pub(crate) fn project_reviews(value: &Value) -> Value {
+/// Keep the saved evidence for both projections so the Python caller can
+/// apply the same authorization and review-settings checks as for a full row.
+pub(crate) fn project(value: &Value, worker_refs: bool) -> Result<Value> {
     let mut projection = Map::new();
-    if let Some(merges) = value.get("knowledge_merges") {
+    if !worker_refs && let Some(merges) = value.get("knowledge_merges") {
         projection.insert("knowledge_merges".to_owned(), merges.clone());
     }
     let reviews = value["reviews"].as_array().expect("validated reviews");
-    let requests = reviews
-        .iter()
-        .filter_map(|review| {
-            let request = review.get("request")?;
-            (request["schema_version"].as_u64() == Some(4)).then(|| {
-                let fields = ["schema_version", "review_run_id", "prs", "kind"];
-                let reference: Map<_, _> = fields
-                    .into_iter()
-                    .filter_map(|key| {
-                        request
-                            .get(key)
-                            .map(|value| (key.to_owned(), value.clone()))
-                    })
-                    .collect();
-                serde_json::json!({"request": reference})
-            })
-        })
-        .collect();
+    let mut requests = Vec::with_capacity(reviews.len());
+    for review in reviews {
+        let request = &review["request"];
+        let version = request["schema_version"]
+            .as_u64()
+            .filter(|version| (1..=4).contains(version))
+            .ok_or_else(|| Error::format("unknown or malformed saved review request"))?;
+        let evidence = [
+            "schema_version",
+            "authorization",
+            "review_selection",
+            "review_run_id",
+        ];
+        let references = if !worker_refs && version == 4 {
+            ["prs", "kind"].as_slice()
+        } else {
+            &[]
+        };
+        let fields: Map<_, _> = evidence
+            .iter()
+            .chain(references)
+            .filter_map(|&key| request.get(key).map(|v| (key.to_owned(), v.clone())))
+            .collect();
+        requests.push(serde_json::json!({"request": fields}));
+    }
+    projection.insert("tasks".to_owned(), project_tasks(value, worker_refs));
     projection.insert("reviews".to_owned(), Value::Array(requests));
-    Value::Object(projection)
+    Ok(Value::Object(projection))
 }

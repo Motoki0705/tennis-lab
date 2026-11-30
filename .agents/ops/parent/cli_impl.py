@@ -32,7 +32,7 @@ from .manual_workers import RunnerEnvironmentUnavailable, require_runner_environ
 from .policy import issue_number, nonempty, number, object_value
 from .proposals import receive
 from .session import ParentSession
-from .state import Store, state_directory, unique_object
+from .state import RegistryStateError, Store, state_directory, unique_object
 
 
 def read_text(path: str) -> str:
@@ -1407,8 +1407,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             if observed_exit is not None:
                 emit(observed_exit)
         # Do not echo arbitrary gh payloads/registry contents containing local IDs.
+        reason = f"{exc.reason}: " if isinstance(exc, RegistryStateError) else ""
         print(
-            f"parent-session: {exc}\n操作の説明: parent {args.command} --help",
+            f"parent-session: {reason}{exc}\n操作の説明: parent {args.command} --help",
             file=sys.stderr,
         )
         return 2
