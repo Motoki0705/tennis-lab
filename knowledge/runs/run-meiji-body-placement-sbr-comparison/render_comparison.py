@@ -229,6 +229,8 @@ def window_video(
     replay: Path,
     benchmark: Path,
     output: Path,
+    *,
+    orientation_at_s1: bool = False,
 ) -> dict[str, Any]:
     name = window["clip"]
     record = pin["clips"][name]
@@ -244,7 +246,7 @@ def window_video(
             raise ValueError(f"Shot geometry changed at {path}")
         with np.load(path, allow_pickle=False) as archive:
             data[case] = dict(archive)
-    base = data["S0"]
+    base = data[cases[0]]
     frames = base["frame"]
     for shot in data.values():
         if not np.array_equal(shot["frame"], frames) or not np.array_equal(
@@ -301,7 +303,12 @@ def window_video(
             ):
                 shot = data[case]
                 top = HEADER + row * (ROW_LABEL + TILE_HEIGHT)
-                description = f"{'B0 / S0' if case == 'S0' else case}    root {int(shot['root_valid'][index])}    mesh {int(shot['mesh_valid'][index])}    root code {shot['root_reason'][index]}"
+                condition = (
+                    f"{case} x S1"
+                    if orientation_at_s1
+                    else ("B0 / S0" if case == "S0" else case)
+                )
+                description = f"{condition}    root {int(shot['root_valid'][index])}    mesh {int(shot['mesh_valid'][index])}    root code {shot['root_reason'][index]}"
                 if np.isfinite(shot["correction_rad"][index]):
                     description += f"    correction yaw {np.rad2deg(shot['correction_rad'][index]):.1f} deg"
                 label(canvas, description, (14, top + 17), color)
@@ -362,6 +369,7 @@ def window_video(
     return {
         "window": window,
         "cases": cases,
+        **({"solver": "S1"} if orientation_at_s1 else {}),
         "first_frame": int(frames[0]),
         "last_frame": int(frames[-1]),
         "frames": int(frames.size),
@@ -384,17 +392,21 @@ if __name__ == "__main__":
         "--solver", choices=("S1", "S2", "S3"), nargs="+", default=["S1", "S2", "S3"]
     )
     parser.add_argument("--window", action="append")
+    parser.add_argument("--s1-orientation", action="store_true")
     args = parser.parse_args()
     cv2.setNumThreads(1)
     protocol = read_json(PROTOCOL)
-    if args.window and set(args.window) - {
-        entry["id"] for entry in protocol["windows"]
-    }:
+    windows = [
+        entry
+        for entry in protocol["windows"]
+        if not args.s1_orientation or not entry["id"].startswith("missingness_")
+    ]
+    if args.window and set(args.window) - {entry["id"] for entry in windows}:
         parser.error("Unknown window")
     pin = read_json(args.input_receipt)
     args.output.mkdir(parents=True, exist_ok=False)
     videos = []
-    for window in protocol["windows"]:
+    for window in windows:
         if args.window and window["id"] not in args.window:
             continue
         other = (
@@ -404,7 +416,13 @@ if __name__ == "__main__":
             parser.error("Duplicate conditions")
         videos.append(
             window_video(
-                window, ["S0", *other], pin, args.replay, args.benchmark, args.output
+                window,
+                ["B0" if args.s1_orientation else "S0", *other],
+                pin,
+                args.replay,
+                args.benchmark,
+                args.output,
+                orientation_at_s1=args.s1_orientation,
             )
         )
         print(f"Rendered {window['id']}", flush=True)
