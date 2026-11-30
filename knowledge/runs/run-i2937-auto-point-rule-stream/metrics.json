@@ -1,0 +1,1205 @@
+{
+ "c2_to_observed": {
+  "changed_shared_by_metric": {
+   "point.played_count": 4,
+   "point.terminal_cause_count": 28,
+   "point.win_rate": 4,
+   "return.point_win_rate": 4,
+   "serve.ace_count": 8,
+   "serve.ace_rate": 8,
+   "serve.double_fault_count": 8,
+   "serve.double_fault_rate": 8,
+   "serve.first_in_rate": 8,
+   "serve.first_point_win_rate": 8,
+   "serve.point_win_rate": 8,
+   "serve.second_point_win_rate": 6
+  },
+  "estimate_transitions": {
+   "reference->reference": 8,
+   "unavailable->reference": 102,
+   "unavailable->unavailable": 1438
+  },
+  "only_after": 138,
+  "only_before": 0,
+  "shared": 1548,
+  "status_transitions": {
+   "partial->partial": 8,
+   "unavailable->complete": 2,
+   "unavailable->partial": 100,
+   "unavailable->unavailable": 1438
+  }
+ },
+ "c2_to_oracle": {
+  "changed_shared_by_metric": {
+   "point.played_count": 4,
+   "point.terminal_cause_count": 28,
+   "point.win_rate": 4,
+   "return.point_win_rate": 4,
+   "serve.ace_count": 8,
+   "serve.ace_rate": 8,
+   "serve.double_fault_count": 8,
+   "serve.double_fault_rate": 8,
+   "serve.first_in_rate": 8,
+   "serve.first_point_win_rate": 8,
+   "serve.point_win_rate": 8,
+   "serve.second_point_win_rate": 6
+  },
+  "estimate_transitions": {
+   "reference->reference": 8,
+   "unavailable->reference": 102,
+   "unavailable->unavailable": 1438
+  },
+  "only_after": 138,
+  "only_before": 0,
+  "shared": 1548,
+  "status_transitions": {
+   "partial->partial": 8,
+   "unavailable->complete": 2,
+   "unavailable->partial": 100,
+   "unavailable->unavailable": 1438
+  }
+ },
+ "cells": {
+  "c2_auto": {
+   "cells": 1548,
+   "estimate_kind": {
+    "reference": 8,
+    "unavailable": 1540
+   },
+   "played_count": {
+    "A": null,
+    "B": null
+   },
+   "status": {
+    "partial": 8,
+    "unavailable": 1540
+   }
+  },
+  "c3_observed": {
+   "cells": 1686,
+   "estimate_kind": {
+    "reference": 110,
+    "unavailable": 1576
+   },
+   "played_count": {
+    "A": 69.0,
+    "B": 69.0
+   },
+   "status": {
+    "complete": 2,
+    "partial": 108,
+    "unavailable": 1576
+   }
+  },
+  "c3_oracle": {
+   "cells": 1686,
+   "estimate_kind": {
+    "reference": 110,
+    "unavailable": 1576
+   },
+   "played_count": {
+    "A": 69.0,
+    "B": 69.0
+   },
+   "status": {
+    "complete": 2,
+    "partial": 108,
+    "unavailable": 1576
+   }
+  }
+ },
+ "chain_match_complete": {
+  "A": {
+   "P0": true,
+   "P1": true,
+   "P2": true
+  },
+  "B/auto_events": {
+   "P0": false,
+   "P1": false,
+   "P2": false
+  }
+ },
+ "estimator": "point-outcome-v3/s4_geometry.v2",
+ "inference_version": "analytics.point_rule.v3",
+ "observed": {
+  "overall": {
+   "components": {
+    "fault_cause": {
+     "correct": 5,
+     "decided": 5,
+     "reference_count": 6,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 5.0,
+     "median": 1.0,
+     "p90": 2.0
+    },
+    "opening_serve_detected": 66,
+    "opening_serve_reference": 69,
+    "points": 69,
+    "points_per_clip": {
+     "1": 69
+    },
+    "reference_terminal_inside_point": {
+     "inside": 49,
+     "reference_count": 56
+    },
+    "serve_attempts": {
+     "matched": 80,
+     "precision": 1.0,
+     "predicted_count": 80,
+     "recall": 0.851063829787234,
+     "reference_count": 94
+    },
+    "serve_number": {
+     "correct": 70,
+     "decided": 71,
+     "reference_count": 78,
+     "wrong": 1
+    },
+    "serve_result": {
+     "correct": 53,
+     "decided": 57,
+     "reference_count": 79,
+     "wrong": 4
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 1,
+      "fp": 2,
+      "support": 6,
+      "tp": 5
+     },
+     "in": {
+      "fn": 21,
+      "fp": 2,
+      "support": 69,
+      "tp": 48
+     },
+     "let": {
+      "fn": 4,
+      "fp": 0,
+      "support": 4,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 47,
+      "decided": 48,
+      "reference_count": 68,
+      "wrong": 1
+     },
+     "selected_visual_observation": {
+      "correct": 5,
+      "decided": 8,
+      "reference_count": 10,
+      "wrong": 3
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     },
+     "visual_ace": {
+      "correct": 1,
+      "decided": 1,
+      "reference_count": 1,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 66,
+     "decided": 66,
+     "reference_count": 69,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 63,
+     "side_undecided": 3,
+     "team_unresolved:court_pair_unresolved": 3
+    },
+    "winner_team": {
+     "correct": 29,
+     "side_undecided": 37,
+     "team_unresolved:court_pair_unresolved": 3
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 29,
+     "decided": 30,
+     "reference_count": 62,
+     "wrong": 1
+    },
+    "cause_macro_f1": 0.5889483065953653,
+    "hold_reasons": {
+     "contact_side_unknown": 14,
+     "intercepted_before_bounce": 7,
+     "multiple_points_or_server_conflict": 1,
+     "no_decisive_contact": 4,
+     "same_side_or_unresolved_consecutive_contacts": 3,
+     "self_court_bounce": 1,
+     "serve_not_observed": 1,
+     "serve_restart_tracking_gap": 1,
+     "service_fault_followed_by_return": 1,
+     "terminal_landing_followed_by_contact": 4
+    },
+    "terminal_abs_error_frames": {
+     "max": 49.0,
+     "median": 1.0,
+     "p90": 2.1000000000000014
+    },
+    "terminal_paired": 30,
+    "winner_side": {
+     "correct": 32,
+     "decided": 32,
+     "reference_count": 69,
+     "wrong": 0
+    }
+   }
+  },
+  "test": {
+   "components": {
+    "fault_cause": {
+     "correct": 2,
+     "decided": 2,
+     "reference_count": 2,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 2.0,
+     "median": 0.5,
+     "p90": 2.0
+    },
+    "opening_serve_detected": 10,
+    "opening_serve_reference": 11,
+    "points": 11,
+    "points_per_clip": {
+     "1": 11
+    },
+    "reference_terminal_inside_point": {
+     "inside": 10,
+     "reference_count": 10
+    },
+    "serve_attempts": {
+     "matched": 14,
+     "precision": 1.0,
+     "predicted_count": 14,
+     "recall": 0.875,
+     "reference_count": 16
+    },
+    "serve_number": {
+     "correct": 12,
+     "decided": 12,
+     "reference_count": 13,
+     "wrong": 0
+    },
+    "serve_result": {
+     "correct": 9,
+     "decided": 9,
+     "reference_count": 13,
+     "wrong": 0
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 0,
+      "fp": 0,
+      "support": 2,
+      "tp": 2
+     },
+     "in": {
+      "fn": 4,
+      "fp": 0,
+      "support": 11,
+      "tp": 7
+     },
+     "let": {
+      "fn": 0,
+      "fp": 0,
+      "support": 0,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 7,
+      "decided": 7,
+      "reference_count": 11,
+      "wrong": 0
+     },
+     "selected_visual_observation": {
+      "correct": 2,
+      "decided": 2,
+      "reference_count": 2,
+      "wrong": 0
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 10,
+     "decided": 10,
+     "reference_count": 11,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 9,
+     "side_undecided": 1,
+     "team_unresolved:court_pair_unresolved": 1
+    },
+    "winner_team": {
+     "correct": 2,
+     "side_undecided": 9
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 1,
+     "decided": 1,
+     "reference_count": 10,
+     "wrong": 0
+    },
+    "cause_macro_f1": 0.125,
+    "hold_reasons": {
+     "contact_side_unknown": 4,
+     "intercepted_before_bounce": 3,
+     "no_decisive_contact": 1,
+     "terminal_landing_followed_by_contact": 1
+    },
+    "terminal_abs_error_frames": {
+     "max": 0.0,
+     "median": 0.0,
+     "p90": 0.0
+    },
+    "terminal_paired": 2,
+    "winner_side": {
+     "correct": 2,
+     "decided": 2,
+     "reference_count": 11,
+     "wrong": 0
+    }
+   }
+  },
+  "train": {
+   "components": {
+    "fault_cause": {
+     "correct": 2,
+     "decided": 2,
+     "reference_count": 2,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 5.0,
+     "median": 1.0,
+     "p90": 2.5
+    },
+    "opening_serve_detected": 46,
+    "opening_serve_reference": 47,
+    "points": 47,
+    "points_per_clip": {
+     "1": 47
+    },
+    "reference_terminal_inside_point": {
+     "inside": 34,
+     "reference_count": 37
+    },
+    "serve_attempts": {
+     "matched": 53,
+     "precision": 1.0,
+     "predicted_count": 53,
+     "recall": 0.8833333333333333,
+     "reference_count": 60
+    },
+    "serve_number": {
+     "correct": 47,
+     "decided": 48,
+     "reference_count": 50,
+     "wrong": 1
+    },
+    "serve_result": {
+     "correct": 37,
+     "decided": 40,
+     "reference_count": 51,
+     "wrong": 3
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 0,
+      "fp": 2,
+      "support": 2,
+      "tp": 2
+     },
+     "in": {
+      "fn": 12,
+      "fp": 1,
+      "support": 47,
+      "tp": 35
+     },
+     "let": {
+      "fn": 2,
+      "fp": 0,
+      "support": 2,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 35,
+      "decided": 36,
+      "reference_count": 47,
+      "wrong": 1
+     },
+     "selected_visual_observation": {
+      "correct": 2,
+      "decided": 4,
+      "reference_count": 4,
+      "wrong": 2
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 46,
+     "decided": 46,
+     "reference_count": 47,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 44,
+     "side_undecided": 1,
+     "team_unresolved:court_pair_unresolved": 2
+    },
+    "winner_team": {
+     "correct": 22,
+     "side_undecided": 23,
+     "team_unresolved:court_pair_unresolved": 2
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 22,
+     "decided": 23,
+     "reference_count": 41,
+     "wrong": 1
+    },
+    "cause_macro_f1": 0.6116912972085385,
+    "hold_reasons": {
+     "contact_side_unknown": 8,
+     "intercepted_before_bounce": 3,
+     "multiple_points_or_server_conflict": 1,
+     "no_decisive_contact": 3,
+     "same_side_or_unresolved_consecutive_contacts": 2,
+     "self_court_bounce": 1,
+     "serve_not_observed": 1,
+     "serve_restart_tracking_gap": 1,
+     "service_fault_followed_by_return": 1,
+     "terminal_landing_followed_by_contact": 2
+    },
+    "terminal_abs_error_frames": {
+     "max": 49.0,
+     "median": 1.0,
+     "p90": 2.0
+    },
+    "terminal_paired": 22,
+    "winner_side": {
+     "correct": 24,
+     "decided": 24,
+     "reference_count": 47,
+     "wrong": 0
+    }
+   }
+  },
+  "val": {
+   "components": {
+    "fault_cause": {
+     "correct": 1,
+     "decided": 1,
+     "reference_count": 2,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 1.0,
+     "median": 1.0,
+     "p90": 1.0
+    },
+    "opening_serve_detected": 10,
+    "opening_serve_reference": 11,
+    "points": 11,
+    "points_per_clip": {
+     "1": 11
+    },
+    "reference_terminal_inside_point": {
+     "inside": 5,
+     "reference_count": 9
+    },
+    "serve_attempts": {
+     "matched": 13,
+     "precision": 1.0,
+     "predicted_count": 13,
+     "recall": 0.7222222222222222,
+     "reference_count": 18
+    },
+    "serve_number": {
+     "correct": 11,
+     "decided": 11,
+     "reference_count": 15,
+     "wrong": 0
+    },
+    "serve_result": {
+     "correct": 7,
+     "decided": 8,
+     "reference_count": 15,
+     "wrong": 1
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 1,
+      "fp": 0,
+      "support": 2,
+      "tp": 1
+     },
+     "in": {
+      "fn": 5,
+      "fp": 1,
+      "support": 11,
+      "tp": 6
+     },
+     "let": {
+      "fn": 2,
+      "fp": 0,
+      "support": 2,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 5,
+      "decided": 5,
+      "reference_count": 10,
+      "wrong": 0
+     },
+     "selected_visual_observation": {
+      "correct": 1,
+      "decided": 2,
+      "reference_count": 4,
+      "wrong": 1
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     },
+     "visual_ace": {
+      "correct": 1,
+      "decided": 1,
+      "reference_count": 1,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 10,
+     "decided": 10,
+     "reference_count": 11,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 10,
+     "side_undecided": 1
+    },
+    "winner_team": {
+     "correct": 5,
+     "side_undecided": 5,
+     "team_unresolved:court_pair_unresolved": 1
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 6,
+     "decided": 6,
+     "reference_count": 11,
+     "wrong": 0
+    },
+    "cause_macro_f1": 0.6047619047619047,
+    "hold_reasons": {
+     "contact_side_unknown": 2,
+     "intercepted_before_bounce": 1,
+     "same_side_or_unresolved_consecutive_contacts": 1,
+     "terminal_landing_followed_by_contact": 1
+    },
+    "terminal_abs_error_frames": {
+     "max": 9.0,
+     "median": 1.5,
+     "p90": 5.5
+    },
+    "terminal_paired": 6,
+    "winner_side": {
+     "correct": 6,
+     "decided": 6,
+     "reference_count": 11,
+     "wrong": 0
+    }
+   }
+  }
+ },
+ "oracle_clip": {
+  "overall": {
+   "components": {
+    "fault_cause": {
+     "correct": 5,
+     "decided": 5,
+     "reference_count": 6,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 5.0,
+     "median": 1.0,
+     "p90": 2.0
+    },
+    "opening_serve_detected": 66,
+    "opening_serve_reference": 69,
+    "points": 69,
+    "points_per_clip": {
+     "1": 69
+    },
+    "reference_terminal_inside_point": {
+     "inside": 49,
+     "reference_count": 56
+    },
+    "serve_attempts": {
+     "matched": 80,
+     "precision": 1.0,
+     "predicted_count": 80,
+     "recall": 0.851063829787234,
+     "reference_count": 94
+    },
+    "serve_number": {
+     "correct": 70,
+     "decided": 71,
+     "reference_count": 78,
+     "wrong": 1
+    },
+    "serve_result": {
+     "correct": 53,
+     "decided": 57,
+     "reference_count": 79,
+     "wrong": 4
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 1,
+      "fp": 2,
+      "support": 6,
+      "tp": 5
+     },
+     "in": {
+      "fn": 21,
+      "fp": 2,
+      "support": 69,
+      "tp": 48
+     },
+     "let": {
+      "fn": 4,
+      "fp": 0,
+      "support": 4,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 47,
+      "decided": 48,
+      "reference_count": 68,
+      "wrong": 1
+     },
+     "selected_visual_observation": {
+      "correct": 5,
+      "decided": 8,
+      "reference_count": 10,
+      "wrong": 3
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     },
+     "visual_ace": {
+      "correct": 1,
+      "decided": 1,
+      "reference_count": 1,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 66,
+     "decided": 66,
+     "reference_count": 69,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 63,
+     "side_undecided": 3,
+     "team_unresolved:court_pair_unresolved": 3
+    },
+    "winner_team": {
+     "correct": 29,
+     "side_undecided": 37,
+     "team_unresolved:court_pair_unresolved": 3
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 29,
+     "decided": 30,
+     "reference_count": 62,
+     "wrong": 1
+    },
+    "cause_macro_f1": 0.5889483065953653,
+    "hold_reasons": {
+     "contact_side_unknown": 14,
+     "intercepted_before_bounce": 7,
+     "multiple_points_or_server_conflict": 1,
+     "no_decisive_contact": 4,
+     "same_side_or_unresolved_consecutive_contacts": 3,
+     "self_court_bounce": 1,
+     "serve_not_observed": 1,
+     "serve_restart_tracking_gap": 1,
+     "service_fault_followed_by_return": 1,
+     "terminal_landing_followed_by_contact": 4
+    },
+    "terminal_abs_error_frames": {
+     "max": 49.0,
+     "median": 1.0,
+     "p90": 2.1000000000000014
+    },
+    "terminal_paired": 30,
+    "winner_side": {
+     "correct": 32,
+     "decided": 32,
+     "reference_count": 69,
+     "wrong": 0
+    }
+   }
+  },
+  "test": {
+   "components": {
+    "fault_cause": {
+     "correct": 2,
+     "decided": 2,
+     "reference_count": 2,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 2.0,
+     "median": 0.5,
+     "p90": 2.0
+    },
+    "opening_serve_detected": 10,
+    "opening_serve_reference": 11,
+    "points": 11,
+    "points_per_clip": {
+     "1": 11
+    },
+    "reference_terminal_inside_point": {
+     "inside": 10,
+     "reference_count": 10
+    },
+    "serve_attempts": {
+     "matched": 14,
+     "precision": 1.0,
+     "predicted_count": 14,
+     "recall": 0.875,
+     "reference_count": 16
+    },
+    "serve_number": {
+     "correct": 12,
+     "decided": 12,
+     "reference_count": 13,
+     "wrong": 0
+    },
+    "serve_result": {
+     "correct": 9,
+     "decided": 9,
+     "reference_count": 13,
+     "wrong": 0
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 0,
+      "fp": 0,
+      "support": 2,
+      "tp": 2
+     },
+     "in": {
+      "fn": 4,
+      "fp": 0,
+      "support": 11,
+      "tp": 7
+     },
+     "let": {
+      "fn": 0,
+      "fp": 0,
+      "support": 0,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 7,
+      "decided": 7,
+      "reference_count": 11,
+      "wrong": 0
+     },
+     "selected_visual_observation": {
+      "correct": 2,
+      "decided": 2,
+      "reference_count": 2,
+      "wrong": 0
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 10,
+     "decided": 10,
+     "reference_count": 11,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 9,
+     "side_undecided": 1,
+     "team_unresolved:court_pair_unresolved": 1
+    },
+    "winner_team": {
+     "correct": 2,
+     "side_undecided": 9
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 1,
+     "decided": 1,
+     "reference_count": 10,
+     "wrong": 0
+    },
+    "cause_macro_f1": 0.125,
+    "hold_reasons": {
+     "contact_side_unknown": 4,
+     "intercepted_before_bounce": 3,
+     "no_decisive_contact": 1,
+     "terminal_landing_followed_by_contact": 1
+    },
+    "terminal_abs_error_frames": {
+     "max": 0.0,
+     "median": 0.0,
+     "p90": 0.0
+    },
+    "terminal_paired": 2,
+    "winner_side": {
+     "correct": 2,
+     "decided": 2,
+     "reference_count": 11,
+     "wrong": 0
+    }
+   }
+  },
+  "train": {
+   "components": {
+    "fault_cause": {
+     "correct": 2,
+     "decided": 2,
+     "reference_count": 2,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 5.0,
+     "median": 1.0,
+     "p90": 2.5
+    },
+    "opening_serve_detected": 46,
+    "opening_serve_reference": 47,
+    "points": 47,
+    "points_per_clip": {
+     "1": 47
+    },
+    "reference_terminal_inside_point": {
+     "inside": 34,
+     "reference_count": 37
+    },
+    "serve_attempts": {
+     "matched": 53,
+     "precision": 1.0,
+     "predicted_count": 53,
+     "recall": 0.8833333333333333,
+     "reference_count": 60
+    },
+    "serve_number": {
+     "correct": 47,
+     "decided": 48,
+     "reference_count": 50,
+     "wrong": 1
+    },
+    "serve_result": {
+     "correct": 37,
+     "decided": 40,
+     "reference_count": 51,
+     "wrong": 3
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 0,
+      "fp": 2,
+      "support": 2,
+      "tp": 2
+     },
+     "in": {
+      "fn": 12,
+      "fp": 1,
+      "support": 47,
+      "tp": 35
+     },
+     "let": {
+      "fn": 2,
+      "fp": 0,
+      "support": 2,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 35,
+      "decided": 36,
+      "reference_count": 47,
+      "wrong": 1
+     },
+     "selected_visual_observation": {
+      "correct": 2,
+      "decided": 4,
+      "reference_count": 4,
+      "wrong": 2
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 46,
+     "decided": 46,
+     "reference_count": 47,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 44,
+     "side_undecided": 1,
+     "team_unresolved:court_pair_unresolved": 2
+    },
+    "winner_team": {
+     "correct": 22,
+     "side_undecided": 23,
+     "team_unresolved:court_pair_unresolved": 2
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 22,
+     "decided": 23,
+     "reference_count": 41,
+     "wrong": 1
+    },
+    "cause_macro_f1": 0.6116912972085385,
+    "hold_reasons": {
+     "contact_side_unknown": 8,
+     "intercepted_before_bounce": 3,
+     "multiple_points_or_server_conflict": 1,
+     "no_decisive_contact": 3,
+     "same_side_or_unresolved_consecutive_contacts": 2,
+     "self_court_bounce": 1,
+     "serve_not_observed": 1,
+     "serve_restart_tracking_gap": 1,
+     "service_fault_followed_by_return": 1,
+     "terminal_landing_followed_by_contact": 2
+    },
+    "terminal_abs_error_frames": {
+     "max": 49.0,
+     "median": 1.0,
+     "p90": 2.0
+    },
+    "terminal_paired": 22,
+    "winner_side": {
+     "correct": 24,
+     "decided": 24,
+     "reference_count": 47,
+     "wrong": 0
+    }
+   }
+  },
+  "val": {
+   "components": {
+    "fault_cause": {
+     "correct": 1,
+     "decided": 1,
+     "reference_count": 2,
+     "wrong": 0
+    },
+    "opening_serve_abs_error_frames": {
+     "max": 1.0,
+     "median": 1.0,
+     "p90": 1.0
+    },
+    "opening_serve_detected": 10,
+    "opening_serve_reference": 11,
+    "points": 11,
+    "points_per_clip": {
+     "1": 11
+    },
+    "reference_terminal_inside_point": {
+     "inside": 5,
+     "reference_count": 9
+    },
+    "serve_attempts": {
+     "matched": 13,
+     "precision": 1.0,
+     "predicted_count": 13,
+     "recall": 0.7222222222222222,
+     "reference_count": 18
+    },
+    "serve_number": {
+     "correct": 11,
+     "decided": 11,
+     "reference_count": 15,
+     "wrong": 0
+    },
+    "serve_result": {
+     "correct": 7,
+     "decided": 8,
+     "reference_count": 15,
+     "wrong": 1
+    },
+    "serve_result_by_label": {
+     "fault": {
+      "fn": 1,
+      "fp": 0,
+      "support": 2,
+      "tp": 1
+     },
+     "in": {
+      "fn": 5,
+      "fp": 1,
+      "support": 11,
+      "tp": 6
+     },
+     "let": {
+      "fn": 2,
+      "fp": 0,
+      "support": 2,
+      "tp": 0
+     }
+    },
+    "serve_result_by_reference_basis": {
+     "returned_after_bounce": {
+      "correct": 5,
+      "decided": 5,
+      "reference_count": 10,
+      "wrong": 0
+     },
+     "selected_visual_observation": {
+      "correct": 1,
+      "decided": 2,
+      "reference_count": 4,
+      "wrong": 1
+     },
+     "unknown": {
+      "correct": 0,
+      "decided": 0,
+      "reference_count": 0,
+      "wrong": 0
+     },
+     "visual_ace": {
+      "correct": 1,
+      "decided": 1,
+      "reference_count": 1,
+      "wrong": 0
+     }
+    },
+    "server_side": {
+     "correct": 10,
+     "decided": 10,
+     "reference_count": 11,
+     "wrong": 0
+    },
+    "server_team": {
+     "correct": 10,
+     "side_undecided": 1
+    },
+    "winner_team": {
+     "correct": 5,
+     "side_undecided": 5,
+     "team_unresolved:court_pair_unresolved": 1
+    }
+   },
+   "outcome": {
+    "cause": {
+     "correct": 6,
+     "decided": 6,
+     "reference_count": 11,
+     "wrong": 0
+    },
+    "cause_macro_f1": 0.6047619047619047,
+    "hold_reasons": {
+     "contact_side_unknown": 2,
+     "intercepted_before_bounce": 1,
+     "same_side_or_unresolved_consecutive_contacts": 1,
+     "terminal_landing_followed_by_contact": 1
+    },
+    "terminal_abs_error_frames": {
+     "max": 9.0,
+     "median": 1.5,
+     "p90": 5.5
+    },
+    "terminal_paired": 6,
+    "winner_side": {
+     "correct": 6,
+     "decided": 6,
+     "reference_count": 11,
+     "wrong": 0
+    }
+   }
+  }
+ },
+ "oracle_to_observed": {
+  "changed_shared_by_metric": {},
+  "estimate_transitions": {
+   "reference->reference": 110,
+   "unavailable->unavailable": 1576
+  },
+  "only_after": 0,
+  "only_before": 0,
+  "shared": 1686,
+  "status_transitions": {
+   "complete->complete": 2,
+   "partial->partial": 108,
+   "unavailable->unavailable": 1576
+  }
+ },
+ "serve_match_window_s": 0.425
+}

@@ -1,0 +1,9 @@
+{
+  "flight_speed_mps": 5.0,
+  "flight_min_frames": 6,
+  "flight_bridge_frames": 3,
+  "merge_gap_s": 3.0,
+  "lead_s": 1.0,
+  "tail_s": 1.0,
+  "max_window_s": 68.0
+}
