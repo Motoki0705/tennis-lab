@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+from io import BytesIO
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
-from render_heading_window import CLIP_ID, ENDPOINTS, PLAYER_ID, render_window
 from study import BENCHMARK_SHA, dump, git_head, read_json
 
 from src.tennis_scene.evaluation.body_placement.heading import (
@@ -78,9 +79,17 @@ D0_FIELDS = (
 
 
 def load_trace(
-    path: Path, clip: PlacementClip, scene_sha: str
+    path: Path, clip: PlacementClip, scene_sha: str, *, expected_sha256: str
 ) -> dict[str, np.ndarray]:
-    with np.load(path, allow_pickle=False) as archive:
+    data = path.read_bytes()
+    actual_sha256 = hashlib.sha256(data).hexdigest()
+    if actual_sha256 != expected_sha256:
+        raise ValueError(
+            f"{clip.source.clip_id}: fixed S0 trace checksum mismatch for {path} "
+            f"(expected {expected_sha256}, found {actual_sha256})"
+        )
+    # Decode the same bytes that passed the checksum gate.
+    with np.load(BytesIO(data), allow_pickle=False) as archive:
         expected = {
             "schema_version": 1,
             "clip_id": clip.source.clip_id,
@@ -226,6 +235,8 @@ def pool_clips(clips: tuple[dict[str, np.ndarray], ...]) -> dict[str, np.ndarray
 
 
 def main() -> None:
+    from render_heading_window import CLIP_ID, ENDPOINTS, PLAYER_ID, render_window
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark", type=Path)
     parser.add_argument("pin", type=Path)
@@ -245,6 +256,13 @@ def main() -> None:
         or pin["benchmark_manifest_sha256"] != BENCHMARK_SHA
     ):
         raise ValueError("Expected the complete pinned v5 validation split")
+    audit_path = DIAGNOSTICS_DIR / "s0-audit.json"
+    audit = read_json(audit_path)
+    if audit["schema_version"] != 1 or audit["replay_code_commit"] != REPLAY_HEAD:
+        raise ValueError(f"Expected the audit for the fixed S0 replay in {audit_path}")
+    expected_trace_digests = {
+        ident: audit["trace_files"][ident]["trace_sha256"] for ident in ids
+    }
     if dual_sha256(args.d0_table) != D0_TABLE_SHA256:
         raise ValueError("Historical D0 table checksum differs")
     with np.load(args.d0_table, allow_pickle=False) as archive:
@@ -260,7 +278,10 @@ def main() -> None:
             scene_sha256=record["scene"]["sha256"],
         )
         path = args.traces / Path(ident).name / "stages.npz"
-        trace = load_trace(path, clip, record["scene"]["sha256"])
+        trace_digest = expected_trace_digests[ident]
+        trace = load_trace(
+            path, clip, record["scene"]["sha256"], expected_sha256=trace_digest
+        )
         primary = heading_reference_columns(trace, clip.cameras)
         d0 = heading_reference_columns(
             trace, clip.cameras, face_rule=FaceRule.NOSE_EARS_OR_EYES
@@ -294,7 +315,7 @@ def main() -> None:
                 }
             )
         per_clip[ident] = {
-            "trace_sha256": dual_sha256(path),
+            "trace_sha256": trace_digest,
             "scene_sha256": record["scene"]["sha256"],
             "nose_ears": summarize(primary, final),
             "d0": summarize(d0, final),
@@ -396,6 +417,7 @@ def main() -> None:
                     "diagnose.py",
                     "render_diagnostics.py",
                     "split.json",
+                    "s0-audit.json",
                 )
             },
         },
