@@ -17,25 +17,30 @@ config:
   split_counts: {train: 47, val: 11, test: 11}
   oracle_clip_boundaries: true
   score_policy: P0
+  score_observation_policy: service
+  max_states_per_point: 1024
   device: cpu
 metrics:
-  before_counts: {exact: 1, decided: 1, reference: 69}
-  after_counts: {exact: 1, decided: 1, reference: 69}
-  after_games: {exact: 1, decided: 1, reference: 69}
-  after_sets: {exact: 0, decided: 0, reference: 0}
-  before_including_stop_candidate: {exact: 2, decided: 2, reference: 69}
-  stops: 1
-  held_after_stop: 67
-  c3_to_c4_shared_cells: 1686
-  c3_to_c4_changed_value_or_state: 0
+  single_chain_before: {exact: 1, reference: 69}
+  single_chain_after: {exact: 1, reference: 69}
+  single_chain_stops: 1
+  single_chain_held_after_stop: 67
+  candidates_before: {exact_singleton: 27, truth_in_candidates: 69, reference: 69}
+  candidates_after: {exact_singleton: 26, truth_in_candidates: 69, reference: 69}
+  candidate_games_before: {singleton: 56, correct_singletons: 56, reference: 69}
+  candidate_games_after: {singleton: 55, correct_singletons: 55, reference: 69}
+  candidate_stops: 0
+  candidate_bounds_cells: 18
+  shared_cells: 1686
 artifacts:
   run_dir: knowledge/runs/run-i2938-auto-score-ledger
   report: knowledge/runs/run-i2938-auto-score-ledger/README.md
-  metrics: knowledge/runs/run-i2938-auto-score-ledger/metrics.json
+  metrics: knowledge/runs/run-i2938-auto-score-ledger/score-candidates.json
+  single_chain_metrics: knowledge/runs/run-i2938-auto-score-ledger/metrics.json
 repro:
-  commit: eda332d56fcd0e3b2084e4afb8bea7613283b014
+  commit: 7535f4fd10677c020787ab534b13564b84f6fc97
   branch: codex/parent-2748-issue-2938-primary
-  command: 'OWNER="$owner" LINKS="$links" C3_AUTO_REPORT="$c3_metrics" OUT="$out" bash "$RUN_DIR/repro.sh"'
+  command: 'OWNER="$owner" LINKS="$links" SINGLE_SCORE_REPORT="$single_report" OUT="$out" bash "$RUN_DIR/repro-candidates.sh"'
 parents:
   - run-i2935-v5-analytics-modes
 relations: []
@@ -45,6 +50,6 @@ tags: [meiji_4cam, analytics, score]
 
 ## 考察 / Findings
 
-C3 の保存ポイントを試合設定の初期カウントから順に適用した。最初の1点は前後カウントとも確定値と一致し、2点目の `clip_001` は決着打を特定できずに停止した。停止後の67点はスコアを保留した。全体の前後完全一致率は各1/69で、ゲームとスコアの24セルは算出不可だった。評価は oracle のクリップ境界を使った。 [入力・split 別の一致率・セル照合](../../runs/run-i2938-auto-score-ledger/README.md)
+最初の未確定勝者で止まる方式では前後カウントとも1/69が一致した。候補を持ち越し、S3 で一意なサーブチームと照合すると、全69点で真のカウントを候補に保持した。得点後が1通りだった26点と、得点後のゲーム数が1通りだった55点はすべて一致し、18セルに根拠付き上下限を出せた。絞り込みにエンドの観測も使う比較では、test 観測を伏せた train/val で包含率と候補数に差がなかった。 [入力、split 別結果と比較](../../runs/run-i2938-auto-score-ledger/README.md)
 
-スコア復元は勝者側の確定に依存する。今回の結果は既存の勝者判定カバレッジの課題を支持し、シーン再構成とイベント推定の採用構成に関する判断を維持する。
+候補集合は未確定の勝者を含む映像からスコア範囲を得られる。今回の実測は oracle 分割された1試合で、識別やイベント推定の採用構成に関する判断を維持する。誤った観測による候補消失の頻度は未計測。
