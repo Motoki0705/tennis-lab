@@ -1,0 +1,17 @@
+metric,definition_version,unit,subject_type,subject_id,filters,bin_version,before.value,before.lower_bound,before.upper_bound,before.status,before.estimate_kind,before.numerator,before.denominator,before.candidate_count,before.unknown_count,after.value,after.lower_bound,after.upper_bound,after.status,after.estimate_kind,after.numerator,after.denominator,after.candidate_count,after.unknown_count
+shot.count,3,shot_attempt,pair,player_01+player_03,{},,19.0,,,partial,exact,19,19,47,8,19.0,,,partial,exact,19,19,47,8
+shot.count,3,shot_attempt,pair,player_02+player_04,{},,16.0,,,partial,exact,16,16,47,9,16.0,,,partial,exact,16,16,47,9
+shot.count,3,shot_attempt,player,player_01,{},,4.0,,,complete,exact,4,4,47,0,4.0,,,partial,exact,4,4,47,2
+shot.count,3,shot_attempt,player,player_02,{},,9.0,,,partial,exact,9,9,47,3,9.0,,,partial,exact,9,9,47,5
+shot.count,3,shot_attempt,player,player_03,{},,17.0,,,partial,exact,17,17,47,4,17.0,,,partial,exact,17,17,47,6
+shot.count,3,shot_attempt,player,player_04,{},,8.0,,,partial,exact,8,8,47,2,7.0,,,partial,exact,7,7,47,3
+shot.count,3,shot_attempt,team,A,{},,16.0,,,partial,exact,16,16,47,9,16.0,,,partial,exact,16,16,47,9
+shot.count,3,shot_attempt,team,B,{},,19.0,,,partial,exact,19,19,47,8,19.0,,,partial,exact,19,19,47,8
+shot.terminal_error_rate,4,shot_attempt,pair,player_01+player_03,{},,,0.0,1.0,unavailable,bounds,0,0,47,6,,0.0,1.0,unavailable,bounds,0,0,47,6
+shot.terminal_error_rate,4,shot_attempt,pair,player_02+player_04,{},,,0.0,1.0,unavailable,bounds,0,0,47,10,,0.0,1.0,unavailable,bounds,0,0,47,10
+shot.terminal_error_rate,4,shot_attempt,player,player_01,{},,,0.0,1.0,unavailable,bounds,0,0,47,0,,0.0,1.0,unavailable,bounds,0,0,47,1
+shot.terminal_error_rate,4,shot_attempt,player,player_02,{},,,0.0,1.0,unavailable,bounds,0,0,47,5,,0.0,1.0,unavailable,bounds,0,0,47,6
+shot.terminal_error_rate,4,shot_attempt,player,player_03,{},,,0.0,1.0,unavailable,bounds,0,0,47,4,,0.0,1.0,unavailable,bounds,0,0,47,5
+shot.terminal_error_rate,4,shot_attempt,player,player_04,{},,,0.0,1.0,unavailable,bounds,0,0,47,3,,0.0,1.0,unavailable,bounds,0,0,47,3
+shot.terminal_error_rate,4,shot_attempt,team,A,{},,,0.0,1.0,unavailable,bounds,0,0,47,10,,0.0,1.0,unavailable,bounds,0,0,47,10
+shot.terminal_error_rate,4,shot_attempt,team,B,{},,,0.0,1.0,unavailable,bounds,0,0,47,6,,0.0,1.0,unavailable,bounds,0,0,47,6
