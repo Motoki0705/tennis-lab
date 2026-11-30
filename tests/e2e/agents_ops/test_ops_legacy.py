@@ -10,12 +10,14 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -226,6 +228,13 @@ def _settings(tree: Path, command: str, event: str = "UserPromptSubmit") -> Path
     return path
 
 
+def _copy_guarded_hook(tree: Path, package: str) -> Path:
+    path = tree / ".agents/ops" / package / "claude_hook.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(OPS / package / path.name, path)
+    return path
+
+
 @pytest.mark.parametrize("event", ["UserPromptSubmit", "SessionStart"])
 def test_claude_sessions_follow_current_worktree_hooks(
     tmp_path: Path,
@@ -256,6 +265,9 @@ def test_claude_sessions_follow_current_worktree_hooks(
     _settings(repo, OLD_HOOK, event)
     _settings(linked, OLD_HOOK)
     _settings(idle, OLD_HOOK)
+    guarded = [
+        _copy_guarded_hook(repo, package) for package in ("board", "herdr_labels")
+    ]
     # Claude Code is a process named claude. The kernel names a process after
     # the file it executes, so a script of that name has it. (A copy of sleep
     # does not work everywhere: a multi-call coreutils refuses the name.)
@@ -299,47 +311,187 @@ def test_claude_sessions_follow_current_worktree_hooks(
         assert report["outcome"] == "clean"
         assert report["sessions"] == []
         assert report["stale_worktrees"] == sorted([str(idle), str(linked)])
-        if event == "SessionStart":
-            assert report["hook_warnings"] == [
-                {
-                    "pid": main_session.pid,
-                    "worktree": str(repo),
-                    "reason": "session_start_reload_unverified",
-                }
-            ]
-        else:
-            assert report["hook_warnings"] == []
+        assert report["hook_warnings"] == [
+            {
+                "pid": main_session.pid,
+                "worktree": str(repo),
+                "reason": "refused_by_target",
+                "targets": list(map(str, guarded)),
+            }
+        ]
 
 
 @pytest.mark.parametrize(
-    ("settings", "reason"),
-    [("unrelated", "hook_command_unverified"), ("invalid", "settings_invalid")],
+    ("command", "reason"),
+    [
+        pytest.param(
+            OLD_HOOK.replace("$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}"),
+            "old_hooks",
+            id="braced",
+        ),
+        pytest.param(OLD_HOOK.replace('"', ""), "old_hooks", id="unquoted"),
+        pytest.param(
+            "python3 '@repo@/.agents/ops/board/claude_hook.py'",
+            "old_hooks",
+            id="absolute",
+        ),
+        pytest.param(
+            'cd "$CLAUDE_PROJECT_DIR/.agents/ops" && python -m board.claude_hook',
+            "old_hooks",
+            id="cwd-module",
+        ),
+        pytest.param(
+            'env PYTHONPATH="${CLAUDE_PROJECT_DIR}/.agents/ops" python3 -m board.claude_hook',
+            "old_hooks",
+            id="env-module",
+        ),
+        pytest.param(
+            'PYTHONPATH=".agents/ops" python3 -P -m board.claude_hook',
+            "old_hooks",
+            id="relative-pythonpath",
+        ),
+        pytest.param(
+            'python3 "$OTHER_TREE/.agents/ops/board/claude_hook.py"',
+            "hook_command_unverified",
+            id="unknown-variable",
+        ),
+        pytest.param(
+            "sh -c 'python3 .agents/ops/board/claude_hook.py'",
+            "hook_command_unverified",
+            id="shell-wrapper",
+        ),
+        pytest.param(
+            "echo ok\npython3 .agents/ops/board/claude_hook.py",
+            "hook_command_unverified",
+            id="compound-command",
+        ),
+        pytest.param(
+            'echo "$(python3 .agents/ops/board/claude_hook.py)"',
+            "hook_command_unverified",
+            id="command-substitution",
+        ),
+        pytest.param(
+            "echo '.agents/ops/board/claude_hook.py'",
+            None,
+            id="unrelated-echo",
+        ),
+        pytest.param(
+            NEW_HOOK.replace("$HOME", "${HOME}"), None, id="installed-launcher"
+        ),
+    ],
 )
-def test_unverified_hook_settings_are_reported_as_warnings(
+def test_hook_command_resolution_controls_legacy_exit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    settings: str,
-    reason: str,
+    command: str,
+    reason: str | None,
+) -> None:
+    if "@repo@" in command:
+        tmp_path = tmp_path / "checkout with spaces"
+        tmp_path.mkdir()
+    _git("-C", tmp_path, "init", "-q")
+    _settings(tmp_path, command.replace("@repo@", str(tmp_path)))
+    use_repository(monkeypatch, tmp_path)
+    claude = legacy.Process(
+        1, 0, "claude", ["claude"], tmp_path, {}, "claude", time.time() + 1
+    )
+    monkeypatch.setattr(legacy, "processes", lambda: ([claude], []))
+    cli = importlib.import_module("ops_control.__main__")
+    assert cli.main(["legacy"]) == int(reason is not None)
+    report = json.loads(capsys.readouterr().out)
+    assert [row["reason"] for row in report["sessions"]] == ([reason] if reason else [])
+    assert report["stale_worktrees"] == report["hook_warnings"] == []
+
+
+@pytest.mark.parametrize("event", ["SessionStart", "UserPromptSubmit"])
+def test_session_start_requires_refusal_in_the_sessions_worktree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("-C", repo, "init", "-q")
+    _git(
+        "-C",
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+    )
+    linked = repo / ".claude/worktrees/old-task"
+    _git("-C", repo, "worktree", "add", "-q", "--detach", linked)
+    # An edit can replace or remove the SessionStart registration.
+    _settings(linked, NEW_HOOK, event)
+    for package in ("board", "herdr_labels"):
+        _copy_guarded_hook(repo, package)
+    _copy_guarded_hook(linked, "board")
+    not_refusing = _copy_guarded_hook(linked, "herdr_labels")
+    not_refusing.write_text(
+        "# runtime_launcher_required\nprint('old hook still works')\n"
+    )
+
+    use_repository(monkeypatch, repo)
+    claude = legacy.Process(
+        1, 0, "claude", ["claude"], linked, {}, "claude", time.time() - 60
+    )
+    monkeypatch.setattr(legacy, "processes", lambda: ([claude], []))
+    cli = importlib.import_module("ops_control.__main__")
+    assert cli.main(["legacy"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["sessions"] == [
+        {
+            "pid": claude.pid,
+            "cwd": str(linked),
+            "worktree": str(linked),
+            "reason": "session_start_reload_unverified",
+        }
+    ]
+    assert report["hook_warnings"] == []
+
+    claude = replace(claude, cwd=repo, environ={"PWD": str(linked)})
+    assert cli.main(["legacy"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert [row["reason"] for row in report["sessions"]] == ["hook_project_unverified"]
+    assert report["hook_warnings"] == []
+
+    claude = replace(claude, cwd=linked, environ={}, started=time.time() + 1)
+    assert cli.main(["legacy"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["sessions"] == report["hook_warnings"] == []
+
+
+def test_invalid_settings_block_only_an_active_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _git("-C", tmp_path, "init", "-q")
-    path = _settings(tmp_path, "echo unrelated-command")
-    if settings == "invalid":
-        path.write_text("{")
+    _settings(tmp_path, NEW_HOOK).write_text("{")
     use_repository(monkeypatch, tmp_path)
-    claude = legacy.Process(1, 0, "claude", ["claude"], tmp_path, {}, "claude", 0.0)
-    monkeypatch.setattr(legacy, "processes", lambda: ([claude], []))
+    monkeypatch.setattr(legacy, "processes", lambda: ([], []))
     cli = importlib.import_module("ops_control.__main__")
     assert cli.main(["legacy"]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["outcome"] == "clean"
     assert report["sessions"] == report["stale_worktrees"] == []
     assert report["hook_warnings"] == [
-        {
-            "worktree": str(tmp_path),
-            "reason": reason,
-        }
+        {"worktree": str(tmp_path), "reason": "settings_invalid"}
     ]
+
+    claude = legacy.Process(
+        1, 0, "claude", ["claude"], tmp_path, {}, "claude", time.time()
+    )
+    monkeypatch.setattr(legacy, "processes", lambda: ([claude], []))
+    assert cli.main(["legacy"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert [row["reason"] for row in report["sessions"]] == ["settings_invalid"]
+    assert report["hook_warnings"] == []
 
 
 def test_codex_sessions_with_an_old_clear_callback_are_listed_once(

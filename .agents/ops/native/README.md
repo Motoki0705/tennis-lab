@@ -82,12 +82,15 @@ merge controller は merge を確定して保存した後、この service を `
 10. `tl ops install` で unit をリンクし直す。unit はメイン checkout のファイルへのリンクなので、9 の後に行う。
     `systemctl --user cat tennis-lab-dispatch-supervisor.service` の `ExecStart` が `%h/.local/bin/tl` で始まることを確かめる。
 11. `tl ops legacy` で、`tl` の外で動く旧コードを調べる。`processes` と `sessions` が空で終了0（`outcome: "clean"`）なら 12 へ進む。
-    `stale_worktrees`、`hook_warnings`、`unreadable_processes` は終了値と別に確認する警告。旧 hook のある未使用の worktree は、そこで次に session を始める前に更新する。[旧コードの検出](../ops_control/README.md#旧コードの検出)
+    `stale_worktrees`、`hook_warnings`、`unreadable_processes` は終了値と別に確認する警告。旧 hook のある未使用の worktree は、そこで次に session を始める前に更新する。
+    `refused_by_target` は、以前の `SessionStart` を保持していても、確認した旧 hook の実行先が直接起動を終了78で拒否することを示す。[旧コードの検出](../ops_control/README.md#旧コードの検出)
 
     終了1なら、旧プロセス・session の停止や切替を担当の親に依頼する。一斉通知は `tl parent board post --to all --kind info --subject "tl への切替: 旧コードの停止" --body-file <本文>` で送る。
     本文には対象と依頼内容を記す。宛先照合中に担当が変わって投稿が拒否された場合は、現在の宛先を確認して再実行する。[掲示板の宛先と本文](../board/README.md#投稿cli)
 
-    旧 CLI のプロセスは完了を待つか、担当の親が停止して `tl parent ...` でやり直す。旧 hook を持つ作業中の worktree は main を取り込み、旧 callback を持つ Codex は新しい入口で session を始め直す。その後に `tl ops legacy` を再実行する。
+    旧 CLI のプロセスは完了を待つか、担当の親が停止して `tl parent ...` でやり直す。
+    旧 hook や実行先未確認の hook がある worktree は設定とコードを更新する。設定を更新しても再読込が未確認で旧 hook が実行可能な場合は、その設定で Claude Code を始め直す。
+    旧 callback を持つ Codex は新しい入口で session を始め直す。その後に `tl ops legacy` を再実行する。
 12. 次の順に有効にする。
     1. `systemctl --user enable --now tennis-lab-runtime-update.timer` を実行し、`journalctl --user -u tennis-lab-runtime-update.service -n 20` で更新が成功したことを確かめる。merge の kick もこの service を使う。
     2. 8 で止めた常駐 service を起動する。dispatcher は、4 で控えた `enabled` が `true` だった場合だけ `tl ops on dispatcher` で起動する（`on` は dispatcher の `enable` も行う）。4 の時点で止まっていた dispatcher は、移行前と同じく必要なときに起動する。D: 容量の監視は `tl ops on d-capacity`、board web は `systemctl --user start tennis-lab-board-web.service`。
