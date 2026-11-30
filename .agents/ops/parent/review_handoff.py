@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from runtime.context import repo_root
+
 from . import worker_followup
 from .policy import closing_issues, object_value
 from .session import ParentSession
@@ -104,7 +106,7 @@ def request(
             raise ValueError("PR identity differs from request")
         require_ready_pr(pr)
         with session.gh.io_scope():
-            scope, _ = knowledge_records.assess(Path.cwd(), session.gh.repo, pr)
+            scope, _ = knowledge_records.assess(repo_root(), session.gh.repo, pr)
         if scope.records_only:
             raise ValueError(
                 f"PR #{n}: knowledge records only; use merge-knowledge --prs {n}"

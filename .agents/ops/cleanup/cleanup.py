@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Classify local branches and git worktrees and delete the safe ones (issue #1060).
 
 Subcommands (see README.md for the policy and the report schema):
@@ -22,6 +21,15 @@ Exit status: 0 on success, 1 when a probe or a deletion failed or was refused,
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import fcntl
 import json
@@ -37,13 +45,14 @@ from pathlib import Path
 from typing import Any
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from lib.checkout_lock import require_checkout_job
+    from runtime.entry import require
 
-    require_checkout_job()
+    require()
 
-from classify import BranchFacts, WorktreeFacts
-from inventory import (
+from runtime.context import repo_root  # noqa: E402
+
+from cleanup.classify import BranchFacts, WorktreeFacts
+from cleanup.inventory import (
     DISPOSABLE_SYMLINK,
     CleanupError,
     Config,
@@ -521,7 +530,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_config(args.config)
-        repo = (args.repo or main_checkout(Path.cwd())).resolve()
+        repo = (args.repo or main_checkout(repo_root())).resolve()
         if main_checkout(repo).resolve() != repo:
             raise CleanupError(f"--repo must be the main checkout, got {repo}")
         handler = {

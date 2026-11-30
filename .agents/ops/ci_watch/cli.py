@@ -12,6 +12,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from runtime.context import repo_root
+
 from .collect import collect
 from .github import GitHub, sha
 from .store import Store
@@ -70,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
                 store = Store(args.state_dir)
                 config = store.configure(config)
                 now = datetime.now(UTC).isoformat()
-                result = collect(GitHub(args.repo, store, Path.cwd()), config, now)
+                result = collect(GitHub(args.repo, store, repo_root()), config, now)
             print(json.dumps(result, ensure_ascii=False))
             return 1 if result["errors"] else 0
         store = Store(args.state_dir, readonly=True)

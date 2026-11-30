@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "16422bf1ddd24e9b8fc01fa512140f81",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=efecb4228baa4e6345432c51c8914f7f7ec3dcf22f8841187aeb2bae9aae535e; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "297b5c574e734a1aaf9410b09375213c",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; recovery_required",
+      "verifies": []
+    },
+    "id": "2b951da60497431a846b92f4e020d4b2",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5f4adb98fb064e73856b0913a50bbf0a",
+      "delegation": null,
+      "issue": null,
+      "parent": 2756,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "1aa445383746443aa1250f95e3dd3d11"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T03:41:41.184618+00:00"
+      },
+      "recorded_at": "2026-11-29T03:41:41.184638+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

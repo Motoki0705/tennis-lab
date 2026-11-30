@@ -26,6 +26,11 @@ from tests.support.agents_ops.model_pins import (
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import (
+    create_home,
+    dev_source,
+    use_repository,
+)
 from tests.support.agents_ops.worker_logs import LogEnv
 
 ENTRY = """
@@ -75,15 +80,15 @@ if os.environ.get("MANUAL_ENVIRONMENT_TEST"):
     log_publication.continue_workers = unexpected_write
     Store.save = unexpected_write
     service.capture = unexpected_write
-    if os.environ["MANUAL_ENVIRONMENT_TEST"] == "late-python":
+    if os.environ["MANUAL_ENVIRONMENT_TEST"] == "late-launcher":
         require = improvement_runtime.require
 
-        def remove_python_after_admission(*args, **kwargs):
+        def remove_launcher_after_admission(*args, **kwargs):
             require(*args, **kwargs)
             if len(args) == 2:
-                manual_workers.RUNNER_PYTHON.unlink()
+                (Path(os.environ["TL_RUNTIME_HOME"]) / "bin/tl").unlink()
 
-        improvement_runtime.require = remove_python_after_admission
+        improvement_runtime.require = remove_launcher_after_admission
 from parent.cli_impl import main
 sys.exit(main(sys.argv[2:]))
 """
@@ -587,7 +592,7 @@ def test_resume_rechecks_capacity_before_committing_reservation(
     competing_tree = p.worktree("other")
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     api = importlib.import_module("parent.manual_workers")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
     admission = importlib.import_module("parent.improvement_runtime")
@@ -845,21 +850,20 @@ def test_runner_failure_preserves_record_and_exit_code(reserved: ParentEnv) -> N
     assert output["final_file"] == str(latest(p) / "final.md")
 
 
-@pytest.mark.parametrize("missing", ["python", "runner", "late-python"])
+@pytest.mark.parametrize("missing", ["launcher", "runner", "late-launcher"])
 def test_runner_environment_refuses_before_reserving_or_capturing(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     p = reserved
     before = task(p)
-    tree = Path(before["worktree"])
-    checkout_ops = tree / ".agents/ops"
-    shutil.copytree(OPS, checkout_ops, ignore=shutil.ignore_patterns("__pycache__"))
-    assert not (tree / ".venv").exists()
-    required = tree / ".venv/bin/python"
-    if missing == "late-python":
-        required.parent.mkdir(parents=True)
-        required.symlink_to(sys.executable)
-    runner = checkout_ops / "lib/agent_exec.sh"
+    # agent_exec.sh starts `tl agent-runtime` with the launcher of this launch.
+    home = create_home(p.root / "tl-runtime")
+    required = home / "bin/tl"
+    if missing == "launcher":
+        required.unlink()
+    runner = p.root / "runner/agent_exec.sh"
+    runner.parent.mkdir()
+    shutil.copy2(OPS / "lib/agent_exec.sh", runner)
     if missing == "runner":
         required = runner
         required.chmod(0o600)
@@ -882,7 +886,7 @@ def test_runner_environment_refuses_before_reserving_or_capturing(
         p.note(),
         ok=False,
         runner=runner,
-        PYTHONPATH=str(checkout_ops),
+        TL_RUNTIME_HOME=str(home),
         MANUAL_ENVIRONMENT_TEST=missing,
     )
     assert result.returncode == 2
@@ -998,7 +1002,7 @@ def test_admission_failure_cancels_only_reserved_run_without_github(
     p = reserved
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     manual_api = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     errors = importlib.import_module("issues.cli")
@@ -1027,7 +1031,7 @@ def test_admission_failure_cancels_only_reserved_run_without_github(
     calls_after_preparation: list[int] = []
 
     def failed_admission(*args: Any, **kwargs: Any) -> Any:
-        command = args[5]
+        command = args[5].argv
         reserved_path.append(Path(command[command.index("--run-dir") + 1]))
         calls_after_preparation.append(len(p.calls()))
         # A concurrent stop/evidence update must survive targeted cancellation.
@@ -1081,7 +1085,7 @@ def test_post_spawn_persistence_failure_keeps_reservation(
     p = reserved
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     manual_api = importlib.import_module("parent.manual_workers")
     runner = p.root / "fake-launcher"
     runner.write_text(f"#!{sys.executable}\nimport sys\nsys.stdin.buffer.read()\n")
@@ -1536,7 +1540,7 @@ def test_from_commit_prepares_and_starts_separate_manual_workers(
     python.symlink_to(sys.executable)
 
     # The CLI loads storage config from its own runtime. Point a private copy
-    # at the test mirror so the real checkout launcher can prepare the links.
+    # at the test mirror and run the CLI as a development launch of that tree.
     ops = p.repo / ".agents/ops"
     shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__"))
     mount = p.root / "E"
@@ -1555,10 +1559,11 @@ def test_from_commit_prepares_and_starts_separate_manual_workers(
     mirror_outputs.mkdir(parents=True)
     local_outputs.symlink_to(mirror_outputs, target_is_directory=True)
 
-    # Worker log capture checks the prompt against the runtime checkout's HEAD.
+    # Worker log capture checks the prompt against the launched tree's HEAD.
     run_git(p.repo, "add", "--", ".agents/ops/parent/worker_prompt.md")
     run_git(p.repo, "commit", "-m", "record worker prompt in fixture")
     p.env["PYTHONPATH"] = str(ops)
+    p.env.update(dev_source(p.repo))
     base = run_git(p.repo, "rev-parse", "HEAD")
     for worker in ("primary", "quality"):
         args = (

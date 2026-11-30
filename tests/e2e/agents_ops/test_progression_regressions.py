@@ -35,6 +35,7 @@ from tests.support.agents_ops.model_pins import (
     REVIEW_FIXED_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def registry(p: ParentEnv) -> Any:
@@ -307,6 +308,7 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
     assert again == {
         "review_run_id": confirmed["review_run_id"],
         "reused": True,
+        "runtime": {"mode": "dev"},
         "status": "completed",
     }
 
@@ -693,7 +695,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
     p.save(remote)
     for k, v in p.env.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
     api = importlib.import_module("parent.manual_workers")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
@@ -741,6 +743,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
         "--wait",
         AGENT_AUTO_MERGE="1",
         ok=not changed_session,
+        runner=None,  # Named, so the hook's variables only reach the environment.
         **complete_pending_python(p),
     )
     if changed_session:

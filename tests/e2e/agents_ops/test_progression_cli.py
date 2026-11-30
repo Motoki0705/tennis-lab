@@ -5,7 +5,6 @@ from __future__ import annotations
 import fcntl
 import importlib
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +22,7 @@ from tests.e2e.agents_ops.test_parent_session import (
     parent_env as parent_env,
 )
 from tests.support.agents_ops.capacity_admission import late_capacity_runner
+from tests.support.agents_ops.runtime_dev import INJECTED
 
 
 def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
@@ -111,7 +111,8 @@ import os
 import sys
 from pathlib import Path
 
-if Path(sys.argv[0]).name == "merge_gate.py":
+# The controller is the tl launch of the merge-gate entry (python -m).
+if "review.merge_gate" in sys.orig_argv:
     from lib.ops_review import merge_gate_impl
 
     class EngineWithCIClock(merge_gate_impl.Engine):
@@ -134,7 +135,8 @@ if Path(sys.argv[0]).name == "merge_gate.py":
 
     merge_gate_impl.Engine = EngineWithCIClock
 """)
-    return {"PYTHONPATH": os.pathsep.join((str(hook), p.env["PYTHONPATH"]))}
+    # tl drops the caller's PYTHONPATH; the test launcher adds INJECTED.
+    return {INJECTED: str(hook)}
 
 
 def join_controller(state_file: Path) -> None:
@@ -424,19 +426,24 @@ def test_partial_continue_reports_a_sibling_pr_lease_conflict(
         # The ordinary CLI admits the continuation. Interpose only at launch
         # so the sibling's lease is acquired after saving "running".
         entry = """
+import json
 import subprocess
 import sys
-from pathlib import Path
 from lib.ops_review import merge_gate_impl as gate, review_locks
 from parent.cli_impl import main
+from runtime.context import child_command
 
 def start(path):
     assert gate.read(path)["status"] == "running"
     with review_locks.pr_lease(path.parents[2], "o/r", int(sys.argv[1])):
-        subprocess.run(
-            [sys.executable, str(Path(gate.__file__).with_name("merge_gate.py")), "--state", str(path)],
-            capture_output=True, check=False, timeout=5,
+        # The entry, not its file path (refused with 78): the controller
+        # itself stops at the sibling's lease and reports parent_wait.
+        controller = subprocess.run(
+            child_command("merge-gate", "--state", str(path)).argv,
+            capture_output=True, text=True, check=False, timeout=5,
         )
+        assert controller.returncode == 1, controller.stderr
+        assert json.loads(controller.stdout)["status"] == "parent_wait"
 
 gate.start = start
 sys.exit(main(sys.argv[2:]))

@@ -7,6 +7,7 @@ import grp
 import os
 import pwd
 import stat
+import time
 from collections.abc import Callable, Iterator
 from contextlib import (
     AbstractContextManager,
@@ -21,6 +22,22 @@ from typing import Literal, TextIO
 from uuid import uuid4
 
 Entry = Literal["file", "directory", "legacy_temporary", "temporary"]
+ReadObserver = Callable[[Path, int, float], None]
+_read_observer: ReadObserver | None = None
+
+
+def observe_reads(observer: ReadObserver | None) -> None:
+    """Report each state-file read as its path, byte size and seconds."""
+    global _read_observer
+    _read_observer = observer
+
+
+def state_root() -> Path:
+    """Root of the local agent state, ``$XDG_STATE_HOME/tennis-lab-agents``."""
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not base.is_absolute():
+        raise ValueError("XDG_STATE_HOME must be absolute")
+    return base / "tennis-lab-agents"
 
 
 class StateFileError(OSError):
@@ -253,11 +270,18 @@ def _open_file(
 def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> str:
     # Atomic replacement can unlink the inode between open and fstat for a
     # lock-free reader. Open the current name again with the same checks.
+    # Without an observer no clock is read.
+    observer = _read_observer
+    started = time.perf_counter() if observer is not None else 0.0
     for _ in range(3):
         try:
             with _open_file(path, "r", directory) as stream:
                 try:
-                    return stream.read()
+                    text = stream.read()
+                    if observer is not None:
+                        size = os.fstat(stream.fileno()).st_size
+                        observer(path, size, time.perf_counter() - started)
+                    return text
                 except OSError as exc:
                     raise StateFileError(
                         path, "access_failed", error_number=exc.errno
@@ -268,10 +292,31 @@ def read_state_text(path: Path, *, directory: StateDirectory | None = None) -> s
     raise StateFileError(path, "file_unlinked")
 
 
+def read_observed_text(path: Path) -> str:
+    """``path.read_text(encoding="utf-8")`` that the read observer also sees.
+
+    For state files read without the pinned checks of ``read_state_text``.
+    """
+    observer = _read_observer
+    if observer is None:
+        return path.read_text(encoding="utf-8")
+    started = time.perf_counter()
+    with path.open(encoding="utf-8") as stream:
+        text = stream.read()
+        size = os.fstat(stream.fileno()).st_size
+    observer(path, size, time.perf_counter() - started)
+    return text
+
+
 def open_state_lock(
     path: Path, *, directory: StateDirectory | None = None
 ) -> AbstractContextManager[TextIO]:
     return _open_file(path, "a", directory)
+
+
+def read_state_lock(path: Path) -> AbstractContextManager[TextIO]:
+    """Open an existing lock for a shared hold without creating or chmodding it."""
+    return _open_file(path, "r", None)
 
 
 def _same_inode(directory: int, name: str, created: os.stat_result) -> bool:

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / ".agents/ops/ops-report"))
+sys.path.insert(0, str(ROOT / ".agents/ops"))
 audit: Any = importlib.import_module("opsreport.audit")
 ledger: Any = importlib.import_module("opsreport.ledger")
 retrieval: Any = importlib.import_module("opsreport.retrieval")
@@ -403,7 +403,7 @@ def test_stdio_server_exposes_recording_tools_without_arbitrary_paths_or_command
         input=json.dumps(request) + "\n",
         text=True,
         capture_output=True,
-        env={**os.environ, "PYTHONPATH": str(ROOT / ".agents/ops/ops-report")},
+        env={**os.environ, "PYTHONPATH": str(ROOT / ".agents/ops")},
         timeout=15,
         check=False,
     )

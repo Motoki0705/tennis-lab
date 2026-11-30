@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import dev_command, path_launcher
+
 ROOT = Path(__file__).resolve().parents[3]
 BORN = 1_790_000_000_123_456_789
 LIFETIME = 336 * 3600 * 10**9
@@ -330,27 +332,19 @@ def test_retry_does_not_delete_replacement_after_unregistration(
 def test_concurrent_scan_and_cleanup_fail_without_mutation(lab: Lab) -> None:
     path = lab.add()
     lab.state.mkdir()
-    environment = {**os.environ, "PYTHONPATH": str(ROOT / ".agents/ops")}
     with (lab.state / "cleanup.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         for command in ("scan", "cleanup"):
             result = subprocess.run(
-                [
-                    sys.executable,
-                    str(ROOT / ".agents/ops/checkout_job.py"),
-                    "--repo",
-                    str(lab.repo),
-                    "--",
-                    sys.executable,
-                    "-m",
-                    "worktree_cleanup",
+                dev_command(
+                    "worktree-cleanup",
                     command,
                     "--repo",
                     str(lab.repo),
                     "--state-dir",
                     str(lab.state),
-                ],
-                env=environment,
+                ),
+                cwd=lab.repo,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -407,10 +401,13 @@ def test_public_spin_scan_and_dry_run_do_not_delete(
     (lab.repo / "pyproject.toml").write_text(
         '[tool.spin]\npackage="src"\n[tool.spin.commands]\nEnvironment=[".spin/cmds.py:worktrees"]\n'
     )
+    launcher = path_launcher(lab.repo.parent / "bin", lab.repo)
+    env = {**os.environ, "PATH": f"{launcher.parent}{os.pathsep}{os.environ['PATH']}"}
     for args in (("scan",), ("cleanup", "--dry-run")):
         proc = subprocess.run(
             [sys.executable, "-m", "spin", "worktrees", *args, "--repo", str(worktree)],
             cwd=lab.repo,
+            env=env,
             capture_output=True,
             text=True,
             check=False,

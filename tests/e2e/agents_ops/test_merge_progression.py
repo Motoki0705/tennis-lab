@@ -7,14 +7,10 @@ are real; no live GitHub, agent, GPU or timed waits are used.
 from __future__ import annotations
 
 import copy
-import fcntl
 import importlib
 import json
-import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, TypeVar, cast
 
 import pytest
@@ -68,6 +64,8 @@ class Backend:
         self.unrelated_issues = 0
         self.review_count = 0
         self.repair_count: dict[int, int] = dict.fromkeys(numbers, 0)
+        self.kick: dict[str, Any] = {"status": "requested", "unit": "fake.service"}
+        self.kicks: list[dict[str, Any]] = []
 
     @staticmethod
     def next(values: list[T]) -> T:
@@ -158,6 +156,10 @@ class Backend:
     ) -> dict[str, Any] | None:
         self.calls.append(("recover_repair", target["number"]))
         return self.recovered
+
+    def kick_runtime_update(self) -> dict[str, Any]:
+        self.kicks.append(self.kick)
+        return self.kick
 
     def merge(self, target: dict[str, Any], head: str) -> None:
         self.calls.append(("merge", target["number"], head))
@@ -660,159 +662,76 @@ def test_interruption_at_worker_intent_requires_recovery_not_relaunch(
     assert backend.repair_count[11] == 1
 
 
-@pytest.fixture
-def guarded_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    root = tmp_path / "main-checkout"
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "-c",
-            "user.name=Checkout Test",
-            "-c",
-            "user.email=checkout@example.invalid",
-            "commit",
-            "--quiet",
-            "--allow-empty",
-            "-m",
-            "baseline",
-        ],
-        check=True,
-    )
-    checkout = importlib.import_module("lib.checkout_lock")
-    monkeypatch.setattr(
-        checkout, "__file__", str(root / ".agents/ops/lib/checkout_lock.py")
-    )
-    checkout.guard_interactive_cli()
-    try:
-        yield root / ".git/ops-code.lock"
-    finally:
-        checkout._release_cli_lock()
-
-
-def test_restart_saved_ci_stage_without_reviewer_and_releases_checkout_while_waiting(
-    tmp_path: Path, guarded_checkout: Path
-) -> None:
+def test_restart_saved_ci_stage_without_reviewer(tmp_path: Path) -> None:
     path, backend, clock = setup(tmp_path)
     backend.checks[11] = ["pending", "success"]
 
     def interrupted_sleep(seconds: float) -> None:
         assert read(path)["targets"]["11"]["stage"] == "ci_wait"
         assert not list(tmp_path.glob("**/registry.lock"))
-        with guarded_checkout.open("a") as updater:
-            fcntl.flock(updater, fcntl.LOCK_EX | fcntl.LOCK_NB)
         raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
         Engine(path, backend, clock=clock, sleep=interrupted_sleep).run()
-    with guarded_checkout.open("a") as updater, pytest.raises(BlockingIOError):
-        fcntl.flock(updater, fcntl.LOCK_EX | fcntl.LOCK_NB)
     clock.now += 60
     assert run(path, backend, clock)["status"] == "completed"
     assert backend.review_count == 1
 
 
-def test_wait_merge_releases_checkout_until_the_next_event(
-    tmp_path: Path, guarded_checkout: Path, monkeypatch: pytest.MonkeyPatch
+def test_merge_confirmation_requests_runtime_update_after_saving_the_merge(
+    tmp_path: Path,
 ) -> None:
-    path, _, _ = setup(tmp_path)
-    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    path, backend, clock = setup(tmp_path, (11, 12))
+    saved_stages: list[str] = []
 
-    def pause(_: float) -> None:
-        with guarded_checkout.open("a") as updater:
-            fcntl.flock(updater, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            state = read(path)
-            state["events"].append({"id": 2, "kind": "completed"})
-            save(path, state)
+    def kick() -> dict[str, Any]:
+        # The merge is durable before the request; a crash here loses nothing.
+        saved_stages.append(read(path)["targets"][str(len(saved_stages) + 11)]["stage"])
+        return {"status": "requested", "unit": "fake.service"}
 
-    monkeypatch.setattr(gate, "time", SimpleNamespace(sleep=pause))
-    assert gate.wait(path, after=1)["events"] == [{"id": 2, "kind": "completed"}]
+    backend.kick_runtime_update = kick  # type: ignore[method-assign]
+    result = run(path, backend, clock)
+    assert result["status"] == "completed"
+    assert saved_stages == ["post_merge_wait", "post_merge_wait"]
+    for number in ("11", "12"):
+        assert result["targets"][number]["runtime_update"] == {
+            "status": "requested",
+            "unit": "fake.service",
+            "at": clock.now,
+        }
 
 
-def test_checkout_update_during_ci_wait_notifies_and_resumes_same_progression(
-    tmp_path: Path, guarded_checkout: Path, monkeypatch: pytest.MonkeyPatch
+def test_failed_runtime_update_request_is_recorded_without_changing_the_merge(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    initial, backend, clock = setup(tmp_path)
-    state = read(initial)
-    path = tmp_path / "progressions" / state["id"] / "state.json"
-    save(path, state)
+    path, backend, clock = setup(tmp_path)
+    backend.kick = {"status": "failed", "detail": "exit 5: Unit not found"}
+    result = run(path, backend, clock)
+    target = result["targets"]["11"]
+    assert result["status"] == "completed" and backend.merged == {11}
+    assert (target["stage"], target["merge_commit"]) == ("completed", "a" * 40)
+    assert target["runtime_update"]["status"] == "failed"
+    assert "runtime update request failed: exit 5" in capsys.readouterr().err
+    assert len(backend.kicks) == 1
+
+
+def test_persisted_checkout_interruption_waits_for_the_parent(tmp_path: Path) -> None:
+    # Controllers that ran from the checkout before tl persisted this flag.
+    path, backend, clock = setup(tmp_path)
     backend.checks[11] = ["pending"]
+    state = read(path)
+    state["checkout_interrupted"] = True
+    save(path, state)
     gate = importlib.import_module("lib.ops_review.merge_gate_impl")
-    live = importlib.import_module("lib.ops_review.progression_backend")
-
-    def update(seconds: float) -> None:
-        with guarded_checkout.open("a") as updater:
-            fcntl.flock(updater, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(guarded_checkout.parents[1]),
-                    "-c",
-                    "user.name=Checkout Test",
-                    "-c",
-                    "user.email=checkout@example.invalid",
-                    "commit",
-                    "--quiet",
-                    "--allow-empty",
-                    "-m",
-                    "git-sync update",
-                ],
-                check=True,
-            )
-        clock.sleep(seconds)
-
-    def deliver(command: list[str], *, timeout: int, check: bool) -> None:
-        assert timeout == 60 and check
-        assert command[-1] == "--deliver-checkout-interruption"
-        paused = read(path)
-        assert paused["status"] == "parent_wait"
-        assert paused["events"][-1]["delivered"] is False
-        assert not [call for call in backend.calls if call[0] == "notify"]
-        # Exercise the delivery-only entry after the old controller released its lock.
-        with monkeypatch.context() as child:
-            child.setattr(sys, "argv", command[1:])
-            assert gate.main() == 0
-
-    monkeypatch.setattr(live, "LiveBackend", lambda *_: backend)
-    monkeypatch.setattr(
-        gate,
-        "Engine",
-        lambda path, backend, state: Engine(
-            path, backend, state=state, clock=clock, sleep=update
-        ),
-    )
-    monkeypatch.setattr(
-        gate,
-        "subprocess",
-        SimpleNamespace(run=deliver, SubprocessError=subprocess.SubprocessError),
-    )
-    monkeypatch.setattr(sys, "argv", ["merge_gate.py", "--state", str(path)])
-    assert gate.main() == 75
-    paused = read(path)
-    target = paused["targets"]["11"]
-    assert (target["stage"], target["resume_stage"]) == ("parent_wait", "ci_wait")
-    assert target["ci"]["status"] == "pending"
-    assert not backend.merged
-    (notice,) = paused["events"]
-    assert notice["kind"] == "parent_wait" and notice["delivered"] is True
-    assert "checkout HEAD changed during wait" in notice["reason"]
-    assert gate.wait(path, after=notice["id"])["status"] == "parent_wait"
-    assert [call for call in backend.calls if call[0] == "notify"] == [
-        ("notify", "parent_wait"),
-    ]
-    assert run(path, backend, clock)["status"] == "parent_wait"
-
+    assert gate.wait(path, after=0)["status"] == state["status"]
+    assert run(path, backend, clock).get("checkout_interrupted") is True
+    assert not backend.merged and not backend.kicks
     backend.checks[11] = ["success"]
     resumed = Engine(path, backend, clock=clock, sleep=clock.sleep)
-    resumed.continue_run("Resume the saved CI wait from the new checkout")
-    assert resumed.run()["status"] == "completed"
-    assert backend.review_count == 1
-    assert [call for call in backend.calls if call[0] == "merge"] == [
-        ("merge", 11, backend.heads[11]),
-    ]
+    resumed.continue_run("Resume the saved progression under tl")
+    result = resumed.run()
+    assert result["status"] == "completed" and "checkout_interrupted" not in result
+    assert backend.merged == {11}
 
 
 def test_get_scope_ignores_unrelated_issues(tmp_path: Path) -> None:
@@ -853,7 +772,14 @@ def test_human_control_pauses_saved_stages_before_further_effects(
         saved["review"].update(
             stage="accepted", result={"verdict": "approve", "major": []}
         )
-        saved["targets"]["11"]["stage"] = stage
+        target = saved["targets"]["11"]
+        target["stage"] = stage
+        if stage == "repair_pending":
+            target["attempts"] = [{"id": "saved-intent", "details": {"reason": "ci_failure"}}]
+        elif stage in {"merge_pending", "post_merge_wait"}:
+            target["merge_head"] = target["head_sha"]
+            if stage == "post_merge_wait":
+                target["merge_commit"] = "a" * 40
     save(path, saved)
     backend.stops.add(11)
     result = run(path, backend, clock)

@@ -139,6 +139,7 @@ def _create_clip(
     gaps: list[dict[str, Any]],
     *,
     end: float | None = None,
+    num_frames: int = 36,
 ) -> dict[str, Any]:
     clip_id = f"video_000/{name}"
     directory = root / "videos/video_000/clips" / name
@@ -150,10 +151,15 @@ def _create_clip(
     media = directory / "media/cam0.mp4"
     media.parent.mkdir(parents=True)
     media.write_bytes(b"fixture clip bytes")
-    timebase = {"fps": 30.0, "num_frames": 36, "width": 30, "height": 20}
+    timebase = {"fps": 30.0, "num_frames": num_frames, "width": 30, "height": 20}
     if end is None:
-        end = start + 1.2
-    camera = {"camera_id": "cam0", "num_frames": 36, "fps": 30.0, **_ref(media, root)}
+        end = start + num_frames / 30
+    camera = {
+        "camera_id": "cam0",
+        "num_frames": num_frames,
+        "fps": 30.0,
+        **_ref(media, root),
+    }
     clip_path = directory / "clip.json"
     write_json(
         clip_path,
@@ -175,8 +181,10 @@ def _create_clip(
                     "source_path": "/capture/tennis_multiview/raw/meiji_4cam/video_000/cam0.mp4",
                     "offset_sec": 1.25,
                     "source_fps": 30.0,
-                    "source_frame_start": 0,
-                    "source_frame_end": 35,
+                    "source_frame_start": round((start + 1.25) * 30),
+                    "source_frame_end": round(
+                        (start + (num_frames - 1) / 30 + 1.25) * 30
+                    ),
                     "letterbox": None,
                 }
             ],
@@ -196,6 +204,7 @@ def _create_clip(
         "dataset_clip_id": clip_id,
         "camera_ids": ["cam0"],
         "scene_schema_version": 4,
+        "players_per_side": 2,
         "ball_events": {
             "version": 2,
             "source": "annotation",
@@ -208,7 +217,7 @@ def _create_clip(
     metadata_path = export_dir / "scene.metadata.json"
     write_json(metadata_path, metadata)
     npz_path = export_dir / "scene.npz"
-    coverage: NDArray[np.bool_] = np.ones(36, dtype=np.bool_)
+    coverage: NDArray[np.bool_] = np.ones(num_frames, dtype=np.bool_)
     for interval in gaps:
         coverage[interval["start"] : interval["end"] + 1] = False
     arrays = {
@@ -231,6 +240,10 @@ def _create_clip(
             [court_side.get(event["player_hint"], 0) for event in events], dtype=np.int8
         ),
         "ball_event_coverage": coverage,
+        "ball_3d": np.tile(
+            np.array([0.0, -6.0, 0.25], dtype=np.float32), (num_frames, 1)
+        ),
+        "ball_3d_valid": np.ones(num_frames, dtype=np.bool_),
     }
     np.savez(
         npz_path,
@@ -238,6 +251,7 @@ def _create_clip(
         num_frames=timebase["num_frames"],
         width=timebase["width"],
         height=timebase["height"],
+        player_position=np.zeros((4, num_frames, 3), dtype=np.float32),
         **arrays,
     )
     component_path.parent.mkdir(parents=True)
@@ -307,7 +321,8 @@ def _create_clip(
     return {
         "clip_id": clip_id,
         "fps": 30.0,
-        "frames": 36,
+        "frames": num_frames,
+        "ball": {"valid_3d_frames": num_frames},
         "clip_json": _ref(clip_path, root),
         "scene": {**_ref(index_path, root), "source_sha256": source_sha, "revision": 4},
         "cameras": [camera],
@@ -328,9 +343,11 @@ def _create_clip(
 def make_ingest_fixture(
     data_root: Path,
     *,
-    duplicate: Literal["shared_serve", "after_serve", "ambiguous"] | None = None,
+    duplicate: Literal["shared_serve", "after_serve", "ambiguous", "split_serves"]
+    | None = None,
     duplicate_split: str = "train",
     full_match: bool = False,
+    clip_002_coverage: bool = False,
 ) -> IngestFixture:
     root = data_root / "frozen"
     times = [10.0, 20.0, 30.0]
@@ -376,15 +393,30 @@ def make_ingest_fixture(
         [],
         [],
     ]
-    unlabelable = [
+    unlabelable: list[list[dict[str, Any]]] = [
         [{"start": 33, "end": 34, "reason": "occlusion after terminal contact"}],
         [],
         [],
     ]
+    if clip_002_coverage:
+        names[0] = "clip_002"
+        times[1:] = [80.0, 90.0]
+        unlabelable[0] = [
+            {"start": 1512, "end": 1515, "reason": "ball lost at the clip tail"}
+        ]
     before_points, winners = [[0, 0], [1, 0], [1, 1]], ["A", "B", "B"]
     servers = ["A", "A", "A"]
     if duplicate is not None:
         trim = 1 if duplicate == "shared_serve" else 17
+        if duplicate == "split_serves":
+            trim = 18
+            point_events[0] = [
+                _event("e5", 5, "serve_overhead", hint="near"),
+                _event("e8", 8, "net_fault"),
+                _event("e20", 20, "serve_overhead", hint="near"),
+            ]
+            excluded[0] = []
+            unlabelable[0] = []
         names.append("clip_010")
         times.append(10.0 + trim / 30)
         point_events.append(
@@ -398,6 +430,12 @@ def make_ingest_fixture(
                 if row["frame"] >= trim
             ]
         )
+        if duplicate == "split_serves":
+            point_events[-1] = [
+                _event("e2", 2, "serve_overhead", hint="near"),
+                _event("e4", 4, "bounce"),
+                _event("e7", 7, "groundstroke_backhand", hint="far"),
+            ]
         excluded.append([])
         unlabelable.append([])
         before_points.append([0, 0])
@@ -418,7 +456,10 @@ def make_ingest_fixture(
     for i, (name, start, events, omitted, gaps) in enumerate(
         zip(names, times, point_events, excluded, unlabelable, strict=True)
     ):
-        clips.append(_create_clip(root, name, start, events, omitted, gaps))
+        frames = 1516 if clip_002_coverage and i == 0 else 36
+        clips.append(
+            _create_clip(root, name, start, events, omitted, gaps, num_frames=frames)
+        )
         split = (
             duplicate_split if name == "clip_010" else ("train", "val", "test")[i % 3]
         )
@@ -427,7 +468,7 @@ def make_ingest_fixture(
             {
                 "name": name,
                 "start_sec": start,
-                "end_sec": start + 1.2,
+                "end_sec": start + frames / 30,
                 "score": {
                     "status": "confirmed",
                     "before_source": "anchor" if i == 0 else "chain",
@@ -453,8 +494,12 @@ def make_ingest_fixture(
             },
             "ball_events": _event_counts(
                 [event for events in point_events for event in events],
-                1,
-                2,
+                sum(map(len, excluded)),
+                sum(
+                    interval["end"] - interval["start"] + 1
+                    for gaps in unlabelable
+                    for interval in gaps
+                ),
             ),
         },
     )

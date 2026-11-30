@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base, MetricSnapshot
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.export import DOMAIN_TABLES
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MatchPointId,
     MetricRecord,
@@ -155,6 +156,17 @@ def _point(
     )
 
 
+def _event_stream(
+    connection: Connection, owner_team: int, clip: int, source: str = "annotation"
+) -> int:
+    frames = connection.scalar(select(TABLES["clips"].c.num_frames).where(TABLES["clips"].c.id == clip))
+    return _insert(
+        connection, "event_streams", owner_team_id=owner_team, clip_id=clip,
+        source_kind=source, producer="fixture", producer_version="2",
+        input_sha256="f" * 64, status="complete", coverage=[[0, frames]], provenance_json={},
+    )
+
+
 def _graph(connection: Connection, team: int) -> dict[str, int]:
     profile = _profile(connection, team, "soft_tennis_standard")
     run = _insert(
@@ -189,6 +201,7 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         terminal_cause_source="derived_v4_score",
         note="",
     )
+    event_stream = _event_stream(connection, team, clip)
     shot = _insert(
         connection,
         "ball_events",
@@ -204,6 +217,8 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         status="certain",
         court_side=-1,
         event_source="annotation",
+        event_stream_id=event_stream,
+        statistical_eligible=True,
         adopted_in_v4=True,
         in_point=True,
         provenance_json={"frame": 9, "label": "確認済み"},
@@ -221,6 +236,7 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         best_score=0.2,
         margin_to_second=0.1,
         candidates_json=[{"local_player_id": 5}],
+        evidence_json={"source": "rule"},
     )
     arc = _insert(
         connection,
@@ -315,7 +331,7 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
             definition_version="1",
             subject_type="team",
             subject_id="A",
-            filters={},
+            filters={"mode": "gt", "input_policy": InputPolicy.for_mode("gt").to_record()},
             bin_version=None,
             numerator=1,
             denominator=1,
@@ -325,11 +341,99 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
             unknown_count=0,
             excluded_by_reason={},
             status="complete",
+            estimate_kind="exact",
             source_ids={
                 "numerator_point_ids": [point],
                 "denominator_point_ids": [point],
             },
         ),
+    )
+    outcome = _insert(
+        connection,
+        "point_outcome_predictions",
+        owner_team_id=team,
+        clip_id=clip,
+        point_key="clip-point-1",
+        match_point_key="match-point-11",
+        estimator_version="outcome-v1",
+        input_mode="oracle_v4",
+        input_sha256="a" * 64,
+        provenance_json={"source": "fixture"},
+        terminal_cause="net_error",
+        winner_side=-1,
+        terminal_frame=15,
+        terminal_time_s=0.5,
+        evidence_json={},
+    )
+    score = _insert(
+        connection,
+        "point_score_predictions",
+        owner_team_id=team,
+        clip_id=clip,
+        prediction_id=outcome,
+        anchor_policy="P0",
+        estimator_version="score-v1",
+        input_sha256="b" * 64,
+        provenance_json={"source": "fixture"},
+        server_team="A",
+        winner_team="B",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+        score_after_json={"games": [0, 0], "points": [0, 1]},
+        evidence_json={},
+    )
+    gt_release = _insert(
+        connection,
+        "point_outcome_gt_releases",
+        owner_team_id=team,
+        ingest_run_id=run,
+        dataset_id="meiji_4cam",
+        video_id="video-1",
+        gt_schema="tennis_point_outcome_gt",
+        gt_version=1,
+        gt_sha256="e" * 64,
+        protocol="knowledge/runs/fixture/README.md",
+        annotation_manifest_sha256="c" * 64,
+        projects_json_sha256="d" * 64,
+        release_manifest_sha256="c" * 64,
+        release_lineage="same_release",
+        adapter_version="fixture",
+        summary_json={},
+    )
+    gt_label = _insert(
+        connection,
+        "point_outcome_gt_labels",
+        owner_team_id=team,
+        release_id=gt_release,
+        clip_id=clip,
+        point_id=point,
+        point_key="clip-point-1",
+        match_point_key="match-point-11",
+        terminal_cause="double_fault",
+        deciding_contact_event_id=shot,
+        deciding_contact_side=-1,
+        winner_team="B",
+        winner_side=1,
+        winner_consistency="consistent",
+        confidence="high",
+        label_source_kind="human_reviewed",
+        reviewer="human:fixture",
+        rationale="Second serve into the net.",
+        evidence_json={"cameras": ["cam0"], "frames": [9]},
+    )
+    gt_attempt = _insert(
+        connection,
+        "point_outcome_gt_serve_attempts",
+        owner_team_id=team,
+        label_id=gt_label,
+        clip_id=clip,
+        ball_event_id=shot,
+        attempt_index=0,
+        serve_number=2,
+        replay_index=0,
+        result="fault",
+        fault_cause="net_fault",
+        result_basis="selected_visual_observation",
+        result_evidence_json={"ball_event_ids": []},
     )
     return {
         "court_net_profiles": profile,
@@ -337,7 +441,10 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         "match_contexts": match,
         "clips": clip,
         "points": point,
+        "point_outcome_predictions": outcome,
+        "point_score_predictions": score,
         "ball_events": shot,
+        "event_streams": event_stream,
         "shot_hitter_estimates": hitter,
         "flight_arcs": arc,
         "shot_geometry_features": geometry,
@@ -346,6 +453,9 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         "team_pair_assignments": pair,
         "serve_attempts": attempt,
         "metric_snapshots": metric,
+        "point_outcome_gt_releases": gt_release,
+        "point_outcome_gt_labels": gt_label,
+        "point_outcome_gt_serve_attempts": gt_attempt,
     }
 
 
@@ -442,6 +552,7 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
         other_point = _point(
             connection, team, other_match, other_clip, "p2", "match-point-11"
         )
+        predicted_stream = _event_stream(connection, team, other_clip, "rule")
         other_shot = _insert(
             connection,
             "ball_events",
@@ -453,6 +564,8 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
             time_s=10 / 30,
             kind="shot",
             event_source="rule",
+            event_stream_id=predicted_stream,
+            statistical_eligible=True,
             in_point=True,
         )
         other_arc = _insert(
@@ -483,6 +596,13 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
             _rejected(connection, name, graph[name], "23503", owner_team_id=999999)
         _rejected(
             connection,
+            "point_score_predictions",
+            graph["point_score_predictions"],
+            "23503",
+            clip_id=other_clip,
+        )
+        _rejected(
+            connection,
             "match_contexts",
             graph["match_contexts"],
             "23503",
@@ -501,6 +621,19 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
         _rejected(
             connection, "ball_events", graph["ball_events"], "23514", subtype="bounce"
         )
+        _rejected(connection, "ball_events", graph["ball_events"], "23514", event_stream_id=None)
+        _rejected(connection, "ball_events", graph["ball_events"], "23514", statistical_eligible=None)
+        _rejected(connection, "shot_hitter_estimates", graph["shot_hitter_estimates"], "23514", evidence_json={})
+        for mode in ("gt", "hybrid"):
+            _rejected(
+                connection, "ingest_runs", graph["ingest_runs"], "23514",
+                projects_json_sha256=None, summary_json={"input_mode": mode},
+            )
+            for pin in ("annotation_sha256", "scene_npz_sha256"):
+                _rejected(
+                    connection, "clips", graph["clips"], "23514",
+                    metadata_json={"input_mode": mode}, **{pin: None},
+                )
         for table_name in ("shot_geometry_features", "net_plane_crossings"):
             _rejected(
                 connection,
@@ -643,6 +776,8 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
                     "subtype",
                     "status",
                     "event_source",
+                    "event_stream_id",
+                    "statistical_eligible",
                     "adopted_in_v4",
                     "court_side",
                     "in_point",
@@ -681,6 +816,8 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
                 "status": "probable",
                 "court_side": 0,
                 "event_source": "annotation",
+                "event_stream_id": graph["event_streams"],
+                "statistical_eligible": True,
                 "adopted_in_v4": True,
                 "in_point": True,
             }
@@ -708,6 +845,8 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
             time_s=64 / 30,
             kind="shot",
             event_source="annotation",
+            event_stream_id=graph["event_streams"],
+            statistical_eligible=False,
             adopted_in_v4=False,
             in_point=False,
             excluded_reason="Outside point.",
@@ -725,6 +864,7 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
         let_clip = _clip(
             connection, team, graph["match_contexts"], "clip_009", num_frames=200
         )
+        let_stream = _event_stream(connection, team, let_clip)
         bounce = _insert(
             connection,
             "ball_events",
@@ -739,6 +879,8 @@ def test_postgres_preserves_ingest_and_v4_source_identity(migrated_db: Engine) -
             status="probable",
             court_side=0,
             event_source="annotation",
+            event_stream_id=let_stream,
+            statistical_eligible=True,
             adopted_in_v4=True,
             in_point=False,
             provenance_json={"review_source": "service_let_first_bounce"},
@@ -1089,6 +1231,19 @@ def test_snapshot_writes_and_cli_validate_metric_evidence(
         good_record = MetricRecord.from_record(good_row)
         _rejected(connection, table.name, snapshot_id, "23514", source_ids={})
         _rejected(
+            connection, table.name, snapshot_id, "23514",
+            estimate_kind="bounds", value=None, lower_bound=0.9, upper_bound=0.5,
+        )
+        _rejected(
+            connection, table.name, snapshot_id, "23514",
+            estimate_kind="bounds", value=None, lower_bound=0.0, upper_bound=1.0,
+        )
+        _rejected(
+            connection, table.name, snapshot_id, "23502", estimate_kind=None,
+        )
+        _rejected(connection, table.name, snapshot_id, "23514", filters={})
+        _rejected(connection, table.name, snapshot_id, "23514", archived=True)
+        _rejected(
             connection,
             table.name,
             snapshot_id,
@@ -1117,7 +1272,7 @@ def test_snapshot_writes_and_cli_validate_metric_evidence(
         session.rollback()
 
         invalid = good_record.to_record()
-        invalid.update(metric_id="point.played_count", numerator=3, value=3)
+        invalid.update(metric_id="point.played_count", definition_version="2", numerator=3, value=3)
         session.add(
             MetricSnapshot(owner_team_id=team, match_context_id=match, **invalid)
         )

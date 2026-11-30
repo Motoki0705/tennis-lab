@@ -17,6 +17,7 @@ from issues.polling import JobLog
 from lib import knowledge_ci
 from lib.ci_log import MIN_EXCERPT_CHARS, failure_excerpt
 from lib.d_capacity import CapacityError
+from lib.git_environment import git_environment
 from lib.ops_review import knowledge_evidence, knowledge_records
 from lib.ops_review.merge_gate_policy import (
     REQUIRED_CHECK,
@@ -29,6 +30,7 @@ from lib.ops_review.progression import (
     MergeHold,
     RateWait,
     is_transient_read,
+    progression_subject,
 )
 from lib.repair_turn import parse_report
 from lib.repair_turn import request as repair_request
@@ -114,8 +116,7 @@ class LiveBackend:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.state, self.store, self.clock = state, store, clock
-        self.repo = state["request"]["repo"]
-        self.parent = state["request"]["parent_issue"]
+        self.repo, self.parent = progression_subject(state)
         self.key = f"{self.repo.casefold()}#{self.parent}"
         self.gh = ProgressionGitHub(self.repo, clock=clock)
         self.gh.evidence_directory = store.directory / "evidence-issues"
@@ -798,6 +799,7 @@ class LiveBackend:
             for sha in (before, after):
                 present = subprocess.run(
                     ["git", "cat-file", "-e", sha + "^{commit}"],
+                    env=git_environment(),
                     cwd=root,
                     capture_output=True,
                     check=False,
@@ -880,6 +882,11 @@ class LiveBackend:
                     "unavailable_reason": "review or current head not yet observed",
                 }
         return result
+
+    def kick_runtime_update(self) -> dict[str, Any]:
+        from runtime.update_kick import kick
+
+        return kick()
 
     def notify(self, state: dict[str, Any], event: dict[str, Any]) -> None:
         from decision_logs.review_capture import progression_event

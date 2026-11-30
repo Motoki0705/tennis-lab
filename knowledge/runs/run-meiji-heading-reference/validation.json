@@ -1,0 +1,2360 @@
+{
+  "code_commit": "4d7eabc6b6865b2d49205dc4b0e9839ed3d39a59",
+  "mask_commit": "08bff9311183555ade7423b68dea5984672f63fe",
+  "replay_code_commit": "3f81fda3a8c7055cfe440226a5e155e47cf00cda",
+  "diagnostics_bundle": {
+    "path": "knowledge/runs/run-meiji-body-placement-diagnosis",
+    "merge_commit": "d648f56c911a523e465aa224d767ef00ebb12e95",
+    "files_sha256": {
+      "study.py": "c590837199b6f2ff52001cddf231d0b67c737d7b69ede77a8d29daa01edec266",
+      "diagnose.py": "eb632e724f7bfcf334892fc3fc0801d7c0755d5944df15f059184ed4be8e4be0",
+      "render_diagnostics.py": "48b91ac8401e5cacfe1bb22fb537a292b233b8318006f73b54dcc1bafc628d38",
+      "split.json": "2298103b54759eae32a8a4ac2bfdd4af2374f42d7615a2bc20fcc95f29fa8acd",
+      "s0-audit.json": "bcc346a590acba5f7671e76300bdc334a52b4e6e406c87de328deeafc78289a5"
+    }
+  },
+  "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "benchmark_sha256sums_sha256": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b",
+  "verified_release_files": 21412,
+  "v1_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45",
+  "v1_v5_equal_person_component_clips": 69,
+  "v1_v5_relinked_component_clips": [
+    "video_000/clip_012",
+    "video_000/clip_015",
+    "video_000/clip_026"
+  ],
+  "d0_table_sha256": "119b49eeac31061bfc5c98a6ff2d8fb98c0956fb12ab92f6ea407e6d18628e13",
+  "validation_clips": [
+    "video_000/clip_002",
+    "video_000/clip_012",
+    "video_000/clip_022",
+    "video_000/clip_023",
+    "video_000/clip_024",
+    "video_000/clip_029",
+    "video_000/clip_032",
+    "video_000/clip_033",
+    "video_000/clip_045",
+    "video_000/clip_047",
+    "video_000/clip_063"
+  ],
+  "nose_ears": {
+    "player_frames": 36380,
+    "axis": 34514,
+    "signed": 31902,
+    "strong": 28483,
+    "score_mask": 28483,
+    "reasons": {
+      "reference": {
+        "VALID": 31902,
+        "TORSO_MISSING": 592,
+        "TORSO_TOO_NARROW": 966,
+        "TORSO_DISAGREEMENT": 308,
+        "FACE_MISSING": 4,
+        "FACE_INSUFFICIENT_SHARED_VIEWS": 1,
+        "FACE_INDETERMINATE": 2607,
+        "FACE_CONFLICT": 0
+      },
+      "reference_hip": {
+        "VALID": 31279,
+        "TORSO_MISSING": 596,
+        "TORSO_TOO_NARROW": 1924,
+        "TORSO_DISAGREEMENT": 0,
+        "FACE_MISSING": 3,
+        "FACE_INSUFFICIENT_SHARED_VIEWS": 1,
+        "FACE_INDETERMINATE": 2577,
+        "FACE_CONFLICT": 0
+      },
+      "reference_shoulder": {
+        "VALID": 32192,
+        "TORSO_MISSING": 597,
+        "TORSO_TOO_NARROW": 1022,
+        "TORSO_DISAGREEMENT": 0,
+        "FACE_MISSING": 4,
+        "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+        "FACE_INDETERMINATE": 2565,
+        "FACE_CONFLICT": 0
+      }
+    },
+    "valid_by_support_view_count": [
+      0,
+      0,
+      120,
+      2210,
+      29572
+    ],
+    "swap_tested_camera_pairs": 118,
+    "swap_suspect_camera_pairs": 49,
+    "swap_suspected_player_frames": 49,
+    "heading_difference_deg": {
+      "replay_r_final": {
+        "signed": {
+          "count": 31871,
+          "median": 4.900944814959015,
+          "p95": 22.790377568857416,
+          "max": 179.81619508976104
+        },
+        "strong": {
+          "count": 28469,
+          "median": 4.580781201309625,
+          "p95": 17.28941553173732,
+          "max": 178.30483414174347
+        },
+        "score_mask": {
+          "count": 28469,
+          "median": 4.580781201309625,
+          "p95": 17.28941553173732,
+          "max": 178.30483414174347
+        }
+      },
+      "published_v5_mesh": {
+        "signed": {
+          "count": 31808,
+          "median": 4.88920839496855,
+          "p95": 22.53499937931268,
+          "max": 179.8161850688283
+        },
+        "strong": {
+          "count": 28468,
+          "median": 4.5805502419812125,
+          "p95": 17.28750497655923,
+          "max": 178.30479377677943
+        },
+        "score_mask": {
+          "count": 28468,
+          "median": 4.5805502419812125,
+          "p95": 17.28750497655923,
+          "max": 178.30479377677943
+        }
+      }
+    }
+  },
+  "d0": {
+    "player_frames": 36380,
+    "axis": 34514,
+    "signed": 31995,
+    "strong": 28540,
+    "score_mask": 28540,
+    "reasons": {
+      "reference": {
+        "VALID": 31995,
+        "TORSO_MISSING": 592,
+        "TORSO_TOO_NARROW": 966,
+        "TORSO_DISAGREEMENT": 308,
+        "FACE_MISSING": 4,
+        "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+        "FACE_INDETERMINATE": 2472,
+        "FACE_CONFLICT": 43
+      },
+      "reference_hip": {
+        "VALID": 31373,
+        "TORSO_MISSING": 596,
+        "TORSO_TOO_NARROW": 1924,
+        "TORSO_DISAGREEMENT": 0,
+        "FACE_MISSING": 3,
+        "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+        "FACE_INDETERMINATE": 2440,
+        "FACE_CONFLICT": 44
+      },
+      "reference_shoulder": {
+        "VALID": 32285,
+        "TORSO_MISSING": 597,
+        "TORSO_TOO_NARROW": 1022,
+        "TORSO_DISAGREEMENT": 0,
+        "FACE_MISSING": 4,
+        "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+        "FACE_INDETERMINATE": 2428,
+        "FACE_CONFLICT": 44
+      }
+    },
+    "valid_by_support_view_count": [
+      0,
+      0,
+      145,
+      2248,
+      29602
+    ],
+    "swap_tested_camera_pairs": 118,
+    "swap_suspect_camera_pairs": 49,
+    "swap_suspected_player_frames": 49,
+    "heading_difference_deg": {
+      "replay_r_final": {
+        "signed": {
+          "count": 31963,
+          "median": 4.918263943154664,
+          "p95": 23.50753547462019,
+          "max": 179.81619508976104
+        },
+        "strong": {
+          "count": 28526,
+          "median": 4.590444618211666,
+          "p95": 17.452145845360917,
+          "max": 179.35707186638592
+        },
+        "score_mask": {
+          "count": 28526,
+          "median": 4.590444618211666,
+          "p95": 17.452145845360917,
+          "max": 179.35707186638592
+        }
+      },
+      "published_v5_mesh": {
+        "signed": {
+          "count": 31899,
+          "median": 4.908021401302046,
+          "p95": 23.162255743947288,
+          "max": 179.8161850688283
+        },
+        "strong": {
+          "count": 28525,
+          "median": 4.590342235097325,
+          "p95": 17.45058159228279,
+          "max": 179.35711187117752
+        },
+        "score_mask": {
+          "count": 28525,
+          "median": 4.590342235097325,
+          "p95": 17.45058159228279,
+          "max": 179.35711187117752
+        }
+      }
+    }
+  },
+  "primary_vs_d0": {
+    "common": 31859,
+    "new_only": 43,
+    "old_only": 136,
+    "difference_deg": {
+      "count": 31859,
+      "median": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "difference_over_0_001_deg": 0,
+    "difference_at_least_135_deg": 0
+  },
+  "v1_vs_historical_d0": {
+    "common": 31742,
+    "new_only": 1634,
+    "old_only": 253,
+    "difference_deg": {
+      "count": 31742,
+      "median": 1.6459323404364414e-07,
+      "p95": 9.912534009744437e-07,
+      "max": 179.9999999982637
+    },
+    "difference_over_0_001_deg": 517,
+    "difference_at_least_135_deg": 1
+  },
+  "v1_vs_historical_d0_differences_at_least_135_deg": [
+    {
+      "clip_id": "video_000/clip_045",
+      "raw_player_id": 1,
+      "frame": 268,
+      "v1_deg": -89.8762117174021,
+      "d0_deg": 90.12378828433422,
+      "d0_face_coco17": [
+        0,
+        1,
+        2
+      ],
+      "primary_reason": "FACE_INDETERMINATE"
+    }
+  ],
+  "v1_geometry_identical": true,
+  "d0_vs_historical_axis": {
+    "common": 34514,
+    "new_only": 0,
+    "old_only": 0
+  },
+  "d0_vs_historical_strong": {
+    "common": 28540,
+    "new_only": 0,
+    "old_only": 0
+  },
+  "d0_vs_historical_angles": {
+    "common": 31995,
+    "new_only": 0,
+    "old_only": 0,
+    "difference_deg": {
+      "count": 31995,
+      "median": 1.627532449937613e-07,
+      "p95": 8.933705902360789e-07,
+      "max": 2.282379474081194e-06
+    },
+    "difference_over_0_001_deg": 0,
+    "difference_at_least_135_deg": 0
+  },
+  "published_heading_vs_historical": {
+    "common": 35670,
+    "new_only": 0,
+    "old_only": 0,
+    "difference_deg": {
+      "count": 35670,
+      "median": 0.0,
+      "p95": 0.0,
+      "max": 2.5444437451708134e-14
+    },
+    "difference_over_0_001_deg": 0,
+    "difference_at_least_135_deg": 0
+  },
+  "per_clip": {
+    "video_000/clip_002": {
+      "trace_sha256": "abb9332d8bf70b9f49bdba693c698e9c04426f9f2f5345d273dc916afda7569a",
+      "scene_sha256": "dfd070c28052155761b0101ef4b19e76580fad56f55d4599189abf4975fd1cf2",
+      "nose_ears": {
+        "player_frames": 6064,
+        "axis": 5848,
+        "signed": 5352,
+        "strong": 4494,
+        "score_mask": 4494,
+        "reasons": {
+          "reference": {
+            "VALID": 5352,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 157,
+            "TORSO_DISAGREEMENT": 59,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 496,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 5228,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 339,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 497,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 5432,
+            "TORSO_MISSING": 1,
+            "TORSO_TOO_NARROW": 171,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 460,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          26,
+          368,
+          4958
+        ],
+        "swap_tested_camera_pairs": 89,
+        "swap_suspect_camera_pairs": 45,
+        "swap_suspected_player_frames": 45,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 5348,
+              "median": 4.623032788233035,
+              "p95": 23.434197023031672,
+              "max": 179.81619508976104
+            },
+            "strong": {
+              "count": 4491,
+              "median": 4.198139200407769,
+              "p95": 17.069367411429972,
+              "max": 170.0120565425877
+            },
+            "score_mask": {
+              "count": 4491,
+              "median": 4.198139200407769,
+              "p95": 17.069367411429972,
+              "max": 170.0120565425877
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 5344,
+              "median": 4.621027414462153,
+              "p95": 23.418156505942896,
+              "max": 179.8161850688283
+            },
+            "strong": {
+              "count": 4491,
+              "median": 4.198134050516922,
+              "p95": 17.069355295768403,
+              "max": 169.96242884969968
+            },
+            "score_mask": {
+              "count": 4491,
+              "median": 4.198134050516922,
+              "p95": 17.069355295768403,
+              "max": 169.96242884969968
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 6064,
+        "axis": 5848,
+        "signed": 5361,
+        "strong": 4504,
+        "score_mask": 4504,
+        "reasons": {
+          "reference": {
+            "VALID": 5361,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 157,
+            "TORSO_DISAGREEMENT": 59,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 486,
+            "FACE_CONFLICT": 1
+          },
+          "reference_hip": {
+            "VALID": 5238,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 339,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 486,
+            "FACE_CONFLICT": 1
+          },
+          "reference_shoulder": {
+            "VALID": 5439,
+            "TORSO_MISSING": 1,
+            "TORSO_TOO_NARROW": 171,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 451,
+            "FACE_CONFLICT": 2
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          27,
+          370,
+          4964
+        ],
+        "swap_tested_camera_pairs": 89,
+        "swap_suspect_camera_pairs": 45,
+        "swap_suspected_player_frames": 45,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 5357,
+              "median": 4.628431743861625,
+              "p95": 23.529610974516974,
+              "max": 179.81619508976104
+            },
+            "strong": {
+              "count": 4501,
+              "median": 4.205211740260108,
+              "p95": 17.073198986526265,
+              "max": 170.0120565425877
+            },
+            "score_mask": {
+              "count": 4501,
+              "median": 4.205211740260108,
+              "p95": 17.073198986526265,
+              "max": 170.0120565425877
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 5353,
+              "median": 4.625281332151408,
+              "p95": 23.46395899252607,
+              "max": 179.8161850688283
+            },
+            "strong": {
+              "count": 4501,
+              "median": 4.205216295464174,
+              "p95": 17.073174466847476,
+              "max": 169.96242884969968
+            },
+            "score_mask": {
+              "count": 4501,
+              "median": 4.205216295464174,
+              "p95": 17.073174466847476,
+              "max": 169.96242884969968
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "1b245421a8fff023fb7bd1dfd6fc0a9fe7cc2760354af2156c509ed73d630666"
+    },
+    "video_000/clip_012": {
+      "trace_sha256": "8a97c2b48acf5d1d4426d07aa676b5c793d4123098a71f818e8f95a2c21247c8",
+      "scene_sha256": "e793949c2f852fa25f671807e8d0f352486e9e76ae05de840cf7b188e1bee37a",
+      "nose_ears": {
+        "player_frames": 4068,
+        "axis": 3735,
+        "signed": 3464,
+        "strong": 2604,
+        "score_mask": 2604,
+        "reasons": {
+          "reference": {
+            "VALID": 3464,
+            "TORSO_MISSING": 1,
+            "TORSO_TOO_NARROW": 309,
+            "TORSO_DISAGREEMENT": 23,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 271,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 3201,
+            "TORSO_MISSING": 1,
+            "TORSO_TOO_NARROW": 595,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 271,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 3456,
+            "TORSO_MISSING": 5,
+            "TORSO_TOO_NARROW": 317,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 290,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          15,
+          506,
+          2943
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3457,
+              "median": 5.538619487078332,
+              "p95": 39.88188382105872,
+              "max": 178.72075612898806
+            },
+            "strong": {
+              "count": 2601,
+              "median": 4.616616166771286,
+              "p95": 17.66960489529409,
+              "max": 177.9246089095677
+            },
+            "score_mask": {
+              "count": 2601,
+              "median": 4.616616166771286,
+              "p95": 17.66960489529409,
+              "max": 177.9246089095677
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3444,
+              "median": 5.510206840965175,
+              "p95": 39.08578563760507,
+              "max": 179.12104417659273
+            },
+            "strong": {
+              "count": 2601,
+              "median": 4.616606459263376,
+              "p95": 17.66961495471084,
+              "max": 177.9246150402131
+            },
+            "score_mask": {
+              "count": 2601,
+              "median": 4.616606459263376,
+              "p95": 17.66961495471084,
+              "max": 177.9246150402131
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 4068,
+        "axis": 3735,
+        "signed": 3473,
+        "strong": 2615,
+        "score_mask": 2615,
+        "reasons": {
+          "reference": {
+            "VALID": 3473,
+            "TORSO_MISSING": 1,
+            "TORSO_TOO_NARROW": 309,
+            "TORSO_DISAGREEMENT": 23,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 261,
+            "FACE_CONFLICT": 1
+          },
+          "reference_hip": {
+            "VALID": 3211,
+            "TORSO_MISSING": 1,
+            "TORSO_TOO_NARROW": 595,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 260,
+            "FACE_CONFLICT": 1
+          },
+          "reference_shoulder": {
+            "VALID": 3464,
+            "TORSO_MISSING": 5,
+            "TORSO_TOO_NARROW": 317,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 281,
+            "FACE_CONFLICT": 1
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          14,
+          512,
+          2947
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3466,
+              "median": 5.55663138213896,
+              "p95": 41.16600137956608,
+              "max": 178.72075612898806
+            },
+            "strong": {
+              "count": 2612,
+              "median": 4.617459102392623,
+              "p95": 17.879571789038852,
+              "max": 177.9246089095677
+            },
+            "score_mask": {
+              "count": 2612,
+              "median": 4.617459102392623,
+              "p95": 17.879571789038852,
+              "max": 177.9246089095677
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3453,
+              "median": 5.524625472157687,
+              "p95": 39.92098754089487,
+              "max": 179.12104417659273
+            },
+            "strong": {
+              "count": 2612,
+              "median": 4.617614504428731,
+              "p95": 17.87956039374874,
+              "max": 177.9246150402131
+            },
+            "score_mask": {
+              "count": 2612,
+              "median": 4.617614504428731,
+              "p95": 17.87956039374874,
+              "max": 177.9246150402131
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "dbccd65f8d2bb67b7a242897815eff272e55c80541d0625559a23f4a85bfb8f7"
+    },
+    "video_000/clip_022": {
+      "trace_sha256": "6152f78ca818d67cce743d990e3c530a8297e6b1360867abf432e51a0788aab2",
+      "scene_sha256": "4ceb68b86e761596cae10f415dbe155dc3092f549fc3df710ac25421d9ca1bb7",
+      "nose_ears": {
+        "player_frames": 4176,
+        "axis": 3601,
+        "signed": 3406,
+        "strong": 3225,
+        "score_mask": 3225,
+        "reasons": {
+          "reference": {
+            "VALID": 3406,
+            "TORSO_MISSING": 319,
+            "TORSO_TOO_NARROW": 224,
+            "TORSO_DISAGREEMENT": 32,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 195,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 3357,
+            "TORSO_MISSING": 319,
+            "TORSO_TOO_NARROW": 356,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 144,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 3413,
+            "TORSO_MISSING": 319,
+            "TORSO_TOO_NARROW": 235,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 209,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          18,
+          175,
+          3213
+        ],
+        "swap_tested_camera_pairs": 2,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3405,
+              "median": 4.689546528942426,
+              "p95": 21.17554340557492,
+              "max": 167.57498954251415
+            },
+            "strong": {
+              "count": 3225,
+              "median": 4.5166320105022315,
+              "p95": 18.079706224636485,
+              "max": 167.57498954251415
+            },
+            "score_mask": {
+              "count": 3225,
+              "median": 4.5166320105022315,
+              "p95": 18.079706224636485,
+              "max": 167.57498954251415
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3405,
+              "median": 4.689551780485098,
+              "p95": 21.1755441675188,
+              "max": 167.57499524359065
+            },
+            "strong": {
+              "count": 3225,
+              "median": 4.516639999973406,
+              "p95": 18.079708866602907,
+              "max": 167.57499524359065
+            },
+            "score_mask": {
+              "count": 3225,
+              "median": 4.516639999973406,
+              "p95": 18.079708866602907,
+              "max": 167.57499524359065
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 4176,
+        "axis": 3601,
+        "signed": 3409,
+        "strong": 3228,
+        "score_mask": 3228,
+        "reasons": {
+          "reference": {
+            "VALID": 3409,
+            "TORSO_MISSING": 319,
+            "TORSO_TOO_NARROW": 224,
+            "TORSO_DISAGREEMENT": 32,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 191,
+            "FACE_CONFLICT": 1
+          },
+          "reference_hip": {
+            "VALID": 3358,
+            "TORSO_MISSING": 319,
+            "TORSO_TOO_NARROW": 356,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 142,
+            "FACE_CONFLICT": 1
+          },
+          "reference_shoulder": {
+            "VALID": 3417,
+            "TORSO_MISSING": 319,
+            "TORSO_TOO_NARROW": 235,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 204,
+            "FACE_CONFLICT": 1
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          18,
+          174,
+          3217
+        ],
+        "swap_tested_camera_pairs": 2,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3408,
+              "median": 4.702116633553569,
+              "p95": 21.32218471277898,
+              "max": 178.20364313176762
+            },
+            "strong": {
+              "count": 3228,
+              "median": 4.522118565755829,
+              "p95": 18.355226590319024,
+              "max": 178.20364313176762
+            },
+            "score_mask": {
+              "count": 3228,
+              "median": 4.522118565755829,
+              "p95": 18.355226590319024,
+              "max": 178.20364313176762
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3408,
+              "median": 4.702120748015922,
+              "p95": 21.322190917685376,
+              "max": 178.20361616315438
+            },
+            "strong": {
+              "count": 3228,
+              "median": 4.522119251151075,
+              "p95": 18.355221601773167,
+              "max": 178.20361616315438
+            },
+            "score_mask": {
+              "count": 3228,
+              "median": 4.522119251151075,
+              "p95": 18.355221601773167,
+              "max": 178.20361616315438
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "e44ec905bc51ecc48c9abf4334a084d8897cf9e414940b31158f26490125ab12"
+    },
+    "video_000/clip_023": {
+      "trace_sha256": "9e7586b8bcde943f7c8796669a356b7cb971ac985554095dc88cae270847b3f0",
+      "scene_sha256": "ac1047f5a9df97b96307923d7004f5cfb9e78e75c13a8823779d91e6ce203ba8",
+      "nose_ears": {
+        "player_frames": 6944,
+        "axis": 6842,
+        "signed": 6488,
+        "strong": 5993,
+        "score_mask": 5993,
+        "reasons": {
+          "reference": {
+            "VALID": 6488,
+            "TORSO_MISSING": 4,
+            "TORSO_TOO_NARROW": 28,
+            "TORSO_DISAGREEMENT": 70,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 1,
+            "FACE_INDETERMINATE": 353,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 6475,
+            "TORSO_MISSING": 4,
+            "TORSO_TOO_NARROW": 84,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 1,
+            "FACE_INDETERMINATE": 380,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 6549,
+            "TORSO_MISSING": 4,
+            "TORSO_TOO_NARROW": 35,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 356,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          473,
+          6015
+        ],
+        "swap_tested_camera_pairs": 3,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 6481,
+              "median": 4.892480840691997,
+              "p95": 18.743585266235552,
+              "max": 178.30483414174347
+            },
+            "strong": {
+              "count": 5990,
+              "median": 4.702879496390681,
+              "p95": 17.020850868616986,
+              "max": 178.30483414174347
+            },
+            "score_mask": {
+              "count": 5990,
+              "median": 4.702879496390681,
+              "p95": 17.020850868616986,
+              "max": 178.30483414174347
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 6467,
+              "median": 4.871756239190039,
+              "p95": 18.50584615130604,
+              "max": 178.30479377677943
+            },
+            "strong": {
+              "count": 5989,
+              "median": 4.701346782971959,
+              "p95": 17.0086759408392,
+              "max": 178.30479377677943
+            },
+            "score_mask": {
+              "count": 5989,
+              "median": 4.701346782971959,
+              "p95": 17.0086759408392,
+              "max": 178.30479377677943
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 6944,
+        "axis": 6842,
+        "signed": 6518,
+        "strong": 6004,
+        "score_mask": 6004,
+        "reasons": {
+          "reference": {
+            "VALID": 6518,
+            "TORSO_MISSING": 4,
+            "TORSO_TOO_NARROW": 28,
+            "TORSO_DISAGREEMENT": 70,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 318,
+            "FACE_CONFLICT": 6
+          },
+          "reference_hip": {
+            "VALID": 6510,
+            "TORSO_MISSING": 4,
+            "TORSO_TOO_NARROW": 84,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 340,
+            "FACE_CONFLICT": 6
+          },
+          "reference_shoulder": {
+            "VALID": 6578,
+            "TORSO_MISSING": 4,
+            "TORSO_TOO_NARROW": 35,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 321,
+            "FACE_CONFLICT": 6
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          484,
+          6034
+        ],
+        "swap_tested_camera_pairs": 3,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 6511,
+              "median": 4.914062323341911,
+              "p95": 19.03221165623167,
+              "max": 178.30483414174347
+            },
+            "strong": {
+              "count": 6001,
+              "median": 4.713440147917244,
+              "p95": 17.148132819324594,
+              "max": 178.30483414174347
+            },
+            "score_mask": {
+              "count": 6001,
+              "median": 4.713440147917244,
+              "p95": 17.148132819324594,
+              "max": 178.30483414174347
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 6497,
+              "median": 4.908021401302046,
+              "p95": 18.775555845664233,
+              "max": 178.30479377677943
+            },
+            "strong": {
+              "count": 6000,
+              "median": 4.712256442918484,
+              "p95": 17.133362606788953,
+              "max": 178.30479377677943
+            },
+            "score_mask": {
+              "count": 6000,
+              "median": 4.712256442918484,
+              "p95": 17.133362606788953,
+              "max": 178.30479377677943
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "174b8d9d767ad915d8e7388b613138138efdbe0d7bab1c63eef1c02354110e56"
+    },
+    "video_000/clip_024": {
+      "trace_sha256": "0e0031a7f604465d4133736364b3adc6747683e84309ffb4837528558b60be32",
+      "scene_sha256": "2fd5faf79166502819e8027f63ab8774ab46c576fe2d4d33f9e61d5068729d5d",
+      "nose_ears": {
+        "player_frames": 1588,
+        "axis": 1576,
+        "signed": 1457,
+        "strong": 1302,
+        "score_mask": 1302,
+        "reasons": {
+          "reference": {
+            "VALID": 1457,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 11,
+            "TORSO_DISAGREEMENT": 1,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 119,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1433,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 21,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 134,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1471,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 12,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 105,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          36,
+          50,
+          1371
+        ],
+        "swap_tested_camera_pairs": 10,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1456,
+              "median": 5.299883562833634,
+              "p95": 17.800128121278366,
+              "max": 140.09939504089954
+            },
+            "strong": {
+              "count": 1302,
+              "median": 5.074837461736397,
+              "p95": 13.589997006357702,
+              "max": 45.651341281793606
+            },
+            "score_mask": {
+              "count": 1302,
+              "median": 5.074837461736397,
+              "p95": 13.589997006357702,
+              "max": 45.651341281793606
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1442,
+              "median": 5.281305333882326,
+              "p95": 16.585790365366766,
+              "max": 77.08127225506023
+            },
+            "strong": {
+              "count": 1302,
+              "median": 5.074834683608794,
+              "p95": 13.589987442061927,
+              "max": 45.65135470907825
+            },
+            "score_mask": {
+              "count": 1302,
+              "median": 5.074834683608794,
+              "p95": 13.589987442061927,
+              "max": 45.65135470907825
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 1588,
+        "axis": 1576,
+        "signed": 1463,
+        "strong": 1303,
+        "score_mask": 1303,
+        "reasons": {
+          "reference": {
+            "VALID": 1463,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 11,
+            "TORSO_DISAGREEMENT": 1,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 113,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1437,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 21,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 130,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1477,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 12,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 99,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          37,
+          52,
+          1374
+        ],
+        "swap_tested_camera_pairs": 10,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1462,
+              "median": 5.3124001214120184,
+              "p95": 18.07930699560218,
+              "max": 169.0848109926162
+            },
+            "strong": {
+              "count": 1303,
+              "median": 5.075876209889784,
+              "p95": 13.58875238419633,
+              "max": 45.651341281793606
+            },
+            "score_mask": {
+              "count": 1303,
+              "median": 5.075876209889784,
+              "p95": 13.58875238419633,
+              "max": 45.651341281793606
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1447,
+              "median": 5.28559689597965,
+              "p95": 17.028810065932557,
+              "max": 169.08483138146224
+            },
+            "strong": {
+              "count": 1303,
+              "median": 5.075850691113137,
+              "p95": 13.588742598312791,
+              "max": 45.65135470907825
+            },
+            "score_mask": {
+              "count": 1303,
+              "median": 5.075850691113137,
+              "p95": 13.588742598312791,
+              "max": 45.65135470907825
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "70aa56262285e4153d8351d5d8c5f94408957f9f82ff802f3f5e138a222e78f4"
+    },
+    "video_000/clip_029": {
+      "trace_sha256": "da8633dcd2cc61a58ecbb72f7abe26ebf8cade6cd1d96fa93cb762467fc2ada0",
+      "scene_sha256": "f954a4abd5a286cefc13d2b8b9f25c9d5117e166d93c438e9d8733962721fee8",
+      "nose_ears": {
+        "player_frames": 3960,
+        "axis": 3584,
+        "signed": 3173,
+        "strong": 3013,
+        "score_mask": 3013,
+        "reasons": {
+          "reference": {
+            "VALID": 3173,
+            "TORSO_MISSING": 263,
+            "TORSO_TOO_NARROW": 64,
+            "TORSO_DISAGREEMENT": 49,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 411,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 3151,
+            "TORSO_MISSING": 263,
+            "TORSO_TOO_NARROW": 179,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 367,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 3209,
+            "TORSO_MISSING": 263,
+            "TORSO_TOO_NARROW": 67,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 421,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          2,
+          69,
+          3102
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3172,
+              "median": 5.135509222298415,
+              "p95": 22.45552574549479,
+              "max": 167.8972543553306
+            },
+            "strong": {
+              "count": 3013,
+              "median": 4.974145910764262,
+              "p95": 19.676727688859636,
+              "max": 92.5644717589703
+            },
+            "score_mask": {
+              "count": 3013,
+              "median": 4.974145910764262,
+              "p95": 19.676727688859636,
+              "max": 92.5644717589703
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3172,
+              "median": 5.135518916250702,
+              "p95": 22.455524689397627,
+              "max": 167.89724907086705
+            },
+            "strong": {
+              "count": 3013,
+              "median": 4.974130653085737,
+              "p95": 19.67673754226161,
+              "max": 92.56445270813983
+            },
+            "score_mask": {
+              "count": 3013,
+              "median": 4.974130653085737,
+              "p95": 19.67673754226161,
+              "max": 92.56445270813983
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 3960,
+        "axis": 3584,
+        "signed": 3188,
+        "strong": 3025,
+        "score_mask": 3025,
+        "reasons": {
+          "reference": {
+            "VALID": 3188,
+            "TORSO_MISSING": 263,
+            "TORSO_TOO_NARROW": 64,
+            "TORSO_DISAGREEMENT": 49,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 395,
+            "FACE_CONFLICT": 1
+          },
+          "reference_hip": {
+            "VALID": 3170,
+            "TORSO_MISSING": 263,
+            "TORSO_TOO_NARROW": 179,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 347,
+            "FACE_CONFLICT": 1
+          },
+          "reference_shoulder": {
+            "VALID": 3225,
+            "TORSO_MISSING": 263,
+            "TORSO_TOO_NARROW": 67,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 404,
+            "FACE_CONFLICT": 1
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          2,
+          70,
+          3116
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3187,
+              "median": 5.189777682351015,
+              "p95": 23.033984958308235,
+              "max": 176.40223339654918
+            },
+            "strong": {
+              "count": 3025,
+              "median": 4.9920244952514805,
+              "p95": 20.295404682238306,
+              "max": 176.40223339654918
+            },
+            "score_mask": {
+              "count": 3025,
+              "median": 4.9920244952514805,
+              "p95": 20.295404682238306,
+              "max": 176.40223339654918
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3187,
+              "median": 5.189800752522704,
+              "p95": 23.033981338929888,
+              "max": 176.4022498300373
+            },
+            "strong": {
+              "count": 3025,
+              "median": 4.992020229748428,
+              "p95": 20.295421102481665,
+              "max": 176.4022498300373
+            },
+            "score_mask": {
+              "count": 3025,
+              "median": 4.992020229748428,
+              "p95": 20.295421102481665,
+              "max": 176.4022498300373
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "6da22209c88ade276cc267b6a17cbc4f0bd963458739361bb3aa3e0d4ca55bf2"
+    },
+    "video_000/clip_032": {
+      "trace_sha256": "b0be95d9226e8d5ce1fb6c862d4e740778d7aab4af3a307b59d6d4979343f451",
+      "scene_sha256": "5c42ae1db6e997e2d43d09ce816c882f6fac6d6d73142f1e9fd14bd185dfbd06",
+      "nose_ears": {
+        "player_frames": 1804,
+        "axis": 1764,
+        "signed": 1719,
+        "strong": 1479,
+        "score_mask": 1479,
+        "reasons": {
+          "reference": {
+            "VALID": 1719,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 9,
+            "TORSO_DISAGREEMENT": 31,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 45,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1743,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 13,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 48,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1736,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 11,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 57,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          16,
+          1703
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1719,
+              "median": 6.105819022396279,
+              "p95": 21.79116962011839,
+              "max": 59.32895249466133
+            },
+            "strong": {
+              "count": 1479,
+              "median": 6.224562873304617,
+              "p95": 18.225603239381112,
+              "max": 40.37752335658752
+            },
+            "score_mask": {
+              "count": 1479,
+              "median": 6.224562873304617,
+              "p95": 18.225603239381112,
+              "max": 40.37752335658752
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1713,
+              "median": 6.1057907218983924,
+              "p95": 21.79292764398887,
+              "max": 59.32894173574583
+            },
+            "strong": {
+              "count": 1479,
+              "median": 6.224572704134929,
+              "p95": 18.225599402742585,
+              "max": 40.37752089676162
+            },
+            "score_mask": {
+              "count": 1479,
+              "median": 6.224572704134929,
+              "p95": 18.225599402742585,
+              "max": 40.37752089676162
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 1804,
+        "axis": 1764,
+        "signed": 1722,
+        "strong": 1481,
+        "score_mask": 1481,
+        "reasons": {
+          "reference": {
+            "VALID": 1722,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 9,
+            "TORSO_DISAGREEMENT": 31,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 42,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1745,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 13,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 46,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1739,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 11,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 54,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          17,
+          1705
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1722,
+              "median": 6.108015226042259,
+              "p95": 21.796178785544246,
+              "max": 59.32895249466133
+            },
+            "strong": {
+              "count": 1481,
+              "median": 6.224562873304617,
+              "p95": 18.223657097582898,
+              "max": 40.37752335658752
+            },
+            "score_mask": {
+              "count": 1481,
+              "median": 6.224562873304617,
+              "p95": 18.223657097582898,
+              "max": 40.37752335658752
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1716,
+              "median": 6.107993115856868,
+              "p95": 21.808716398555738,
+              "max": 59.32894173574583
+            },
+            "strong": {
+              "count": 1481,
+              "median": 6.224572704134929,
+              "p95": 18.223654219575682,
+              "max": 40.37752089676162
+            },
+            "score_mask": {
+              "count": 1481,
+              "median": 6.224572704134929,
+              "p95": 18.223654219575682,
+              "max": 40.37752089676162
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "c8c85389c15c67f4b0adee264100de18a5c1a9d487bded54daf5ba4823130f37"
+    },
+    "video_000/clip_033": {
+      "trace_sha256": "26213d2ff1d394f112b1637ad73db0bb8aa7ead607aa02016527a80489e6f6dc",
+      "scene_sha256": "b532d8b956500de43229142b5679ddd15b3534d7428a7592cf1825de2f10146d",
+      "nose_ears": {
+        "player_frames": 1660,
+        "axis": 1622,
+        "signed": 1390,
+        "strong": 1341,
+        "score_mask": 1341,
+        "reasons": {
+          "reference": {
+            "VALID": 1390,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 13,
+            "TORSO_DISAGREEMENT": 25,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 232,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1406,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 29,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 225,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1411,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 16,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 233,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          119,
+          1271
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1390,
+              "median": 4.659263632816742,
+              "p95": 18.830142895908676,
+              "max": 55.375724129890166
+            },
+            "strong": {
+              "count": 1341,
+              "median": 4.53462384548471,
+              "p95": 17.98091236954224,
+              "max": 55.375724129890166
+            },
+            "score_mask": {
+              "count": 1341,
+              "median": 4.53462384548471,
+              "p95": 17.98091236954224,
+              "max": 55.375724129890166
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1382,
+              "median": 4.638318381756269,
+              "p95": 18.585820417496066,
+              "max": 55.37573251846546
+            },
+            "strong": {
+              "count": 1341,
+              "median": 4.534659339508715,
+              "p95": 17.980907747415607,
+              "max": 55.37573251846546
+            },
+            "score_mask": {
+              "count": 1341,
+              "median": 4.534659339508715,
+              "p95": 17.980907747415607,
+              "max": 55.37573251846546
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 1660,
+        "axis": 1622,
+        "signed": 1392,
+        "strong": 1342,
+        "score_mask": 1342,
+        "reasons": {
+          "reference": {
+            "VALID": 1392,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 13,
+            "TORSO_DISAGREEMENT": 25,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 228,
+            "FACE_CONFLICT": 2
+          },
+          "reference_hip": {
+            "VALID": 1407,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 29,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 222,
+            "FACE_CONFLICT": 2
+          },
+          "reference_shoulder": {
+            "VALID": 1413,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 16,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 229,
+            "FACE_CONFLICT": 2
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          118,
+          1274
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1392,
+              "median": 4.664755415801395,
+              "p95": 19.038453136221936,
+              "max": 66.62539633168619
+            },
+            "strong": {
+              "count": 1342,
+              "median": 4.53869889795771,
+              "p95": 17.980508839678617,
+              "max": 55.375724129890166
+            },
+            "score_mask": {
+              "count": 1342,
+              "median": 4.53869889795771,
+              "p95": 17.980508839678617,
+              "max": 55.375724129890166
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1384,
+              "median": 4.645778934272752,
+              "p95": 18.631699174359763,
+              "max": 66.6253905691785
+            },
+            "strong": {
+              "count": 1342,
+              "median": 4.5387180529391475,
+              "p95": 17.980503770768763,
+              "max": 55.37573251846546
+            },
+            "score_mask": {
+              "count": 1342,
+              "median": 4.5387180529391475,
+              "p95": 17.980503770768763,
+              "max": 55.37573251846546
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "7198e721079dbc8c7e4d23328aeba162054831fde3d0ee5b69f5a1281a88c7e0"
+    },
+    "video_000/clip_045": {
+      "trace_sha256": "37cbd52377db39ac9261569df6fd2527a2060b7865a45d3c2bcb8dee37ee691f",
+      "scene_sha256": "825cdf4070e5459362425c82adebb114fc947ed87f8626f1874b01c59374fc39",
+      "nose_ears": {
+        "player_frames": 1372,
+        "axis": 1343,
+        "signed": 1203,
+        "strong": 1090,
+        "score_mask": 1090,
+        "reasons": {
+          "reference": {
+            "VALID": 1203,
+            "TORSO_MISSING": 5,
+            "TORSO_TOO_NARROW": 16,
+            "TORSO_DISAGREEMENT": 8,
+            "FACE_MISSING": 4,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 136,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1164,
+            "TORSO_MISSING": 9,
+            "TORSO_TOO_NARROW": 40,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 3,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 156,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1216,
+            "TORSO_MISSING": 5,
+            "TORSO_TOO_NARROW": 16,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 4,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 131,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          16,
+          212,
+          975
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1196,
+              "median": 3.793927954039951,
+              "p95": 22.40119830502821,
+              "max": 127.39498070311961
+            },
+            "strong": {
+              "count": 1088,
+              "median": 3.744636854388143,
+              "p95": 15.867778681808515,
+              "max": 44.76859014548035
+            },
+            "score_mask": {
+              "count": 1088,
+              "median": 3.744636854388143,
+              "p95": 15.867778681808515,
+              "max": 44.76859014548035
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1196,
+              "median": 3.793955758878231,
+              "p95": 22.401196453525614,
+              "max": 127.39498346290347
+            },
+            "strong": {
+              "count": 1088,
+              "median": 3.744640518979801,
+              "p95": 15.867770515745743,
+              "max": 44.76859356821707
+            },
+            "score_mask": {
+              "count": 1088,
+              "median": 3.744640518979801,
+              "p95": 15.867770515745743,
+              "max": 44.76859356821707
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 1372,
+        "axis": 1343,
+        "signed": 1244,
+        "strong": 1114,
+        "score_mask": 1114,
+        "reasons": {
+          "reference": {
+            "VALID": 1244,
+            "TORSO_MISSING": 5,
+            "TORSO_TOO_NARROW": 16,
+            "TORSO_DISAGREEMENT": 8,
+            "FACE_MISSING": 4,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 94,
+            "FACE_CONFLICT": 1
+          },
+          "reference_hip": {
+            "VALID": 1198,
+            "TORSO_MISSING": 9,
+            "TORSO_TOO_NARROW": 40,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 3,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 121,
+            "FACE_CONFLICT": 1
+          },
+          "reference_shoulder": {
+            "VALID": 1260,
+            "TORSO_MISSING": 5,
+            "TORSO_TOO_NARROW": 16,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 4,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 86,
+            "FACE_CONFLICT": 1
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          40,
+          229,
+          975
+        ],
+        "swap_tested_camera_pairs": 0,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1236,
+              "median": 3.9439659381716323,
+              "p95": 30.08431023942148,
+              "max": 179.35707186638592
+            },
+            "strong": {
+              "count": 1112,
+              "median": 3.8618518453519437,
+              "p95": 17.799337729770727,
+              "max": 179.35707186638592
+            },
+            "score_mask": {
+              "count": 1112,
+              "median": 3.8618518453519437,
+              "p95": 17.799337729770727,
+              "max": 179.35707186638592
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1236,
+              "median": 3.943965022392414,
+              "p95": 30.08430442038506,
+              "max": 179.35711187117752
+            },
+            "strong": {
+              "count": 1112,
+              "median": 3.861878516166243,
+              "p95": 17.799341381898408,
+              "max": 179.35711187117752
+            },
+            "score_mask": {
+              "count": 1112,
+              "median": 3.861878516166243,
+              "p95": 17.799341381898408,
+              "max": 179.35711187117752
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "24e44bf17349782804dbb8f6c399d359630a475762b7f581e8ecd220a8d5dfa3"
+    },
+    "video_000/clip_047": {
+      "trace_sha256": "f30fd2f3b6f4dcca8d64ae236a9a9283b7fb2d87e3a17f14f06ee64df5d23903",
+      "scene_sha256": "568510334f7adcdf5d53af7046224bcda3ad79ba38b46c8fe1aec3783d59a3c4",
+      "nose_ears": {
+        "player_frames": 3380,
+        "axis": 3267,
+        "signed": 3088,
+        "strong": 2865,
+        "score_mask": 2865,
+        "reasons": {
+          "reference": {
+            "VALID": 3088,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 106,
+            "TORSO_DISAGREEMENT": 7,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 179,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 3009,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 206,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 165,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 3103,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 107,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 170,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          147,
+          2941
+        ],
+        "swap_tested_camera_pairs": 7,
+        "swap_suspect_camera_pairs": 4,
+        "swap_suspected_player_frames": 4,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3085,
+              "median": 5.0136163622787695,
+              "p95": 24.298411394740665,
+              "max": 176.16585735067767
+            },
+            "strong": {
+              "count": 2862,
+              "median": 4.618358840325972,
+              "p95": 15.613427146379797,
+              "max": 176.16585735067767
+            },
+            "score_mask": {
+              "count": 2862,
+              "median": 4.618358840325972,
+              "p95": 15.613427146379797,
+              "max": 176.16585735067767
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3084,
+              "median": 5.012828144868063,
+              "p95": 24.262637234773774,
+              "max": 176.16585188353037
+            },
+            "strong": {
+              "count": 2862,
+              "median": 4.61838368686698,
+              "p95": 15.613423696101023,
+              "max": 176.16585188353037
+            },
+            "score_mask": {
+              "count": 2862,
+              "median": 4.61838368686698,
+              "p95": 15.613423696101023,
+              "max": 176.16585188353037
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 3380,
+        "axis": 3267,
+        "signed": 3062,
+        "strong": 2847,
+        "score_mask": 2847,
+        "reasons": {
+          "reference": {
+            "VALID": 3062,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 106,
+            "TORSO_DISAGREEMENT": 7,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 175,
+            "FACE_CONFLICT": 30
+          },
+          "reference_hip": {
+            "VALID": 2986,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 206,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 157,
+            "FACE_CONFLICT": 31
+          },
+          "reference_shoulder": {
+            "VALID": 3076,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 107,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 167,
+            "FACE_CONFLICT": 30
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          0,
+          147,
+          2915
+        ],
+        "swap_tested_camera_pairs": 7,
+        "swap_suspect_camera_pairs": 4,
+        "swap_suspected_player_frames": 4,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 3059,
+              "median": 4.986826811835796,
+              "p95": 24.606841622058383,
+              "max": 176.16585735067767
+            },
+            "strong": {
+              "count": 2844,
+              "median": 4.590228981882972,
+              "p95": 15.694616458098718,
+              "max": 176.16585735067767
+            },
+            "score_mask": {
+              "count": 2844,
+              "median": 4.590228981882972,
+              "p95": 15.694616458098718,
+              "max": 176.16585735067767
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 3058,
+              "median": 4.9851808738339525,
+              "p95": 24.41584265674813,
+              "max": 176.16585188353037
+            },
+            "strong": {
+              "count": 2844,
+              "median": 4.590229016496611,
+              "p95": 15.694603857290428,
+              "max": 176.16585188353037
+            },
+            "score_mask": {
+              "count": 2844,
+              "median": 4.590229016496611,
+              "p95": 15.694603857290428,
+              "max": 176.16585188353037
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "581ee60772d794d8805a6d0dd96c78f2cf581c891bd481e14b67e2132707daa8"
+    },
+    "video_000/clip_063": {
+      "trace_sha256": "449f83c5e21c61fb6f162faa3f1eb8c0619227c9509ab55e60ca4749c7186ac1",
+      "scene_sha256": "f9a699f2ed68e1264bd7826baf92ab478f5f5b9e79e6896738f967f22f4a8230",
+      "nose_ears": {
+        "player_frames": 1364,
+        "axis": 1332,
+        "signed": 1162,
+        "strong": 1077,
+        "score_mask": 1077,
+        "reasons": {
+          "reference": {
+            "VALID": 1162,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 29,
+            "TORSO_DISAGREEMENT": 3,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 170,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1112,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 62,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 190,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1196,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 35,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 133,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          7,
+          75,
+          1080
+        ],
+        "swap_tested_camera_pairs": 7,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1162,
+              "median": 3.831774296327046,
+              "p95": 18.243024287185538,
+              "max": 154.59939841682896
+            },
+            "strong": {
+              "count": 1077,
+              "median": 3.6520806500943546,
+              "p95": 15.772628818240413,
+              "max": 66.0000883016704
+            },
+            "score_mask": {
+              "count": 1077,
+              "median": 3.6520806500943546,
+              "p95": 15.772628818240413,
+              "max": 66.0000883016704
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1159,
+              "median": 3.825712557914081,
+              "p95": 17.792547081957665,
+              "max": 154.60268078523498
+            },
+            "strong": {
+              "count": 1077,
+              "median": 3.6520551733791837,
+              "p95": 15.772641495133344,
+              "max": 65.99769132763414
+            },
+            "score_mask": {
+              "count": 1077,
+              "median": 3.6520551733791837,
+              "p95": 15.772641495133344,
+              "max": 65.99769132763414
+            }
+          }
+        }
+      },
+      "d0": {
+        "player_frames": 1364,
+        "axis": 1332,
+        "signed": 1163,
+        "strong": 1077,
+        "score_mask": 1077,
+        "reasons": {
+          "reference": {
+            "VALID": 1163,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 29,
+            "TORSO_DISAGREEMENT": 3,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 169,
+            "FACE_CONFLICT": 0
+          },
+          "reference_hip": {
+            "VALID": 1113,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 62,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 189,
+            "FACE_CONFLICT": 0
+          },
+          "reference_shoulder": {
+            "VALID": 1197,
+            "TORSO_MISSING": 0,
+            "TORSO_TOO_NARROW": 35,
+            "TORSO_DISAGREEMENT": 0,
+            "FACE_MISSING": 0,
+            "FACE_INSUFFICIENT_SHARED_VIEWS": 0,
+            "FACE_INDETERMINATE": 132,
+            "FACE_CONFLICT": 0
+          }
+        },
+        "valid_by_support_view_count": [
+          0,
+          0,
+          7,
+          75,
+          1081
+        ],
+        "swap_tested_camera_pairs": 7,
+        "swap_suspect_camera_pairs": 0,
+        "swap_suspected_player_frames": 0,
+        "heading_difference_deg": {
+          "replay_r_final": {
+            "signed": {
+              "count": 1163,
+              "median": 3.8337698455121765,
+              "p95": 18.258627730121884,
+              "max": 172.9909881621346
+            },
+            "strong": {
+              "count": 1077,
+              "median": 3.6520806500943546,
+              "p95": 15.772628818240413,
+              "max": 66.0000883016704
+            },
+            "score_mask": {
+              "count": 1077,
+              "median": 3.6520806500943546,
+              "p95": 15.772628818240413,
+              "max": 66.0000883016704
+            }
+          },
+          "published_v5_mesh": {
+            "signed": {
+              "count": 1160,
+              "median": 3.8277525491853925,
+              "p95": 18.140579347746126,
+              "max": 172.99413327001153
+            },
+            "strong": {
+              "count": 1077,
+              "median": 3.6520551733791837,
+              "p95": 15.772641495133344,
+              "max": 65.99769132763414
+            },
+            "score_mask": {
+              "count": 1077,
+              "median": 3.6520551733791837,
+              "p95": 15.772641495133344,
+              "max": 65.99769132763414
+            }
+          }
+        }
+      },
+      "heading_archive_sha256": "b1670ebd38f2070790b9039fe4e6c09e5e11ed1ed9d40bbf79f255fbd411a18b"
+    }
+  },
+  "analysis_and_render_wall_s": 20.70210152497748
+}

@@ -57,7 +57,7 @@ DELEGATION = "a" * 32
 def fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.syspath_prepend(str(OPS))
     monkeypatch.setenv("PATH", str(tmp_path))  # local reads must never run gh
-    api = importlib.import_module("worker_status")
+    api = importlib.import_module("worker_status.collector")
     row: dict[str, Any] = {
         "session": "claude:private-owner-session",
         "status": "active",

@@ -21,6 +21,7 @@ from src.tennis_scene.analytics.db.models import (
     BallEvent,
     Clip,
     CourtNetProfile,
+    EventStream,
     FlightArc,
     IngestRun,
     MatchContext,
@@ -32,14 +33,14 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.geometry_v4 import (
     MEIJI_V4_MANIFEST_SHA256,
-    V4GeometryClip,
+    GeometryClip,
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
-def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, V4GeometryClip]:
+def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
     events = (
         GeometryEvent(
             "e1", 1, "shot", "groundstroke_forehand", court_side=-1, status="certain"
@@ -97,7 +98,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, V4GeometryClip]:
         axis=1,
     )
     track[9, 2] = 0.033
-    clip = V4GeometryClip(
+    clip = GeometryClip(
         "video_000/clip_000",
         "train",
         "a" * 64,
@@ -165,6 +166,13 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, V4GeometryClip]:
                 end_frame=len(track) - 1,
             )
         )
+        stream = add(
+            EventStream(
+                owner_team_id=owner, clip_id=clip_id, source_kind="annotation",
+                producer="v4", producer_version="2", input_sha256=clip.annotation_sha256,
+                status="complete", coverage=[[0, len(track)]], provenance_json={},
+            )
+        )
         for event in events:
             add(
                 BallEvent(
@@ -182,7 +190,9 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, V4GeometryClip]:
                     status=event.status,
                     court_side=event.court_side if event.in_point else None,
                     event_source="annotation",
+                    event_stream_id=stream,
                     adopted_in_v4=event.excluded_reason is None,
+                    statistical_eligible=event.excluded_reason is None,
                     in_point=event.in_point,
                     excluded_reason=event.excluded_reason,
                 )

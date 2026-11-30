@@ -14,10 +14,9 @@ OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 
 @pytest.fixture
 def modules(monkeypatch: pytest.MonkeyPatch) -> Any:
-    for path in (OPS, OPS / "review", OPS / "lib"):
-        monkeypatch.syspath_prepend(str(path))
-    return importlib.import_module("review_observations"), importlib.import_module(
-        "review_locks"
+    monkeypatch.syspath_prepend(str(OPS))
+    return importlib.import_module("lib.ops_review.review_observations"), importlib.import_module(
+        "lib.ops_review.review_locks"
     )
 
 

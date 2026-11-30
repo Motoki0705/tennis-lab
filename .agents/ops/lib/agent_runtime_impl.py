@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agent_events import (
     Events,
@@ -41,8 +40,10 @@ from opsproc import (
     process_identity,
     terminate_descendants,
 )
+from runtime.context import checkout_environment
 
 from lib.d_capacity import REFUSED, CapacityError, require_capacity  # noqa: E402
+from lib.git_environment import git_environment
 from lib.review_settings import read_object as read_review_selection  # noqa: E402
 
 VERSION = 1
@@ -99,9 +100,11 @@ def public_summary(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def branch_at(cwd: Path, required: bool) -> str | None:
+    env = git_environment()
     proc = subprocess.run(
         ["git", "rev-parse", "--is-inside-work-tree"],
         cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -113,6 +116,7 @@ def branch_at(cwd: Path, required: bool) -> str | None:
     proc = subprocess.run(
         ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
         cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -419,6 +423,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         head = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
             cwd=cwd,
+            env=git_environment(),
             capture_output=True,
             text=True,
             check=False,
@@ -588,9 +593,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             mcp_path.write_bytes(mcp_bytes)
         env = {
             k: v
-            for k, v in os.environ.items()
+            for k, v in checkout_environment(os.environ).items()
             if k not in IDENTITY_ENV | {RUNTIME_ENV, RETRIEVAL_ENV}
         }
+        removed_environment_keys = sorted(os.environ.keys() - env.keys())
         env.update(
             AGENT_RUNTIME_RUN_DIR=str(run_dir),
             AGENT_RUNTIME_TASK_ID=contract["task_id"],
@@ -619,10 +625,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                     "schema_version": VERSION,
                     "contract": contract,
                     "argv": cmd,
-                    "removed_environment_keys": sorted(
-                        (IDENTITY_ENV | {RUNTIME_ENV, RETRIEVAL_ENV})
-                        & os.environ.keys()
-                    ),
+                    "removed_environment_keys": removed_environment_keys,
                 },
             )
             status, reason = capture(

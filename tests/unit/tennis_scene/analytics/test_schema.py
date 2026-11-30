@@ -11,8 +11,11 @@ REFERENCES = {
     "ingest_runs": set(),
     "match_contexts": {"ingest_runs", "court_net_profiles"},
     "clips": {"match_contexts"},
-    "points": {"clips"},
-    "ball_events": {"clips", "points"},
+    "points": {"clips", "point_outcome_predictions"},
+    "point_outcome_predictions": {"clips", "event_streams"},
+    "point_score_predictions": {"point_outcome_predictions"},
+    "event_streams": {"clips"},
+    "ball_events": {"clips", "points", "event_streams"},
     "shot_hitter_estimates": {"ball_events"},
     "flight_arcs": {"clips", "points", "ball_events"},
     "shot_geometry_features": {"ball_events", "flight_arcs", "court_net_profiles"},
@@ -21,6 +24,9 @@ REFERENCES = {
     "team_pair_assignments": {"clips", "player_identity_maps"},
     "serve_attempts": {"points", "ball_events"},
     "metric_snapshots": {"match_contexts"},
+    "point_outcome_gt_releases": {"ingest_runs"},
+    "point_outcome_gt_labels": {"point_outcome_gt_releases", "points", "ball_events"},
+    "point_outcome_gt_serve_attempts": {"point_outcome_gt_labels", "ball_events"},
 }
 
 

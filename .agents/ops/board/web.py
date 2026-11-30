@@ -5,14 +5,15 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from lib.checkout_lock import registry_checkout_lock
+from herdr_labels.coordination import state_root
 from pydantic import BaseModel, ConfigDict, Field
+from runtime.context import ops_root
+from runtime.resident import Watcher, single_owner
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import messages, notifiers, reactions, runtime
@@ -21,7 +22,8 @@ from .errors import BoardError
 from .execution_data import ExecutionReader
 from .web_data import BoardReader, InvalidQuery, MissingPost
 
-STATIC = Path(__file__).parent / "static"
+HANDOVER_POLL_SECONDS = 2.0
+STATIC = ops_root() / "board/static"
 ASSETS = {
     "app.js",
     "execution.js",
@@ -116,17 +118,7 @@ def create_app(
                 status_code=403,
             )
         else:
-            # An updater stops this resident while holding checkout exclusively.
-            # Never leave an in-flight HTTP worker waiting on that same lock.
-            with registry_checkout_lock(blocking=False) as code_fd:
-                response = (
-                    JSONResponse(
-                        {"detail": "Board maintenance in progress; retry shortly."},
-                        status_code=503,
-                    )
-                    if code_fd is None
-                    else await call_next(request)
-                )
+            response = await call_next(request)
         response.headers.update(
             {
                 "Content-Security-Policy": CSP,
@@ -228,9 +220,25 @@ def create_app(
     return app
 
 
-def serve(env: Mapping[str, str], *, port: int = 8790) -> None:
+def serve(env: Mapping[str, str], *, port: int = 8790) -> int:
+    """Serve until stopped, or until a new generation is active (exit 0)."""
     import uvicorn
 
-    # No host override: WSL localhost forwarding works with the loopback bind.
-    # Disable access logs so arbitrary query strings are not logged as public text.
-    uvicorn.run(create_app(env), host="127.0.0.1", port=port, access_log=False)
+    with single_owner(state_root(env) / "board" / "web.lock") as owner:
+        if not owner:
+            raise BoardError("another board web resident is running")
+        # No host override: WSL localhost forwarding works with the loopback bind.
+        # Disable access logs so arbitrary query strings are not logged as public text.
+        server = uvicorn.Server(
+            uvicorn.Config(
+                create_app(env), host="127.0.0.1", port=port, access_log=False
+            )
+        )
+
+        def drain() -> None:
+            # Uvicorn stops accepting connections and completes in-flight requests.
+            server.should_exit = True
+
+        with Watcher("board", drain, HANDOVER_POLL_SECONDS):
+            server.run()
+        return 0

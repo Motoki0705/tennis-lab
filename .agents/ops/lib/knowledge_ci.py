@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import os
@@ -10,6 +19,8 @@ import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from lib.git_environment import git_environment
 
 WORKFLOW_PATH = ".github/workflows/knowledge.yml"
 RESULT_FILENAME = "knowledge-records.json"
@@ -51,6 +62,7 @@ def _git(root: Path, *args: str) -> bytes:
     return subprocess.run(
         ["git", "--no-replace-objects", *args],
         cwd=root,
+        env=git_environment(),
         capture_output=True,
         check=True,
         timeout=30,
@@ -313,4 +325,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     main()

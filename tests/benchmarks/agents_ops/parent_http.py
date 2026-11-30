@@ -4,7 +4,8 @@ Run this script from the implementation checkout, passing an unchanged baseline
 checkout to --checkout to compare against its CLI/fixtures. Results are private
 PARENT_METRICS_FILE JSONL. The HTTP revision uses the real transport and a local
 HTTP bridge whose backend runs the same fake-gh scenarios as the baseline.
-Review/merge progression is measured separately by merge_gate_reads.py.
+Review/merge progression is measured separately by merge_gate_reads.py, and
+per-component CPU under concurrent parents by parent_profile.py.
 
 Example:
     .venv/bin/python tests/benchmarks/agents_ops/parent_http.py \

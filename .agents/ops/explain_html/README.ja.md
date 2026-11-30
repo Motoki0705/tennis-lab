@@ -11,8 +11,7 @@ Geminiによる候補生成と独立した意味検査、loopback HTTP/job runti
 ## 契約の正本と入口
 
 [schema.py](schema.py) がwire型、HTTPパスと応答型、job遷移、公開エラー、JSON/Python使用例の
-唯一の正本。下流から直接importする。repoのPythonで `PYTHONPATH=.agents/ops` を指定し、
-`python -m explain_html.schema` でOpenAPI 3.1を生成できる。adapterやweb assetsへschemaを
+唯一の正本。下流から直接importする。`tl explain-html-schema` でOpenAPI 3.1を生成できる。adapterやweb assetsへschemaを
 複製しない。`contract_schema()` は同じ契約をメモリ内で返し、`examples()` は初版候補と、
 commitできない未検証の判定例を含む。JSONには厳密な `parse()` を使い、未知fieldや型変換を拒否する。
 
@@ -93,7 +92,7 @@ CSS/SVG/scriptの内容とグラフ固有設定はvisual validatorの責務。�
 
 ## Geminiの執筆と編集
 
-`PYTHONPATH=.agents/ops` で `explain_html.gemini` の
+`.agents/ops` をimport rootとして `explain_html.gemini` の
 `Gemini(private_root, agy=...)` を作り、`explain_html.editor` の
 `GeminiEditor(gemini, compile_document=compiler)` へ渡す。必須のkeyword引数は
 `DocumentCompiler = Callable[[Document], Document]` 型。信頼するcompilerが図slotの展開、
@@ -207,7 +206,7 @@ timeout・cancel・model不一致・不正出力・意味検査失敗は共通�
 
 ## ローカルserviceと信頼する統合部品
 
-`PYTHONPATH=.agents/ops` で `JobController(store, editor_factory, validator, prepare=...)` と
+`.agents/ops` をimport rootとして `JobController(store, editor_factory, validator, prepare=...)` と
 `create_app(controller, port=actual_bound_port, ui_files=...)` を構築する。
 CLIのbindは常に **127.0.0.1**、portの既定はOS割当で、wildcard/LANへのbind指定はない。
 runtime rootは非待機のfilesystem lockで単一controllerが所有し、全workerの終了まで保持する。
@@ -242,11 +241,10 @@ CLIは全staged bytesへ実 `validate_visuals` を実行した後、指定した
 repoのPythonで実行する。例のvalidator名はBundleValidatorを実装する運用者管理のmoduleへ置き換える。
 
 ```bash
-export PYTHONPATH=.agents/ops
-.venv/bin/python -m explain_html start --root outputs/explain-html --document triangulation --validator my_rendering:validate_bundle
-.venv/bin/python -m explain_html status --root outputs/explain-html
-.venv/bin/python -m explain_html stop --root outputs/explain-html
-.venv/bin/python -m explain_html export --root outputs/explain-html --document triangulation
+tl explain-html start --root outputs/explain-html --document triangulation --validator my_rendering:validate_bundle
+tl explain-html status --root outputs/explain-html
+tl explain-html stop --root outputs/explain-html
+tl explain-html export --root outputs/explain-html --document triangulation
 ```
 
 `serve` はstartと同じoptionでforeground実行する。`--agy` はadapterのpinされた実行ファイルを
@@ -254,6 +252,8 @@ export PYTHONPATH=.agents/ops
 `--ui module:callable` は信頼するローカルコードを読み込む。UI callableは固定UIのfilenameから
 bytesへの閉じたmapを返す。ブラウザ要求からmoduleを選べない。`--ui` なしではrootに起動済みの
 placeholderを表示する。`--document` は既存文書を検査し、起動fragmentへそのIDを入れる。
+`tl` 経由では、`--validator`・`--prepare`・`--ui`・`--compiler` のmoduleを呼出元の `PYTHONPATH`
+（`TL_RUNTIME_CALLER_PYTHONPATH`）からimportする。起動した世代の後に探すので、ops moduleは常に起動した世代から読む。
 startはHTTP起動後にlocalhost URLを出力し、statusはPID/boot/start identityで
 生存確認する。stopはLinux pidfdでそのidentityだけへsignalを送り、shutdownと子process回収を待つ。
 exportはservice停止中にも使え、完成したsnapshot directoryを出力する。`--revision` で過去の公開版を選べる。

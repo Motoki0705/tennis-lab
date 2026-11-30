@@ -14,6 +14,7 @@ from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
 from parent.policy import closing_issues, object_value
 from parent.session import ParentSession
+from runtime.context import repo_root
 
 
 def register(session: ParentSession, numbers: list[int]) -> dict[str, Any]:
@@ -94,7 +95,7 @@ def register(session: ParentSession, numbers: list[int]) -> dict[str, Any]:
         "prs": targets,
     }
     state = new_state(request, owner=row["session"], generation=row["generation"])
-    state.update(checkout=str(Path.cwd()), options={})
+    state.update(checkout=str(repo_root()), options={})
     state["review"] = {"stage": "not_required", "round": 0}
     for target in state["targets"].values():
         # The wait deadline starts when confirmation is first attempted, not at

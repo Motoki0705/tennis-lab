@@ -48,8 +48,6 @@ from .session import ParentSession
 from .state import RegistryConflict, Store
 from .worker_instruction import prepare_instruction
 
-OPS = Path(__file__).resolve().parents[1]
-
 
 def workflow_store(directory: Path, dispatcher_directory: Path | None) -> DispatchStore:
     return DispatchStore(

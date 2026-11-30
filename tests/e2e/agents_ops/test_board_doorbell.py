@@ -172,10 +172,11 @@ class Bells:
         return env, rollout, calls
 
     def post(self, parent: int = 3) -> dict[str, Any]:
-        return self.w.post(
+        posted: dict[str, Any] = self.w.post(
             to=[self.w.assignments[parent].name],
             notifiers=self.modules.notifiers.configured(self.w.env()),
         )
+        return posted
 
     def dispatch(self, post: dict[str, Any]) -> list[dict[str, Any]]:
         return cast(
@@ -234,7 +235,7 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
         assert auth == {"type": "auth", "token": env["CLAUDE_CODE_MESSAGING_TOKEN"]}
         assert message["type"] == "user"
         assert set(message) == {"type", "message", "from", "uuid", "msg_id"}
-        assert "board read " + post["id"] in message["message"]["content"]
+        assert "parent board read " + post["id"] in message["message"]["content"]
         assert post["body"] not in message["message"]["content"]
         assert post["subject"] not in message["message"]["content"]
         recipient = post["recipients"][0]
@@ -598,7 +599,7 @@ def hook(
     env: dict[str, str], event: str = "SessionStart", **fields: Any
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        hook_command(OPS / "board/claude_hook.py"),
+        hook_command("-m:board.claude_hook"),
         env=env,
         input=json.dumps(
             {
@@ -674,7 +675,7 @@ r=subprocess.run(sys.argv[1:],input=json.dumps({'hook_event_name':'SessionStart'
 raise SystemExit(r.returncode)
 """
         result = subprocess.run(
-            [sys.executable, "-c", script, *hook_command(OPS / "board/claude_hook.py")],
+            [sys.executable, "-c", script, *hook_command("-m:board.claude_hook")],
             env=env,
             text=True,
             capture_output=True,
@@ -874,7 +875,7 @@ r=subprocess.run(sys.argv[1:],input=json.dumps({'hook_event_name':'SessionStart'
 raise SystemExit(r.returncode)
 """
         result = subprocess.run(
-            [sys.executable, "-c", script, *hook_command(OPS / "board/claude_hook.py")],
+            [sys.executable, "-c", script, *hook_command("-m:board.claude_hook")],
             env=env,
             text=True,
             capture_output=True,
@@ -1000,12 +1001,12 @@ def test_board_hook_configuration_is_additive() -> None:
     hooks = settings["hooks"]
     for event in ("SessionStart", "UserPromptSubmit"):
         assert any(
-            "board/claude_hook.py" in command["command"]
+            command["command"] == '"$HOME/.local/bin/tl" board-claude-hook'
             for group in hooks[event]
             for command in group["hooks"]
         )
     assert any(
-        "herdr_labels/claude_hook.py" in command["command"]
+        command["command"] == '"$HOME/.local/bin/tl" herdr-claude-hook'
         for group in hooks["SessionStart"]
         for command in group["hooks"]
     )

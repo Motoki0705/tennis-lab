@@ -70,11 +70,19 @@ jobs:
         id: paths
         env:
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
         run: python3 -m shared_memory.ci_scope
       - name: Check for a knowledge records-only PR
         id: knowledge
         env:
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
         run: python3 -m lib.knowledge_ci scope
 
   plan:
@@ -126,6 +134,16 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: false
+      - name: Set up Rust 1.95
+        run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
+      - name: Rust format, lint and tests
+        working-directory: .agents/ops/native
+        env:
+          RUSTUP_TOOLCHAIN: "1.95.0"
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
       - name: Set up uv and Python 3.11
         uses: astral-sh/setup-uv@v7
         with:

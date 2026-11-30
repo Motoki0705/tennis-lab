@@ -1,0 +1,4714 @@
+{
+  "delegate-c5-l50-warm-0-prof-cpu": {
+    "clock": "cpu",
+    "processes": 5,
+    "total_tottime": 210.357013908,
+    "groups": {
+      "json.parse": {
+        "seconds": 109.177383449,
+        "share": 0.5190099508483654
+      },
+      "deepcopy": {
+        "seconds": 32.233701636000006,
+        "share": 0.15323331053794798
+      },
+      "python.other": {
+        "seconds": 17.130020820000023,
+        "share": 0.08143308607476177
+      },
+      "filesystem": {
+        "seconds": 15.762282953000001,
+        "share": 0.07493110241569441
+      },
+      "registry.logic": {
+        "seconds": 14.158085312999999,
+        "share": 0.06730503086144807
+      },
+      "ops.parent": {
+        "seconds": 7.237852894000002,
+        "share": 0.034407471182137474
+      },
+      "contextlib": {
+        "seconds": 3.8526068959999993,
+        "share": 0.01831461107203653
+      },
+      "json.serialize": {
+        "seconds": 2.9518755799999994,
+        "share": 0.014032693872004702
+      },
+      "github.transport": {
+        "seconds": 1.9462714239999988,
+        "share": 0.009252229758553256
+      },
+      "regex.compile": {
+        "seconds": 1.3806922869999998,
+        "share": 0.0065635666781419895
+      },
+      "import": {
+        "seconds": 1.3310612319999993,
+        "share": 0.0063276294299468485
+      },
+      "regex": {
+        "seconds": 1.2659432840000004,
+        "share": 0.006018070234414256
+      },
+      "ops.decision_logs": {
+        "seconds": 0.612852086,
+        "share": 0.0029133903101896657
+      },
+      "ops.issues": {
+        "seconds": 0.5183381510000001,
+        "share": 0.0024640877970757667
+      },
+      "argparse": {
+        "seconds": 0.3178726500000003,
+        "share": 0.001511110298128792
+      },
+      "ops.worker_logs": {
+        "seconds": 0.302855162,
+        "share": 0.0014397198190522625
+      },
+      "github.client": {
+        "seconds": 0.139916244,
+        "share": 0.0006651370515327462
+      },
+      "subprocess": {
+        "seconds": 0.02423452000000001,
+        "share": 0.00011520661731107772
+      },
+      "ops.lib": {
+        "seconds": 0.008865130999999998,
+        "share": 4.214326318530638e-05
+      },
+      "ops.review": {
+        "seconds": 0.0012051970000000003,
+        "share": 5.72929315552604e-06
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.0010515379999999999,
+        "share": 4.9988254751509824e-06
+      },
+      "ops.ops-report": {
+        "seconds": 0.000804938,
+        "share": 3.826532736160825e-06
+      },
+      "ops.board": {
+        "seconds": 0.0007196059999999999,
+        "share": 3.4208795163574665e-06
+      },
+      "ops.dispatcher": {
+        "seconds": 0.00042045599999999993,
+        "share": 1.9987733814470624e-06
+      },
+      "ops.project_progress": {
+        "seconds": 0.00010046100000000001,
+        "share": 4.775738071844697e-07
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 46080,
+        "tottime": 43.388129294,
+        "cumtime": 107.58315480899999,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 8807840,
+        "tottime": 36.560867438,
+        "cumtime": 64.146696516,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 18222531,
+        "tottime": 15.202736390000002,
+        "cumtime": 15.227706084000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 44330,
+        "tottime": 15.127749710000002,
+        "cumtime": 15.127749710000002,
+        "group": "python.other"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 2943015,
+        "tottime": 14.877408009,
+        "cumtime": 32.232647305,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 8807840,
+        "tottime": 12.942232178000001,
+        "cumtime": 12.942232178000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 6266560,
+        "tottime": 5.598992655,
+        "cumtime": 5.598992655,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 305180,
+        "tottime": 4.0969997220000005,
+        "cumtime": 32.177051647,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 3690615,
+        "tottime": 3.146629068,
+        "cumtime": 3.146629068,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 44330,
+        "tottime": 2.9308310830000006,
+        "cumtime": 18.259292999,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:405(unlocked_read)",
+        "calls": 590,
+        "tottime": 2.302684293,
+        "cumtime": 145.915001987,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/copy.py:182(_deepcopy_atomic)",
+        "calls": 2575075,
+        "tottime": 2.2879379290000004,
+        "cumtime": 2.2879379290000004,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 615,
+        "tottime": 1.6849804190000002,
+        "cumtime": 149.331205862,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 1745347,
+        "tottime": 1.6220955080000001,
+        "cumtime": 1.8271406330000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method builtins.next>)",
+        "calls": 93235,
+        "tottime": 1.5446019610000001,
+        "cumtime": 174.63257674800002,
+        "group": "contextlib"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 127455,
+        "tottime": 1.5186123400000002,
+        "cumtime": 2.7736615870000003,
+        "group": "filesystem"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 238495,
+        "tottime": 1.3503455940000002,
+        "cumtime": 2.704903034,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 1458046,
+        "tottime": 1.2970396110000002,
+        "cumtime": 1.2970396110000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 16810,
+        "tottime": 1.17532232,
+        "cumtime": 5.5019123080000005,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 233250,
+        "tottime": 1.1294133000000002,
+        "cumtime": 1.1294133000000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/copy.py:243(_keep_alive)",
+        "calls": 367940,
+        "tottime": 1.093708735,
+        "cumtime": 1.7369695060000003,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/json/encoder.py:334(_iterencode_dict)",
+        "calls": 528635,
+        "tottime": 1.053870849,
+        "cumtime": 1.5041076810000003,
+        "group": "json.serialize"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 44590,
+        "tottime": 0.9915933970000002,
+        "cumtime": 2.436925977,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:231(_open_file)",
+        "calls": 84950,
+        "tottime": 0.9861232080000001,
+        "cumtime": 8.117973443,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:484(_parse_args)",
+        "calls": 127360,
+        "tottime": 0.957009585,
+        "cumtime": 4.214799341000001,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 93276,
+        "tottime": 0.7961351929999999,
+        "cumtime": 1.5412405590000002,
+        "group": "ops.parent"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:510(_read_object)",
+        "calls": 42440,
+        "tottime": 0.764655101,
+        "cumtime": 142.76014734600002,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 75985,
+        "tottime": 0.737838823,
+        "cumtime": 0.975445549,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:262(read_state_text)",
+        "calls": 42445,
+        "tottime": 0.725116682,
+        "cumtime": 30.303341003,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/copy.py:201(_deepcopy_list)",
+        "calls": 62760,
+        "tottime": 0.6857995480000001,
+        "cumtime": 24.625184278000003,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/pathlib.py:530(_make_child)",
+        "calls": 108835,
+        "tottime": 0.6183208,
+        "cumtime": 3.8499076730000006,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/contextlib.py:558(__exit__)",
+        "calls": 42545,
+        "tottime": 0.5108492590000001,
+        "cumtime": 0.620117957,
+        "group": "contextlib"
+      },
+      {
+        "function": "<frozen posixpath>:41(_get_sep)",
+        "calls": 272250,
+        "tottime": 0.506257206,
+        "cumtime": 0.7535252459999999,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:622(name)",
+        "calls": 217330,
+        "tottime": 0.488193986,
+        "cumtime": 0.681472064,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:515(_from_parsed_parts)",
+        "calls": 199575,
+        "tottime": 0.476537717,
+        "cumtime": 0.6947347440000001,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'startswith' of 'str' objects>)",
+        "calls": 441438,
+        "tottime": 0.459895936,
+        "cumtime": 0.459895936,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 273402,
+        "tottime": 0.456268488,
+        "cumtime": 0.654629294,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/json/decoder.py:332(decode)",
+        "calls": 46080,
+        "tottime": 0.454514973,
+        "cumtime": 108.39416560900001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method sys.intern>)",
+        "calls": 386045,
+        "tottime": 0.446477712,
+        "cumtime": 0.446477712,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:63(_check_file)",
+        "calls": 85620,
+        "tottime": 0.441158865,
+        "cumtime": 0.7151283640000001,
+        "group": "registry.logic"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "delegate-c5-l50-warm-0-prof-wall": {
+    "clock": "wall",
+    "processes": 5,
+    "total_tottime": 688.8995344789987,
+    "groups": {
+      "ops.parent": {
+        "seconds": 533.5599956319988,
+        "share": 0.7745106055783879
+      },
+      "json.parse": {
+        "seconds": 75.847431637,
+        "share": 0.11009940904425482
+      },
+      "python.other": {
+        "seconds": 22.957305689999988,
+        "share": 0.03332460618856732
+      },
+      "github.transport": {
+        "seconds": 17.35548260899999,
+        "share": 0.025193053181732226
+      },
+      "registry.logic": {
+        "seconds": 14.391652122999997,
+        "share": 0.020890785089416736
+      },
+      "deepcopy": {
+        "seconds": 8.12406598,
+        "share": 0.011792816765573913
+      },
+      "filesystem": {
+        "seconds": 7.270729567999998,
+        "share": 0.010554121761018042
+      },
+      "contextlib": {
+        "seconds": 4.11787737,
+        "share": 0.005977471552676067
+      },
+      "import": {
+        "seconds": 1.1769040009999998,
+        "share": 0.0017083826336013847
+      },
+      "json.serialize": {
+        "seconds": 0.975499097,
+        "share": 0.0014160251940622242
+      },
+      "ops.worker_logs": {
+        "seconds": 0.9268824660000002,
+        "share": 0.0013454537557511682
+      },
+      "regex.compile": {
+        "seconds": 0.7076997609999999,
+        "share": 0.001027290229678003
+      },
+      "regex": {
+        "seconds": 0.644118902,
+        "share": 0.0009349968605903248
+      },
+      "ops.decision_logs": {
+        "seconds": 0.3326555270000002,
+        "share": 0.0004828795932509681
+      },
+      "ops.issues": {
+        "seconds": 0.1905965470000001,
+        "share": 0.00027666813150649687
+      },
+      "argparse": {
+        "seconds": 0.12444059500000007,
+        "share": 0.00018063678195705572
+      },
+      "github.client": {
+        "seconds": 0.099739271,
+        "share": 0.0001447805754077492
+      },
+      "subprocess": {
+        "seconds": 0.066080621,
+        "share": 9.592199978764028e-05
+      },
+      "ops.ops-report": {
+        "seconds": 0.017614957,
+        "share": 2.5569703735279555e-05
+      },
+      "ops.lib": {
+        "seconds": 0.008883346999999995,
+        "share": 1.2894981859319003e-05
+      },
+      "ops.review": {
+        "seconds": 0.0014093150000000002,
+        "share": 2.045748225197797e-06
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.0011024250000000002,
+        "share": 1.6002696254305684e-06
+      },
+      "ops.board": {
+        "seconds": 0.000699207,
+        "share": 1.0149622187345455e-06
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000558881,
+        "share": 8.11266334245197e-07
+      },
+      "ops.project_progress": {
+        "seconds": 0.00010895,
+        "share": 1.5815078185877534e-07
+      }
+    },
+    "top_functions": [
+      {
+        "function": "~:0(<built-in method fcntl.flock>)",
+        "calls": 670,
+        "tottime": 523.7969950360001,
+        "cumtime": 523.7969950360001,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 46080,
+        "tottime": 50.980761442,
+        "cumtime": 74.63772821900001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 44330,
+        "tottime": 21.851914495000003,
+        "cumtime": 21.851914495000003,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<method 'recv_into' of '_socket.socket' objects>)",
+        "calls": 384,
+        "tottime": 15.693296777,
+        "cumtime": 15.693296777,
+        "group": "github.transport"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 8807840,
+        "tottime": 11.980862152,
+        "cumtime": 23.635191298000002,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 8807840,
+        "tottime": 9.479854581000001,
+        "cumtime": 9.479854581000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method time.thread_time>)",
+        "calls": 187014,
+        "tottime": 6.175549689,
+        "cumtime": 6.175549689,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 2943015,
+        "tottime": 4.192963183,
+        "cumtime": 8.123091677000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 44330,
+        "tottime": 3.6216713200000004,
+        "cumtime": 25.628059075,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:405(unlocked_read)",
+        "calls": 590,
+        "tottime": 3.28359706,
+        "cumtime": 623.156118854,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.next>)",
+        "calls": 93235,
+        "tottime": 2.333474626,
+        "cumtime": 635.3051364920001,
+        "group": "contextlib"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 18222547,
+        "tottime": 2.3004732150000002,
+        "cumtime": 2.306821053,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 615,
+        "tottime": 1.878314445,
+        "cumtime": 121.811241177,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 305180,
+        "tottime": 1.43951741,
+        "cumtime": 8.097645166000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 233250,
+        "tottime": 1.092415321,
+        "cumtime": 1.092415321,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 44590,
+        "tottime": 1.0694966750000001,
+        "cumtime": 2.124161893,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 6267175,
+        "tottime": 1.047994157,
+        "cumtime": 1.047994157,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method posix.fsync>)",
+        "calls": 155,
+        "tottime": 0.896829164,
+        "cumtime": 0.896829164,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 75985,
+        "tottime": 0.828314156,
+        "cumtime": 0.9430926230000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 127455,
+        "tottime": 0.737972103,
+        "cumtime": 1.132320582,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:231(_open_file)",
+        "calls": 84950,
+        "tottime": 0.6733673069999999,
+        "cumtime": 6.102630115,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 93477,
+        "tottime": 0.6239964740000001,
+        "cumtime": 5.7614300499999995,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 3690615,
+        "tottime": 0.5582300960000001,
+        "cumtime": 0.5582300960000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/contextlib.py:558(__exit__)",
+        "calls": 42545,
+        "tottime": 0.547658424,
+        "cumtime": 0.597985682,
+        "group": "contextlib"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:510(_read_object)",
+        "calls": 42440,
+        "tottime": 0.543832836,
+        "cumtime": 117.127777726,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:262(read_state_text)",
+        "calls": 42445,
+        "tottime": 0.5092228650000001,
+        "cumtime": 34.308658382000004,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:484(_parse_args)",
+        "calls": 127360,
+        "tottime": 0.49703989700000006,
+        "cumtime": 1.7601587630000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.open>)",
+        "calls": 51455,
+        "tottime": 0.4612862430000001,
+        "cumtime": 0.462025164,
+        "group": "registry.logic"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 238495,
+        "tottime": 0.447089421,
+        "cumtime": 0.751777997,
+        "group": "filesystem"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 16810,
+        "tottime": 0.445517951,
+        "cumtime": 2.394697107,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'sendall' of '_socket.socket' objects>)",
+        "calls": 295,
+        "tottime": 0.42556196700000004,
+        "cumtime": 0.42556196700000004,
+        "group": "github.transport"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 1745554,
+        "tottime": 0.391293905,
+        "cumtime": 0.48437986200000005,
+        "group": "regex"
+      },
+      {
+        "function": "python3.11/copy.py:182(_deepcopy_atomic)",
+        "calls": 2575075,
+        "tottime": 0.38065276600000003,
+        "cumtime": 0.38065276600000003,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/pathlib.py:536(__str__)",
+        "calls": 99995,
+        "tottime": 0.34738858800000005,
+        "cumtime": 0.5287996930000001,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:530(_make_child)",
+        "calls": 108835,
+        "tottime": 0.338036214,
+        "cumtime": 1.8552398580000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/json/decoder.py:284(__init__)",
+        "calls": 45060,
+        "tottime": 0.33171142300000006,
+        "cumtime": 0.33171142300000006,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/json/__init__.py:299(loads)",
+        "calls": 46080,
+        "tottime": 0.321926162,
+        "cumtime": 75.86910353300001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method posix.fstat>)",
+        "calls": 97495,
+        "tottime": 0.28988568400000003,
+        "cumtime": 0.28988568400000003,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/json/decoder.py:332(decode)",
+        "calls": 46080,
+        "tottime": 0.284282779,
+        "cumtime": 75.168772284,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/copy.py:243(_keep_alive)",
+        "calls": 367940,
+        "tottime": 0.278132352,
+        "cumtime": 0.39458367400000005,
+        "group": "deepcopy"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "merge-status-c5-l50-warm-0-prof-cpu": {
+    "clock": "cpu",
+    "processes": 5,
+    "total_tottime": 9.271209988999999,
+    "groups": {
+      "json.parse": {
+        "seconds": 2.1885995240000002,
+        "share": 0.23606406570412117
+      },
+      "import": {
+        "seconds": 1.750730749,
+        "share": 0.1888351953064581
+      },
+      "regex.compile": {
+        "seconds": 1.5514201169999995,
+        "share": 0.16733739380735752
+      },
+      "python.other": {
+        "seconds": 1.4384348240000018,
+        "share": 0.15515071125631497
+      },
+      "ops.parent": {
+        "seconds": 0.8830009069999997,
+        "share": 0.0952411721930204
+      },
+      "argparse": {
+        "seconds": 0.39316028500000005,
+        "share": 0.04240657750891981
+      },
+      "registry.logic": {
+        "seconds": 0.378320887,
+        "share": 0.04080598837140631
+      },
+      "filesystem": {
+        "seconds": 0.34120232899999997,
+        "share": 0.036802351516665666
+      },
+      "regex": {
+        "seconds": 0.10468934900000001,
+        "share": 0.011291875507534686
+      },
+      "github.transport": {
+        "seconds": 0.10419044600000002,
+        "share": 0.011238063437633138
+      },
+      "contextlib": {
+        "seconds": 0.05602724400000001,
+        "share": 0.0060431425958935876
+      },
+      "ops.lib": {
+        "seconds": 0.024476551,
+        "share": 0.00264006003844597
+      },
+      "json.serialize": {
+        "seconds": 0.022188535000000002,
+        "share": 0.0023932728334625153
+      },
+      "ops.review": {
+        "seconds": 0.007839517,
+        "share": 0.0008455764683683514
+      },
+      "ops.board": {
+        "seconds": 0.006435047000000001,
+        "share": 0.0006940892297375406
+      },
+      "ops.worker_logs": {
+        "seconds": 0.00450752,
+        "share": 0.0004861846517712393
+      },
+      "ops.decision_logs": {
+        "seconds": 0.0034105340000000002,
+        "share": 0.0003678628791761261
+      },
+      "ops.issues": {
+        "seconds": 0.002828317,
+        "share": 0.00030506449571908196
+      },
+      "github.client": {
+        "seconds": 0.002373948,
+        "share": 0.00025605589807766355
+      },
+      "ops.herdr_labels": {
+        "seconds": 0.0014366509999999997,
+        "share": 0.00015495830659693191
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.0013697910000000002,
+        "share": 0.00014774673442034152
+      },
+      "subprocess": {
+        "seconds": 0.001342928,
+        "share": 0.00014484927011612747
+      },
+      "ops.ops-report": {
+        "seconds": 0.0012297660000000002,
+        "share": 0.00013264352780910789
+      },
+      "sqlite": {
+        "seconds": 0.000813908,
+        "share": 8.77887569115225e-05
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000669174,
+        "share": 7.217763385728012e-05
+      },
+      "deepcopy": {
+        "seconds": 0.000346369,
+        "share": 3.7359632713632415e-05
+      },
+      "ops.project_progress": {
+        "seconds": 0.00016477200000000001,
+        "share": 1.777243749149214e-05
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 695,
+        "tottime": 0.874155823,
+        "cumtime": 2.155580541,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 144305,
+        "tottime": 0.6925605160000001,
+        "cumtime": 1.281424718,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 400920,
+        "tottime": 0.391457535,
+        "cumtime": 0.40863892900000004,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 715,
+        "tottime": 0.379617253,
+        "cumtime": 0.379617253,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 144305,
+        "tottime": 0.31984590700000004,
+        "cumtime": 0.31984590700000004,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 3900,
+        "tottime": 0.27151277500000004,
+        "cumtime": 0.902432666,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 235395,
+        "tottime": 0.23510738400000003,
+        "cumtime": 0.23537389900000003,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1690,
+        "tottime": 0.19924219300000004,
+        "cumtime": 0.19924219300000004,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 96280,
+        "tottime": 0.181232734,
+        "cumtime": 0.25893181200000004,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method builtins.exec>)",
+        "calls": 2770,
+        "tottime": 0.150919695,
+        "cumtime": 9.254916654,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:37(_compile)",
+        "calls": 6915,
+        "tottime": 0.14526254100000002,
+        "cumtime": 0.5018050490000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 142310,
+        "tottime": 0.142667169,
+        "cumtime": 0.142667169,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 715,
+        "tottime": 0.13010621,
+        "cumtime": 0.514467553,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.any>)",
+        "calls": 12325,
+        "tottime": 0.120052323,
+        "cumtime": 0.38317424499999997,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/re/_parser.py:168(__getitem__)",
+        "calls": 48905,
+        "tottime": 0.11318133300000002,
+        "cumtime": 0.1656087,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:261(get)",
+        "calls": 51210,
+        "tottime": 0.11172953499999999,
+        "cumtime": 0.176277599,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.__build_class__>)",
+        "calls": 5420,
+        "tottime": 0.110924992,
+        "cumtime": 0.33922453300000005,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 12425,
+        "tottime": 0.110187662,
+        "cumtime": 0.111964901,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:243(_optimize_charset)",
+        "calls": 3430,
+        "tottime": 0.103379946,
+        "cumtime": 0.167997098,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1607(find_spec)",
+        "calls": 3735,
+        "tottime": 0.091972524,
+        "cumtime": 0.43130779900000005,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:240(__next)",
+        "calls": 66670,
+        "tottime": 0.08579766,
+        "cumtime": 0.08579766,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:128(<listcomp>)",
+        "calls": 20470,
+        "tottime": 0.07656528600000001,
+        "cumtime": 0.12136686199999999,
+        "group": "import"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:126(_path_join)",
+        "calls": 20470,
+        "tottime": 0.075527763,
+        "cumtime": 0.22099005300000002,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method builtins.getattr>)",
+        "calls": 41560,
+        "tottime": 0.064966501,
+        "cumtime": 0.065769334,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 6525,
+        "tottime": 0.06087947700000001,
+        "cumtime": 0.11772400300000001,
+        "group": "ops.parent"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:588(find_spec)",
+        "calls": 1745,
+        "tottime": 0.058594703000000005,
+        "cumtime": 0.5590524050000001,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 45645,
+        "tottime": 0.050599328,
+        "cumtime": 0.050599328,
+        "group": "ops.parent"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 4515,
+        "tottime": 0.048239642,
+        "cumtime": 0.092445393,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/re/_parser.py:256(match)",
+        "calls": 30755,
+        "tottime": 0.047726559,
+        "cumtime": 0.063741952,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'join' of 'str' objects>)",
+        "calls": 30715,
+        "tottime": 0.047711787000000005,
+        "cumtime": 0.059446503,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method io.open_code>)",
+        "calls": 1690,
+        "tottime": 0.045051886000000006,
+        "cumtime": 0.045051886000000006,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'rstrip' of 'str' objects>)",
+        "calls": 44320,
+        "tottime": 0.04480157600000001,
+        "cumtime": 0.04480157600000001,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/__init__.py:272(_compile)",
+        "calls": 9615,
+        "tottime": 0.044757244,
+        "cumtime": 1.6620200360000001,
+        "group": "regex"
+      },
+      {
+        "function": "python3.11/re/_parser.py:178(getwidth)",
+        "calls": 7665,
+        "tottime": 0.044426532000000005,
+        "cumtime": 0.063993677,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'startswith' of 'str' objects>)",
+        "calls": 39711,
+        "tottime": 0.043619534,
+        "cumtime": 0.043619534,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/enum.py:1668(convert_class)",
+        "calls": 105,
+        "tottime": 0.041098552000000003,
+        "cumtime": 0.11923599800000001,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:29(object_value)",
+        "calls": 11700,
+        "tottime": 0.03980630200000001,
+        "cumtime": 0.42063510700000006,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/re/_parser.py:456(_parse_sub)",
+        "calls": 2925,
+        "tottime": 0.039439637,
+        "cumtime": 0.918970785,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen importlib._bootstrap>:1165(_find_and_load)",
+        "calls": 1960,
+        "tottime": 0.0387819,
+        "cumtime": 4.636399835000001,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/argparse.py:1424(add_argument)",
+        "calls": 1845,
+        "tottime": 0.037955124,
+        "cumtime": 0.29973958300000003,
+        "group": "argparse"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "merge-status-c5-l50-warm-0-prof-wall": {
+    "clock": "wall",
+    "processes": 5,
+    "total_tottime": 6.094055504000001,
+    "groups": {
+      "json.parse": {
+        "seconds": 1.3120469770000003,
+        "share": 0.2152994793268296
+      },
+      "import": {
+        "seconds": 1.2078781400000003,
+        "share": 0.19820596304171767
+      },
+      "python.other": {
+        "seconds": 1.1141768200000008,
+        "share": 0.18283010702293084
+      },
+      "ops.parent": {
+        "seconds": 0.8388246240000004,
+        "share": 0.13764637086902387
+      },
+      "regex.compile": {
+        "seconds": 0.6870111719999998,
+        "share": 0.112734643054869
+      },
+      "registry.logic": {
+        "seconds": 0.31365462799999994,
+        "share": 0.051468948353707
+      },
+      "argparse": {
+        "seconds": 0.26993080999999997,
+        "share": 0.04429411741045408
+      },
+      "filesystem": {
+        "seconds": 0.16385986999999994,
+        "share": 0.026888476793893
+      },
+      "github.transport": {
+        "seconds": 0.068881887,
+        "share": 0.011303127606039604
+      },
+      "regex": {
+        "seconds": 0.04376995,
+        "share": 0.007182400943225803
+      },
+      "contextlib": {
+        "seconds": 0.029851159999999998,
+        "share": 0.004898406320783651
+      },
+      "ops.lib": {
+        "seconds": 0.011232901,
+        "share": 0.0018432554466605985
+      },
+      "json.serialize": {
+        "seconds": 0.008506444,
+        "share": 0.001395859291799453
+      },
+      "ops.board": {
+        "seconds": 0.004320281999999999,
+        "share": 0.0007089338121656856
+      },
+      "ops.review": {
+        "seconds": 0.004146239,
+        "share": 0.0006803743414017976
+      },
+      "ops.worker_logs": {
+        "seconds": 0.003958447,
+        "share": 0.0006495587375930142
+      },
+      "ops.decision_logs": {
+        "seconds": 0.0022520689999999998,
+        "share": 0.00036955177033123383
+      },
+      "github.client": {
+        "seconds": 0.0021290740000000003,
+        "share": 0.0003493689873028764
+      },
+      "ops.issues": {
+        "seconds": 0.0018700140000000004,
+        "share": 0.0003068587082563599
+      },
+      "ops.herdr_labels": {
+        "seconds": 0.0012018850000000002,
+        "share": 0.0001972225227044798
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.001156191,
+        "share": 0.0001897243960513819
+      },
+      "subprocess": {
+        "seconds": 0.001034276,
+        "share": 0.00016971883490741503
+      },
+      "ops.ops-report": {
+        "seconds": 0.000863868,
+        "share": 0.0001417558470599712
+      },
+      "sqlite": {
+        "seconds": 0.0006125580000000001,
+        "share": 0.00010051729912829491
+      },
+      "ops.dispatcher": {
+        "seconds": 0.0005291359999999999,
+        "share": 8.682822131381754e-05
+      },
+      "deepcopy": {
+        "seconds": 0.00024133700000000002,
+        "share": 3.9602035104798745e-05
+      },
+      "ops.project_progress": {
+        "seconds": 0.000114745,
+        "share": 1.8829004744817958e-05
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 695,
+        "tottime": 0.813002894,
+        "cumtime": 1.295306374,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method time.thread_time>)",
+        "calls": 13110,
+        "tottime": 0.48550181300000006,
+        "cumtime": 0.48550181300000006,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 715,
+        "tottime": 0.445456094,
+        "cumtime": 0.445456094,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1690,
+        "tottime": 0.24438388000000003,
+        "cumtime": 0.24438388000000003,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 144305,
+        "tottime": 0.233639699,
+        "cumtime": 0.233639699,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 144305,
+        "tottime": 0.21773951900000005,
+        "cumtime": 0.48230348000000006,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.exec>)",
+        "calls": 2770,
+        "tottime": 0.17884788700000004,
+        "cumtime": 6.071164253,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 715,
+        "tottime": 0.164768583,
+        "cumtime": 0.6133379470000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.__build_class__>)",
+        "calls": 5420,
+        "tottime": 0.113416644,
+        "cumtime": 0.21992427100000003,
+        "group": "python.other"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:243(_optimize_charset)",
+        "calls": 3430,
+        "tottime": 0.10996302900000002,
+        "cumtime": 0.13774521500000003,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 3900,
+        "tottime": 0.105882314,
+        "cumtime": 0.337347684,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 12425,
+        "tottime": 0.100503672,
+        "cumtime": 0.101202436,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:37(_compile)",
+        "calls": 6915,
+        "tottime": 0.077470863,
+        "cumtime": 0.286601826,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/argparse.py:1342(__init__)",
+        "calls": 985,
+        "tottime": 0.06912522400000001,
+        "cumtime": 0.083291759,
+        "group": "argparse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.getattr>)",
+        "calls": 41560,
+        "tottime": 0.05654802100000001,
+        "cumtime": 0.056829816,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.BufferedReader' objects>)",
+        "calls": 1695,
+        "tottime": 0.056408709,
+        "cumtime": 0.056408709,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 235395,
+        "tottime": 0.052674837999999995,
+        "cumtime": 0.052810272,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method posix.fsync>)",
+        "calls": 5,
+        "tottime": 0.051126224,
+        "cumtime": 0.051126224,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 400920,
+        "tottime": 0.050733465000000005,
+        "cumtime": 0.073928755,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/re/_parser.py:168(__getitem__)",
+        "calls": 48905,
+        "tottime": 0.046250218,
+        "cumtime": 0.05483394300000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:240(__next)",
+        "calls": 66670,
+        "tottime": 0.043263226,
+        "cumtime": 0.043263226,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:261(get)",
+        "calls": 51210,
+        "tottime": 0.041636044000000004,
+        "cumtime": 0.07787225199999999,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/argparse.py:1674(_add_action)",
+        "calls": 1850,
+        "tottime": 0.04027055400000001,
+        "cumtime": 0.047377395,
+        "group": "argparse"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1607(find_spec)",
+        "calls": 3735,
+        "tottime": 0.038449417,
+        "cumtime": 0.16866825500000002,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/collections/__init__.py:350(namedtuple)",
+        "calls": 125,
+        "tottime": 0.03844333899999999,
+        "cumtime": 0.07017470800000002,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method io.open_code>)",
+        "calls": 1690,
+        "tottime": 0.037060235000000004,
+        "cumtime": 0.037060235000000004,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/inspect.py:2075(_signature_is_functionlike)",
+        "calls": 140,
+        "tottime": 0.036279556000000004,
+        "cumtime": 0.036439581000000006,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 96280,
+        "tottime": 0.03319764100000001,
+        "cumtime": 0.054035343000000007,
+        "group": "ops.parent"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 6525,
+        "tottime": 0.032753163,
+        "cumtime": 0.36056645200000004,
+        "group": "ops.parent"
+      },
+      {
+        "function": "<frozen importlib._bootstrap>:179(_get_module_lock)",
+        "calls": 2060,
+        "tottime": 0.03157912,
+        "cumtime": 0.03709720500000001,
+        "group": "import"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:84(_unpack_uint32)",
+        "calls": 5070,
+        "tottime": 0.029324596,
+        "cumtime": 0.055780787,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/argparse.py:1424(add_argument)",
+        "calls": 1845,
+        "tottime": 0.028840659000000005,
+        "cumtime": 0.17199570600000003,
+        "group": "argparse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.eval>)",
+        "calls": 125,
+        "tottime": 0.027985541,
+        "cumtime": 0.029618123,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 10,
+        "tottime": 0.027802092,
+        "cumtime": 2.289705009,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/gettext.py:519(translation)",
+        "calls": 925,
+        "tottime": 0.027376576,
+        "cumtime": 0.136615608,
+        "group": "argparse"
+      },
+      {
+        "function": "<frozen importlib._bootstrap>:1165(_find_and_load)",
+        "calls": 1960,
+        "tottime": 0.026682623000000003,
+        "cumtime": 3.062641703,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/dataclasses.py:884(_process_class)",
+        "calls": 185,
+        "tottime": 0.026488940000000002,
+        "cumtime": 0.36526516200000003,
+        "group": "python.other"
+      },
+      {
+        "function": "python3.11/re/_parser.py:164(__len__)",
+        "calls": 17305,
+        "tottime": 0.026446829000000005,
+        "cumtime": 0.028688337,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.any>)",
+        "calls": 12325,
+        "tottime": 0.026054047,
+        "cumtime": 0.081675339,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method from_bytes>)",
+        "calls": 5070,
+        "tottime": 0.025585626,
+        "cumtime": 0.025585626,
+        "group": "import"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "register-c5-l50-warm-0-prof-cpu": {
+    "clock": "cpu",
+    "processes": 5,
+    "total_tottime": 162.64480880199997,
+    "groups": {
+      "deepcopy": {
+        "seconds": 73.53875522499999,
+        "share": 0.4521432670779205
+      },
+      "json.parse": {
+        "seconds": 43.200236604,
+        "share": 0.26561091572612666
+      },
+      "ops.board": {
+        "seconds": 15.238370799999995,
+        "share": 0.09369109848781484
+      },
+      "python.other": {
+        "seconds": 7.444515848000003,
+        "share": 0.04577161670780888
+      },
+      "filesystem": {
+        "seconds": 7.044436699000001,
+        "share": 0.043311783209605756
+      },
+      "registry.logic": {
+        "seconds": 5.656166435000001,
+        "share": 0.034776187919318635
+      },
+      "ops.parent": {
+        "seconds": 3.2923619389999996,
+        "share": 0.020242650000640627
+      },
+      "contextlib": {
+        "seconds": 1.822678078,
+        "share": 0.011206494024773249
+      },
+      "import": {
+        "seconds": 1.5278178510000004,
+        "share": 0.009393585090440424
+      },
+      "regex.compile": {
+        "seconds": 1.4357292050000006,
+        "share": 0.008827390284234796
+      },
+      "github.transport": {
+        "seconds": 0.950375016999999,
+        "share": 0.005843254537296444
+      },
+      "regex": {
+        "seconds": 0.46349223100000003,
+        "share": 0.0028497204086251823
+      },
+      "json.serialize": {
+        "seconds": 0.429816334,
+        "share": 0.002642668629671719
+      },
+      "argparse": {
+        "seconds": 0.35050203800000007,
+        "share": 0.0021550152174035454
+      },
+      "sqlite": {
+        "seconds": 0.12482815000000001,
+        "share": 0.0007674892971958479
+      },
+      "ops.herdr_labels": {
+        "seconds": 0.041104630999999996,
+        "share": 0.00025272636306541957
+      },
+      "github.client": {
+        "seconds": 0.036937205000000015,
+        "share": 0.0002271034979355936
+      },
+      "ops.worker_logs": {
+        "seconds": 0.016363519000000007,
+        "share": 0.00010060892272264636
+      },
+      "ops.lib": {
+        "seconds": 0.013252996000000003,
+        "share": 8.148428528164028e-05
+      },
+      "ops.issues": {
+        "seconds": 0.009174792999999999,
+        "share": 5.640999591428202e-05
+      },
+      "ops.decision_logs": {
+        "seconds": 0.0033961429999999995,
+        "share": 2.0880734067168325e-05
+      },
+      "subprocess": {
+        "seconds": 0.0014691780000000002,
+        "share": 9.033045756711138e-06
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.0012429919999999998,
+        "share": 7.64237118390412e-06
+      },
+      "ops.ops-report": {
+        "seconds": 0.0010561740000000004,
+        "share": 6.493745529165718e-06
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000599759,
+        "share": 3.687538535153204e-06
+      },
+      "ops.project_progress": {
+        "seconds": 0.000128958,
+        "share": 7.928811312815431e-07
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 6942295,
+        "tottime": 33.687796858,
+        "cumtime": 73.53842762200001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 18263,
+        "tottime": 17.056052557,
+        "cumtime": 42.54166037,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 3438565,
+        "tottime": 14.467139324000001,
+        "cumtime": 25.485607813,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 14094431,
+        "tottime": 12.176933883,
+        "cumtime": 12.176933883,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 713600,
+        "tottime": 9.35653553,
+        "cumtime": 73.53089317000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 11203868,
+        "tottime": 9.343327174,
+        "cumtime": 9.360772437,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 8661843,
+        "tottime": 7.180750464000001,
+        "cumtime": 7.180750464000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 17732,
+        "tottime": 5.951394048,
+        "cumtime": 5.951394048,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/board/names.py:21(one_edit_apart)",
+        "calls": 736300,
+        "tottime": 5.415979661,
+        "cumtime": 12.013911903,
+        "group": "ops.board"
+      },
+      {
+        "function": "python3.11/copy.py:182(_deepcopy_atomic)",
+        "calls": 6083145,
+        "tottime": 5.265381959000001,
+        "cumtime": 5.265381959000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 3438565,
+        "tottime": 5.235287822000001,
+        "cumtime": 5.235287822000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/copy.py:243(_keep_alive)",
+        "calls": 859150,
+        "tottime": 2.471313459,
+        "cumtime": 3.927015646,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:201(_deepcopy_list)",
+        "calls": 145550,
+        "tottime": 1.6843148510000001,
+        "cumtime": 59.079580867000004,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 1906150,
+        "tottime": 1.6687909860000003,
+        "cumtime": 1.6687909860000003,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/board/names.py:43(<genexpr>)",
+        "calls": 736337,
+        "tottime": 1.436785973,
+        "cumtime": 13.450697876,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<built-in method builtins.any>)",
+        "calls": 61605,
+        "tottime": 1.2398088770000002,
+        "cumtime": 16.001410404,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<built-in method builtins.sum>)",
+        "calls": 168382,
+        "tottime": 1.197895635,
+        "cumtime": 2.2093423880000005,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<built-in method builtins.next>)",
+        "calls": 323969,
+        "tottime": 1.091989882,
+        "cumtime": 134.225320513,
+        "group": "contextlib"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 17769,
+        "tottime": 1.0229954620000001,
+        "cumtime": 7.054075911,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 1150040,
+        "tottime": 1.0208608120000002,
+        "cumtime": 1.103363904,
+        "group": "ops.board"
+      },
+      {
+        "function": ".agents/ops/board/names.py:23(<genexpr>)",
+        "calls": 1065933,
+        "tottime": 1.011191702,
+        "cumtime": 1.011191702,
+        "group": "ops.board"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 486380,
+        "tottime": 0.79825731,
+        "cumtime": 1.142575281,
+        "group": "ops.board"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 240,
+        "tottime": 0.7069592250000001,
+        "cumtime": 59.307053256,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 56694,
+        "tottime": 0.684182939,
+        "cumtime": 1.258202513,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:405(unlocked_read)",
+        "calls": 190,
+        "tottime": 0.66404792,
+        "cumtime": 47.339552967,
+        "group": "registry.logic"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 115825,
+        "tottime": 0.6453400170000001,
+        "cumtime": 1.2927944,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'items' of 'dict' objects>)",
+        "calls": 727412,
+        "tottime": 0.642511114,
+        "cumtime": 0.642511114,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/board/names.py:29(<genexpr>)",
+        "calls": 570688,
+        "tottime": 0.5739786290000001,
+        "cumtime": 0.5739786290000001,
+        "group": "contextlib"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 8030,
+        "tottime": 0.5459295970000001,
+        "cumtime": 2.558742944,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 112095,
+        "tottime": 0.530871921,
+        "cumtime": 0.530871921,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:231(_open_file)",
+        "calls": 34775,
+        "tottime": 0.43203961300000004,
+        "cumtime": 3.362936792,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:484(_parse_args)",
+        "calls": 56649,
+        "tottime": 0.42238096700000005,
+        "cumtime": 1.894264648,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 17963,
+        "tottime": 0.405524447,
+        "cumtime": 0.977560376,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 38449,
+        "tottime": 0.35853813100000004,
+        "cumtime": 0.45773278900000003,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 40793,
+        "tottime": 0.34775992200000005,
+        "cumtime": 0.6739987,
+        "group": "ops.parent"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:510(_read_object)",
+        "calls": 17315,
+        "tottime": 0.313539867,
+        "cumtime": 56.582643051000005,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:262(read_state_text)",
+        "calls": 17320,
+        "tottime": 0.296560453,
+        "cumtime": 12.015050834000002,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:530(_make_child)",
+        "calls": 47565,
+        "tottime": 0.267032639,
+        "cumtime": 1.679982289,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 3945,
+        "tottime": 0.247978532,
+        "cumtime": 0.832956008,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen posixpath>:41(_get_sep)",
+        "calls": 131915,
+        "tottime": 0.23886552200000002,
+        "cumtime": 0.35464214400000005,
+        "group": "filesystem"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "register-c5-l50-warm-0-prof-wall": {
+    "clock": "wall",
+    "processes": 5,
+    "total_tottime": 394.1400337209996,
+    "groups": {
+      "ops.parent": {
+        "seconds": 304.1543546369996,
+        "share": 0.7716910960947999
+      },
+      "json.parse": {
+        "seconds": 31.171795955,
+        "share": 0.0790881242402938
+      },
+      "deepcopy": {
+        "seconds": 19.111524623000005,
+        "share": 0.04848917386689144
+      },
+      "python.other": {
+        "seconds": 10.492703894000009,
+        "share": 0.026621766368009933
+      },
+      "github.transport": {
+        "seconds": 6.347936419000002,
+        "share": 0.016105789506004668
+      },
+      "registry.logic": {
+        "seconds": 5.914895490999997,
+        "share": 0.015007091350651735
+      },
+      "ops.herdr_labels": {
+        "seconds": 4.200297170000001,
+        "share": 0.01065686510031932
+      },
+      "ops.board": {
+        "seconds": 4.138026074000001,
+        "share": 0.010498872786237163
+      },
+      "filesystem": {
+        "seconds": 3.560561987000001,
+        "share": 0.009033748623263225
+      },
+      "contextlib": {
+        "seconds": 1.7589506440000002,
+        "share": 0.00446275560336789
+      },
+      "import": {
+        "seconds": 1.1053353360000004,
+        "share": 0.002804422899051243
+      },
+      "sqlite": {
+        "seconds": 0.5778720970000003,
+        "share": 0.001466159353426806
+      },
+      "regex.compile": {
+        "seconds": 0.5406457299999999,
+        "share": 0.0013717097573059719
+      },
+      "ops.worker_logs": {
+        "seconds": 0.286055328,
+        "share": 0.0007257708010511065
+      },
+      "regex": {
+        "seconds": 0.262871878,
+        "share": 0.000666950463058212
+      },
+      "json.serialize": {
+        "seconds": 0.231105803,
+        "share": 0.0005863545522594468
+      },
+      "argparse": {
+        "seconds": 0.2193277289999999,
+        "share": 0.0005564715842980206
+      },
+      "github.client": {
+        "seconds": 0.03289291200000001,
+        "share": 8.34548870599731e-05
+      },
+      "ops.lib": {
+        "seconds": 0.018300464000000006,
+        "share": 4.643137574031462e-05
+      },
+      "ops.issues": {
+        "seconds": 0.005685630000000001,
+        "share": 1.4425405981531669e-05
+      },
+      "ops.ops-report": {
+        "seconds": 0.00321549,
+        "share": 8.158242565829162e-06
+      },
+      "ops.decision_logs": {
+        "seconds": 0.002624726,
+        "share": 6.659374271678193e-06
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.0011866340000000002,
+        "share": 3.01069137483249e-06
+      },
+      "subprocess": {
+        "seconds": 0.0011827329999999998,
+        "share": 3.000793877328438e-06
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000573857,
+        "share": 1.4559723725152388e-06
+      },
+      "ops.project_progress": {
+        "seconds": 0.00011048000000000001,
+        "share": 2.803064660977972e-07
+      }
+    },
+    "top_functions": [
+      {
+        "function": "~:0(<built-in method fcntl.flock>)",
+        "calls": 317,
+        "tottime": 303.14680570900003,
+        "cumtime": 303.14680570900003,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 18263,
+        "tottime": 20.5757167,
+        "cumtime": 30.655789294,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 17732,
+        "tottime": 9.757598661,
+        "cumtime": 9.757598661,
+        "group": "python.other"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 6942295,
+        "tottime": 9.687173589,
+        "cumtime": 19.111200260000004,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'recv_into' of '_socket.socket' objects>)",
+        "calls": 154,
+        "tottime": 5.698997869,
+        "cumtime": 5.698997869,
+        "group": "github.transport"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 3438565,
+        "tottime": 4.922931212,
+        "cumtime": 10.080072594,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 3438565,
+        "tottime": 4.213354238,
+        "cumtime": 4.213354238,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method time.thread_time>)",
+        "calls": 81646,
+        "tottime": 3.3858142040000008,
+        "cumtime": 3.3858142040000008,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 713600,
+        "tottime": 3.3850325850000003,
+        "cumtime": 19.108366644,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 14094423,
+        "tottime": 2.244090475,
+        "cumtime": 2.244090475,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/board/names.py:21(one_edit_apart)",
+        "calls": 736300,
+        "tottime": 1.874699525,
+        "cumtime": 3.3318550800000004,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 17769,
+        "tottime": 1.5682275540000001,
+        "cumtime": 11.380380897,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 11203868,
+        "tottime": 1.5435141440000002,
+        "cumtime": 1.546900381,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 8661843,
+        "tottime": 1.2376368860000002,
+        "cumtime": 1.2376368860000002,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method builtins.next>)",
+        "calls": 323969,
+        "tottime": 1.0269894130000001,
+        "cumtime": 377.1781253280001,
+        "group": "contextlib"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:405(unlocked_read)",
+        "calls": 190,
+        "tottime": 1.00299752,
+        "cumtime": 41.665271934,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/copy.py:182(_deepcopy_atomic)",
+        "calls": 6083145,
+        "tottime": 0.867320146,
+        "cumtime": 0.867320146,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 240,
+        "tottime": 0.813036939,
+        "cumtime": 52.01200765,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/copy.py:201(_deepcopy_list)",
+        "calls": 145550,
+        "tottime": 0.696406749,
+        "cumtime": 15.299040056000003,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:243(_keep_alive)",
+        "calls": 859150,
+        "tottime": 0.649480737,
+        "cumtime": 0.920380838,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 112095,
+        "tottime": 0.543487313,
+        "cumtime": 0.543487313,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 17963,
+        "tottime": 0.415156299,
+        "cumtime": 0.816090523,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 38449,
+        "tottime": 0.38567640400000003,
+        "cumtime": 0.426249435,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 56694,
+        "tottime": 0.37780546800000003,
+        "cumtime": 0.57063239,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.fsync>)",
+        "calls": 65,
+        "tottime": 0.3635337940000001,
+        "cumtime": 0.3635337940000001,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": ".agents/ops/board/names.py:43(<genexpr>)",
+        "calls": 736337,
+        "tottime": 0.361620755,
+        "cumtime": 3.6934758350000005,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 1906150,
+        "tottime": 0.3485167890000001,
+        "cumtime": 0.3485167890000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:231(_open_file)",
+        "calls": 34775,
+        "tottime": 0.32769718000000003,
+        "cumtime": 2.5575328930000003,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/board/names.py:23(<genexpr>)",
+        "calls": 1065933,
+        "tottime": 0.325301598,
+        "cumtime": 0.325301598,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<built-in method builtins.sum>)",
+        "calls": 168382,
+        "tottime": 0.29873503900000004,
+        "cumtime": 0.6241556220000001,
+        "group": "ops.board"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 40793,
+        "tottime": 0.281661324,
+        "cumtime": 3.1316400030000002,
+        "group": "ops.parent"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 115825,
+        "tottime": 0.275668276,
+        "cumtime": 0.41419516200000006,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/contextlib.py:558(__exit__)",
+        "calls": 17470,
+        "tottime": 0.26428621900000004,
+        "cumtime": 0.290054679,
+        "group": "contextlib"
+      },
+      {
+        "function": "~:0(<method 'commit' of 'sqlite3.Connection' objects>)",
+        "calls": 44,
+        "tottime": 0.243208311,
+        "cumtime": 0.243208311,
+        "group": "sqlite"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 8030,
+        "tottime": 0.242845504,
+        "cumtime": 1.241840939,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method builtins.any>)",
+        "calls": 61605,
+        "tottime": 0.2386685,
+        "cumtime": 4.221142188,
+        "group": "ops.board"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:510(_read_object)",
+        "calls": 17315,
+        "tottime": 0.23806553400000002,
+        "cumtime": 49.964834460000006,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:484(_parse_args)",
+        "calls": 56649,
+        "tottime": 0.226143746,
+        "cumtime": 0.864663861,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 1150026,
+        "tottime": 0.22518479000000002,
+        "cumtime": 0.25987565700000004,
+        "group": "ops.board"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1725,
+        "tottime": 0.224751451,
+        "cumtime": 0.224751451,
+        "group": "import"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "review-request-c5-l50-warm-0-prof-cpu": {
+    "clock": "cpu",
+    "processes": 5,
+    "total_tottime": 214.67220146499994,
+    "groups": {
+      "json.parse": {
+        "seconds": 106.289592648,
+        "share": 0.4951250880302236
+      },
+      "deepcopy": {
+        "seconds": 43.567552358,
+        "share": 0.2029492037659251
+      },
+      "python.other": {
+        "seconds": 17.120951386999987,
+        "share": 0.07975392840880416
+      },
+      "registry.logic": {
+        "seconds": 14.407682196999998,
+        "share": 0.06711480153777162
+      },
+      "filesystem": {
+        "seconds": 11.979038163999991,
+        "share": 0.05580153407032092
+      },
+      "ops.parent": {
+        "seconds": 6.963042155000004,
+        "share": 0.032435695481211405
+      },
+      "contextlib": {
+        "seconds": 3.987927266000001,
+        "share": 0.01857682195824591
+      },
+      "json.serialize": {
+        "seconds": 2.570453897,
+        "share": 0.011973855391887271
+      },
+      "regex.compile": {
+        "seconds": 1.7114612809999998,
+        "share": 0.007972440163749081
+      },
+      "github.transport": {
+        "seconds": 1.7100574910000013,
+        "share": 0.00796590093794146
+      },
+      "import": {
+        "seconds": 1.7067034410000013,
+        "share": 0.007950276884258168
+      },
+      "regex": {
+        "seconds": 0.9958669790000001,
+        "share": 0.004639012281067821
+      },
+      "ops.decision_logs": {
+        "seconds": 0.536828199,
+        "share": 0.0025006880040195807
+      },
+      "argparse": {
+        "seconds": 0.3866135819999997,
+        "share": 0.0018009485129495584
+      },
+      "ops.worker_logs": {
+        "seconds": 0.2735510140000001,
+        "share": 0.001274273110971938
+      },
+      "ops.issues": {
+        "seconds": 0.20499156300000002,
+        "share": 0.0009549050207761611
+      },
+      "github.client": {
+        "seconds": 0.13212100200000002,
+        "share": 0.0006154546378075922
+      },
+      "subprocess": {
+        "seconds": 0.055082404,
+        "share": 0.0002565884340128715
+      },
+      "ops.review": {
+        "seconds": 0.039448795,
+        "share": 0.0001837629405707274
+      },
+      "ops.lib": {
+        "seconds": 0.028664915000000006,
+        "share": 0.00013352876993099418
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.001580266,
+        "share": 7.361297779664527e-06
+      },
+      "ops.ops-report": {
+        "seconds": 0.001279399,
+        "share": 5.95977956749371e-06
+      },
+      "ops.board": {
+        "seconds": 0.0009897600000000001,
+        "share": 4.610564354609137e-06
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000595791,
+        "share": 2.7753523555174306e-06
+      },
+      "ops.project_progress": {
+        "seconds": 0.000125511,
+        "share": 5.846634969198061e-07
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 36975,
+        "tottime": 43.470922003,
+        "cumtime": 104.606339502,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 7090037,
+        "tottime": 34.576461569,
+        "cumtime": 61.08999132000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 3606965,
+        "tottime": 20.019424498000003,
+        "cumtime": 43.567091723000004,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 36080,
+        "tottime": 14.884505722,
+        "cumtime": 14.884505722,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 14685292,
+        "tottime": 14.209189282,
+        "cumtime": 14.238373151000001,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 7090037,
+        "tottime": 12.852257445,
+        "cumtime": 12.852257445,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 7528642,
+        "tottime": 7.4475170760000005,
+        "cumtime": 7.4475170760000005,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 373383,
+        "tottime": 5.605188032,
+        "cumtime": 43.516581537,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 4516272,
+        "tottime": 4.227386567,
+        "cumtime": 4.227386567,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:182(_deepcopy_atomic)",
+        "calls": 3157119,
+        "tottime": 3.07340997,
+        "cumtime": 3.07340997,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 36080,
+        "tottime": 2.515845563,
+        "cumtime": 17.614599336,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:405(unlocked_read)",
+        "calls": 470,
+        "tottime": 2.299822743,
+        "cumtime": 142.45309961600003,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 495,
+        "tottime": 1.755045796,
+        "cumtime": 146.754736936,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.next>)",
+        "calls": 74790,
+        "tottime": 1.6497352570000001,
+        "cumtime": 173.836577642,
+        "group": "contextlib"
+      },
+      {
+        "function": "python3.11/copy.py:243(_keep_alive)",
+        "calls": 449846,
+        "tottime": 1.485907557,
+        "cumtime": 2.350469563,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 1289133,
+        "tottime": 1.391382508,
+        "cumtime": 1.5918363599999998,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 1339180,
+        "tottime": 1.343957933,
+        "cumtime": 1.343957933,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:231(_open_file)",
+        "calls": 68410,
+        "tottime": 1.256197724,
+        "cumtime": 8.710273796000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 93045,
+        "tottime": 1.191056075,
+        "cumtime": 2.081430392,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 36410,
+        "tottime": 1.094098401,
+        "cumtime": 2.6239648740000003,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/copy.py:201(_deepcopy_list)",
+        "calls": 76463,
+        "tottime": 0.954846074,
+        "cumtime": 33.85688883,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/json/encoder.py:334(_iterencode_dict)",
+        "calls": 416190,
+        "tottime": 0.8829927360000001,
+        "cumtime": 1.252771585,
+        "group": "json.serialize"
+      },
+      {
+        "function": "python3.11/pathlib.py:484(_parse_args)",
+        "calls": 92910,
+        "tottime": 0.87011535,
+        "cumtime": 3.368495845,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 77554,
+        "tottime": 0.8646240590000001,
+        "cumtime": 1.6252904660000003,
+        "group": "ops.parent"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:510(_read_object)",
+        "calls": 34165,
+        "tottime": 0.8136074440000001,
+        "cumtime": 140.01041932100003,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:262(read_state_text)",
+        "calls": 34175,
+        "tottime": 0.757598787,
+        "cumtime": 30.37696935,
+        "group": "registry.logic"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 117605,
+        "tottime": 0.7556860570000001,
+        "cumtime": 1.5010138050000001,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 59334,
+        "tottime": 0.7443181110000001,
+        "cumtime": 0.904523477,
+        "group": "registry.logic"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 7985,
+        "tottime": 0.6285680830000001,
+        "cumtime": 2.9269542090000003,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 111540,
+        "tottime": 0.602621214,
+        "cumtime": 0.602621214,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:530(_make_child)",
+        "calls": 83385,
+        "tottime": 0.595137439,
+        "cumtime": 3.5761578620000005,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/contextlib.py:558(__exit__)",
+        "calls": 34295,
+        "tottime": 0.557779452,
+        "cumtime": 0.668147415,
+        "group": "contextlib"
+      },
+      {
+        "function": "python3.11/pathlib.py:622(name)",
+        "calls": 176335,
+        "tottime": 0.48484946799999995,
+        "cumtime": 0.669378978,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 249672,
+        "tottime": 0.47337763099999997,
+        "cumtime": 0.677725031,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/json/decoder.py:332(decode)",
+        "calls": 36975,
+        "tottime": 0.47119680300000005,
+        "cumtime": 105.449749381,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/json/__init__.py:299(loads)",
+        "calls": 36975,
+        "tottime": 0.457416229,
+        "cumtime": 106.335248551,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/pathlib.py:515(_from_parsed_parts)",
+        "calls": 157797,
+        "tottime": 0.44911048500000006,
+        "cumtime": 0.653928975,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:63(_check_file)",
+        "calls": 69000,
+        "tottime": 0.446233381,
+        "cumtime": 0.7113248050000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:569(_cparts)",
+        "calls": 81872,
+        "tottime": 0.43963235200000006,
+        "cumtime": 0.48268075600000004,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:536(__str__)",
+        "calls": 65466,
+        "tottime": 0.438930536,
+        "cumtime": 0.7428110570000002,
+        "group": "filesystem"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "review-request-c5-l50-warm-0-prof-wall": {
+    "clock": "wall",
+    "processes": 5,
+    "total_tottime": 605.3304336259991,
+    "groups": {
+      "ops.parent": {
+        "seconds": 470.2647082969994,
+        "share": 0.7768727329304419
+      },
+      "json.parse": {
+        "seconds": 63.578191496,
+        "share": 0.1050305551550734
+      },
+      "python.other": {
+        "seconds": 19.546910214000004,
+        "share": 0.03229130591850761
+      },
+      "github.transport": {
+        "seconds": 15.305760098999993,
+        "share": 0.025284967100227762
+      },
+      "registry.logic": {
+        "seconds": 12.385082306000005,
+        "share": 0.02046003573917791
+      },
+      "deepcopy": {
+        "seconds": 10.697265156,
+        "share": 0.01767177819215556
+      },
+      "filesystem": {
+        "seconds": 5.431641756999999,
+        "share": 0.008973019453959778
+      },
+      "contextlib": {
+        "seconds": 3.3903050880000007,
+        "share": 0.00560075109340147
+      },
+      "import": {
+        "seconds": 1.0514454510000013,
+        "share": 0.0017369776779629627
+      },
+      "ops.worker_logs": {
+        "seconds": 0.8357902780000002,
+        "share": 0.001380717425676948
+      },
+      "json.serialize": {
+        "seconds": 0.7726868230000001,
+        "share": 0.0012764711306046796
+      },
+      "regex.compile": {
+        "seconds": 0.6393610029999999,
+        "share": 0.001056218170248196
+      },
+      "regex": {
+        "seconds": 0.5671140450000001,
+        "share": 0.000936866896982069
+      },
+      "subprocess": {
+        "seconds": 0.255558725,
+        "share": 0.0004221805328193624
+      },
+      "ops.decision_logs": {
+        "seconds": 0.24664166099999996,
+        "share": 0.0004074496296553073
+      },
+      "argparse": {
+        "seconds": 0.14974805400000002,
+        "share": 0.00024738233150279905
+      },
+      "github.client": {
+        "seconds": 0.09648156600000002,
+        "share": 0.00015938661042046788
+      },
+      "ops.issues": {
+        "seconds": 0.062383990000000014,
+        "share": 0.00010305774587659952
+      },
+      "ops.lib": {
+        "seconds": 0.032338732,
+        "share": 5.3423271330151475e-05
+      },
+      "ops.review": {
+        "seconds": 0.017545249999999995,
+        "share": 2.8984582676443216e-05
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.001269652,
+        "share": 2.0974527786330485e-06
+      },
+      "ops.ops-report": {
+        "seconds": 0.0008297409999999999,
+        "share": 1.3707240771453628e-06
+      },
+      "ops.board": {
+        "seconds": 0.0007552660000000001,
+        "share": 1.2476921001243396e-06
+      },
+      "ops.dispatcher": {
+        "seconds": 0.0005219510000000001,
+        "share": 8.622579850701598e-07
+      },
+      "ops.project_progress": {
+        "seconds": 9.7025e-05,
+        "share": 1.6028435811298806e-07
+      }
+    },
+    "top_functions": [
+      {
+        "function": "~:0(<built-in method fcntl.flock>)",
+        "calls": 560,
+        "tottime": 460.068216956,
+        "cumtime": 460.068216956,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 36975,
+        "tottime": 43.061677836,
+        "cumtime": 62.579035092,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 36080,
+        "tottime": 18.449181497,
+        "cumtime": 18.449181497,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<method 'recv_into' of '_socket.socket' objects>)",
+        "calls": 283,
+        "tottime": 12.417506343000001,
+        "cumtime": 12.417506343000001,
+        "group": "github.transport"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 7090019,
+        "tottime": 9.950307238,
+        "cumtime": 19.505450039,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 7090019,
+        "tottime": 7.653159969000001,
+        "cumtime": 7.653159969000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method time.thread_time>)",
+        "calls": 155302,
+        "tottime": 7.084748563,
+        "cumtime": 7.084748563,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 3607145,
+        "tottime": 5.496777275,
+        "cumtime": 10.696940043000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 36080,
+        "tottime": 2.7987140110000004,
+        "cumtime": 21.382677111000003,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:405(unlocked_read)",
+        "calls": 470,
+        "tottime": 2.782177257,
+        "cumtime": 533.220770969,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 14685259,
+        "tottime": 2.011610005,
+        "cumtime": 2.018305426,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.next>)",
+        "calls": 74790,
+        "tottime": 1.9387422280000002,
+        "cumtime": 551.7327865450001,
+        "group": "contextlib"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 373401,
+        "tottime": 1.916389979,
+        "cumtime": 10.676518317000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'poll' of 'select.poll' objects>)",
+        "calls": 308,
+        "tottime": 1.6465356260000001,
+        "cumtime": 1.6465356260000001,
+        "group": "github.transport"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 495,
+        "tottime": 1.5314843730000003,
+        "cumtime": 104.58844357900001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 7529219,
+        "tottime": 1.326599319,
+        "cumtime": 1.326599319,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method posix.fsync>)",
+        "calls": 160,
+        "tottime": 0.9861549290000001,
+        "cumtime": 0.9861549290000001,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 36410,
+        "tottime": 0.973508402,
+        "cumtime": 1.9438152260000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:231(_open_file)",
+        "calls": 68410,
+        "tottime": 0.8606381630000001,
+        "cumtime": 5.547730512999999,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 4516504,
+        "tottime": 0.716940433,
+        "cumtime": 0.716940433,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 59334,
+        "tottime": 0.649838613,
+        "cumtime": 0.7340117650000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 111540,
+        "tottime": 0.583077292,
+        "cumtime": 0.583077292,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 93045,
+        "tottime": 0.559133259,
+        "cumtime": 0.8389277800000001,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/contextlib.py:558(__exit__)",
+        "calls": 34295,
+        "tottime": 0.5401234440000001,
+        "cumtime": 0.59609959,
+        "group": "contextlib"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 77621,
+        "tottime": 0.5316057590000001,
+        "cumtime": 6.707945916,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/copy.py:182(_deepcopy_atomic)",
+        "calls": 3157273,
+        "tottime": 0.511974476,
+        "cumtime": 0.511974476,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:510(_read_object)",
+        "calls": 34165,
+        "tottime": 0.47287417500000006,
+        "cumtime": 100.685771221,
+        "group": "registry.logic"
+      },
+      {
+        "function": ".agents/ops/lib/state_files.py:262(read_state_text)",
+        "calls": 34175,
+        "tottime": 0.438669481,
+        "cumtime": 29.163836685,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/pathlib.py:484(_parse_args)",
+        "calls": 92910,
+        "tottime": 0.420963894,
+        "cumtime": 1.361904948,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/pathlib.py:569(_cparts)",
+        "calls": 81872,
+        "tottime": 0.403635361,
+        "cumtime": 0.41135271100000004,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.open>)",
+        "calls": 41840,
+        "tottime": 0.381156481,
+        "cumtime": 0.382342612,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 1289286,
+        "tottime": 0.38089820300000005,
+        "cumtime": 0.4708891100000001,
+        "group": "regex"
+      },
+      {
+        "function": "python3.11/copy.py:201(_deepcopy_list)",
+        "calls": 76471,
+        "tottime": 0.333743269,
+        "cumtime": 8.136485642,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/copy.py:243(_keep_alive)",
+        "calls": 449872,
+        "tottime": 0.33367157900000005,
+        "cumtime": 0.45448650200000007,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/pathlib.py:536(__str__)",
+        "calls": 65466,
+        "tottime": 0.32780002500000005,
+        "cumtime": 0.511958294,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'sendall' of '_socket.socket' objects>)",
+        "calls": 230,
+        "tottime": 0.326284071,
+        "cumtime": 0.326284071,
+        "group": "github.transport"
+      },
+      {
+        "function": "python3.11/pathlib.py:530(_make_child)",
+        "calls": 83385,
+        "tottime": 0.299440215,
+        "cumtime": 1.564679224,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/json/decoder.py:284(__init__)",
+        "calls": 36150,
+        "tottime": 0.283807311,
+        "cumtime": 0.283807311,
+        "group": "json.parse"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 117605,
+        "tottime": 0.27484684700000006,
+        "cumtime": 0.42392893000000004,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.fstat>)",
+        "calls": 78955,
+        "tottime": 0.250995599,
+        "cumtime": 0.250995599,
+        "group": "registry.logic"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "status-c5-l50-warm-0-prof-cpu": {
+    "clock": "cpu",
+    "processes": 5,
+    "total_tottime": 17.477046204,
+    "groups": {
+      "ops.worker_logs": {
+        "seconds": 3.0223484480000002,
+        "share": 0.1729324516695659
+      },
+      "filesystem": {
+        "seconds": 2.7025447329999994,
+        "share": 0.15463395252576853
+      },
+      "json.parse": {
+        "seconds": 2.106048189,
+        "share": 0.12050366889331593
+      },
+      "python.other": {
+        "seconds": 1.6954216150000023,
+        "share": 0.0970084758723112
+      },
+      "import": {
+        "seconds": 1.5522603680000007,
+        "share": 0.08881708899097218
+      },
+      "regex.compile": {
+        "seconds": 1.4512247680000003,
+        "share": 0.0830360434515448
+      },
+      "ops.parent": {
+        "seconds": 1.237378668999999,
+        "share": 0.07080021729969439
+      },
+      "deepcopy": {
+        "seconds": 1.0471468210000001,
+        "share": 0.05991554915957926
+      },
+      "github.transport": {
+        "seconds": 0.7620033869999996,
+        "share": 0.04360023874203632
+      },
+      "ops.decision_logs": {
+        "seconds": 0.42946719800000027,
+        "share": 0.024573214088185417
+      },
+      "argparse": {
+        "seconds": 0.34964945800000014,
+        "share": 0.02000621008371399
+      },
+      "registry.logic": {
+        "seconds": 0.3391801060000002,
+        "share": 0.01940717567722465
+      },
+      "regex": {
+        "seconds": 0.31519916000000014,
+        "share": 0.01803503614517309
+      },
+      "ops.issues": {
+        "seconds": 0.172382205,
+        "share": 0.009863348931385591
+      },
+      "json.serialize": {
+        "seconds": 0.11878607000000001,
+        "share": 0.006796690276690648
+      },
+      "github.client": {
+        "seconds": 0.06275452100000001,
+        "share": 0.003590682330841311
+      },
+      "contextlib": {
+        "seconds": 0.05320948700000001,
+        "share": 0.003044535465485115
+      },
+      "ops.board": {
+        "seconds": 0.044100042,
+        "share": 0.002523312090913094
+      },
+      "ops.lib": {
+        "seconds": 0.008529034000000005,
+        "share": 0.0004880134720962144
+      },
+      "ops.review": {
+        "seconds": 0.0014341019999999998,
+        "share": 8.20563145087855e-05
+      },
+      "subprocess": {
+        "seconds": 0.00140504,
+        "share": 8.039344770276032e-05
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.0012785090000000002,
+        "share": 7.315360874352931e-05
+      },
+      "ops.herdr_labels": {
+        "seconds": 0.0011711090000000003,
+        "share": 6.700840555836985e-05
+      },
+      "ops.ops-report": {
+        "seconds": 0.0008786360000000001,
+        "share": 5.027371271690666e-05
+      },
+      "sqlite": {
+        "seconds": 0.000612673,
+        "share": 3.505586658343768e-05
+      },
+      "ops.dispatcher": {
+        "seconds": 0.0005214680000000001,
+        "share": 2.9837307398126053e-05
+      },
+      "ops.project_progress": {
+        "seconds": 0.00011038800000000001,
+        "share": 6.316170290534297e-06
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 3075,
+        "tottime": 0.825802518,
+        "cumtime": 2.071080831,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 145030,
+        "tottime": 0.647053013,
+        "cumtime": 1.18476989,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/worker_logs/safety.py:179(<genexpr>)",
+        "calls": 218814,
+        "tottime": 0.5942317640000001,
+        "cumtime": 0.965506929,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 581512,
+        "tottime": 0.558887802,
+        "cumtime": 0.70007805,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 92250,
+        "tottime": 0.48206549600000004,
+        "cumtime": 1.045903647,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<built-in method builtins.any>)",
+        "calls": 47350,
+        "tottime": 0.47742860700000006,
+        "cumtime": 1.901935996,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 487940,
+        "tottime": 0.44708406200000006,
+        "cumtime": 0.467623337,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/worker_logs/safety.py:165(check)",
+        "calls": 19420,
+        "tottime": 0.43141772100000003,
+        "cumtime": 2.4319915229999998,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 2105,
+        "tottime": 0.360553518,
+        "cumtime": 0.360553518,
+        "group": "python.other"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 59445,
+        "tottime": 0.3526516900000001,
+        "cumtime": 0.704095047,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'startswith' of 'str' objects>)",
+        "calls": 337270,
+        "tottime": 0.322029147,
+        "cumtime": 0.322029147,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 145030,
+        "tottime": 0.282668703,
+        "cumtime": 0.282668703,
+        "group": "json.parse"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 3985,
+        "tottime": 0.281381441,
+        "cumtime": 1.3189508920000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 55740,
+        "tottime": 0.27110808,
+        "cumtime": 0.27110808,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 284865,
+        "tottime": 0.25590645700000003,
+        "cumtime": 0.25590645700000003,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 4040,
+        "tottime": 0.25063545400000004,
+        "cumtime": 0.838607941,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 261775,
+        "tottime": 0.24289378,
+        "cumtime": 0.24289378,
+        "group": "deepcopy"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 128220,
+        "tottime": 0.218424679,
+        "cumtime": 0.312711984,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 10330,
+        "tottime": 0.21296978400000002,
+        "cumtime": 0.41798146700000005,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method unicodedata.category>)",
+        "calls": 204024,
+        "tottime": 0.18351065700000002,
+        "cumtime": 0.18351065700000002,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1745,
+        "tottime": 0.167499164,
+        "cumtime": 0.167499164,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 19175,
+        "tottime": 0.153366536,
+        "cumtime": 0.22935779300000003,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/worker_logs/journal.py:129(require)",
+        "calls": 158920,
+        "tottime": 0.14928513000000002,
+        "cumtime": 0.14928513000000002,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 11370,
+        "tottime": 0.145812919,
+        "cumtime": 1.0169227010000002,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'replace' of 'str' objects>)",
+        "calls": 162380,
+        "tottime": 0.14075585100000002,
+        "cumtime": 0.14075585100000002,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 2105,
+        "tottime": 0.13763109,
+        "cumtime": 0.506218693,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:37(_compile)",
+        "calls": 7180,
+        "tottime": 0.13614641500000002,
+        "cumtime": 0.475214206,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.exec>)",
+        "calls": 2945,
+        "tottime": 0.135385867,
+        "cumtime": 17.464230181,
+        "group": "import"
+      },
+      {
+        "function": "<frozen posixpath>:41(_get_sep)",
+        "calls": 67420,
+        "tottime": 0.127730749,
+        "cumtime": 0.18927449200000002,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/session.py:101(redact)",
+        "calls": 155,
+        "tottime": 0.121956537,
+        "cumtime": 0.23472916500000002,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method builtins.id>)",
+        "calls": 120900,
+        "tottime": 0.10558463800000001,
+        "cumtime": 0.10558463800000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/re/_parser.py:168(__getitem__)",
+        "calls": 50695,
+        "tottime": 0.105124467,
+        "cumtime": 0.154761703,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:261(get)",
+        "calls": 52490,
+        "tottime": 0.10464259100000001,
+        "cumtime": 0.16472949,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/__init__.py:272(_compile)",
+        "calls": 38535,
+        "tottime": 0.10181210300000001,
+        "cumtime": 1.6436330160000003,
+        "group": "regex"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:243(_optimize_charset)",
+        "calls": 3575,
+        "tottime": 0.10091467300000001,
+        "cumtime": 0.16181799400000002,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'search' of 're.Pattern' objects>)",
+        "calls": 59530,
+        "tottime": 0.09906305700000001,
+        "cumtime": 0.09906305700000001,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method builtins.__build_class__>)",
+        "calls": 5450,
+        "tottime": 0.09221996,
+        "cumtime": 0.298984036,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method posix.fspath>)",
+        "calls": 94820,
+        "tottime": 0.09068627200000001,
+        "cumtime": 0.129983911,
+        "group": "filesystem"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1607(find_spec)",
+        "calls": 3790,
+        "tottime": 0.081958785,
+        "cumtime": 0.385957634,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:240(__next)",
+        "calls": 68335,
+        "tottime": 0.079495506,
+        "cumtime": 0.079495506,
+        "group": "regex.compile"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "status-c5-l50-warm-0-prof-wall": {
+    "clock": "wall",
+    "processes": 5,
+    "total_tottime": 16.839079012000003,
+    "groups": {
+      "github.transport": {
+        "seconds": 6.318824425999996,
+        "share": 0.3752476261615629
+      },
+      "json.parse": {
+        "seconds": 1.7089352500000001,
+        "share": 0.10148626589269905
+      },
+      "ops.parent": {
+        "seconds": 1.5909153890000005,
+        "share": 0.09447757729898823
+      },
+      "filesystem": {
+        "seconds": 1.5393545110000006,
+        "share": 0.09141559998043915
+      },
+      "python.other": {
+        "seconds": 1.3982797779999983,
+        "share": 0.08303778235160869
+      },
+      "import": {
+        "seconds": 1.2898977390000006,
+        "share": 0.07660144228082683
+      },
+      "ops.worker_logs": {
+        "seconds": 0.859357556,
+        "share": 0.05103352477814241
+      },
+      "regex.compile": {
+        "seconds": 0.6847277920000001,
+        "share": 0.040663019130205626
+      },
+      "registry.logic": {
+        "seconds": 0.3694339140000001,
+        "share": 0.021939080738128912
+      },
+      "deepcopy": {
+        "seconds": 0.327965017,
+        "share": 0.019476422479298476
+      },
+      "ops.decision_logs": {
+        "seconds": 0.214902962,
+        "share": 0.01276215651977487
+      },
+      "argparse": {
+        "seconds": 0.17381399800000005,
+        "share": 0.010322060836945732
+      },
+      "regex": {
+        "seconds": 0.11863876200000001,
+        "share": 0.007045442444652388
+      },
+      "ops.issues": {
+        "seconds": 0.06424791400000002,
+        "share": 0.0038154054597769357
+      },
+      "json.serialize": {
+        "seconds": 0.053658257000000015,
+        "share": 0.0031865315770394347
+      },
+      "github.client": {
+        "seconds": 0.04212884300000001,
+        "share": 0.0025018495946231866
+      },
+      "contextlib": {
+        "seconds": 0.03739170400000001,
+        "share": 0.002220531418217922
+      },
+      "ops.board": {
+        "seconds": 0.023283474000000002,
+        "share": 0.0013827047181979217
+      },
+      "ops.lib": {
+        "seconds": 0.01603684,
+        "share": 0.0009523584982629807
+      },
+      "ops.review": {
+        "seconds": 0.00143143,
+        "share": 8.50064305167713e-05
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.001292929,
+        "share": 7.67814557481809e-05
+      },
+      "ops.herdr_labels": {
+        "seconds": 0.0011829120000000002,
+        "share": 7.024802242195216e-05
+      },
+      "subprocess": {
+        "seconds": 0.001120804,
+        "share": 6.6559697190166e-05
+      },
+      "ops.ops-report": {
+        "seconds": 0.000966434,
+        "share": 5.739233121427198e-05
+      },
+      "sqlite": {
+        "seconds": 0.0006365330000000001,
+        "share": 3.7800939086180946e-05
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000533097,
+        "share": 3.16583228583998e-05
+      },
+      "ops.project_progress": {
+        "seconds": 0.00012074700000000001,
+        "share": 7.170641572140157e-06
+      }
+    },
+    "top_functions": [
+      {
+        "function": "~:0(<method 'recv_into' of '_socket.socket' objects>)",
+        "calls": 110,
+        "tottime": 5.606217898000001,
+        "cumtime": 5.606217898000001,
+        "group": "github.transport"
+      },
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 3075,
+        "tottime": 1.0730646190000002,
+        "cumtime": 1.6456906500000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method time.thread_time>)",
+        "calls": 14940,
+        "tottime": 0.9129618940000002,
+        "cumtime": 0.9129618940000002,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 2105,
+        "tottime": 0.5909867820000001,
+        "cumtime": 0.5909867820000001,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method posix.lstat>)",
+        "calls": 55740,
+        "tottime": 0.356812417,
+        "cumtime": 0.356812417,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 145030,
+        "tottime": 0.297619601,
+        "cumtime": 0.297619601,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1745,
+        "tottime": 0.235069205,
+        "cumtime": 0.235069205,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 2105,
+        "tottime": 0.22076422,
+        "cumtime": 0.8200597550000001,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method builtins.exec>)",
+        "calls": 2945,
+        "tottime": 0.21803680900000003,
+        "cumtime": 16.82734457,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 145030,
+        "tottime": 0.20528570000000002,
+        "cumtime": 0.5534756470000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<method 'sendall' of '_socket.socket' objects>)",
+        "calls": 95,
+        "tottime": 0.19383945100000002,
+        "cumtime": 0.19383945100000002,
+        "group": "github.transport"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 19175,
+        "tottime": 0.19088019500000003,
+        "cumtime": 0.24155941200000003,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/copy.py:128(deepcopy)",
+        "calls": 92250,
+        "tottime": 0.17305099799999998,
+        "cumtime": 0.326913747,
+        "group": "deepcopy"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 59445,
+        "tottime": 0.15563366600000003,
+        "cumtime": 0.241144904,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/worker_logs/safety.py:165(check)",
+        "calls": 19420,
+        "tottime": 0.153158117,
+        "cumtime": 0.66550735,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "<frozen posixpath>:418(_joinrealpath)",
+        "calls": 3985,
+        "tottime": 0.147300862,
+        "cumtime": 0.771514118,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 581512,
+        "tottime": 0.142148795,
+        "cumtime": 0.21593884200000002,
+        "group": "github.transport"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 4040,
+        "tottime": 0.14176618300000002,
+        "cumtime": 0.35088958200000003,
+        "group": "regex.compile"
+      },
+      {
+        "function": ".agents/ops/worker_logs/safety.py:179(<genexpr>)",
+        "calls": 218814,
+        "tottime": 0.135736148,
+        "cumtime": 0.20767138700000004,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method builtins.__build_class__>)",
+        "calls": 5450,
+        "tottime": 0.12149378000000001,
+        "cumtime": 0.245673262,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 487940,
+        "tottime": 0.11899177699999999,
+        "cumtime": 0.12321591000000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.any>)",
+        "calls": 47350,
+        "tottime": 0.104267433,
+        "cumtime": 0.434430044,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "python3.11/pathlib.py:56(parse_parts)",
+        "calls": 10330,
+        "tottime": 0.10043568000000001,
+        "cumtime": 0.172511201,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:243(_optimize_charset)",
+        "calls": 3575,
+        "tottime": 0.099976961,
+        "cumtime": 0.139371337,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen os>:674(__getitem__)",
+        "calls": 17590,
+        "tottime": 0.07304323,
+        "cumtime": 0.112222466,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<method 'startswith' of 'str' objects>)",
+        "calls": 337267,
+        "tottime": 0.068547206,
+        "cumtime": 0.068547206,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.BufferedReader' objects>)",
+        "calls": 1890,
+        "tottime": 0.06663920499999999,
+        "cumtime": 0.075593583,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 284865,
+        "tottime": 0.062390344,
+        "cumtime": 0.062390344,
+        "group": "deepcopy"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:37(_compile)",
+        "calls": 7180,
+        "tottime": 0.061791129,
+        "cumtime": 0.260190544,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/copy.py:227(_deepcopy_dict)",
+        "calls": 11370,
+        "tottime": 0.055702971000000004,
+        "cumtime": 0.313272989,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'search' of 're.Pattern' objects>)",
+        "calls": 59530,
+        "tottime": 0.053124059,
+        "cumtime": 0.053124059,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": ".agents/ops/parent/policy.py:30(<genexpr>)",
+        "calls": 128220,
+        "tottime": 0.052633252000000005,
+        "cumtime": 0.068308654,
+        "group": "ops.worker_logs"
+      },
+      {
+        "function": "~:0(<built-in method builtins.getattr>)",
+        "calls": 52585,
+        "tottime": 0.049630746,
+        "cumtime": 0.049916054,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 261775,
+        "tottime": 0.04755097500000001,
+        "cumtime": 0.04755097500000001,
+        "group": "deepcopy"
+      },
+      {
+        "function": "~:0(<method 'join' of 'str' objects>)",
+        "calls": 48060,
+        "tottime": 0.046069263,
+        "cumtime": 0.049134973000000005,
+        "group": "filesystem"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 10,
+        "tottime": 0.045205758000000006,
+        "cumtime": 2.908168318,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method io.open>)",
+        "calls": 2170,
+        "tottime": 0.043839758000000006,
+        "cumtime": 0.061031019000000006,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.fsync>)",
+        "calls": 5,
+        "tottime": 0.043761825000000004,
+        "cumtime": 0.043761825000000004,
+        "group": "ops.parent"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1607(find_spec)",
+        "calls": 3790,
+        "tottime": 0.043529108999999996,
+        "cumtime": 0.20088176,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'replace' of 'str' objects>)",
+        "calls": 162380,
+        "tottime": 0.04308242600000001,
+        "cumtime": 0.04308242600000001,
+        "group": "ops.parent"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "wait-worker-c5-l50-warm-0-prof-cpu": {
+    "clock": "cpu",
+    "processes": 5,
+    "total_tottime": 8.351039033,
+    "groups": {
+      "json.parse": {
+        "seconds": 2.2503300510000006,
+        "share": 0.26946707375065393
+      },
+      "import": {
+        "seconds": 1.5733732489999992,
+        "share": 0.1884044898823549
+      },
+      "regex.compile": {
+        "seconds": 1.555680263,
+        "share": 0.18628583303856772
+      },
+      "python.other": {
+        "seconds": 1.3303420510000017,
+        "share": 0.15930257848670287
+      },
+      "ops.parent": {
+        "seconds": 0.4033181149999998,
+        "share": 0.04829556099621213
+      },
+      "argparse": {
+        "seconds": 0.36223368200000006,
+        "share": 0.043375881799689354
+      },
+      "filesystem": {
+        "seconds": 0.310221932,
+        "share": 0.037147704707656826
+      },
+      "registry.logic": {
+        "seconds": 0.2881397750000001,
+        "share": 0.0345034640433826
+      },
+      "github.transport": {
+        "seconds": 0.10805776399999993,
+        "share": 0.01293943946052682
+      },
+      "regex": {
+        "seconds": 0.066527193,
+        "share": 0.00796633721110761
+      },
+      "contextlib": {
+        "seconds": 0.055621803,
+        "share": 0.0066604649768974445
+      },
+      "json.serialize": {
+        "seconds": 0.017494236,
+        "share": 0.0020948574100623537
+      },
+      "ops.lib": {
+        "seconds": 0.009482267000000003,
+        "share": 0.0011354595473125964
+      },
+      "ops.worker_logs": {
+        "seconds": 0.004642873000000001,
+        "share": 0.0005559635132410716
+      },
+      "ops.decision_logs": {
+        "seconds": 0.003395033,
+        "share": 0.00040654019057798367
+      },
+      "github.client": {
+        "seconds": 0.002775127,
+        "share": 0.000332309187998499
+      },
+      "ops.issues": {
+        "seconds": 0.0027389080000000004,
+        "share": 0.00032797212289116604
+      },
+      "subprocess": {
+        "seconds": 0.001482896,
+        "share": 0.00017757023936065708
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.001344813,
+        "share": 0.00016103541064600843
+      },
+      "ops.ops-report": {
+        "seconds": 0.0012565420000000002,
+        "share": 0.00015046534868710874
+      },
+      "ops.board": {
+        "seconds": 0.0011052250000000003,
+        "share": 0.0001323458069867221
+      },
+      "ops.dispatcher": {
+        "seconds": 0.0008648350000000001,
+        "share": 0.00010356016737348666
+      },
+      "deepcopy": {
+        "seconds": 0.00048246700000000004,
+        "share": 5.777329001738365e-05
+      },
+      "ops.project_progress": {
+        "seconds": 0.00012793300000000002,
+        "share": 1.5319411092974115e-05
+      }
+    },
+    "top_functions": [
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 690,
+        "tottime": 0.9138348650000001,
+        "cumtime": 2.2146670900000003,
+        "group": "json.parse"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 143140,
+        "tottime": 0.707921104,
+        "cumtime": 1.3008322250000002,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 397290,
+        "tottime": 0.39822597200000004,
+        "cumtime": 0.41562487700000006,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 710,
+        "tottime": 0.35450942100000005,
+        "cumtime": 0.35450942100000005,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 143140,
+        "tottime": 0.315328702,
+        "cumtime": 0.315328702,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 3875,
+        "tottime": 0.272219639,
+        "cumtime": 0.9058496230000002,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1575,
+        "tottime": 0.181044215,
+        "cumtime": 0.181044215,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:37(_compile)",
+        "calls": 6865,
+        "tottime": 0.144952881,
+        "cumtime": 0.5025180410000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 139255,
+        "tottime": 0.13792803600000003,
+        "cumtime": 0.13792803600000003,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 123865,
+        "tottime": 0.127903466,
+        "cumtime": 0.12814107000000002,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.exec>)",
+        "calls": 2475,
+        "tottime": 0.12083907400000002,
+        "cumtime": 8.334375363,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:261(get)",
+        "calls": 50915,
+        "tottime": 0.113291851,
+        "cumtime": 0.178642032,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:168(__getitem__)",
+        "calls": 48515,
+        "tottime": 0.111568691,
+        "cumtime": 0.16378977400000003,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:243(_optimize_charset)",
+        "calls": 3410,
+        "tottime": 0.10461129100000001,
+        "cumtime": 0.16990226900000002,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.__build_class__>)",
+        "calls": 5330,
+        "tottime": 0.10153850400000002,
+        "cumtime": 0.334908407,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 11885,
+        "tottime": 0.099831898,
+        "cumtime": 0.10069158200000002,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 710,
+        "tottime": 0.094354641,
+        "cumtime": 0.45349884,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/re/_parser.py:240(__next)",
+        "calls": 66295,
+        "tottime": 0.08632406000000001,
+        "cumtime": 0.08632406000000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1607(find_spec)",
+        "calls": 3585,
+        "tottime": 0.085395898,
+        "cumtime": 0.39764915500000003,
+        "group": "import"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:126(_path_join)",
+        "calls": 19590,
+        "tottime": 0.07032967600000001,
+        "cumtime": 0.20360452,
+        "group": "import"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:128(<listcomp>)",
+        "calls": 19590,
+        "tottime": 0.069924608,
+        "cumtime": 0.111012164,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 6155,
+        "tottime": 0.057587565,
+        "cumtime": 0.110631769,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method builtins.getattr>)",
+        "calls": 38460,
+        "tottime": 0.056299814000000004,
+        "cumtime": 0.056964915000000005,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:588(find_spec)",
+        "calls": 1625,
+        "tottime": 0.05172278600000001,
+        "cumtime": 0.497983905,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/re/_parser.py:256(match)",
+        "calls": 30565,
+        "tottime": 0.048114942,
+        "cumtime": 0.063927026,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'join' of 'str' objects>)",
+        "calls": 28805,
+        "tottime": 0.043208606000000004,
+        "cumtime": 0.053248522,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:178(getwidth)",
+        "calls": 7605,
+        "tottime": 0.043169463000000005,
+        "cumtime": 0.061983821,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen posixpath>:71(join)",
+        "calls": 4280,
+        "tottime": 0.042855248000000006,
+        "cumtime": 0.08267854900000002,
+        "group": "filesystem"
+      },
+      {
+        "function": "~:0(<method 'startswith' of 'str' objects>)",
+        "calls": 39240,
+        "tottime": 0.041663821,
+        "cumtime": 0.041663821,
+        "group": "filesystem"
+      },
+      {
+        "function": "python3.11/enum.py:1668(convert_class)",
+        "calls": 105,
+        "tottime": 0.04162085,
+        "cumtime": 0.11836890800000001,
+        "group": "python.other"
+      },
+      {
+        "function": "~:0(<method 'rstrip' of 'str' objects>)",
+        "calls": 42330,
+        "tottime": 0.041087556,
+        "cumtime": 0.041087556,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:456(_parse_sub)",
+        "calls": 2900,
+        "tottime": 0.040301792,
+        "cumtime": 0.9220763080000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method io.open_code>)",
+        "calls": 1575,
+        "tottime": 0.040202615000000004,
+        "cumtime": 0.040202615000000004,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 35050,
+        "tottime": 0.039317553000000005,
+        "cumtime": 0.039317553000000005,
+        "group": "ops.parent"
+      },
+      {
+        "function": "<frozen importlib._bootstrap>:1165(_find_and_load)",
+        "calls": 1840,
+        "tottime": 0.036525025,
+        "cumtime": 4.346353071,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:164(__len__)",
+        "calls": 17205,
+        "tottime": 0.036118011000000005,
+        "cumtime": 0.05265900900000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 10,
+        "tottime": 0.035877053000000006,
+        "cumtime": 3.18261647,
+        "group": "registry.logic"
+      },
+      {
+        "function": "python3.11/argparse.py:1424(add_argument)",
+        "calls": 1845,
+        "tottime": 0.033955233,
+        "cumtime": 0.272004958,
+        "group": "argparse"
+      },
+      {
+        "function": "python3.11/re/__init__.py:272(_compile)",
+        "calls": 6040,
+        "tottime": 0.033879701,
+        "cumtime": 1.6410528500000001,
+        "group": "regex"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:437(cache_from_source)",
+        "calls": 3150,
+        "tottime": 0.03233238,
+        "cumtime": 0.12997697500000002,
+        "group": "import"
+      }
+    ],
+    "top_ops_cumulative": []
+  },
+  "wait-worker-c5-l50-warm-0-prof-wall": {
+    "clock": "wall",
+    "processes": 5,
+    "total_tottime": 8.382141279000004,
+    "groups": {
+      "json.parse": {
+        "seconds": 1.9911046350000003,
+        "share": 0.237541287927032
+      },
+      "ops.parent": {
+        "seconds": 1.821105218000001,
+        "share": 0.21726014360584245
+      },
+      "import": {
+        "seconds": 1.3595257719999994,
+        "share": 0.16219313499356716
+      },
+      "python.other": {
+        "seconds": 1.2426526300000011,
+        "share": 0.14825002211705152
+      },
+      "regex.compile": {
+        "seconds": 1.045044966,
+        "share": 0.12467517919534216
+      },
+      "registry.logic": {
+        "seconds": 0.31150111300000005,
+        "share": 0.037162474674629006
+      },
+      "argparse": {
+        "seconds": 0.21262685100000006,
+        "share": 0.025366650826167726
+      },
+      "filesystem": {
+        "seconds": 0.147199799,
+        "share": 0.017561121210016285
+      },
+      "github.transport": {
+        "seconds": 0.12549073900000002,
+        "share": 0.014971203040253594
+      },
+      "regex": {
+        "seconds": 0.04469602,
+        "share": 0.005332291417227493
+      },
+      "ops.lib": {
+        "seconds": 0.030727617000000002,
+        "share": 0.003665843365940717
+      },
+      "contextlib": {
+        "seconds": 0.026149238999999998,
+        "share": 0.0031196371105689145
+      },
+      "json.serialize": {
+        "seconds": 0.009220502,
+        "share": 0.0011000174887412556
+      },
+      "ops.worker_logs": {
+        "seconds": 0.004057448,
+        "share": 0.0004840586509995041
+      },
+      "ops.decision_logs": {
+        "seconds": 0.00224771,
+        "share": 0.00026815463080194626
+      },
+      "github.client": {
+        "seconds": 0.0021067930000000005,
+        "share": 0.0002513430554169021
+      },
+      "ops.issues": {
+        "seconds": 0.0019112490000000005,
+        "share": 0.00022801441020664997
+      },
+      "ops.worktree_cleanup": {
+        "seconds": 0.001042737,
+        "share": 0.00012439983594793324
+      },
+      "subprocess": {
+        "seconds": 0.0009967560000000001,
+        "share": 0.00011891424480009646
+      },
+      "ops.board": {
+        "seconds": 0.0009189020000000001,
+        "share": 0.00010962616465343398
+      },
+      "ops.ops-report": {
+        "seconds": 0.0007874020000000001,
+        "share": 9.393804921574142e-05
+      },
+      "ops.dispatcher": {
+        "seconds": 0.000596256,
+        "share": 7.113409093853089e-05
+      },
+      "deepcopy": {
+        "seconds": 0.000307321,
+        "share": 3.6663781934806954e-05
+      },
+      "ops.project_progress": {
+        "seconds": 0.000123604,
+        "share": 1.4746112703882516e-05
+      }
+    },
+    "top_functions": [
+      {
+        "function": "~:0(<built-in method time.thread_time>)",
+        "calls": 12370,
+        "tottime": 1.5728322260000003,
+        "cumtime": 1.5728322260000003,
+        "group": "ops.parent"
+      },
+      {
+        "function": "python3.11/json/decoder.py:343(raw_decode)",
+        "calls": 690,
+        "tottime": 1.295259554,
+        "cumtime": 1.9687696030000001,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method _codecs.utf_8_decode>)",
+        "calls": 710,
+        "tottime": 0.560327741,
+        "cumtime": 0.560327741,
+        "group": "python.other"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:125(<setcomp>)",
+        "calls": 143140,
+        "tottime": 0.368206344,
+        "cumtime": 0.368206344,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method marshal.loads>)",
+        "calls": 1575,
+        "tottime": 0.285716631,
+        "cumtime": 0.285716631,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:124(unique_object)",
+        "calls": 143140,
+        "tottime": 0.252724844,
+        "cumtime": 0.673510049,
+        "group": "json.parse"
+      },
+      {
+        "function": "python3.11/re/_parser.py:516(_parse)",
+        "calls": 3875,
+        "tottime": 0.24300581300000001,
+        "cumtime": 0.5620413280000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.exec>)",
+        "calls": 2475,
+        "tottime": 0.17172171000000003,
+        "cumtime": 8.348446317,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:243(_optimize_charset)",
+        "calls": 3410,
+        "tottime": 0.156043712,
+        "cumtime": 0.182131132,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.TextIOWrapper' objects>)",
+        "calls": 710,
+        "tottime": 0.147219111,
+        "cumtime": 0.709895368,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.stat>)",
+        "calls": 11885,
+        "tottime": 0.11738131800000001,
+        "cumtime": 0.11770190900000001,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 397290,
+        "tottime": 0.11191648800000001,
+        "cumtime": 0.139124052,
+        "group": "json.parse"
+      },
+      {
+        "function": "~:0(<built-in method builtins.__build_class__>)",
+        "calls": 5330,
+        "tottime": 0.10308910600000001,
+        "cumtime": 0.287634455,
+        "group": "python.other"
+      },
+      {
+        "function": "python3.11/re/_parser.py:178(getwidth)",
+        "calls": 7605,
+        "tottime": 0.09937155,
+        "cumtime": 0.13216094600000003,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_compiler.py:37(_compile)",
+        "calls": 6865,
+        "tottime": 0.086202111,
+        "cumtime": 0.344898736,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:240(__next)",
+        "calls": 66295,
+        "tottime": 0.064149259,
+        "cumtime": 0.064149259,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 35050,
+        "tottime": 0.063774571,
+        "cumtime": 0.063774571,
+        "group": "argparse"
+      },
+      {
+        "function": "python3.11/logging/__init__.py:228(_acquireLock)",
+        "calls": 130,
+        "tottime": 0.052842758999999996,
+        "cumtime": 0.052913197,
+        "group": "python.other"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1607(find_spec)",
+        "calls": 3585,
+        "tottime": 0.052707906000000006,
+        "cumtime": 0.30318500800000003,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/state.py:525(_read_registry)",
+        "calls": 10,
+        "tottime": 0.047993306000000006,
+        "cumtime": 3.419000696,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<method 'pop' of 'dict' objects>)",
+        "calls": 5880,
+        "tottime": 0.04608983,
+        "cumtime": 0.04608983,
+        "group": "argparse"
+      },
+      {
+        "function": "~:0(<built-in method io.open_code>)",
+        "calls": 1575,
+        "tottime": 0.042621849,
+        "cumtime": 0.042621849,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method builtins.getattr>)",
+        "calls": 38460,
+        "tottime": 0.039857143000000005,
+        "cumtime": 0.042053465000000005,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'read' of '_io.BufferedReader' objects>)",
+        "calls": 1580,
+        "tottime": 0.039674177000000005,
+        "cumtime": 0.039674177000000005,
+        "group": "import"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1602(_get_spec)",
+        "calls": 1590,
+        "tottime": 0.038298591,
+        "cumtime": 0.05042873900000001,
+        "group": "import"
+      },
+      {
+        "function": "<frozen importlib._bootstrap>:244(_verbose_message)",
+        "calls": 20700,
+        "tottime": 0.037768088000000005,
+        "cumtime": 0.037768088000000005,
+        "group": "import"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:588(find_spec)",
+        "calls": 1625,
+        "tottime": 0.037661911,
+        "cumtime": 0.7973194219999999,
+        "group": "ops.parent"
+      },
+      {
+        "function": "<frozen importlib._bootstrap>:1165(_find_and_load)",
+        "calls": 1840,
+        "tottime": 0.037656168000000004,
+        "cumtime": 4.435976561,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<built-in method _imp.exec_builtin>)",
+        "calls": 165,
+        "tottime": 0.036454105,
+        "cumtime": 0.03658764700000001,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:168(__getitem__)",
+        "calls": 48515,
+        "tottime": 0.03621241,
+        "cumtime": 0.052905128999999995,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<method 'rstrip' of 'str' objects>)",
+        "calls": 42330,
+        "tottime": 0.034940313,
+        "cumtime": 0.034940313,
+        "group": "import"
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 139255,
+        "tottime": 0.033957044,
+        "cumtime": 0.033957044,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.min>)",
+        "calls": 16780,
+        "tottime": 0.03304732500000001,
+        "cumtime": 0.03304732500000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "python3.11/re/_parser.py:456(_parse_sub)",
+        "calls": 2900,
+        "tottime": 0.033022333,
+        "cumtime": 0.5719724500000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": "~:0(<built-in method builtins.isinstance>)",
+        "calls": 123865,
+        "tottime": 0.031494762999999995,
+        "cumtime": 0.031704636,
+        "group": "regex.compile"
+      },
+      {
+        "function": "<frozen importlib._bootstrap_external>:1007(get_code)",
+        "calls": 1575,
+        "tottime": 0.030683508999999998,
+        "cumtime": 0.499656843,
+        "group": "import"
+      },
+      {
+        "function": "python3.11/re/_parser.py:164(__len__)",
+        "calls": 17205,
+        "tottime": 0.030589929000000002,
+        "cumtime": 0.03667769800000001,
+        "group": "regex.compile"
+      },
+      {
+        "function": ".agents/ops/parent/metrics.py:216(__exit__)",
+        "calls": 6155,
+        "tottime": 0.030321812000000004,
+        "cumtime": 1.112780358,
+        "group": "ops.parent"
+      },
+      {
+        "function": "~:0(<built-in method posix.open>)",
+        "calls": 945,
+        "tottime": 0.030166762,
+        "cumtime": 0.030185939000000002,
+        "group": "registry.logic"
+      },
+      {
+        "function": "~:0(<built-in method posix.fsync>)",
+        "calls": 5,
+        "tottime": 0.029282823,
+        "cumtime": 0.029282823,
+        "group": "ops.parent"
+      }
+    ],
+    "top_ops_cumulative": []
+  }
+}

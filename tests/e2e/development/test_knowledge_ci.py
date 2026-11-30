@@ -84,13 +84,23 @@ def _actions_env(
     )
     path = root.parent / "event.json"
     path.write_text(json.dumps(payload))
+    inherited = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("TL_RUNTIME_") and key != "TL_REPO_ROOT"
+    }
     return {
-        **os.environ,
+        **inherited,
         "GITHUB_EVENT_NAME": event,
         "GITHUB_SHA": merge,
         "GITHUB_EVENT_PATH": str(path),
         "GITHUB_OUTPUT": str(root.parent / "output"),
         "PYTHONPATH": str(OPS),
+        # The workflow steps are explicit development launches of the
+        # workspace; here the code is this repository and the PR is ``root``.
+        "TL_RUNTIME_ROOT": str(ROOT),
+        "TL_REPO_ROOT": str(root),
+        "TL_RUNTIME_HOME": str(root.parent / "tl-runtime"),
     }
 
 

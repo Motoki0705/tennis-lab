@@ -78,11 +78,10 @@ permissions. Codex may also retain its usual local CLI transcript.
 Do not commit raw runtime/state files.
 
 ```bash
-export PYTHONPATH=.agents/ops
 EVAL_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/tennis-lab-agents/review-evaluation/minimum"
-.venv/bin/python -m review.evaluation verify --repo .
-.venv/bin/python -m review.evaluation init --state-dir "$EVAL_STATE"
-.venv/bin/python -m review.evaluation prepare --repo . --state-dir "$EVAL_STATE" --case 1699
+tl review-evaluation verify --repo .
+tl review-evaluation init --state-dir "$EVAL_STATE"
+tl review-evaluation prepare --repo . --state-dir "$EVAL_STATE" --case 1699
 ```
 
 Before the first call, record the parent's proposed per-case model selection with
@@ -105,9 +104,9 @@ one running call may exceed it. Return to the parent if projected totals exceed 
 Only after the separate execution instruction:
 
 ```bash
-.venv/bin/python -m review.evaluation run --repo . --state-dir "$EVAL_STATE" \
+tl review-evaluation run --repo . --state-dir "$EVAL_STATE" \
   --case 1699 --model gpt-6-astra --parent-instruction-file parent-execution.txt --execute
-.venv/bin/python -m review.evaluation status --state-dir "$EVAL_STATE"
+tl review-evaluation status --state-dir "$EVAL_STATE"
 # Then the Sol pilot, inspect the new forecast, then admit remaining pairs singly.
 ```
 
@@ -194,11 +193,11 @@ After code changes, only the explicit read-only report route can reanalyze the
 completed study:
 
 ```bash
-.venv/bin/python -m review.evaluation report --state-dir "$EVAL_STATE" --repo . \
+tl review-evaluation report --state-dir "$EVAL_STATE" --repo . \
   --recorded-provenance knowledge/reports/review-model-comparison-20261111/provenance.json \
   --parent-adjudications knowledge/reports/review-model-comparison-20261111/adjudications.json \
   --output reanalysis.json
-.venv/bin/python -m review.evaluation check-publication --repo . --base origin/main
+tl review-evaluation check-publication --repo . --base origin/main
 ```
 
 This route binds the exact archived ledger, original code/catalog/protocol
@@ -227,7 +226,7 @@ publication checks, so historical eligibility never authorizes a formal recovery
 To regenerate from an explicitly supplied original parent state:
 
 ```bash
-.venv/bin/python -m review.evaluation audit-reuse \
+tl review-evaluation audit-reuse \
   --parent-state-dir "$PARENT_STATE" --output reuse-audit.json
 ```
 

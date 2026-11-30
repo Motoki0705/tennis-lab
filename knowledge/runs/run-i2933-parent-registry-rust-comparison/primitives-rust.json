@@ -1,0 +1,11 @@
+{
+  "clone_all_seconds": 0.00806652699999999,
+  "compare_all_seconds": 0.0042373650000000485,
+  "largest_bytes": 9944642,
+  "parse_all_seconds": 0.04514792699999998,
+  "read_all_seconds": 0.0037400010000000067,
+  "records": 68,
+  "serialize_largest_seconds": 0.00643102799999995,
+  "total_bytes": 28192233,
+  "utf8_all_seconds": 0.016388631
+}

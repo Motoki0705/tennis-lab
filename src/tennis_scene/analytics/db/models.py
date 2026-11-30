@@ -27,16 +27,37 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column
 
+from src.tennis_scene.analytics.events import STREAM_KINDS, STREAM_STATUSES
+from src.tennis_scene.analytics.input_policy import snapshot_policy
 from src.tennis_scene.analytics.metrics import (
     DEFINITION_VERSION,
     METRIC_DEFINITIONS,
     TERMINAL_CAUSES_BY_SOURCE,
     ErrorAssessment,
+    EstimateKind,
     MetricRecord,
     MetricStatus,
     TerminalCause,
     TerminalCauseSource,
 )
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_CONFIDENCES as OUTCOME_GT_CONFIDENCES,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_SCHEMA,
+    GT_VERSION,
+    ServeEvidenceBasis,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_SERVE_RESULTS as OUTCOME_GT_SERVE_RESULTS,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_SOURCE_KINDS as OUTCOME_GT_SOURCE_KINDS,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    STORED_FAULT_CAUSES as OUTCOME_GT_FAULT_CAUSES,
+)
+from src.tennis_scene.analytics.point_outcome.auto_score import AUTO_SCORE_SOURCE
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_SOURCES,
@@ -46,6 +67,7 @@ from src.tennis_scene.ball_event_labels import (
 )
 
 SCHEMA_VERSION = 1
+OUTCOME_GT_LINEAGES = ("same_release", "base_release")
 VISIBILITIES = ("private", "team", "org", "public")
 SPORT_TYPES = ("soft_tennis", "tennis")
 PROFILE_SOURCES = ("rule_default", "measured", "custom")
@@ -194,6 +216,7 @@ class IngestRun(_OwnedRecord, Base):
             "v4_manifest_sha256",
             "projects_json_sha256",
             "manual_supplement_sha256",
+            "derived_inputs_sha256",
             "schema_version",
             "definition_version",
             name="uq_ingest_runs_inputs",
@@ -203,13 +226,24 @@ class IngestRun(_OwnedRecord, Base):
         _sha256("v4_manifest_sha256"),
         _sha256("projects_json_sha256"),
         _sha256("manual_supplement_sha256"),
+        _sha256("derived_inputs_sha256"),
+        CheckConstraint(
+            "CASE coalesce(summary_json->>'input_mode', 'gt') "
+            "WHEN 'auto' THEN projects_json_sha256 IS NULL "
+            "AND manual_supplement_sha256 IS NULL AND derived_inputs_sha256 IS NOT NULL "
+            "WHEN 'gt' THEN projects_json_sha256 IS NOT NULL AND derived_inputs_sha256 IS NULL "
+            "WHEN 'hybrid' THEN projects_json_sha256 IS NOT NULL "
+            "ELSE false END",
+            name="mode_inputs",
+        ),
     )
 
     dataset_id: Mapped[str] = mapped_column(Text)
     video_id: Mapped[str] = mapped_column(Text)
     v4_manifest_sha256: Mapped[str] = mapped_column(Text)
-    projects_json_sha256: Mapped[str] = mapped_column(Text)
+    projects_json_sha256: Mapped[str | None] = mapped_column(Text)
     manual_supplement_sha256: Mapped[str | None] = mapped_column(Text)
+    derived_inputs_sha256: Mapped[str | None] = mapped_column(Text)
     schema_version: Mapped[int]
     definition_version: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
@@ -261,6 +295,15 @@ class Clip(_OwnedRecord, Base):
         ),
         _sha256("scene_npz_sha256"),
         _sha256("annotation_sha256"),
+        CheckConstraint(
+            "CASE coalesce(metadata_json->>'input_mode', 'gt') "
+            "WHEN 'auto' THEN annotation_sha256 IS NULL AND scene_npz_sha256 IS NULL "
+            "AND coalesce((metadata_json#>>'{scene_assembly,sha256}') ~ '^[a-f0-9]{64}$', false) "
+            "WHEN 'gt' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
+            "WHEN 'hybrid' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
+            "ELSE false END",
+            name="mode_inputs",
+        ),
     )
 
     match_context_id: Mapped[int] = mapped_column(BigInteger)
@@ -272,8 +315,8 @@ class Clip(_OwnedRecord, Base):
     fps: Mapped[float] = mapped_column(Double)
     num_frames: Mapped[int]
     scene_schema_version: Mapped[int]
-    scene_npz_sha256: Mapped[str] = mapped_column(Text)
-    annotation_sha256: Mapped[str] = mapped_column(Text)
+    scene_npz_sha256: Mapped[str | None] = mapped_column(Text)
+    annotation_sha256: Mapped[str | None] = mapped_column(Text)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
         _JSON, server_default=_EMPTY_OBJECT
     )
@@ -283,6 +326,19 @@ _TERMINAL_CAUSE_SOURCE_PAIRS = ", ".join(
     f"({cause!r}, {source!r})"
     for source, causes in TERMINAL_CAUSES_BY_SOURCE.items()
     for cause in causes
+)
+# A state-machine point keeps the stored prediction it was derived from. Its
+# score is reconstructed separately, and it has no manual review fields.
+_RULE_POINT = (
+    f"((terminal_cause_source <> 'point_rule' AND score_source IS DISTINCT FROM '{AUTO_SCORE_SOURCE}') "
+    "OR outcome_prediction_id IS NOT NULL) "
+    "AND (outcome_prediction_id IS NULL OR (terminal_cause_source IN ('point_rule', 'unknown') "
+    "AND ((score_status = 'unknown' AND score_source IS NULL "
+    "AND score_before_json IS NULL AND score_after_json IS NULL) "
+    f"OR (score_status = 'auto' AND score_source IS NOT DISTINCT FROM '{AUTO_SCORE_SOURCE}' "
+    "AND score_before_json IS NOT NULL AND score_after_json IS NOT NULL "
+    "AND match_point_key IS NOT NULL)) "
+    "AND error_assessment = 'undetermined' AND error_assessment_source IS NULL))"
 )
 
 
@@ -321,10 +377,14 @@ class Point(_OwnedRecord, Base):
             f"(terminal_cause, terminal_cause_source) IN ({_TERMINAL_CAUSE_SOURCE_PAIRS})",
             name="terminal_cause_provenance",
         ),
+        _ref("outcome_prediction_id", "point_outcome_predictions", "clip_id"),
+        UniqueConstraint("owner_team_id", "outcome_prediction_id"),
+        CheckConstraint(_RULE_POINT, name="rule_point"),
     )
 
     clip_id: Mapped[int] = mapped_column(BigInteger)
     match_context_id: Mapped[int] = mapped_column(BigInteger)
+    outcome_prediction_id: Mapped[int | None] = mapped_column(BigInteger)
     point_key: Mapped[str] = mapped_column(Text)
     match_point_key: Mapped[str | None] = mapped_column(Text)
     start_frame: Mapped[int | None]
@@ -347,6 +407,92 @@ class Point(_OwnedRecord, Base):
     )
     error_assessment_source: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(
+        _JSON, server_default=_EMPTY_OBJECT
+    )
+
+
+class PointOutcomePrediction(_OwnedRecord, Base):
+    __tablename__ = "point_outcome_predictions"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips"),
+        UniqueConstraint("owner_team_id", "clip_id", "id"),
+        UniqueConstraint(
+            "owner_team_id",
+            "clip_id",
+            "point_key",
+            "estimator_version",
+            "input_mode",
+            "input_sha256",
+            name="uq_point_outcome_predictions_inputs",
+        ),
+        _owned_index("match_point_key"),
+        _choices("input_mode", ("oracle_v4", "auto_events")),
+        _choices("terminal_cause", get_args(TerminalCause)),
+        _choices("winner_side", (-1, 1)),
+        _sha256("input_sha256"),
+        CheckConstraint(
+            "terminal_frame >= 0 AND terminal_time_s >= 0", name="terminal_time"
+        ),
+        ForeignKeyConstraint(
+            ["owner_team_id", "clip_id", "event_stream_id"],
+            [f"event_streams.{key}" for key in ("owner_team_id", "clip_id", "id")],
+            name="fk_point_outcome_predictions_stream",
+        ),
+        CheckConstraint(
+            "event_stream_id IS NULL OR input_mode = 'auto_events'",
+            name="stream_input",
+        ),
+    )
+
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    event_stream_id: Mapped[int | None] = mapped_column(BigInteger)
+    point_key: Mapped[str] = mapped_column(Text)
+    match_point_key: Mapped[str | None] = mapped_column(Text)
+    estimator_version: Mapped[str] = mapped_column(Text)
+    input_mode: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    terminal_cause: Mapped[TerminalCause] = mapped_column(Text)
+    winner_side: Mapped[int | None]
+    terminal_frame: Mapped[int | None]
+    terminal_time_s: Mapped[float | None] = mapped_column(Double)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class PointScorePrediction(_OwnedRecord, Base):
+    __tablename__ = "point_score_predictions"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("prediction_id", "point_outcome_predictions", "clip_id"),
+        UniqueConstraint(
+            "owner_team_id",
+            "clip_id",
+            "prediction_id",
+            "anchor_policy",
+            "estimator_version",
+            "input_sha256",
+            name="uq_point_score_predictions_inputs",
+        ),
+        _owned_index("clip_id"),
+        _choices("anchor_policy", ("P0", "P1", "P2")),
+        _choices("server_team", ("A", "B")),
+        _choices("winner_team", ("A", "B")),
+        _sha256("input_sha256"),
+    )
+
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    prediction_id: Mapped[int] = mapped_column(BigInteger)
+    anchor_policy: Mapped[str] = mapped_column(Text)
+    estimator_version: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    server_team: Mapped[str | None] = mapped_column(Text)
+    winner_team: Mapped[str | None] = mapped_column(Text)
+    score_before_json: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
+    score_after_json: Mapped[dict[str, Any] | None] = mapped_column(_JSON)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
 _V4_KIND_SUBTYPE_PAIRS = ", ".join(
@@ -354,6 +500,39 @@ _V4_KIND_SUBTYPE_PAIRS = ", ".join(
     for kind, subtypes in zip(EVENT_CLASSES_V4, EVENT_SUBTYPES_BY_KIND_V4, strict=True)
     for subtype in subtypes
 )
+
+
+class EventStream(_OwnedRecord, Base):
+    __tablename__ = "event_streams"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips"),
+        UniqueConstraint("owner_team_id", "clip_id", "source_kind", "id"),
+        UniqueConstraint("owner_team_id", "clip_id", "id"),
+        UniqueConstraint("owner_team_id", "clip_id"),
+        _owned_index("clip_id", "source_kind"),
+        _choices("source_kind", STREAM_KINDS),
+        _choices("status", STREAM_STATUSES),
+        _sha256("input_sha256"),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1", name="confidence"
+        ),
+        CheckConstraint(
+            "btrim(producer) <> '' AND btrim(producer_version) <> ''",
+            name="producer",
+        ),
+        CheckConstraint("jsonb_typeof(coverage) = 'array'", name="coverage"),
+    )
+
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    source_kind: Mapped[str] = mapped_column(Text)
+    producer: Mapped[str] = mapped_column(Text)
+    producer_version: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[float | None] = mapped_column(Double)
+    status: Mapped[str] = mapped_column(Text)
+    coverage: Mapped[list[list[int]]] = mapped_column(_JSON)
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
 class BallEvent(_OwnedRecord, Base):
@@ -370,7 +549,18 @@ class BallEvent(_OwnedRecord, Base):
         _choices("kind", EVENT_CLASSES_V4),
         _choices("status", EVENT_STATUS),
         _choices("court_side", (-1, 0, 1)),
-        _choices("event_source", EVENT_SOURCES),
+        _choices("event_source", (*EVENT_SOURCES, "model")),
+        ForeignKeyConstraint(
+            ["owner_team_id", "clip_id", "event_source", "event_stream_id"],
+            ["event_streams.owner_team_id", "event_streams.clip_id",
+             "event_streams.source_kind", "event_streams.id"],
+            name="fk_ball_events_stream",
+        ),
+        CheckConstraint(
+            "event_stream_id IS NOT NULL AND statistical_eligible IS NOT NULL",
+            name="stream_eligibility",
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
         CheckConstraint(
             f"subtype IS NULL OR (kind, subtype) IN ({_V4_KIND_SUBTYPE_PAIRS})",
             name="kind_subtype",
@@ -409,6 +599,9 @@ class BallEvent(_OwnedRecord, Base):
     court_side: Mapped[int | None]
     event_source: Mapped[str] = mapped_column(Text)
     adopted_in_v4: Mapped[bool | None]
+    event_stream_id: Mapped[int | None] = mapped_column(BigInteger)
+    statistical_eligible: Mapped[bool | None]
+    confidence: Mapped[float | None] = mapped_column(Double)
     in_point: Mapped[bool]
     excluded_reason: Mapped[str | None] = mapped_column(Text)
     provenance_json: Mapped[dict[str, Any]] = mapped_column(
@@ -425,6 +618,10 @@ class ShotHitterEstimate(_OwnedRecord, Base):
         _owned_index("resolution_status", "rule_version"),
         _choices("resolution_status", RESOLUTION_STATUSES),
         _choices("selected_landmark", ("left_wrist", "right_wrist", "root")),
+        CheckConstraint(
+            "coalesce(evidence_json->>'source' IN ('rule', 'model'), false)",
+            name="source",
+        ),
     )
 
     ball_event_id: Mapped[int] = mapped_column(BigInteger)
@@ -715,6 +912,154 @@ class ServeAttempt(_OwnedRecord, Base):
     )
 
 
+class PointOutcomeGtRelease(_OwnedRecord, Base):
+    """One frozen point outcome GT file checked against one ingest run."""
+
+    __tablename__ = "point_outcome_gt_releases"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("ingest_run_id", "ingest_runs", "dataset_id", "video_id"),
+        UniqueConstraint("owner_team_id", "id"),
+        UniqueConstraint(
+            "owner_team_id",
+            "ingest_run_id",
+            "gt_schema",
+            "gt_version",
+            name="uq_point_outcome_gt_releases_version",
+        ),
+        _owned_index("ingest_run_id"),
+        _choices("gt_schema", (GT_SCHEMA,)),
+        _choices("gt_version", (GT_VERSION,)),
+        _choices("release_lineage", OUTCOME_GT_LINEAGES),
+        _sha256("gt_sha256"),
+        _sha256("annotation_manifest_sha256"),
+        _sha256("projects_json_sha256"),
+        _sha256("serve_observations_sha256"),
+        _sha256("release_manifest_sha256"),
+    )
+
+    ingest_run_id: Mapped[int] = mapped_column(BigInteger)
+    dataset_id: Mapped[str] = mapped_column(Text)
+    video_id: Mapped[str] = mapped_column(Text)
+    gt_schema: Mapped[str] = mapped_column(Text)
+    gt_version: Mapped[int]
+    gt_sha256: Mapped[str] = mapped_column(Text)
+    protocol: Mapped[str] = mapped_column(Text)
+    annotation_manifest_sha256: Mapped[str] = mapped_column(Text)
+    projects_json_sha256: Mapped[str] = mapped_column(Text)
+    serve_observations_sha256: Mapped[str | None] = mapped_column(Text)
+    release_manifest_sha256: Mapped[str] = mapped_column(Text)
+    release_lineage: Mapped[str] = mapped_column(Text)
+    adapter_version: Mapped[str] = mapped_column(Text)
+    summary_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class PointOutcomeGtLabel(_OwnedRecord, Base):
+    """A reviewed terminal outcome for one ingested point, with its source kind."""
+
+    __tablename__ = "point_outcome_gt_labels"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("release_id", "point_outcome_gt_releases"),
+        _ref("point_id", "points", "clip_id"),
+        _ref("deciding_contact_event_id", "ball_events", "clip_id"),
+        _ref("terminal_event_id", "ball_events", "clip_id"),
+        UniqueConstraint("owner_team_id", "id"),
+        UniqueConstraint("owner_team_id", "clip_id", "id"),
+        UniqueConstraint("owner_team_id", "release_id", "point_id"),
+        _owned_index("clip_id"),
+        _choices("terminal_cause", get_args(TerminalCause)),
+        _choices("confidence", OUTCOME_GT_CONFIDENCES),
+        _choices("label_source_kind", OUTCOME_GT_SOURCE_KINDS),
+        _choices("winner_team", ("A", "B")),
+        _choices("winner_side", (-1, 1)),
+        _choices("deciding_contact_side", (-1, 1)),
+        _choices("winner_consistency", ("consistent", "conflict")),
+        CheckConstraint(
+            "(terminal_cause = 'unknown') = (undetermined_reason IS NOT NULL)",
+            name="undetermined_reason",
+        ),
+        CheckConstraint(
+            "(terminal_cause IN ('unreturned', 'other')) = (cause_detail IS NOT NULL)",
+            name="cause_detail",
+        ),
+        CheckConstraint(
+            "(label_source_kind = 'ai_draft' AND reviewer LIKE 'ai:_%') "
+            "OR (label_source_kind <> 'ai_draft' AND reviewer LIKE 'human:_%')",
+            name="reviewer",
+        ),
+        CheckConstraint(
+            "(terminal_frame IS NULL) = (terminal_time_s IS NULL) "
+            "AND (terminal_frame IS NULL OR (terminal_frame >= 0 AND terminal_time_s >= 0))",
+            name="terminal_time",
+        ),
+    )
+
+    release_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    point_id: Mapped[int] = mapped_column(BigInteger)
+    point_key: Mapped[str] = mapped_column(Text)
+    match_point_key: Mapped[str | None] = mapped_column(Text)
+    terminal_cause: Mapped[TerminalCause] = mapped_column(Text)
+    cause_detail: Mapped[str | None] = mapped_column(Text)
+    undetermined_reason: Mapped[str | None] = mapped_column(Text)
+    deciding_contact_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    deciding_contact_side: Mapped[int | None]
+    terminal_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    terminal_frame: Mapped[int | None]
+    terminal_time_s: Mapped[float | None] = mapped_column(Double)
+    winner_team: Mapped[str] = mapped_column(Text)
+    winner_side: Mapped[int]
+    winner_consistency: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[str] = mapped_column(Text)
+    label_source_kind: Mapped[str] = mapped_column(Text)
+    reviewer: Mapped[str] = mapped_column(Text)
+    rationale: Mapped[str] = mapped_column(Text)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class PointOutcomeGtServeAttempt(_OwnedRecord, Base):
+    """A reviewed serve attempt of one GT label, in the store's fault vocabulary."""
+
+    __tablename__ = "point_outcome_gt_serve_attempts"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("label_id", "point_outcome_gt_labels", "clip_id"),
+        _ref("ball_event_id", "ball_events", "clip_id"),
+        UniqueConstraint("owner_team_id", "label_id", "attempt_index"),
+        _owned_index("ball_event_id"),
+        _choices("serve_number", (1, 2)),
+        _choices("result", OUTCOME_GT_SERVE_RESULTS),
+        _choices("fault_cause", OUTCOME_GT_FAULT_CAUSES),
+        _choices("result_basis", tuple(basis.value for basis in ServeEvidenceBasis)),
+        CheckConstraint(
+            "jsonb_typeof(result_evidence_json) = 'object' AND "
+            "(result_basis <> 'unknown' OR "
+            "coalesce(jsonb_typeof(result_evidence_json->'reason') = 'string', false))",
+            name="result_evidence",
+        ),
+        CheckConstraint(
+            "result = 'fault' OR fault_cause IS NULL", name="fault_cause_result"
+        ),
+        CheckConstraint(
+            "attempt_index >= 0 AND (serve_number IS NULL) = (replay_index IS NULL) "
+            "AND (replay_index IS NULL OR replay_index >= 0)",
+            name="order",
+        ),
+    )
+
+    label_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    ball_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    attempt_index: Mapped[int]
+    serve_number: Mapped[int | None]
+    replay_index: Mapped[int | None]
+    result: Mapped[str] = mapped_column(Text)
+    fault_cause: Mapped[str | None] = mapped_column(Text)
+    result_basis: Mapped[str] = mapped_column(Text)
+    result_evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 def _metric_count_relation() -> CheckConstraint:
     exact_counts = ", ".join(
         repr(metric.metric_id)
@@ -741,6 +1086,35 @@ class MetricSnapshot(_OwnedRecord, Base):
         _ref("match_context_id", "match_contexts"),
         _owned_index("match_context_id", "metric_id"),
         _choices("status", get_args(MetricStatus)),
+        _choices("estimate_kind", get_args(EstimateKind)),
+        CheckConstraint(
+            "estimate_kind <> 'bounds' OR metric_id IN ("
+            + ", ".join(
+                repr(metric.metric_id)
+                for metric in METRIC_DEFINITIONS.values()
+                if metric.value_kind == "rate"
+            )
+            + ")",
+            name="bounds_rate",
+        ),
+        CheckConstraint(
+            "archived OR coalesce(jsonb_typeof(filters->'input_policy') = 'object' "
+            "AND filters->>'mode' IN ('gt', 'hybrid', 'auto') "
+            "AND filters->>'mode' = filters#>>'{input_policy,mode}' "
+            "AND jsonb_typeof(filters#>'{input_policy,outcome_gt}') IN ('null', 'object') "
+            "AND (filters->>'mode' <> 'auto' OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb), false)",
+            name="current_input_policy",
+        ),
+        CheckConstraint("NOT archived", name="new_snapshots_active"),
+        CheckConstraint(
+            "(estimate_kind = 'bounds' AND value IS NULL AND "
+            "lower_bound IS NOT NULL AND upper_bound IS NOT NULL AND "
+            "0 <= lower_bound AND lower_bound <= upper_bound AND upper_bound <= 1) "
+            "OR (estimate_kind <> 'bounds' AND lower_bound IS NULL AND upper_bound IS NULL "
+            "AND ((estimate_kind = 'unavailable' AND denominator = 0 AND value IS NULL) "
+            "OR (estimate_kind IN ('exact', 'reference') AND denominator > 0 AND value IS NOT NULL)))",
+            name="estimate",
+        ),
         _metric_count_relation(),
         CheckConstraint(
             "jsonb_typeof(source_ids) = 'object' AND "
@@ -755,7 +1129,7 @@ class MetricSnapshot(_OwnedRecord, Base):
         ),
         CheckConstraint(
             "(denominator = 0 AND numerator = 0 AND value IS NULL AND status = 'unavailable') "
-            "OR (denominator > 0 AND value IS NOT NULL AND "
+            "OR (denominator > 0 AND "
             "((unknown_count = 0 AND status = 'complete') "
             "OR (unknown_count > 0 AND status = 'partial')))",
             name="availability",
@@ -772,6 +1146,10 @@ class MetricSnapshot(_OwnedRecord, Base):
     numerator: Mapped[int]
     denominator: Mapped[int]
     value: Mapped[float | None] = mapped_column(Double)
+    estimate_kind: Mapped[EstimateKind] = mapped_column(Text)
+    archived: Mapped[bool] = mapped_column(server_default=false())
+    lower_bound: Mapped[float | None] = mapped_column(Double)
+    upper_bound: Mapped[float | None] = mapped_column(Double)
     candidate_count: Mapped[int]
     resolved_count: Mapped[int]
     unknown_count: Mapped[int]
@@ -783,6 +1161,9 @@ class MetricSnapshot(_OwnedRecord, Base):
 def _validate_metric_snapshot(
     _mapper: Mapper[MetricSnapshot], _connection: Connection, snapshot: MetricSnapshot
 ) -> None:
+    if snapshot.archived:
+        raise ValueError("Only schema migrations may archive metric snapshots")
+    snapshot_policy(snapshot.filters)
     MetricRecord.from_record(
         {name: getattr(snapshot, name) for name in MetricRecord.__dataclass_fields__}
     )
