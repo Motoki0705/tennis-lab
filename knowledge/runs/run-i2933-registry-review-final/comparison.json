@@ -1,0 +1,122 @@
+{
+  "delegate": {
+    "cpu_p95": [
+      19.058596599999998,
+      1.315046
+    ],
+    "lock_wait_p95": [
+      81.1161104,
+      2.7035543
+    ],
+    "meets_targets": true,
+    "registry_cpu": [
+      17.556674,
+      0.233853
+    ],
+    "registry_reduction_pct": 98.66801080888101,
+    "wall_p95": [
+      106.6839305,
+      7.9335894
+    ]
+  },
+  "merge-status": {
+    "cpu_p95": [
+      0.7450056,
+      0.3809771
+    ],
+    "lock_wait_p95": [
+      0.0,
+      0.0
+    ],
+    "meets_targets": true,
+    "registry_cpu": [
+      0.340422,
+      0.0099
+    ],
+    "registry_reduction_pct": 97.09184482789009,
+    "wall_p95": [
+      1.0042158,
+      0.5349651
+    ]
+  },
+  "register": {
+    "cpu_p95": [
+      8.3884258,
+      0.9821333
+    ],
+    "lock_wait_p95": [
+      36.744791899999996,
+      6.0815298
+    ],
+    "meets_targets": true,
+    "registry_cpu": [
+      7.463368,
+      0.182148
+    ],
+    "registry_reduction_pct": 97.55943965244646,
+    "wall_p95": [
+      47.6443063,
+      8.3378879
+    ]
+  },
+  "review-request": {
+    "cpu_p95": [
+      15.1390622,
+      1.1590932
+    ],
+    "lock_wait_p95": [
+      64.1535269,
+      2.0996176
+    ],
+    "meets_targets": true,
+    "registry_cpu": [
+      13.86832,
+      0.224475
+    ],
+    "registry_reduction_pct": 98.38138289280893,
+    "wall_p95": [
+      84.4597296,
+      6.3049345
+    ]
+  },
+  "status": {
+    "cpu_p95": [
+      0.9919638000000001,
+      0.7149807
+    ],
+    "lock_wait_p95": [
+      0.0,
+      0.0
+    ],
+    "meets_targets": true,
+    "registry_cpu": [
+      0.37582,
+      0.126016
+    ],
+    "registry_reduction_pct": 66.46905433452184,
+    "wall_p95": [
+      2.2336413999999998,
+      2.1829876
+    ]
+  },
+  "wait-worker": {
+    "cpu_p95": [
+      0.8612157,
+      0.356846
+    ],
+    "lock_wait_p95": [
+      0.0,
+      0.0
+    ],
+    "meets_targets": true,
+    "registry_cpu": [
+      0.496511,
+      0.020767
+    ],
+    "registry_reduction_pct": 95.81741391429395,
+    "wall_p95": [
+      1.205468,
+      1.0180978
+    ]
+  }
+}

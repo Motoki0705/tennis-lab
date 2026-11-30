@@ -83,6 +83,7 @@ class InputPolicy:
     oracle_clip_boundaries: bool
     outcome_gt: OutcomeGtPolicy | None = None
     score_anchor_policy: AnchorPolicy | None = None
+    geometry_line_call_reference: bool = False
 
     def __post_init__(self) -> None:
         if self.mode not in MODES or type(self.oracle_clip_boundaries) is not bool:
@@ -123,6 +124,13 @@ class InputPolicy:
             sources[fact] = tuple(sorted(values))
         if len(sources["events"]) != 1:
             raise ValueError("Select one contact stream source for each generation")
+        if type(self.geometry_line_call_reference) is not bool:
+            raise ValueError("geometry_line_call_reference must be a boolean")
+        if self.geometry_line_call_reference:
+            if self.mode != "gt":
+                raise ValueError("Geometry line-call references require GT mode")
+            if "geometry" not in sources["line_call"]:
+                raise ValueError("Geometry line-call references require geometry in line_call sources")
         if self.score_anchor_policy not in (*POLICIES, None):
             raise ValueError("Unknown score anchor policy")
         if self.mode == "auto" and self.score_anchor_policy in ("P1", "P2"):
@@ -149,6 +157,7 @@ class InputPolicy:
         sources: Mapping[str, tuple[str, ...]] | None = None,
         outcome_gt: OutcomeGtPolicy | None = None,
         score_anchor_policy: AnchorPolicy | None = None,
+        geometry_line_call_reference: bool = False,
     ) -> InputPolicy:
         if sources is None:
             if mode == "hybrid":
@@ -166,7 +175,7 @@ class InputPolicy:
                 sources = {**_AUTO, "events": (event_source,)}
         if mode == "auto" and score_anchor_policy is None and AUTO_SCORE_SOURCE in sources.get("score", ()):
             score_anchor_policy = AUTO_ANCHOR_POLICY
-        return cls(mode, sources, oracle, outcome_gt, score_anchor_policy)
+        return cls(mode, sources, oracle, outcome_gt, score_anchor_policy, geometry_line_call_reference)
 
     def require(self, fact: str, source: object) -> None:
         if source not in self.sources[fact]:
@@ -183,6 +192,8 @@ class InputPolicy:
         }
         if self.score_anchor_policy is not None:
             record["score_anchor_policy"] = self.score_anchor_policy
+        if self.geometry_line_call_reference:
+            record["geometry_line_call_reference"] = True
         return record
 
     @classmethod
@@ -191,6 +202,7 @@ class InputPolicy:
             record["mode"], record["sources"], record["oracle_clip_boundaries"],
             OutcomeGtPolicy.from_json(record["outcome_gt"]),
             record.get("score_anchor_policy"),
+            record.get("geometry_line_call_reference", False),
         )
 
 

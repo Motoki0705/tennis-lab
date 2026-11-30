@@ -1,0 +1,25 @@
+{
+  "source_sha": "e3213821d856a14bf0eeda975fbc44fe460d31ff",
+  "generation": "000001-e3213821d856",
+  "verification": "passed",
+  "preparation": 1,
+  "bytecode_files": 374,
+  "native_sha256": "a00b91a85cc0fa2f516533df593657e828f53d1867fdf216500a8a8bc0fd009c",
+  "registry_busy": {
+    "outcome": "held",
+    "reason": "registry_lock_busy",
+    "first_update_seconds": 51.094,
+    "next_update_reused_candidate": true
+  },
+  "state_migrate": {
+    "exit_code": 0,
+    "version": 2,
+    "parents": 1,
+    "backup_verified": true
+  },
+  "missing_native": {
+    "exit_code": 2,
+    "reason": "native_binary_unavailable",
+    "state_preserved": true
+  }
+}

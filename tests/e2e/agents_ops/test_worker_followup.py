@@ -35,6 +35,7 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_wait_worker import WAIT_SLEEP_PROBE, connected, listening
 from tests.e2e.agents_ops.test_wait_worker import command as wait_command
+from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import dev_command, dev_source
 
 HEAD = "a" * 40
@@ -189,8 +190,9 @@ def service(reserved: ParentEnv) -> ParentEnv:
     shutil.copytree(
         SOURCE / ".agents/ops",
         p.repo / ".agents/ops",
-        ignore=shutil.ignore_patterns("__pycache__"),
+        ignore=shutil.ignore_patterns("__pycache__", "target"),
     )
+    place_registry(p.repo)
     for name in (
         "src/__init__.py",
         "src/utils/__init__.py",
@@ -754,6 +756,7 @@ def test_queue_monitor_runs_its_launch_source_while_main_moves(
         shutil.copytree(
             p.repo / name, frozen / name, ignore=shutil.ignore_patterns("__pycache__")
         )
+    place_registry(frozen)
     p.env["PYTHONPATH"] = os.pathsep.join(map(str, (frozen / ".agents/ops", frozen)))
     p.env.update(dev_source(frozen, repo=p.repo))
     job = "100_1_pin.job"

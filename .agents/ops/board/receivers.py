@@ -18,7 +18,7 @@ from lib import codex_queue
 from lib.identity import session_identity
 from parent.state import Store as ParentStore
 
-from .access import ownership_fence, parent_state
+from .access import ownership_fence, parent_registry
 from .errors import BoardError
 from .names import Assignment, for_parent
 from .storage import Store, directory
@@ -126,18 +126,19 @@ def active_assignment(
 
 
 def _binding(
-    env: Mapping[str, str], identity: str, parents: Mapping[str, Any]
+    env: Mapping[str, str], identity: str, registry: ParentStore
 ) -> dict[str, Any] | None:
     owned = [
-        (key, row)
-        for key, row in parents.items()
+        key
+        for key, row in registry.ownership_index().items()
         if row["session"] == identity and row["status"] == "active"
     ]
     if len(owned) > 1:
         raise BoardError("ambiguous board receiver assignment")
     if not owned:
         return None
-    key, row = owned[0]
+    key = owned[0]
+    row = registry.parents[key]
     repo, _, number = key.rpartition("#")
     assignment = active_assignment(env, repo, int(number))
     if assignment is None:
@@ -181,7 +182,7 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
     }
     with (
         ownership_fence(env),
-        parent_state(env) as parents,
+        parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
         if process(native["pid"]) != native:
@@ -189,7 +190,7 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         # Even /clear with an unchanged session ID/socket must require a fresh
         # explicit parent registration, like the display lifecycle contract.
         record["binding"] = (
-            None if source == "clear" else _binding(env, identity, parents)
+            None if source == "clear" else _binding(env, identity, registry)
         )
         slot = owner_token(json.dumps(native, sort_keys=True))
         record["slot"] = slot
@@ -238,10 +239,10 @@ def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
     engine = identity.partition(":")[0]
     with (
         ownership_fence(env),
-        parent_state(env) as parents,
+        parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
-        binding = _binding(env, identity, parents)
+        binding = _binding(env, identity, registry)
         if binding is None:
             raise BoardError("receiver has no active board assignment")
         if engine == "agy":
@@ -270,10 +271,10 @@ def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
     record = _codex(env, identity)
     with (
         ownership_fence(env),
-        parent_state(env) as parents,
+        parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
-        if _binding(env, identity, parents) != binding or read(path) != pending:
+        if _binding(env, identity, registry) != binding or read(path) != pending:
             raise BoardError("receiver assignment or discovery epoch changed")
         if record is None:
             return {"status": "not_configured", "reason": "route_unavailable"}

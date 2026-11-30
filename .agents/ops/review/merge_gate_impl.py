@@ -78,9 +78,7 @@ def registered(
     # Reusing the request cannot restart a paused controller. That always needs
     # merge-continue, even after the original process or WSL has disappeared.
     wanted = set(prs)
-    for key, owner in session.store.parents.items():
-        if key.rpartition("#")[0] != session.gh.repo.casefold():
-            continue
+    for key, owner in session.store.review_refs(session.gh.repo):
         requests = [
             (prior["request"], {p["number"] for p in prior["request"]["prs"]})
             for prior in owner.get("reviews", [])
@@ -502,7 +500,7 @@ def wait(path: Path, *, after: int = 0, timeout: float | None = None) -> dict[st
 
 
 def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
-    row = store.read_data().get("parents", {}).get(f"{repo.casefold()}#{parent}", {})
+    row = store.read_record(f"{repo.casefold()}#{parent}") or {}
     identifiers = [
         r["request"]["review_run_id"]
         for r in row.get("reviews", [])

@@ -231,9 +231,9 @@ subprocess.Popen(child_command(entry, *args), pass_fds=(fd,))
 3. 取得が必要なら `git fetch --no-tags` で `refs/tennis-lab/runtime/candidate` に取得する。検出と取得の間に branch が進んだ場合は次の周期で扱う。作業ツリー、ローカルブランチ、リモート追跡 ref は保持する。
 4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。どちらの継続も、有効世代の manifest の `preparation` がこの Supervisor の版以上のときだけ行う。古い Supervisor が準備した世代は、同じ SHA でも新しい ID で準備し直して切り替える。
 5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。書込ビットを落とす前に、設定済み Python で `python -I -m compileall -q -j 0 -o 0 --invalidation-mode unchecked-hash .` を実行する。凍結した世代には `__pycache__` を書けず、事前生成がないと起動のたびに import する全 module を compile し直すため。Launcher は `-O` なしで起動するので最適化 level は 0。`unchecked-hash` は source を照合せずに pyc を使う。凍結後の tree は変わらず、timestamp 方式は archive の mtime に依存し、checked-hash は import のたびに source を読み直すため選ばない。compile に失敗した候補は `rejected`。
-6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値 0 は合格、1 は `rejected`、3 は `held/state_incompatible`、4 は `held/dependency_mismatch`。検査内容は候補の Python が持つ。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。
+6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値と再検査の間隔は [runtime の検査契約](../runtime/README.md#候補の検査) を参照。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。
 7. 合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査に失敗した周期は有効世代を維持する。
-8. 同じ SHA を検出した周期も GC を行う。現在のリモート SHA の保留候補は前回の検査から600秒後、または `update --recheck` で再検査する。
+8. 同じ SHA を検出した周期も GC を行う。
 
 `generation.json` は `schema_version: 1` とリポジトリ内の字面どおりの相対 `paths` を持つ。
 ディレクトリ全体または単一ファイルを指定できる。native がある場合は次の形式で追加する。
@@ -315,6 +315,8 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 
 ## 検証
 
+世代の親 registry コンポーネントの入出力と状態形式は [親 registry の契約](tl-registry/README.md) を参照。
+
 ```bash
 "$HOME/.cargo/bin/cargo" fmt --all --check
 "$HOME/.cargo/bin/cargo" clippy --workspace --all-targets --locked --offline -- -D warnings
@@ -323,3 +325,10 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 
 結合試験は一時 bare origin、候補 Python、独立した runtime home と実 Linux プロセスを使う。
 本番 unit・共通 venv・メイン checkout の状態から独立して実行できる。
+
+開発 worktree の Python 試験では、その worktree の root でバイナリを準備する。
+
+```bash
+"$HOME/.cargo/bin/cargo" build --manifest-path .agents/ops/native/Cargo.toml --target-dir .native/target --release --locked --offline -p tl-registry
+install -Dm 755 .native/target/release/tl-registry .native/bin/tl-registry
+```

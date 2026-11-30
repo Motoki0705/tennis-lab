@@ -438,7 +438,7 @@ def test_v2_results_and_recovered_results_reserve_only_recorded_candidates(
     )
     if outcome != "recorded":
         assert d.control.assign() == []
-        assert d.h.store.parents == {}
+        assert d.h.store.read_data()["parents"] == {}
     # A lost controller response must recognize every terminal v2 outcome
     # without another judgement turn or turning a deferral into a reservation.
     with d.h.store.locked():
@@ -451,7 +451,7 @@ def test_v2_results_and_recovered_results_reserve_only_recorded_candidates(
     assert d.state()["runs"][0]["phase"] == outcome
     assert d.control.assign() == ([1] if outcome == "recorded" else [])
     with d.h.store.locked():
-        assert list(d.h.store.parents) == (["o/r#1"] if outcome == "recorded" else [])
+        assert list(d.h.store.read_data()["parents"]) == (["o/r#1"] if outcome == "recorded" else [])
     assert len(d.h.calls.read_text().splitlines()) == 1
 
 
@@ -507,7 +507,7 @@ def test_mixed_deferral_reserves_fresh_subject_and_defers_changed_subject_to_nex
     )
     assert [c["priority"] for c in saved["candidates"]] == [2]  # Keep the gap.
     assert d.control.assign() == [2]
-    assert "o/r#1" not in d.h.store.parents
+    assert "o/r#1" not in d.h.store.read_data()["parents"]
     assert d.run("2026-10-22T19:59:59+09:00")["result"] == "not_due"
     assert len(d.h.calls.read_text().splitlines()) == 1
     # Free only the runtime slot; the existing owner remains assigned.
@@ -531,7 +531,7 @@ def test_nonrecorded_result_cannot_be_promoted_by_journal_or_injected_candidates
     path.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match="only recorded"):
         d.control.assign()
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
 
 
 @pytest.mark.parametrize("version", [1, True, 999])
@@ -545,7 +545,7 @@ def test_unknown_judgement_result_versions_cannot_reserve(
     path.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match="result contract"):
         d.control.assign()
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
 
 
 def test_fresh_validate_reserve_order_and_manual_registration_share_lock(
@@ -568,7 +568,7 @@ def test_fresh_validate_reserve_order_and_manual_registration_share_lock(
 
     def validate(*args: Any) -> Any:
         order.append("validate")
-        assert d.h.store.parents == {}
+        assert d.h.store.read_data()["parents"] == {}
         return original_validate(*args)
 
     monkeypatch.setattr(d.mod.judgement, "assert_candidate_fresh", fresh)
@@ -632,7 +632,7 @@ def test_freshness_failure_skips_authorization_and_all_reservations(
 
     monkeypatch.setattr(d.mod, "validate_candidate", unexpected_authorization)
     assert d.control.assign() == []
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
     assert "次の予定回" in d.state()["runs"][0]["candidates"]["1"]["reason"]
     assert len(d.h.calls.read_text().splitlines()) == 1
 
@@ -656,7 +656,7 @@ def test_current_authorization_is_required_after_external_freshness_check(
     monkeypatch.setattr(d.mod, "validate_candidate", revoked)
     assert d.control.assign() == []
     assert checked == ["fresh", "authorization"]
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
     assert not (d.schedule.directory / "workers").exists()
 
 
@@ -1719,7 +1719,7 @@ def test_dispatch_repair_rechecks_needs_human_before_popen(
         claimed = d.control.claim("o/r#1", job_id)
     popen = MagicMock()
     popen.return_value.wait.return_value = 0
-    monkeypatch.setattr("subprocess.Popen", popen)
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", popen)
     if claimed is not None:
         runtime = runtime_type(Path(claimed["runner"]))
         runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job_id)
@@ -1765,7 +1765,7 @@ def test_dispatch_repair_rechecks_registration_after_claim(
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job_id)
     popen = MagicMock()
     popen.return_value.wait.return_value = 0
-    monkeypatch.setattr("subprocess.Popen", popen)
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", popen)
     with pytest.raises(ValueError, match="owner/authority/delegation"):
         runtime.execute(claimed, 0)
     popen.assert_not_called()

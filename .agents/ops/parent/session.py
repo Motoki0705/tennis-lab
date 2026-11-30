@@ -204,8 +204,8 @@ class ParentSession:
     def run_paths(self) -> set[str]:
         return {
             path
-            for row in self.store.parents.values()
-            for _, _, task in worker_slots.workers(row["tasks"])
+            for _, tasks in self.store.worker_tasks()
+            for _, _, task in worker_slots.workers(tasks)
             for path in private_run_paths(task, self.store.directory)
         }
 
@@ -213,13 +213,14 @@ class ParentSession:
         serialized = json.dumps(value, ensure_ascii=False)
         secrets = {self.session.partition(":")[2]} if self.session else set()
         secrets.add(str(self.store.directory))
-        for row in self.store.parents.values():
-            secrets.add(row["session"].partition(":")[2])
-            secrets.update(
-                task.get("worktree", "")
-                for _, _, task in worker_slots.workers(row["tasks"])
-            )
-        secrets.update(self.run_paths())
+        secrets.update(
+            row["session"].partition(":")[2]
+            for row in self.store.ownership_index().values()
+        )
+        for _, tasks in self.store.worker_tasks():
+            for _, _, task in worker_slots.workers(tasks):
+                secrets.add(task.get("worktree", ""))
+                secrets.update(private_run_paths(task, self.store.directory))
         if any(secret and secret in serialized for secret in secrets):
             raise ValueError(
                 "public payload contains private session/worktree information"
@@ -266,7 +267,7 @@ class ParentSession:
         if self.session is None:
             raise ValueError("session identity missing")
         summary = self._assignment_summary(summary)
-        registration(self.store.parents, self.key, self.session)
+        registration(self.store.ownership_index(), self.key, self.session)
         if self.gh.issue(self.parent)["state"] != "open":
             raise ValueError("cannot assign a closed parent issue")
         row = self.row
@@ -588,7 +589,7 @@ class ParentSession:
             raise ValueError(
                 "handoff --accept requires a released/ended/pending assignment; unexpected interruption requires explicit --recover and inspected handoff evidence"
             )
-        for key, other in self.store.parents.items():
+        for key, other in self.store.ownership_index().items():
             if (
                 key != self.key
                 and other["session"] == self.session
@@ -1605,13 +1606,12 @@ class ParentSession:
             raise ValueError(
                 "child launch inputs changed before delegation; reconcile before retry"
             )
-        for owner_key, owner in self.store.parents.items():
-            if owner_key != self.key and owner.get("status") not in {
-                "active",
-                "handoff_pending",
-            }:
-                continue
-            for n, name, assigned in worker_slots.workers(owner["tasks"]):
+        active = (
+            key for key, owner in self.store.ownership_index().items()
+            if key == self.key or owner["status"] in {"active", "handoff_pending"}
+        )
+        for owner_key, tasks in self.store.worker_tasks(active):
+            for n, name, assigned in worker_slots.workers(tasks):
                 if (owner_key, n, name) != (self.key, child, self.worker) and (
                     (
                         owner_key.rpartition("#")[0] == self.key.rpartition("#")[0]

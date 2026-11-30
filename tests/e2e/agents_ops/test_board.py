@@ -93,6 +93,7 @@ def test_catalog_is_about_200_short_distinct_public_names(
         ["Human"],
         ["HUMAN"],
         ["Ann", "Anna"],
+        ["Alain", "Alan"],
         ["Ben", "Bob", "Jen"],
         ["Bob", "Rob"],
         ["Alice "],
@@ -101,6 +102,11 @@ def test_catalog_is_about_200_short_distinct_public_names(
 def test_invalid_catalog_is_rejected(board: SimpleNamespace, values: list[str]) -> None:
     with pytest.raises(board.errors.BoardError):
         board.names.validate_names(values)
+
+
+def test_catalog_keeps_names_sharing_different_deletions(board: SimpleNamespace) -> None:
+    values = ["Abc", "Bca", "Bbbb"]
+    assert board.names.validate_names(values) == tuple(values)
 
 
 def test_name_resolution_rejects_reserved_outside_unassigned_and_retired(
