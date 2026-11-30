@@ -479,6 +479,11 @@ supervisorは1秒ごとにruntime/イベントを照合するが、判定agent�
 新しいruntime世代がactiveになると、supervisorは周期のreconcileを終えた境界で `{"result":"handover"}` を出して終了0で退出し、
 `Restart=always` で新しい世代から起動し直す（[常駐serviceの入替え](../native/README.md#常駐serviceの入替え)）。
 判定・親・子のworkerは `systemd-run --user --scope` で自分のscopeに置くため、入替えで止まらない。
+`Runtime.spawn()` は、systemd-run が scope の登録を終えて worker を exec するまで（`/proc/<pid>/cmdline` から `--unit=` が消えるまで）待ってから戻る。
+登録前の起動は service の cgroup にあり、supervisor の退出で一緒に止まるため、登録を確かめるまで次の周期の境界へ進まない。
+登録が60秒で終わらなければ起動を止める。systemd-run が登録前に終了した（scope の起動に失敗した）ときは終了値を返し、
+supervisor は job ごとに1回 stderr へ `dispatcher: worker launch <job> exited with status <n> before it was seen in its scope; see its worker.log` を出す。
+どちらの場合も予約は `reserved` のまま残り、次の周期かその次の supervisor が1回だけ起動し直す。worker が reserved→starting を同じlockで取るため、二重には起動しない。
 次のsupervisorが保存済みのjobから照合する。`supervisor.lock` が二重起動を防ぐ。
 SIGTERM/SIGINTによる通常停止（`systemctl --user stop`・`restart`）はshutdownし、実行中のjobも止める。
 入替えのためにunitをrestartしない。複数ホストの排他は行わない。

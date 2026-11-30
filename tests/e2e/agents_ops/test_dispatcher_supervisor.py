@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -1934,6 +1935,93 @@ def test_real_runner_worker_claim_stop_and_same_session_resume(
         assert (
             calls[1]["args"][calls[1]["args"].index("--model") + 1] == "claude-opus-5-5"
         )
+    finally:
+        d.control.reconcile(stop=True)
+
+
+def _stop_service_cgroup(scopes: Path) -> list[int]:
+    """Kill launches still waiting for their scope, as stopping the service does."""
+    killed = []
+    for marker in scopes.glob("*.pending"):
+        pid = int(marker.read_text())
+        with suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
+    return killed
+
+
+@pytest.mark.parametrize("registration", ["delayed", "failed"])
+def test_reservation_starts_once_across_a_handover_during_scope_registration(
+    d: DispatchHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    registration: str,
+) -> None:
+    d.prepare()
+    d.control.assign()
+    for name in ("claude", "codex"):
+        fake = d.h.root / "bin" / name
+        shutil.copyfile(Path(__file__).with_name("fake_dispatch_cli.py"), fake)
+        fake.chmod(0o700)
+    calls = d.h.root / "runtime-calls.jsonl"
+    monkeypatch.setenv("FAKE_DISPATCH_CALLS", str(calls))
+    monkeypatch.setenv("FAKE_DISPATCH_HOLD", "1")
+    monkeypatch.setenv("CODEX_HOME", str(d.h.root / "codex-home"))
+    d.publish_github(monkeypatch)
+    scopes = Path(os.environ["FAKE_SYSTEMD_SCOPES"])
+    job = d.job()
+    directory = Path(job["directory"])
+    if registration == "delayed":
+        monkeypatch.setenv("FAKE_SYSTEMD_SCOPE_DELAY", "1.5")
+    else:
+        failures = d.h.root / "scope-failures"
+        failures.write_text("1")
+        monkeypatch.setenv("FAKE_SYSTEMD_SCOPE_FAILURES", str(failures))
+
+    def initialized() -> bool:
+        path = directory / "runtime/result.json"
+        return path.exists() and bool(
+            json.loads(path.read_text())["runtime"]["session_id"]
+        )
+
+    try:
+        started = time.monotonic()
+        d.control.launch_reserved()
+        if registration == "delayed":
+            # The old supervisor returned only once the scope held the worker.
+            assert time.monotonic() - started >= 1.5
+        else:
+            assert d.job()["phase"] == "reserved"
+            assert f"worker launch {job['id']} exited with status 1" in (
+                capsys.readouterr().err
+            )
+            assert "failed" in (directory / "worker.log").read_text()
+        # The old generation's service stops: nothing it launched is lost.
+        assert _stop_service_cgroup(scopes) == []
+        monkeypatch.delenv("FAKE_SYSTEMD_SCOPE_DELAY", raising=False)
+        successor = d.mod.Supervisor(d.h.gh, d.h.store, d.schedule)
+        successor.launch_reserved()
+        wait_until(initialized)
+        run_id = json.loads((directory / "runtime/result.json").read_text())["run_id"]
+        record = json.loads((directory / "runtime/result.json").read_text())
+        env = {
+            "CLAUDE_CODE_SESSION_ID": record["runtime"]["session_id"],
+            "AGENT_RUNTIME_RUN_DIR": str(directory / "runtime"),
+            "AGENT_RUNTIME_TASK_ID": job["task_id"],
+        }
+        successor.accept(json.loads((directory / "input.json").read_text()), env)
+        (directory / "release").touch()
+
+        def waiting() -> bool:
+            successor.reconcile()
+            return bool(d.row()["dispatch"]["phase"] == "waiting")
+
+        wait_until(waiting)
+        finished = json.loads((directory / "runtime/result.json").read_text())
+        assert finished["run_id"] == run_id
+        assert finished["result"] == "completed"
+        assert d.row()["dispatch"]["jobs"][job["id"]]["runtime_run_id"] == run_id
+        assert len(calls.read_text().splitlines()) == 1
     finally:
         d.control.reconcile(stop=True)
 

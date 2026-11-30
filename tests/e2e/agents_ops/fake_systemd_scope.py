@@ -6,6 +6,15 @@ refuses a second unit of the same name while the first is loaded. The fake
 keeps both: it holds a per-unit lock across ``exec`` and fails like systemd
 when another process still holds it. Any other invocation is refused, so a new
 ``systemd-run`` use cannot pass through unnoticed.
+
+Until systemd has started the scope, systemd-run has not exec'd and is still
+in its caller's cgroup. Two injections model that window:
+
+* ``FAKE_SYSTEMD_SCOPE_DELAY`` seconds pass between loading the unit and the
+  ``exec``; ``<unit>.pending`` names the waiting process meanwhile, so a test
+  can kill it as stopping the caller's service would.
+* ``FAKE_SYSTEMD_SCOPE_FAILURES`` names a file holding a count: while it is
+  positive, a launch decrements it and fails to start the scope.
 """
 
 from __future__ import annotations
@@ -13,6 +22,7 @@ from __future__ import annotations
 import fcntl
 import os
 import sys
+import time
 from pathlib import Path
 
 FIXED = ["--user", "--scope", "--quiet", "--collect"]
@@ -43,6 +53,25 @@ def main() -> None:
             f"Failed to start transient scope unit: Unit {unit} was already "
             "loaded or has a fragment file."
         )
+    failures = os.environ.get("FAKE_SYSTEMD_SCOPE_FAILURES")
+    if failures:
+        with open(failures, "r+") as counter:
+            fcntl.flock(counter, fcntl.LOCK_EX)
+            left = int(counter.read() or "0")
+            if left > 0:
+                counter.seek(0)
+                counter.truncate()
+                counter.write(str(left - 1))
+                counter.flush()
+                sys.exit(
+                    f'Job for {unit} failed. See "journalctl --user -xe" for details.'
+                )
+    delay = float(os.environ.get("FAKE_SYSTEMD_SCOPE_DELAY", "0"))
+    if delay:
+        pending = units / f"{unit}.pending"
+        pending.write_text(str(os.getpid()))
+        time.sleep(delay)
+        pending.unlink()
     # The lock lives as long as the scope's main process, like the loaded unit.
     os.set_inheritable(lock, True)
     os.execvp(command[0], command)
