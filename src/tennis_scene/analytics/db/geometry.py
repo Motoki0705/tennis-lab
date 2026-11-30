@@ -33,9 +33,11 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
+    BallTrajectory,
     FlightArc,
     GeometryEvent,
     GeometryResult,
+    MatchFormat,
     NetPlaneCrossing,
     ShotGeometry,
     extract_geometry,
@@ -443,17 +445,37 @@ def _persist_clip(
             key=VISIBILITIES.index,
         ),
     }
-    source = {
+    source: dict[str, int | str] = {
         "manifest_sha256": manifest_sha256,
         "scene_schema_version": clip.scene_schema_version,
         "scene_npz_sha256": clip.scene_npz_sha256,
         "event_detection_sha256": clip.component_sha256,
     }
+    _store_geometry_result(
+        connection, result, event_ids, common=common, source=source,
+        profile_id=profile_id, profile_visibility=profile_visibility,
+        profile_source_kind=profile.source_kind, fps=clip.trajectory.fps,
+    )
+    return result
+
+
+def _store_geometry_result(
+    connection: Connection,
+    result: GeometryResult,
+    event_ids: Mapping[str, int],
+    *,
+    common: dict[str, Any],
+    source: dict[str, int | str],
+    profile_id: int,
+    profile_visibility: str,
+    profile_source_kind: str,
+    fps: float,
+) -> None:
     input_evidence = {**source, "definition_version": DEFINITION_VERSION}
     _refresh_derived_rows(
         connection,
-        owner_team_id=owner_team_id,
-        clip_db_id=clip_db_id,
+        owner_team_id=common["owner_team_id"],
+        clip_db_id=common["clip_id"],
         profile_id=profile_id,
         evidence=input_evidence,
     )
@@ -490,7 +512,7 @@ def _persist_clip(
                 if shot is None
                 else event_ids[shot.source_event_id],
                 "court_net_profile_id": profile_id,
-                "profile_source_kind": profile.source_kind,
+                "profile_source_kind": profile_source_kind,
             },
         )
     for shot_geometry in result.shots:
@@ -506,14 +528,37 @@ def _persist_clip(
             ),
             {
                 **featured,
-                **_shot_record(shot_geometry, clip.trajectory.fps),
+                **_shot_record(shot_geometry, fps),
                 "quality_json": {**shot_geometry.quality, **source},
                 "profile_id": profile_id,
                 "ball_event_id": event_ids[shot_geometry.shot_event.source_event_id],
                 "flight_arc_id": arc_ids[shot_geometry.flight_arc_index],
             },
         )
-    return result
+
+
+
+def persist_observed_geometry(
+    connection: Connection,
+    *,
+    clip: Mapping[str, Any],
+    manifest_sha256: str,
+    trajectory: BallTrajectory,
+    events: tuple[GeometryEvent, ...],
+    event_ids: Mapping[str, int],
+    profile: CourtNetProfile,
+    profile_id: int,
+    match_format: MatchFormat,
+) -> None:
+    """Use the same S4 writer with contacts selected from an observation stream."""
+    result = extract_geometry(trajectory, events, profile=profile, match_format=match_format)
+    _store_geometry_result(
+        connection, result, event_ids,
+        common={"owner_team_id": clip["owner_team_id"], "clip_id": clip["id"], "visibility": clip["visibility"]},
+        source=geometry_v4.geometry_provenance(clip, manifest_sha256),
+        profile_id=profile_id, profile_visibility="team",
+        profile_source_kind=profile.source_kind, fps=trajectory.fps,
+    )
 
 
 def _run_scope(
@@ -605,6 +650,8 @@ def store_geometry(
 ) -> tuple[tuple[GeometryClip, ...], dict[str, GeometryResult]]:
     """Extract from the ingest's own release and write all its clips in one transaction."""
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
+    if run["summary_json"].get("input_mode") == "auto":
+        raise ValueError("Auto geometry is derived from its observation stream at ingest")
     native = rows[0]["scene_schema_version"] == 5
     if native and manifest_sha256 is None:
         raise ValueError(

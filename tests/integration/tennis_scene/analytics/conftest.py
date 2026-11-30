@@ -5,10 +5,31 @@ from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine, event
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from src.tennis_scene.analytics.db.connection import analytics_engine, database_url
+
+
+@pytest.fixture
+def sql_statements() -> Iterator[list[str]]:
+    statements: list[str] = []
+
+    def record(
+        _connection: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        statements.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
 
 
 @pytest.fixture

@@ -3,6 +3,7 @@
 from sqlalchemy import Connection
 
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.input_policy import snapshot_policy
 from src.tennis_scene.analytics.metrics import MetricRecord
 
 
@@ -14,6 +15,7 @@ def insert_metric_snapshot(
     record: MetricRecord,
     visibility: str = "team",
 ) -> int:
+    snapshot_policy(record.filters)
     table = Base.metadata.tables["metric_snapshots"]
     statement = (
         table.insert()

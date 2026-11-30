@@ -98,9 +98,11 @@ class IdentityClip:
                 yield archive
 
     def read_scene(
-        self, sidecars: PlayerIdentitySidecars
+        self, sidecars: PlayerIdentitySidecars, *, external_auto_link: bool = False
     ) -> tuple[SceneResult, tuple[EventSignature, ...]]:
         metadata = self.metadata.read_json()
+        if external_auto_link:
+            metadata.pop("player_identities", None)
         events = metadata["ball_events"]
         if (
             events["source"] != "annotation"
@@ -141,9 +143,10 @@ class IdentityClip:
                 player_track_ids=archive["player_track_ids"],
                 metadata=metadata,
                 **arrays,
-                **{name: archive[name] for name in PLAYER_IDENTITY_FIELDS},
+                **({} if external_auto_link else {name: archive[name] for name in PLAYER_IDENTITY_FIELDS}),
             )
-        sidecars.validate_scene(self.clip_id, scene)
+        if not external_auto_link:
+            sidecars.validate_scene(self.clip_id, scene)
         validate_ball_event_columns(metadata, self.frames, arrays, version=5)
         signatures = self.event_signatures(arrays)
         return scene, signatures
@@ -200,7 +203,10 @@ class IdentityBenchmark:
     clips: dict[str, IdentityClip]
 
     @classmethod
-    def load(cls, root: Path, manifest_sha256: str) -> IdentityBenchmark:
+    def load(
+        cls, root: Path, manifest_sha256: str, *,
+        sidecars: PlayerIdentitySidecars | None = None,
+    ) -> IdentityBenchmark:
         root = root.resolve()
         pin = sha256_value(manifest_sha256, "identity benchmark manifest")
         manifest = FileRef(root / "manifest.json", pin).read_json()
@@ -210,15 +216,16 @@ class IdentityBenchmark:
         ):
             raise ValueError("Expected a SceneResult v5 benchmark manifest")
 
-        identity = manifest["player_identities"]
-        registry = FileRef.from_manifest(root, identity["identity_registry"])
-        links = FileRef.from_manifest(root, identity["player_identity_links"])
-        sidecars = load_player_identity_sidecars(
-            registry.path,
-            links.path,
-            registry_sha256=registry.sha256,
-            links_sha256=links.sha256,
-        )
+        if sidecars is None:
+            identity = manifest["player_identities"]
+            registry = FileRef.from_manifest(root, identity["identity_registry"])
+            links = FileRef.from_manifest(root, identity["player_identity_links"])
+            sidecars = load_player_identity_sidecars(
+                registry.path,
+                links.path,
+                registry_sha256=registry.sha256,
+                links_sha256=links.sha256,
+            )
 
         splits: dict[str, str] = {}
         for split in SPLITS:

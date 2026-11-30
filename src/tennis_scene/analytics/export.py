@@ -18,6 +18,10 @@ from src.tennis_scene.analytics.identity.attribution import (
     derive_shot_attributions,
 )
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
+from src.tennis_scene.analytics.input_policy import (
+    snapshot_policy,
+    validate_input_scope,
+)
 from src.tennis_scene.analytics.metrics import MetricRecord
 
 Record = dict[str, Any]
@@ -87,9 +91,12 @@ def _rows(connection: Connection, table: Table, statement: Select[Any]) -> list[
     rows = [dict(row) for row in connection.execute(statement).mappings()]
     if table.name == "metric_snapshots":
         for row in rows:
+            if row["archived"]:
+                continue
             try:
                 MetricRecord.from_record(row)
-            except ValueError as error:
+                snapshot_policy(row["filters"])
+            except (KeyError, TypeError, ValueError) as error:
                 raise ValueError(
                     f"Invalid metric_snapshots row {row['id']}: {error}"
                 ) from error
@@ -112,6 +119,37 @@ def query_records(
     return _rows(connection, table, statement.limit(limit))
 
 
+def outcome_gt_records(
+    connection: Connection,
+    *,
+    owner_team_id: int,
+    ingest_run_id: int,
+    point_ids: Sequence[int] | Select[tuple[int]],
+    gt_sha256: str | None = None,
+) -> dict[str, list[Record]]:
+    releases, labels, attempts = (DOMAIN_TABLES[name] for name in OUTCOME_GT_TABLES)
+    release_scope = releases.c.ingest_run_id == ingest_run_id
+    if gt_sha256 is not None:
+        release_scope &= releases.c.gt_sha256 == gt_sha256
+    release_ids = select(releases.c.id).where(
+        releases.c.owner_team_id == owner_team_id, release_scope
+    )
+    label_scope = labels.c.point_id.in_(point_ids) & labels.c.release_id.in_(release_ids)
+    label_ids = select(labels.c.id).where(
+        labels.c.owner_team_id == owner_team_id, label_scope
+    )
+    return {
+        table.name: _rows(
+            connection, table,
+            select(table).where(table.c.owner_team_id == owner_team_id, scope).order_by(table.c.id),
+        )
+        for table, scope in (
+            (releases, release_scope), (labels, label_scope),
+            (attempts, attempts.c.label_id.in_(label_ids)),
+        )
+    }
+
+
 def export_records(
     connection: Connection,
     *,
@@ -119,6 +157,7 @@ def export_records(
     match_context_id: int | None = None,
     owner_team_id: int | None = None,
     include_metric_snapshots: bool = True,
+    mode: str | None = None,
     include_outcome_gt: bool = True,
 ) -> dict[str, list[Record]]:
     """Fetch a scope and its evidence using the caller's database snapshot."""
@@ -153,6 +192,14 @@ def export_records(
     run_id = (
         root_rows[0]["ingest_run_id"] if match_context_id is not None else ingest_run_id
     )
+    ingest_rows = (
+        query_records(connection, runs, owner_team_id=owner_team_id, row_id=run_id)
+        if root is matches else root_rows
+    )
+    ingest = ingest_rows[0]
+    if mode is not None:
+        validate_input_scope(ingest, mode)
+    auto_scope = ingest["summary_json"].get("input_mode") == "auto"
     match_scope = (
         matches.c.ingest_run_id == run_id
         if match_context_id is None
@@ -163,6 +210,10 @@ def export_records(
     )
     clip_ids = select(clips.c.id).where(clips.c.match_context_id.in_(match_ids))
     point_ids = select(points.c.id).where(points.c.clip_id.in_(clip_ids))
+    if auto_scope and connection.scalar(
+        point_ids.where(points.c.owner_team_id == owner_team_id).limit(1)
+    ) is not None:
+        raise ValueError("Auto point ledger inputs require the state-machine integration")
     event_ids = select(events.c.id).where(events.c.clip_id.in_(clip_ids))
     arc_ids = select(arcs.c.id).where(arcs.c.clip_id.in_(clip_ids))
     crossings = tables["net_plane_crossings"]
@@ -173,8 +224,6 @@ def export_records(
         select(crossings.c.court_net_profile_id).where(crossing_scope),
     )
 
-    gt_labels = tables["point_outcome_gt_labels"]
-    gt_label_ids = select(gt_labels.c.id).where(gt_labels.c.point_id.in_(point_ids))
     conditions: dict[str, ColumnElement[bool]] = {
         "court_net_profiles": tables["court_net_profiles"].c.id.in_(profile_ids),
         "ingest_runs": runs.c.id == run_id,
@@ -188,6 +237,7 @@ def export_records(
             clip_ids
         ),
         "ball_events": events.c.clip_id.in_(clip_ids),
+        "event_streams": tables["event_streams"].c.clip_id.in_(clip_ids),
         "shot_hitter_estimates": tables["shot_hitter_estimates"].c.ball_event_id.in_(
             event_ids
         ),
@@ -199,19 +249,16 @@ def export_records(
             clip_ids
         ),
         "serve_attempts": tables["serve_attempts"].c.point_id.in_(point_ids),
-        "point_outcome_gt_releases": tables["point_outcome_gt_releases"].c.ingest_run_id
-        == run_id,
-        "point_outcome_gt_labels": gt_labels.c.point_id.in_(point_ids),
-        "point_outcome_gt_serve_attempts": tables[
-            "point_outcome_gt_serve_attempts"
-        ].c.label_id.in_(gt_label_ids),
         "metric_snapshots": tables["metric_snapshots"].c.match_context_id.in_(
             match_ids
         ),
     }
+    withheld = {"points", "serve_attempts"} if auto_scope else set()
     records = {
         name: root_rows
         if name == root.name
+        else ingest_rows if name == "ingest_runs"
+        else [] if name in withheld
         else _rows(
             connection,
             table,
@@ -221,9 +268,15 @@ def export_records(
         )
         for name, table in tables.items()
         if (include_metric_snapshots or name != "metric_snapshots")
-        and (include_outcome_gt or name not in OUTCOME_GT_TABLES)
+        and (mode is None or name not in ("point_outcome_predictions", "point_score_predictions"))
+        and name not in OUTCOME_GT_TABLES
     }
-    if any(
+    if include_outcome_gt and not auto_scope:
+        records.update(outcome_gt_records(
+            connection, owner_team_id=owner_team_id, ingest_run_id=ingest["id"],
+            point_ids=point_ids,
+        ))
+    if mode is None and any(
         row["assignment_version"] == ASSIGNMENT_VERSION
         for row in records["team_pair_assignments"]
     ):

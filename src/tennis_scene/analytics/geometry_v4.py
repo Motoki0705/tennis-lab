@@ -68,9 +68,15 @@ class GeometryClip:
 def geometry_provenance(
     clip: Mapping[str, Any], manifest_sha256: str
 ) -> dict[str, int | str]:
-    return {
+    metadata = clip["metadata_json"]
+    pins = {
         "manifest_sha256": manifest_sha256,
         "scene_schema_version": clip["scene_schema_version"],
+    }
+    if "scene_assembly" in metadata:
+        return {**pins, "scene_assembly_sha256": metadata["scene_assembly"]["sha256"]}
+    return {
+        **pins,
         "scene_npz_sha256": clip["scene_npz_sha256"],
         "event_detection_sha256": clip["metadata_json"]["event_detection"]["sha256"],
     }

@@ -14,6 +14,8 @@ class ConfirmationRoute(StrEnum):
     GAME_LEDGER = "confirmed_game_ledger"
     CONTACT = "confirmed_contact"
     SUBTYPE = "annotated_subtype"
+    PREDICTED_CONTACT = "predicted_contact"
+    PREDICTED_SUBTYPE = "predicted_subtype"
     WIN_WITH_CONTACT = "confirmed_score_and_contact_condition"
     WIN_WITH_LANDING = "confirmed_score_and_observed_landing_condition"
     REVIEWED_ASSESSMENT = "reviewed_error_assessment"
@@ -268,3 +270,22 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
 )
 
 OUTCOME_DEPENDENT_CONFIRMATION = "outcome_dependent_confirmation"
+NUMBER_DEPENDS_ON_RESULT = "serve_number_depends_on_own_result"
+OUTCOME_DEPENDENT_EXCLUSIONS = frozenset(
+    (OUTCOME_DEPENDENT_CONFIRMATION, NUMBER_DEPENDS_ON_RESULT)
+)
+
+PREDICTED_CONTACT_POLICIES = MappingProxyType(
+    {
+        "shot.count": _fixed(
+            "covered_clip_local_predicted_contacts_with_attribution",
+            R.PREDICTED_CONTACT,
+            "The selected producer detected a contact within its observation coverage.",
+        ),
+        "shot.type_share": _fixed(
+            "covered_clip_local_predicted_contacts_with_attribution_and_subtype",
+            R.PREDICTED_SUBTYPE,
+            "The producer supplied a subtype for a covered clip-local contact.",
+        ),
+    }
+)

@@ -109,7 +109,7 @@ def _return_orders(tables: Tables, contacts: Iterable[Contact]) -> dict[int, str
 def _references(
     tables: Tables, policy: OutcomeGtPolicy
 ) -> tuple[list[Reference], dict[str, Any]]:
-    data = statistics_input(tables, outcome_gt=None)
+    data = statistics_input(tables)
     clips = {row["id"]: row for row in tables["clips"]}
     by_event = {view.id: contact for contact in data.contacts for view in contact.views}
 

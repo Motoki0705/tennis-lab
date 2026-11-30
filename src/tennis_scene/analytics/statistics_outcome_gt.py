@@ -121,6 +121,7 @@ DEFAULT_OUTCOME_GT_POLICY = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS,
 class GtRef:
     label_id: int
     source_kind: str
+    confidence: str
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,10 @@ class PointOutcomeGt:
 
     @property
     def ref(self) -> GtRef:
-        return GtRef(int(self.label["id"]), str(self.label["label_source_kind"]))
+        return GtRef(
+            int(self.label["id"]), str(self.label["label_source_kind"]),
+            str(self.label["confidence"]),
+        )
 
     @property
     def cause(self) -> TerminalCause | None:
@@ -316,4 +320,7 @@ def attempt_gt_ref(attempt: Row) -> GtRef | None:
     reference = attempt["evidence_json"].get("outcome_gt")
     if attempt["source_kind"] != OUTCOME_GT_ATTEMPT_SOURCE or reference is None:
         return None
-    return GtRef(int(reference["label_id"]), str(reference["label_source_kind"]))
+    return GtRef(
+        int(reference["label_id"]), str(reference["label_source_kind"]),
+        str(reference["confidence"]),
+    )
