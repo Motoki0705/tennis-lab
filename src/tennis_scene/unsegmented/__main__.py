@@ -75,7 +75,11 @@ def _ball(args: argparse.Namespace) -> None:
     )
 
     cfg = runtime_config(args.checkpoint_root, args.device, args.override)
-    if cfg.direct_annotation is not None or cfg.ball_detection.method != "model":
+    if (
+        cfg.direct_annotation is not None
+        or cfg.ball_method != "model"
+        or not cfg.enabled["ball_detection"]
+    ):
         raise ValueError(
             "Unsegmented ball processing requires a detector and no direct annotations"
         )
@@ -142,6 +146,30 @@ def _windows(args: argparse.Namespace) -> None:
     )
 
 
+def _stage2(args: argparse.Namespace) -> None:
+    from src.tennis_scene.unsegmented.stage2 import WindowInputs, run_phase
+
+    inputs = WindowInputs.open(args.dataset, args.video_id, args.output)
+    if args.phase == "release":
+        from src.tennis_scene.unsegmented.release import publish_release
+
+        if args.release_name is None:
+            raise ValueError("Release needs an explicit versioned --release-name")
+        publish_release(inputs, args.release_name)
+    else:
+        run_phase(
+            args.phase,
+            inputs,
+            args.checkpoint_root,
+            args.device,
+            args.override,
+            args.players_per_side,
+            args.base_court,
+            args.base_court_sha256,
+            args.workers,
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
@@ -176,6 +204,24 @@ def main() -> None:
     windows.add_argument("--alignment-sha256", required=True)
     windows.add_argument("--config", type=Path, required=True)
     windows.add_argument("--track", type=Path)
+    reconstruct = sub.add_parser(
+        "reconstruct", help="Run one phase of window reconstruction"
+    )
+    reconstruct.set_defaults(run=_stage2)
+    reconstruct.add_argument(
+        "phase", choices=("court", "observe", "track", "body", "release")
+    )
+    reconstruct.add_argument("--dataset", type=Path, required=True)
+    reconstruct.add_argument("--video-id", required=True)
+    reconstruct.add_argument("--output", type=Path, required=True)
+    reconstruct.add_argument("--checkpoint-root", type=Path, default=Path("ckpt"))
+    reconstruct.add_argument("--device", default="cuda")
+    reconstruct.add_argument("--override", action="append", default=[])
+    reconstruct.add_argument("--players-per-side", type=int, choices=(1, 2), default=2)
+    reconstruct.add_argument("--base-court", type=Path)
+    reconstruct.add_argument("--base-court-sha256")
+    reconstruct.add_argument("--workers", type=int, default=4)
+    reconstruct.add_argument("--release-name")
     for command in (export, ball, windows):
         command.add_argument("--video-id", required=True)
         command.add_argument("--report", type=Path, required=True)

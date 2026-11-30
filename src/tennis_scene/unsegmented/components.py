@@ -18,6 +18,7 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -45,11 +46,12 @@ def runtime_config(
                 f"paths.checkpoint_root={checkpoint_root.resolve()}",
                 f"device={device}",
                 "court_side.evidence=player",
-                "event_detection.method=rule",
                 *overrides,
             ],
         )
-    return PipelineRuntimeConfig.from_config(config)
+    return PipelineRuntimeConfig.from_config(
+        config, bind_inputs=False, bind_event_detection=False
+    )
 
 
 def execute_components(
@@ -63,6 +65,7 @@ def execute_components(
     keep: frozenset[str] | None = None,
     court: VideoCourtArtifact | None = None,
     side: VideoCourtSideArtifact | None = None,
+    batching: BatchConfig | None = None,
 ) -> dict[str, Any]:
     """Complete the named node families, reusing compatible artifacts on retry."""
     began = perf_counter()
@@ -125,9 +128,9 @@ def execute_components(
                     flush=True,
                 )
 
-            PlanExecutor(plan, select_ready=lambda ready: ready[0]).run(
-                on_clip_complete=completed
-            )
+            PlanExecutor(
+                plan, select_ready=lambda ready: ready[0], batching=batching
+            ).run(on_clip_complete=completed)
             if (
                 dual_sha256(index) != dataset_sha
                 or progress["clips"].keys() != by_id.keys()
