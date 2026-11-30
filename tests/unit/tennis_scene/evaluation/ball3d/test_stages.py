@@ -51,10 +51,15 @@ def test_2d_reference_prefers_annotations_and_keeps_unprojectable_views_missing(
     assert np.isnan(coords[source == missing]).all()
 
 
+def test_source_radius_uses_diagonal_for_different_aspect_ratio() -> None:
+    # The 4:3 source diagonal is 1800 px and the FHD diagonal is about 2202.91 px.
+    assert source_radius_px(20.0, (1440, 1080)) == pytest.approx(16.34204)
+
+
 def test_candidate_acceptance_requires_the_chosen_cell_and_keeps_loess_distinct() -> (
     None
 ):
-    reference = np.tile([10.0, 10.0], (6, 1))
+    reference = np.tile([10.0, 10.0], (7, 1))
     candidate_px = np.array(
         [
             [[13, 14], [11, 11]],  # the selected peak is exactly 5 px away
@@ -63,14 +68,18 @@ def test_candidate_acceptance_requires_the_chosen_cell_and_keeps_loess_distinct(
             [[10, 10], [30, 20]],  # the only near slot is invalid
             [[11, 11], [40, 20]],  # accepted and remains near
             [[11, 11], [40, 20]],  # upstream accepted mask is false
+            [[11, 11], [40, 20]],  # only the coordinate before LOESS is too far
         ],
         dtype=np.float32,
     )
-    candidate_valid: NDArray[np.bool_] = np.ones((6, 2), bool)
+    candidate_valid: NDArray[np.bool_] = np.ones((7, 2), bool)
     candidate_valid[3, 0] = False
-    chosen = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 0], [1, 0]], bool)
+    chosen = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 0], [1, 0], [1, 0]], bool)
+    before: NDArray[np.float32] = np.full((7, 2), 11, np.float32)
+    before[-1] = [16, 10]
     after = np.array(
-        [[11, 12], [11, 12], [16, 10], [11, 12], [11, 12], [11, 12]], np.float32
+        [[11, 12], [11, 12], [16, 10], [11, 12], [11, 12], [11, 12], [11, 12]],
+        np.float32,
     )
 
     matches = match_view(
@@ -78,37 +87,37 @@ def test_candidate_acceptance_requires_the_chosen_cell_and_keeps_loess_distinct(
         candidate_px,
         candidate_valid,
         chosen,
-        np.full((6, 2), 11, np.float32),
+        before,
         after,
-        np.array([1, 1, 1, 1, 1, 0], bool),
+        np.array([1, 1, 1, 1, 1, 0, 1], bool),
         source_radius_px(10.0, (960, 540)),
     )
 
-    np.testing.assert_array_equal(matches.candidate, [1, 1, 1, 0, 1, 1])
-    np.testing.assert_array_equal(matches.accepted, [0, 0, 0, 0, 1, 0])
-    np.testing.assert_array_equal(matches.selected_near, [1, 1, 0, 1, 1, 0])
+    np.testing.assert_array_equal(matches.candidate, [1, 1, 1, 0, 1, 1, 1])
+    np.testing.assert_array_equal(matches.accepted, [0, 0, 0, 0, 1, 0, 0])
+    np.testing.assert_array_equal(matches.selected_near, [1, 1, 0, 1, 1, 0, 1])
 
 
 def test_stage_attribution_counts_each_absent_3d_once_and_keeps_large_errors() -> None:
-    positions: NDArray[np.float32] = np.zeros((6, 3), np.float32)
+    positions: NDArray[np.float32] = np.zeros((7, 3), np.float32)
     positions[3] = [3, 4, 0]
-    reference = BallSamples(
-        np.zeros_like(positions), np.ones(6, bool), np.ones(6, bool)
-    )
+    # The last frame has two valid 2D references and no reference 3D.
+    reference_valid = np.array([1, 1, 1, 1, 1, 1, 0], bool)
+    reference = BallSamples(np.zeros_like(positions), reference_valid, reference_valid)
     detector = BallSamples(
         positions,
-        np.array([0, 0, 0, 1, 0, 0], bool),
-        np.array([0, 0, 1, 1, 0, 0], bool),  # fill is not observed
+        np.array([0, 0, 0, 1, 0, 0, 0], bool),
+        np.array([0, 0, 1, 1, 0, 0, 0], bool),  # fill is not observed
     )
-    valid_2d = np.array([[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 0, 1]], bool)
-    candidate = np.array([[1, 1, 1, 0, 1, 1], [0, 1, 1, 0, 0, 1]], bool)
-    accepted = np.array([[0, 1, 1, 0, 0, 1], [0, 0, 1, 0, 0, 1]], bool)
+    valid_2d = np.array([[1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 0, 1, 1]], bool)
+    candidate = np.array([[1, 1, 1, 0, 1, 1, 1], [0, 1, 1, 0, 0, 1, 1]], bool)
+    accepted = np.array([[0, 1, 1, 0, 0, 1, 1], [0, 0, 1, 0, 0, 1, 1]], bool)
 
     result = measure_stages(reference, detector, valid_2d, candidate, accepted)
 
-    np.testing.assert_array_equal(result.comparable, [1, 1, 1, 1, 0, 1])
-    np.testing.assert_array_equal(result.candidate_pair, [0, 1, 1, 0, 0, 1])
-    np.testing.assert_array_equal(result.accepted_pair, [0, 0, 1, 0, 0, 1])
+    np.testing.assert_array_equal(result.comparable, [1, 1, 1, 1, 0, 1, 0])
+    np.testing.assert_array_equal(result.candidate_pair, [0, 1, 1, 0, 0, 1, 1])
+    np.testing.assert_array_equal(result.accepted_pair, [0, 0, 1, 0, 0, 1, 1])
     np.testing.assert_array_equal(
         result.missing_stage,
         [
@@ -118,10 +127,11 @@ def test_stage_attribution_counts_each_absent_3d_once_and_keeps_large_errors() -
             MissingStage.NONE,
             MissingStage.NONE,
             MissingStage.RECONSTRUCTION_3D,
+            MissingStage.NONE,
         ],
     )
     np.testing.assert_allclose(
-        result.position_error_m, [np.nan, np.nan, np.nan, 5, np.nan, np.nan]
+        result.position_error_m, [np.nan, np.nan, np.nan, 5, np.nan, np.nan, np.nan]
     )
     with pytest.raises(ValueError, match="nested"):
         measure_stages(reference, detector, valid_2d, accepted, candidate)
