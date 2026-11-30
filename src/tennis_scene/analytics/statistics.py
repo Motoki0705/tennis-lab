@@ -42,6 +42,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
 )
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
 from src.tennis_scene.analytics.statistics_scoring import (
+    SCORE_RECONSTRUCTION_UNAVAILABLE,
     Game,
     ScoreOpportunity,
     score_populations,
@@ -420,7 +421,12 @@ def _point_opportunity(
 ) -> Sample:
     assert point.id is not None
     if score is None:
-        return _unknown(point.id, "game_boundaries_or_score_unavailable")
+        return _unknown(
+            point.id,
+            SCORE_RECONSTRUCTION_UNAVAILABLE
+            if point.inferred
+            else "game_boundaries_or_score_unavailable",
+        )
     if "break_point" in metric_id:
         if not score.regular_game:
             return _excluded(point.id, "final_game_or_tiebreak")
@@ -540,8 +546,14 @@ def _point_result(
     if subject.kind == "pair" and subject.id not in point.pairs:
         return _unknown(event_id, "pair_participation_unknown")
     pairs = point.pair_evidence(subject.id) if subject.kind == "pair" else ()
+    inferred = point.inferred
     if metric_id == "point.played_count":
-        return _result(event_id, True, pairs=pairs)
+        return _result(
+            event_id,
+            True,
+            pairs=pairs,
+            route=ConfirmationRoute.RULE_SEGMENT if inferred else None,
+        )
 
     if role is not None:
         role_team = _point_role_team(point, role)
@@ -620,6 +632,7 @@ def _point_result(
             point.winner == side,
             attempts=attempts if subject.kind == "player" else (),
             pairs=pairs,
+            route=ConfirmationRoute.RULE_WINNER if inferred else None,
         )
     if point.winner == side:
         return _excluded(event_id, "point_won")
@@ -1150,6 +1163,7 @@ def aggregate_statistics(
                         Subject("point", str(point_id)),
                         [_rally_sample(metric_id, point)],
                         scope,
+                        reference=mode == "auto",
                     )
                 )
             continue

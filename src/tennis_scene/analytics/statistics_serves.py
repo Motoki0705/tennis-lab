@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE
 from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_confirmation import (
@@ -65,6 +66,8 @@ def serve_outcome_route(attempt: Row) -> ConfirmationRoute:
             ServeEvidenceBasis.RETURNED: ConfirmationRoute.GT_SERVE_RETURN,
             ServeEvidenceBasis.ACE: ConfirmationRoute.GT_SERVE_ACE,
         }[basis]
+    if attempt["source_kind"] == POINT_RULE_SOURCE:
+        return ConfirmationRoute.RULE_SERVE
     if attempt["evidence_json"].get("result_reason") == "certain_in_point_return":
         return ConfirmationRoute.SERVE_BY_RETURN
     if attempt["result"] == "fault" and attempt["fault_cause"] in (
@@ -149,6 +152,10 @@ def serve_number_evidence(attempt: Row) -> tuple[str, str | None]:
         and evidence["outcome_gt"]["numbered"]
     ):
         return OUTCOME_GT_NUMBERING, None
+    if attempt["source_kind"] == POINT_RULE_SOURCE:
+        # The state machine numbers an attempt from the point opening and the
+        # earlier attempts, never from that attempt's own result.
+        return basis, None
     if basis == "confirmed_start_and_transitions" or (
         basis == "manual_serve_transition"
         and evidence.get("start_frame_confirmed") is not None

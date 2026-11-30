@@ -1007,3 +1007,175 @@ def test_final_game_is_a_match_point_population_without_a_regular_game() -> None
     last = _metric(cells, "score.match_point_conversion_rate", "B")
     assert last.source_ids["numerator_point_ids"] == [7]
     assert last.value == 1
+
+
+def _cell(cells: list[Cell], metric_id: str, subject_id: str, **filters: Any) -> Cell:
+    record = _metric(cells, metric_id, subject_id, **filters)
+    return next(cell for cell in cells if cell.record is record)
+
+
+def _routes(record: MetricRecord) -> set[str]:
+    return set(record.filters["confirmation_evidence"]["by_route"])
+
+
+def _inferred_point(
+    fixture: MatchFixture,
+    *,
+    cause: str,
+    winner: Side | None,
+    contacts: list[tuple[str, Side | None]],
+    attempts: list[tuple[int, int, str, str]],
+    deciding: int | None,
+) -> Row:
+    """Store one state-machine point with probable detected contacts."""
+    clip = fixture.clip()
+    fixture.mappings(clip)
+    point = fixture.point(
+        clip,
+        server="A",
+        winner=winner,  # type: ignore[arg-type]
+        cause=cause,
+        cause_source="point_rule",
+        score_status="unknown",
+        outcome_prediction_id=1,
+    )
+    events = []
+    for index, (kind, team) in enumerate(contacts):
+        event = fixture.event(
+            point,
+            10 + 12 * index,
+            None,
+            kind=kind,
+            status="probable",
+            adopted_in_v4=None,
+            statistical_eligible=True,
+            event_source="rule",
+        )
+        if team is not None:
+            fixture.attribute_to(event, team)
+        events.append(event)
+    for position, number, result, reason in attempts:
+        row = fixture.attempt(point, events[position], number, result)
+        row.update(source_kind="point_rule", evidence_json={"number_reason": reason})
+    point["evidence_json"] = {
+        "deciding_contact_ball_event_id": events[deciding]["id"]
+        if deciding is not None
+        else None
+    }
+    return point
+
+
+_FIRST = "rule_first_serve_after_oracle_clip"
+
+
+def test_inferred_ace_supplies_winner_cause_and_serves_without_a_score() -> None:
+    fixture = MatchFixture()
+    _inferred_point(
+        fixture,
+        cause="unreturned",
+        winner="A",
+        contacts=[("shot", "A"), ("bounce", None), ("bounce", None)],
+        attempts=[(0, 1, "in", _FIRST)],
+        deciding=0,
+    )
+    _, cells = fixture.aggregate()
+    for metric_id, subject, value, route in (
+        ("point.played_count", "A", 1, "point_rule_segment"),
+        ("point.win_rate", "A", 1, "point_rule_winner"),
+        ("return.point_win_rate", "B", 0, "point_rule_winner"),
+        ("serve.first_in_rate", "A", 1, "point_rule_serve_outcome"),
+        ("serve.ace_rate", "A", 1, "point_rule_terminal_cause"),
+        ("serve.double_fault_rate", "A", 0, "point_rule_terminal_cause"),
+    ):
+        record = _metric(cells, metric_id, subject)
+        assert (record.value, record.estimate_kind) == (value, "exact"), metric_id
+        assert _routes(record) == {route}, metric_id
+    assert _metric(
+        cells, "point.terminal_cause_count", "B", terminal_cause="unreturned"
+    ).value == 1
+    # An unreturned serve establishes a failed return but no return in play.
+    returned = _metric(cells, "return.in_play_rate", "B")
+    assert (returned.lower_bound, returned.upper_bound) == (0, 1)
+    for metric_id, subject in (
+        ("score.break_point_conversion_rate", "B"),
+        ("game.service_win_rate", "A"),
+    ):
+        cell = _cell(cells, metric_id, subject)
+        assert cell.record.value is None
+        assert cell.unknown_by_reason == {"score_reconstruction_unavailable": 1}
+    error = _cell(cells, "point.forced_error_count", "B")
+    assert error.unknown_by_reason == {"error_assessment_undetermined": 1}
+    assert _cell(cells, "shot.terminal_error_rate", "A").record.value is None
+
+
+@pytest.mark.parametrize(
+    ("cause", "winner", "contacts", "attempts", "deciding", "expected"),
+    [
+        (
+            "double_fault",
+            "B",
+            [("shot", "A"), ("net", None), ("shot", "A"), ("bounce", None)],
+            [(0, 1, "fault", _FIRST), (2, 2, "fault", "rule_fault_transition")],
+            2,
+            {"serve.double_fault_rate": 1, "serve.ace_rate": 0, "serve.first_in_rate": 0},
+        ),
+        (
+            "net_error",
+            "A",
+            [("shot", "A"), ("bounce", None), ("shot", "B"), ("net", None)],
+            [(0, 1, "in", _FIRST)],
+            2,
+            {"serve.double_fault_rate": 0, "serve.ace_rate": 0, "serve.first_in_rate": 1},
+        ),
+    ],
+    ids=["double_fault", "return_error"],
+)
+def test_other_inferred_endings_rule_out_an_ace_by_the_same_classification(
+    cause: str,
+    winner: Side,
+    contacts: list[tuple[str, Side | None]],
+    attempts: list[tuple[int, int, str, str]],
+    deciding: int,
+    expected: dict[str, int],
+) -> None:
+    fixture = MatchFixture()
+    _inferred_point(
+        fixture,
+        cause=cause,
+        winner=winner,
+        contacts=contacts,
+        attempts=attempts,
+        deciding=deciding,
+    )
+    _, cells = fixture.aggregate()
+    for metric_id, value in expected.items():
+        record = _metric(cells, metric_id, "A")
+        assert (record.value, record.estimate_kind) == (value, "exact"), metric_id
+    loser = "A" if winner == "B" else "B"
+    assert _metric(cells, "point.terminal_cause_count", loser, terminal_cause=cause).value == 1
+    assert _routes(_metric(cells, "serve.ace_rate", "A")) == {
+        "point_rule_terminal_cause"
+    }
+
+
+def test_undecided_inferred_point_is_played_but_holds_its_winner() -> None:
+    fixture = MatchFixture()
+    _inferred_point(
+        fixture,
+        cause="unknown",
+        winner=None,
+        contacts=[("shot", "A"), ("bounce", None), ("shot", "B")],
+        attempts=[(0, 1, "in", _FIRST)],
+        deciding=None,
+    )
+    data, cells = fixture.aggregate()
+    assert data.points[0].reason is None
+    assert _metric(cells, "point.played_count", "A").value == 1
+    assert _cell(cells, "point.win_rate", "A").unknown_by_reason == {
+        "winner_unknown": 1
+    }
+    assert _cell(cells, "serve.ace_rate", "A").unknown_by_reason == {
+        "ace_status_unknown": 1
+    }
+    # A legal serve call still answers the double-fault question.
+    assert _metric(cells, "serve.double_fault_rate", "A").value == 0

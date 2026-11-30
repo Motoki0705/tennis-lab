@@ -468,8 +468,9 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     policy_path = tmp_path / "hybrid-policy.json"
     policy_path.write_text(json.dumps({
         "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
-        "score": ["projects_json"], "terminal_cause": ["manual_confirmed", "derived_v4_score"],
         "line_call": ["manual_confirmed", "derived_v4_score"],
+        "score": ["projects_json"], "point_winner": ["projects_json"],
+        "terminal_cause": ["manual_confirmed", "derived_v4_score"],
         "serve_attempt": ["manual_confirmed", "derived_v4_score"],
     }))
     generate = [
@@ -664,7 +665,8 @@ def test_hybrid_pins_detached_auto_links_for_native_annotated_release(
     policy = tmp_path / "policy.json"
     policy.write_text(json.dumps({
         "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
-        "score": ["projects_json"], "terminal_cause": ["manual_confirmed", "derived_v4_score"],
+        "score": ["projects_json"], "point_winner": ["projects_json"],
+        "terminal_cause": ["manual_confirmed", "derived_v4_score"],
         "line_call": ["geometry", "manual_confirmed", "derived_v4_score"],
         "serve_attempt": ["manual_confirmed", "derived_v4_score"],
     }))

@@ -92,7 +92,7 @@ def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> 
     }
     event = {
         "clip_id": 1, "event_source": "annotation", "event_stream_id": None,
-        "statistical_eligible": True, "frame": 1,
+        "statistical_eligible": True, "frame": 1, "source_event_id": "e001",
     }
     tables: dict[str, Any] = {
         "ingest_runs": [run],
@@ -103,7 +103,7 @@ def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> 
         "ball_events": [event],
         **{
             name: [] for name in (
-                "points", "shot_hitter_estimates", "player_identity_maps",
+                "points", "point_outcome_predictions", "shot_hitter_estimates", "player_identity_maps",
                 "team_pair_assignments", "serve_attempts", "flight_arcs",
                 "shot_geometry_features", "net_plane_crossings",
             )
