@@ -223,7 +223,8 @@ def main() -> None:
         len(names) != 4
         or len(set(names)) != 4
         or set(names) & set(plan["validation"] + plan["diagnostic"])
-        or not set(names) <= set(manifest["splits"]["test"]["clip_ids"])
+        or not {f"video_000/{name}" for name in names}
+        <= set(manifest["splits"]["test"]["clip_ids"])
         or not set(names) <= pinned["clips"].keys()
     ):
         raise ValueError("Unexpected fixed test membership")
