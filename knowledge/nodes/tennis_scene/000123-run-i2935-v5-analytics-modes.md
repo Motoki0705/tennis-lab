@@ -24,13 +24,16 @@ config:
   auto_link_preset: match_default
   device: cpu
 metrics:
-  gt_exact_cells: 356
-  gt_bounds_cells: 454
-  gt_unavailable_cells: 548
+  gt_exact_cells: 428
+  gt_reference_cells: 284
+  gt_bounds_cells: 505
+  gt_unavailable_cells: 429
+  gt_without_outcome_gt: {exact: 356, reference: 284, bounds: 454, unavailable: 552}
+  gt_terminal_cause: {resolved: 58, candidate: 69}
   gt_adopted_annotations_in_coverage_gaps: {certain: 3, uncertain: 1}
   gt_player_attribution: {resolved: 321, candidate: 330}
   auto_reference_cells: 8
-  auto_unavailable_cells: 1252
+  auto_unavailable_cells: 1540
   auto_rule_coverage: {partial_clips: 69, covered_frames: 45814, total_frames: 46228}
   auto_player_attribution: {resolved: 361, candidate: 425}
   auto_accepted_links: 276
@@ -54,6 +57,6 @@ tags: [meiji_4cam, analytics, auto_link]
 
 ## 考察 / Findings
 
-同じ固定69クリップをGTとAutoでDBへ構築し、同じ統計エンジンで集計した。Auto の連結は276行を受理し、425件の打球候補のうち361件で選手、338件でペアとA/Bを帰属できた。Auto の参考推定は8セルで、ポイントとサーブ試行は推定器接続待ちとして保留した。GT の上下限は454セルで、結果依存の除外を含めると指標が取り得る範囲を示す。
+同じ固定69クリップを GT と Auto でDBへ構築し、同じ統計エンジンで集計した。GT で確信度 `high` の C1 を選択すると、終了原因の確定が17点から58点、上下限を示せる率が454セルから505セルに増えた。Auto の連結は276行を受理し、425件の打球候補のうち361件で選手、338件でペアとA/Bを帰属できた。打球件数8セルを参考推定とし、ポイントとサーブ試行は推定器接続待ちとして保留した。
 
-これは共通経路の動作確認で、イベント・帰属の精度や採用構成の判断には使わない。今後の採用判断には、C5で同じ固定入力による精度評価が必要になる。Auto は oracle 分割を利用した。A/B初期側、データ来歴、全セルの内訳は [実行記録](../../runs/run-i2935-v5-analytics-modes/README.md) に記した。
+今回の測定で、共通経路の動作と入力方針によるセルの変化を確認した。採用構成の判断には、C5 で同じ固定入力によるイベント・帰属の精度評価が必要になる。Auto は oracle 分割を利用した。 [入力来歴と全セルの内訳](../../runs/run-i2935-v5-analytics-modes/README.md)

@@ -34,7 +34,7 @@
     },
     "cell_status_counts": {
       "partial": 8,
-      "unavailable": 1252
+      "unavailable": 1540
     },
     "clip_count": 69,
     "clips_by_split": {
@@ -44,11 +44,12 @@
     },
     "estimate_kind_counts": {
       "reference": 8,
-      "unavailable": 1252
+      "unavailable": 1540
     },
     "input_policy": {
       "mode": "auto",
       "oracle_clip_boundaries": true,
+      "outcome_gt": null,
       "sources": {
         "events": [
           "rule"
@@ -106,8 +107,8 @@
     },
     "availability": {
       "points.terminal_cause": {
-        "available": 17,
-        "clips_available": 17,
+        "available": 58,
+        "clips_available": 58,
         "total": 69
       },
       "points.winner_team": {
@@ -137,9 +138,9 @@
       }
     },
     "cell_status_counts": {
-      "complete": 43,
-      "partial": 313,
-      "unavailable": 1002
+      "complete": 87,
+      "partial": 637,
+      "unavailable": 922
     },
     "clip_count": 69,
     "clips_by_split": {
@@ -148,13 +149,89 @@
       "val": 11
     },
     "estimate_kind_counts": {
-      "bounds": 454,
-      "exact": 356,
-      "unavailable": 548
+      "bounds": 505,
+      "exact": 428,
+      "reference": 284,
+      "unavailable": 429
     },
     "input_policy": {
       "mode": "gt",
       "oracle_clip_boundaries": true,
+      "outcome_gt": {
+        "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "min_confidence": "high",
+        "sources": [
+          "ai_draft",
+          "human_reviewed",
+          "human_corrected"
+        ]
+      },
+      "sources": {
+        "events": [
+          "annotation"
+        ],
+        "hitter": [
+          "rule"
+        ],
+        "line_call": [
+          "ai_draft",
+          "derived_v4_score",
+          "geometry",
+          "human_corrected",
+          "human_reviewed",
+          "manual_confirmed"
+        ],
+        "player_id": [
+          "annotation"
+        ],
+        "score": [
+          "projects_json"
+        ],
+        "serve_attempt": [
+          "ai_draft",
+          "derived_v4_score",
+          "human_corrected",
+          "human_reviewed",
+          "manual_confirmed"
+        ],
+        "terminal_cause": [
+          "ai_draft",
+          "derived_v4_score",
+          "human_corrected",
+          "human_reviewed",
+          "manual_confirmed"
+        ]
+      }
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "net_crossing_status_counts": {
+      "crossed": 274,
+      "no_crossing_confirmed": 211,
+      "not_applicable": 397,
+      "unknown_gap": 100
+    },
+    "shot_attribution_by_team": {
+      "A": 141,
+      "B": 161,
+      "unresolved": 28
+    }
+  },
+  "gt_without_outcome_gt": {
+    "cell_status_counts": {
+      "complete": 43,
+      "partial": 597,
+      "unavailable": 1006
+    },
+    "estimate_kind_counts": {
+      "bounds": 454,
+      "exact": 356,
+      "reference": 284,
+      "unavailable": 552
+    },
+    "input_policy": {
+      "mode": "gt",
+      "oracle_clip_boundaries": true,
+      "outcome_gt": null,
       "sources": {
         "events": [
           "annotation"
@@ -182,18 +259,6 @@
           "manual_confirmed"
         ]
       }
-    },
-    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
-    "net_crossing_status_counts": {
-      "crossed": 274,
-      "no_crossing_confirmed": 211,
-      "not_applicable": 397,
-      "unknown_gap": 100
-    },
-    "shot_attribution_by_team": {
-      "A": 141,
-      "B": 161,
-      "unresolved": 28
     }
   },
   "opening_serve": {
@@ -203,6 +268,24 @@
     "frame": 131,
     "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
     "team_a_court_side": 1
+  },
+  "outcome_gt": {
+    "confidence": {
+      "high": 58,
+      "low": 11
+    },
+    "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "label_source_kinds": {
+      "ai_draft": 68,
+      "human_corrected": 1
+    },
+    "points": 69,
+    "serve_attempts": 94,
+    "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "terminal_causes_used_by_source": {
+      "ai_draft": 57,
+      "human_corrected": 1
+    }
   },
   "team_mapping_comparison": {
     "agreement": 84680,
