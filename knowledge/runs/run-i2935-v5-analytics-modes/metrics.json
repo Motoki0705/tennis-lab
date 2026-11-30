@@ -74,6 +74,11 @@
       "no_crossing_confirmed": 390,
       "not_applicable": 72,
       "unknown_gap": 99
+    },
+    "shot_attribution_by_team": {
+      "A": 157,
+      "B": 181,
+      "unresolved": 87
     }
   },
   "auto_link": {
@@ -171,6 +176,25 @@
       "no_crossing_confirmed": 211,
       "not_applicable": 397,
       "unknown_gap": 100
+    },
+    "shot_attribution_by_team": {
+      "A": 141,
+      "B": 161,
+      "unresolved": 28
     }
+  },
+  "opening_serve": {
+    "ball_y_m": 11.313,
+    "clip_id": "video_000/clip_000",
+    "first_server": "A",
+    "frame": 131,
+    "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "team_a_court_side": 1
+  },
+  "team_mapping_comparison": {
+    "agreement": 84680,
+    "clips": 69,
+    "compared": 84680,
+    "unit": "clip_frame_court_side_with_both_labels"
   }
 }

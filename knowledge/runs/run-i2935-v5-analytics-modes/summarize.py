@@ -48,6 +48,71 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def shot_team_counts(report: dict[str, Any], scope: dict[str, Any]) -> dict[str, int]:
+    events = {row["id"]: row for row in scope["ball_events"]}
+    teams: Counter[str | None] = Counter()
+    for shot in report["shot_results"]:
+        for view in shot["views"]:
+            event = events[view["ball_event_id"]]
+            if event["statistical_eligible"] and (
+                event["event_source"] != "annotation" or event["in_point"]
+            ):
+                teams[view["attribution"]["team"]] += 1
+    availability = report["availability"]["shots.team"]
+    if sum(teams.values()) != availability["total"] or (
+        teams["A"] + teams["B"] != availability["available"]
+    ):
+        raise ValueError("A/B counts disagree with shot-attribution availability")
+    return {"A": teams["A"], "B": teams["B"], "unresolved": teams[None]}
+
+
+def court_team_labels(scope: dict[str, Any]) -> dict[tuple[str, int, int], str]:
+    clips = {row["id"]: row["clip_id"] for row in scope["clips"]}
+    labels: dict[tuple[str, int, int], str] = {}
+    for row in scope["team_pair_assignments"]:
+        team, side = row["scoring_team"], row["court_side"]
+        if team is None:
+            continue
+        if team not in ("A", "B") or side not in (-1, 1):
+            raise ValueError("Invalid team/court-side assignment")
+        clip = clips[row["clip_id"]]
+        for frame in range(row["start_frame"], row["end_frame"]):
+            if labels.setdefault((clip, frame, side), team) != team:
+                raise ValueError("Conflicting team assignments on one court side")
+    return labels
+
+
+def opening_serve_evidence(auto_scope: dict[str, Any]) -> dict[str, Any]:
+    clip = next(
+        row for row in auto_scope["clips"] if row["clip_id"] == "video_000/clip_000"
+    )
+    first_shot = min(
+        (
+            row
+            for row in auto_scope["ball_events"]
+            if row["clip_id"] == clip["id"] and row["kind"] == "shot"
+        ),
+        key=lambda row: row["frame"],
+    )
+    setup = auto_scope["ingest_runs"][0]["summary_json"]
+    first_server = auto_scope["match_contexts"][0]["first_server"]
+    y = first_shot["provenance_json"]["event_evidence"]["features"]["ball_position_m"][
+        1
+    ]
+    if first_server != "A" or setup["team_a_court_side"] != 1 or y <= 0:
+        raise ValueError(
+            "The initial A side disagrees with the opening serve observation"
+        )
+    return {
+        "clip_id": clip["clip_id"],
+        "frame": first_shot["frame"],
+        "ball_y_m": round(y, 3),
+        "first_server": first_server,
+        "team_a_court_side": setup["team_a_court_side"],
+        "match_settings_sha256": setup["match_settings_sha256"],
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
@@ -56,10 +121,29 @@ def main() -> None:
     links_path = release / "player_identity_links.json"
     links = json.loads(links_path.read_bytes())
     tracking = release / "tracking-inputs.json"
-    results = {
-        mode: summarize(json.loads((args.output / mode / "metrics.json").read_bytes()))
+    reports = {
+        mode: json.loads((args.output / mode / "metrics.json").read_bytes())
         for mode in ("gt", "auto")
     }
+    scopes = {
+        mode: json.loads((args.output / mode / "scope.json").read_bytes())
+        for mode in reports
+    }
+    results = {mode: summarize(report) for mode, report in reports.items()}
+    for mode, report in reports.items():
+        results[mode]["shot_attribution_by_team"] = shot_team_counts(
+            report, scopes[mode]
+        )
+    gt_labels = court_team_labels(scopes["gt"])
+    auto_labels = court_team_labels(scopes["auto"])
+    shared = gt_labels.keys() & auto_labels.keys()
+    results["team_mapping_comparison"] = {
+        "unit": "clip_frame_court_side_with_both_labels",
+        "clips": len({clip_id for clip_id, _, _ in shared}),
+        "agreement": sum(gt_labels[key] == auto_labels[key] for key in shared),
+        "compared": len(shared),
+    }
+    results["opening_serve"] = opening_serve_evidence(scopes["auto"])
     results["auto_link"] = {
         "anchor_clip_id": links["anchor_clip_id"],
         "method": links["method"],

@@ -2,7 +2,7 @@
 id: run-i2935-v5-analytics-modes
 type: run
 task: tennis_scene
-sequence: 120
+sequence: 121
 recorded_at: '2026-11-30'
 title: multiview-v5 で GT と Auto の統計経路を検証
 issue: 2935
@@ -16,6 +16,8 @@ config:
   manifest_sha256: 50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7
   split_counts: {train: 47, val: 11, test: 11}
   auto_oracle_clip_boundaries: true
+  auto_first_server: A
+  auto_team_a_court_side: 1
   auto_events: v3-rule
   auto_link_preset: match_default
   device: cpu
@@ -28,12 +30,15 @@ metrics:
   auto_unavailable_cells: 1252
   auto_player_attribution: {resolved: 361, candidate: 425}
   auto_accepted_links: 276
+  gt_shot_attribution_by_team: {A: 141, B: 161, unresolved: 28}
+  auto_shot_attribution_by_team: {A: 157, B: 181, unresolved: 87}
+  shared_court_side_labels: {agreement: 84680, compared: 84680, clips: 69}
 artifacts:
   run_dir: knowledge/runs/run-i2935-v5-analytics-modes
   report: knowledge/runs/run-i2935-v5-analytics-modes/README.md
   metrics: knowledge/runs/run-i2935-v5-analytics-modes/metrics.json
 repro:
-  commit: e837e982c13add5aefe7add4f2438028d4475302
+  commit: 5d93c2d8c177714ed8ff47c7123315cbc29c5b8d
   branch: codex/parent-2748-issue-2935-primary
   command: 'bash "$RUN_DIR/repro.sh" "$DATA_ROOT" "$TRACKING_ROOT" "$OUTPUT_DIR" "$OWNER_TEAM_ID"'
 parents:
