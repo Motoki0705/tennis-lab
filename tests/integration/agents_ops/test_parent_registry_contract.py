@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import importlib
 import json
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.support.time_limit import time_limit
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 
@@ -367,6 +370,32 @@ def test_shared_snapshot_keeps_original_record_after_peer_rename(
             writer.save()
         assert snapshot.parents["o/r#1"]["session"] == "before"
     assert state.Store(tmp_path).read_record("o/r#1") == record("after")
+
+
+def test_held_snapshot_allows_readers_and_fences_registry_writes(
+    state: Any, tmp_path: Path
+) -> None:
+    split(tmp_path, {"o/r#1": record("owner")})
+    store = state.Store(tmp_path)
+    with store.consistent_snapshot(hold_lock=True) as view:
+        assert view.parents["o/r#1"]["session"] == "owner"
+        with (tmp_path / "registry.lock").open("r+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(ValueError, match="active registry transaction"):
+            view.save()
+        with time_limit(2):
+            with (
+                pytest.raises(ValueError, match="registry lock is already held"),
+                view.locked(),
+            ):
+                pytest.fail("a read view was upgraded through a nested writer")
+            with pytest.raises(ValueError, match="must precede"), view.ownership():
+                pytest.fail("ownership was acquired after the shared registry lock")
+    with (tmp_path / "registry.lock").open("r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def test_in_place_edit_with_restored_mtime_invalidates_observation(

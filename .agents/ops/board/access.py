@@ -25,9 +25,10 @@ def ownership_fence(env: Mapping[str, str]) -> Iterator[None]:
 
 @contextmanager
 def parent_registry(env: Mapping[str, str]) -> Iterator[ParentStore]:
-    # Never save the registry here. Parent actions release this lock before
-    # board synchronization, so the lock order is parent -> board everywhere.
-    with ParentStore(directory(env).parent / "parent-sessions").locked() as owners:
+    # Keep the authorization view stable through the SQLite transaction.
+    # Parent writers release their registry lock before board synchronization.
+    store = ParentStore(directory(env).parent / "parent-sessions")
+    with store.consistent_snapshot(hold_lock=True) as owners:
         yield owners
 
 

@@ -358,6 +358,8 @@ class Store:
             self._files(create=True) as files,
             open_state_lock(path, directory=files.root) as lock,
         ):
+            if name == "registry.lock" and files.lock is not None:
+                raise ValueError("registry lock is already held by this Store")
             try:
                 metrics.flock(
                     lock, mode, kind=name.partition("-")[0].removesuffix(".lock")
@@ -394,7 +396,8 @@ class Store:
     def _ownership(self) -> Iterator[None]:
         # Wait for another thread's live transaction before checking for nesting.
         with self._transaction_guard:
-            if self._lock is not None:
+            bound = self._bound_files.get()
+            if self._lock is not None or (bound is not None and bound.lock is not None):
                 raise ValueError(
                     "ownership fence must precede the registry transaction"
                 )
@@ -448,14 +451,14 @@ class Store:
             yield self
 
     @contextmanager
-    def consistent_snapshot(self) -> Iterator[Store]:
-        """Pin the index and records under a shared registry lock."""
-        with self._transaction_guard, ExitStack() as stack:
-            with self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock:
-                try:
-                    rows = self._open_rows(stack)
-                finally:
-                    metrics.flock(lock, fcntl.LOCK_UN)
+    def consistent_snapshot(self, *, hold_lock: bool = False) -> Iterator[Store]:
+        """Pin a read-only view, optionally keeping writers out through its use."""
+        with self._transaction_guard, ExitStack() as stack, ExitStack() as locks:
+            lock = locks.enter_context(self._hold_lock("registry.lock", fcntl.LOCK_SH))
+            locks.callback(metrics.flock, lock, fcntl.LOCK_UN)
+            rows = self._open_rows(stack)
+            if not hold_lock:
+                locks.close()
             with self._using(rows):
                 yield self
 
