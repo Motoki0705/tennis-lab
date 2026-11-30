@@ -64,7 +64,7 @@ merge controller は merge を確定して保存した後、この service を `
    `systemctl --user cat tennis-lab-dispatch-supervisor.service` の `ExecStart` が `%h/.local/bin/tl` で始まることを確かめる。
 9. 次の順に有効にする。
    1. `systemctl --user enable --now tennis-lab-runtime-update.timer` を実行し、`journalctl --user -u tennis-lab-runtime-update.service -n 20` で更新が成功したことを確かめる。merge の kick もこの service を使う。
-   2. 6 で止めた常駐 service を `tl ops on <target>` で起動する。
+   2. 6 で止めた常駐 service を起動する。dispatcher と D: 容量の監視は `tl ops on dispatcher`・`tl ops on d-capacity`、board web は `systemctl --user start tennis-lab-board-web.service`。
    3. 最後に `systemctl --user enable --now tennis-lab-git-sync.timer` を実行する。git-sync は unit が参照するメイン checkout を進めるため、新しい入口を使う unit の更新が、その入口を含む世代より先に届かないようにする。
 10. `tl ops status`、`tl parent --parent <番号> status` の `runtime.mode` が `generation` であることを確かめる。6 の一覧が空のままであることも確かめる。
 

@@ -373,17 +373,17 @@ merge許可にはならない。親は判断が必要なら自分の会話で確
 
 ### 常駐unit（任意）
 
-[tennis-lab-board-web.service](systemd/tennis-lab-board-web.service)はメインcheckoutのPythonとコードを参照する。
-既存の[install_units.sh](../install_units.sh)が他のunitと同じくリンクする。
+[tennis-lab-board-web.service](systemd/tennis-lab-board-web.service)は `~/.local/bin/tl board web` で有効な世代のコードを動かす。
+`tl ops install` が他のunitと同じくリンクする。
 **既定は手動起動。有効化はmerge後に人間が判断する。実装・テストではunitを有効化しない。**
-人間が常駐を選んだ場合だけ、メインcheckoutから以下を実行する。
+人間が常駐を選んだ場合だけ、以下を実行する。
 
 ```bash
-.agents/ops/install_units.sh
+tl ops install
 systemctl --user enable --now tennis-lab-board-web.service
 ```
 
-installerの`--enable`はtimerだけが対象なので、このserviceを自動では開始しない。
+`tl ops install` はunitのリンクとuser managerの再読込だけを行い、このserviceを開始しない。
 担当・稼働状態はページの再読込または「名簿を更新」で読み直せる。
 
 ## 宛先の状態
