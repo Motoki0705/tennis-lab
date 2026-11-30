@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITIONS,
+    POINT_RULE_SOURCE,
     EstimateKind,
     MetricDefinition,
     MetricRecord,
@@ -485,7 +486,10 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
         route = (
             ConfirmationRoute.SECOND_OPPORTUNITY
             if second
-            and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted)
+            and any(
+                attempt["serve_number"] == 2 and attempt["source_kind"] != POINT_RULE_SOURCE
+                for attempt, _, _ in accepted
+            )
             else CONFIRMATION_POLICIES[metric_id].choose(
                 serve_outcome_route(attempt) for attempt, _, _ in accepted
             )
@@ -500,6 +504,8 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
             sample = _unknown(event_id, "winner_unknown")
         else:
             sample = _result(event_id, point.winner == side)
+            if point.inferred:
+                route = ConfirmationRoute.RULE_WINNER
     elif evidence:
         basis = _number_basis(basis for _, basis, _, _ in evidence)
         support = tuple(attempt["id"] for attempt, _, _, _ in evidence)
@@ -1075,6 +1081,7 @@ def _shot_point_sample(
             shots=tuple(
                 shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
             ),
+            route=ConfirmationRoute.RULE_WINNER if point.inferred else None,
         ),
         refs,
         used=bool(refs),

@@ -200,7 +200,7 @@ Each ingested clip selects one `event_streams` row. The row records `source_kind
 Use `metrics generate --mode gt|hybrid|auto` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, point winners, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
 
 - **GT** is the default. It uses detailed V4 annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or V4-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
-- **Hybrid** requires `--input-policy` with all eight facts specified. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
+- **Hybrid** requires `--input-policy` with all eight facts specified. Each clip uses one annotation stream. Selecting `point_rule` for the winner, terminal cause or serve attempts raises an input-policy error because those facts require a rule stream. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
 - **Auto** ingests a label-free observation graph. It uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. The state machine supplies `point_rule` winners, causes and serve attempts for rule streams. The score source list is empty and `outcome_gt` is null.
 
 Save this JSON as the Hybrid policy for the current producers.
@@ -234,7 +234,7 @@ Frozen multiview-v5 uses a detached pair of sidecars bound to the release manife
   --manifest-sha256 "$release_pin" --identity-manifest-sha256 "$release_pin"
 ```
 
-Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. This settings file declares a doubles match.
+Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. These settings reproduce the Meiji doubles match.
 
 ```json
 {
@@ -242,11 +242,11 @@ Use `--clip-boundaries oracle` when evaluating the benchmark's given point bound
   "match_format": "doubles",
   "first_server": "A",
   "initial_score": {"games": [0, 0], "points": [0, 0]},
-  "team_a_court_side": -1
+  "team_a_court_side": 1
 }
 ```
 
-Auto derives the stream, hitter estimates, flight geometry, identity maps and court pairs in one transaction. An initially stable roster plus `team_a_court_side` supplies the A/B anchor. An absent anchor or conflicting roster leaves A/B unresolved with a reason. The same S3 shot attribution joins these rows. Geometry line calls remain diagnostic in this version. Shot counts and detailed type shares for supported model contacts are reference estimates on the clip timeline.
+Auto derives the stream, hitter estimates, flight geometry, identity maps and court pairs in one transaction. `team_a_court_side` anchors team A at the opening serve. Meiji's opening serve was observed at Y = +11.313 m, and the settings name A as the first server, so the anchor is +1. S3 follows the same pair ID after end changes. An absent anchor or conflicting roster leaves A/B unresolved with a reason. The same S3 shot attribution joins these rows. Geometry line calls remain diagnostic in this version. Shot counts and detailed type shares for supported model contacts are reference estimates on the clip timeline. [Pair assignments](db/identity.py)
 
 ### Infer points from the rule stream
 
@@ -254,7 +254,7 @@ Auto runs the [point state machine](point_outcome/README.md) on each clip's V3 r
 
 Each segment saves a `point_outcome_predictions` row with `input_mode=auto_events`, the cited `event_stream_id`, the settings and an input digest. Its point row cites that prediction through `outcome_prediction_id` and has no score. A decided cause has `terminal_cause_source=point_rule`. An undecided point keeps `unknown` and its hold reason in `evidence_json`. The point ends at the terminal contact, or at the segment end while undecided. Contacts inside these bounds get the point ID. Contacts outside them have the reason `outside_inferred_points`. Serve attempts have `source_kind=point_rule` and the rule that set each number. The S3 court pairs at the first serve and at the terminal frame map the server and winner sides to A/B. A side without exactly one pair or scoring team keeps a reason. `match_point_key` is `auto:<clip_id>:<point_key>` unless clips overlap in source time.
 
-`point.played_count` counts segments whose point identity is resolved. The decided winner feeds win rates, the decided ending feeds cause counts, aces and double faults, and rule serve calls feed serve rates. Auto reports reference estimates and uses evidence-backed bounds for outcome-dependent exclusions. [Confirmation routes and populations](statistics_confirmation.py) records the counting rules. Score, game and opportunity metrics are unavailable with `score_reconstruction_unavailable`, and error assessments stay undetermined. Predicted contact counts retain their coverage and clip-local populations. Contact-level outcomes require their metric's certainty rules. The ingest summary records the settings used for geometry and the A/B anchor.
+`point.played_count` counts segments whose point identity is resolved. Raw outcome counts retain the resolved observations and their coverage. Rule winners, terminal calls and serve calls have outcome-dependent evidence, so rate cells use their IDs as exclusions and report bounds under the common counting rules. Unknown observations are reported separately. This also applies to wins after numbered serves and wins in shot or landing bins. Score, game and opportunity metrics are unavailable with `score_reconstruction_unavailable`, and error assessments stay undetermined. Predicted contact counts retain their coverage and clip-local populations. Contact-level outcomes require their metric's certainty rules. The ingest summary records the settings used for geometry and the A/B anchor. [Confirmation routes and populations](statistics_confirmation.py)
 
 ### Register another contact model
 
