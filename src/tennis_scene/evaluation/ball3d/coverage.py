@@ -41,6 +41,29 @@ class BallSamples:
 
 
 @dataclass(frozen=True, slots=True)
+class FrameInterval:
+    """A half-open time interval with a uniform source frame grid."""
+
+    start_sec: float
+    end_sec: float
+    fps: float
+    frames: int
+
+    def __post_init__(self) -> None:
+        if (
+            not all(isfinite(x) for x in (self.start_sec, self.end_sec, self.fps))
+            or self.start_sec >= self.end_sec
+            or self.fps <= 0
+            or not isinstance(self.frames, int)
+            or self.frames < 1
+            or abs((self.end_sec - self.start_sec) * self.fps - self.frames) >= 1
+        ):
+            raise ValueError(
+                "Ball samples must follow the declared half-open interval and FPS"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class TimedBall:
     start_sec: float
     end_sec: float
@@ -48,25 +71,19 @@ class TimedBall:
     samples: BallSamples
 
     def __post_init__(self) -> None:
-        if (
-            not all(isfinite(x) for x in (self.start_sec, self.end_sec, self.fps))
-            or self.start_sec >= self.end_sec
-            or self.fps <= 0
-            or not len(self.samples.available)
-            or abs(
-                (self.end_sec - self.start_sec) * self.fps - len(self.samples.available)
-            )
-            >= 1
-        ):
-            raise ValueError(
-                "Ball samples must follow the declared half-open interval and FPS"
-            )
+        FrameInterval(self.start_sec, self.end_sec, self.fps, len(self.samples.available))
+
+    @property
+    def interval(self) -> FrameInterval:
+        return FrameInterval(
+            self.start_sec, self.end_sec, self.fps, len(self.samples.available)
+        )
 
 
-def sample_ball(
-    sources: Sequence[TimedBall], times: NDArray[np.float64]
-) -> BallSamples:
-    """Sample each half-open interval, breaking ties toward the earlier frame."""
+def match_donor_frames(
+    sources: Sequence[FrameInterval], times: NDArray[np.float64]
+) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
+    """Return source and local frame indices in input order, or -1 for a miss."""
     if (
         times.ndim != 1
         or times.dtype.type is not np.float64
@@ -74,7 +91,8 @@ def sample_ball(
         or np.any(times[1:] <= times[:-1])
     ):
         raise ValueError("Target times must be a finite, strictly increasing float64 vector")
-    donors = sorted(sources, key=lambda source: source.start_sec)
+    order = sorted(range(len(sources)), key=lambda index: sources[index].start_sec)
+    donors = [sources[index] for index in order]
     starts = np.array([source.start_sec for source in donors], dtype=np.float64)
     ends = np.array([source.end_sec for source in donors], dtype=np.float64)
     rates = np.array([source.fps for source in donors], dtype=np.float64)
@@ -101,19 +119,35 @@ def sample_ball(
     # on the same reference axis keeps the resulting frame slices disjoint.
     first_frames = np.asarray(np.searchsorted(times, starts))
     end_frames = np.asarray(np.searchsorted(times, ends))
+    source_indices: NDArray[np.intp] = np.full(len(times), -1, np.intp)
+    frame_indices: NDArray[np.intp] = np.full(len(times), -1, np.intp)
+    half_frame = 0.5 + _FRAME_ROUNDOFF
+    for index, source, first, end in zip(order, donors, first_frames, end_frames, strict=True):
+        relative = (times[first:end] - np.float64(source.start_sec)) * source.fps
+        earlier = np.floor(relative).astype(np.intp)
+        nearest = np.where(relative - earlier <= half_frame, earlier, earlier + 1)
+        donor_frames = nearest.clip(0, source.frames - 1)
+        close = np.abs(relative - donor_frames) <= half_frame
+        target_frames = np.flatnonzero(close) + first
+        source_indices[target_frames] = index
+        frame_indices[target_frames] = donor_frames[close]
+    return source_indices, frame_indices
+
+
+def sample_ball(
+    sources: Sequence[TimedBall], times: NDArray[np.float64]
+) -> BallSamples:
+    """Sample each half-open interval, breaking ties toward the earlier frame."""
+    source_indices, frame_indices = match_donor_frames(
+        [source.interval for source in sources], times
+    )
     positions: NDArray[np.float32] = np.zeros((len(times), 3), np.float32)
     observed: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
     available: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
-    half_frame = 0.5 + _FRAME_ROUNDOFF
-    for source, first, end in zip(donors, first_frames, end_frames, strict=True):
-        relative = (times[first:end] - np.float64(source.start_sec)) * source.fps
-        samples = source.samples
-        earlier = np.floor(relative).astype(np.intp)
-        nearest = np.where(relative - earlier <= half_frame, earlier, earlier + 1)
-        donor_frames = nearest.clip(0, len(samples.available) - 1)
-        close = np.abs(relative - donor_frames) <= half_frame
-        target_frames = np.flatnonzero(close) + first
-        donor_frames = donor_frames[close]
+    for index in np.unique(source_indices[source_indices >= 0]):
+        target_frames = np.flatnonzero(source_indices == index)
+        donor_frames = frame_indices[target_frames]
+        samples = sources[index].samples
         available[target_frames] = samples.available[donor_frames]
         observed[target_frames] = samples.observed[donor_frames]
         valid = samples.available[donor_frames]
