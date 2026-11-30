@@ -1,0 +1,121 @@
+{
+  "record": {
+    "data": {
+      "action_id": "ae85757ab5a542a88057c160df740369",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.publish; artifact=worker-log journal publication view; content_sha256=02810871d6b715d6ee0d74ab2a4ffb10a83690fedb8bc01f6dbcf0be8414fb7b; private evidence"
+        }
+      ],
+      "final_report": {
+        "status": "observed",
+        "value": {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.receive; artifact=fixed final receipt; content_sha256=f892484a0b6330adf4841baeef2d064d415ac0eb71eb38841f5714ecf8846b9f; private evidence"
+        }
+      },
+      "observation": {
+        "execution": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=0d958bac6d63443ad33d8aff1fa9c4727a008ca75a5fa5977c83eee394e08267; private evidence"
+            }
+          ],
+          "state": "ended"
+        },
+        "final": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.receive; artifact=fixed final receipt; content_sha256=f892484a0b6330adf4841baeef2d064d415ac0eb71eb38841f5714ecf8846b9f; private evidence"
+            }
+          ],
+          "state": "present"
+        },
+        "kind": "worker_turn",
+        "publication": {
+          "error": "worktree_dirty",
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=0d958bac6d63443ad33d8aff1fa9c4727a008ca75a5fa5977c83eee394e08267; private evidence"
+            }
+          ],
+          "main_revision": null,
+          "pr_head": null,
+          "pr_url": null,
+          "stage": "receipt_verified",
+          "state": "pending"
+        },
+        "version": 1
+      },
+      "observer": "machine",
+      "previous_result_id": "f1f1c9fe66d64979bafc7d3164396049",
+      "repeat": null,
+      "status": "failure",
+      "summary": "worker_logs.publish: delegation_key=d-77018be0f234498a83f8bdad7cdb7adf; turn=2; state=blocked; stage=receipt_verified; saved_to_main=False; error=worktree_dirty",
+      "verifies": []
+    },
+    "id": "6938258d6ac1436a94a92ce2a7cbb20e",
+    "kind": "result",
+    "schema_version": 2,
+    "scope": {
+      "activity_key": "a10edf3211a44ff59e95149d6bf60ba8",
+      "delegation": {
+        "key": "d-77018be0f234498a83f8bdad7cdb7adf",
+        "turn": 2
+      },
+      "issue": 2785,
+      "parent": 2756,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T03:50:03.701453+00:00"
+      },
+      "recorded_at": "2026-11-29T03:50:03.701478+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

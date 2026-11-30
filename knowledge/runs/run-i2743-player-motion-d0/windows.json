@@ -1,0 +1,1560 @@
+[
+  {
+    "centre": 367,
+    "clip_id": "video_000/clip_033",
+    "evidence": [
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 363,
+        "clip_t_s": 6.05605,
+        "forward_deg": 2.5252780495749123,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 3,
+        "global_t_s": 1000.904951,
+        "max_torso_residual_px": 12.074488639831543,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          4363,
+          2959,
+          1903,
+          -1
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": null,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          4363,
+          2959,
+          1903,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 60893,
+          "cam1": 60014,
+          "cam2": 61553,
+          "cam3": 62206
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 365,
+        "clip_t_s": 6.089416666666667,
+        "forward_deg": null,
+        "gap_cause": "05_placement_rejected",
+        "global_id_index": 3,
+        "global_t_s": 1000.9383176666666,
+        "max_torso_residual_px": 57.49937438964844,
+        "mesh_valid": false,
+        "near_detector_rows": [
+          4389,
+          2974,
+          1913,
+          -1
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": false,
+        "reference_deg": -29.11383126983423,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          4389,
+          2974,
+          1913,
+          2093
+        ],
+        "source_frames": {
+          "cam0": 60895,
+          "cam1": 60016,
+          "cam2": 61555,
+          "cam3": 62208
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 367,
+        "clip_t_s": 6.1227833333333335,
+        "forward_deg": null,
+        "gap_cause": "05_placement_rejected",
+        "global_id_index": 3,
+        "global_t_s": 1000.9716843333333,
+        "max_torso_residual_px": 49.77693557739258,
+        "mesh_valid": false,
+        "near_detector_rows": [
+          4413,
+          2989,
+          1923,
+          -1
+        ],
+        "num_measured_joints": 16,
+        "observed_views": 4,
+        "placement_mesh_valid": false,
+        "reference_deg": 2.7538065087472945,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          4413,
+          2989,
+          1923,
+          2105
+        ],
+        "source_frames": {
+          "cam0": 60897,
+          "cam1": 60018,
+          "cam2": 61557,
+          "cam3": 62210
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 369,
+        "clip_t_s": 6.15615,
+        "forward_deg": null,
+        "gap_cause": "05_placement_rejected",
+        "global_id_index": 3,
+        "global_t_s": 1001.005051,
+        "max_torso_residual_px": 45.55303955078125,
+        "mesh_valid": false,
+        "near_detector_rows": [
+          4437,
+          3003,
+          1933,
+          2118
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": false,
+        "reference_deg": -18.998248966607683,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          4437,
+          3003,
+          1933,
+          2118
+        ],
+        "source_frames": {
+          "cam0": 60899,
+          "cam1": 60020,
+          "cam2": 61559,
+          "cam3": 62212
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 372,
+        "clip_t_s": 6.2062,
+        "forward_deg": 2.574853311583551,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 3,
+        "global_t_s": 1001.0551009999999,
+        "max_torso_residual_px": 38.63685989379883,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          4473,
+          3026,
+          1949,
+          2136
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -10.772809861518885,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          4473,
+          3026,
+          1949,
+          2136
+        ],
+        "source_frames": {
+          "cam0": 60902,
+          "cam1": 60023,
+          "cam2": 61562,
+          "cam3": 62215
+        },
+        "strong_reference": false
+      }
+    ],
+    "gap": {
+      "blocked": [],
+      "cause_frames": {
+        "05_placement_rejected": 8
+      },
+      "eligible_020": true,
+      "eligible_050": true,
+      "field_state_frames": {
+        "mesh_pose_missing_with_root_and_heading": 8
+      },
+      "internal": true,
+      "n": 8,
+      "player": 5,
+      "player_index": 3,
+      "seconds": 0.13346666666666668,
+      "start": 364,
+      "stop": 372,
+      "v5_same_endpoint_id": true
+    },
+    "kind": "mesh_gap_reappearance",
+    "merit": 1007.992,
+    "player": 5,
+    "player_index": 3,
+    "window": [
+      363,
+      372
+    ]
+  },
+  {
+    "centre": 787,
+    "clip_id": "video_000/clip_012",
+    "evidence": [
+      {
+        "body_segment": 1,
+        "body_source_camera": 0,
+        "clip_frame": 779,
+        "clip_t_s": 12.996316666666667,
+        "forward_deg": -112.74742917929879,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 469.96162666666663,
+        "max_torso_residual_px": 28.72641372680664,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          8173,
+          4692,
+          3923,
+          -1
+        ],
+        "num_measured_joints": 15,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": -12.381361448064128,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          8173,
+          4692,
+          3923,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 29068,
+          "cam1": 28189,
+          "cam2": 29728,
+          "cam3": 30381
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 1,
+        "body_source_camera": 0,
+        "clip_frame": 785,
+        "clip_t_s": 13.096416666666666,
+        "forward_deg": -114.54904926916554,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 470.06172666666663,
+        "max_torso_residual_px": 23.92055892944336,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          8244,
+          4728,
+          3952,
+          -1
+        ],
+        "num_measured_joints": 16,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": null,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          8244,
+          4728,
+          3952,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 29074,
+          "cam1": 28195,
+          "cam2": 29734,
+          "cam3": 30387
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 1,
+        "body_source_camera": 0,
+        "clip_frame": 787,
+        "clip_t_s": 13.129783333333334,
+        "forward_deg": -109.9411939068901,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 470.0950933333333,
+        "max_torso_residual_px": 22.482576370239258,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          8266,
+          4740,
+          3962,
+          -1
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": -73.0581205052511,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          8266,
+          4740,
+          3962,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 29076,
+          "cam1": 28197,
+          "cam2": 29736,
+          "cam3": 30389
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 1,
+        "body_source_camera": 0,
+        "clip_frame": 788,
+        "clip_t_s": 13.146466666666667,
+        "forward_deg": -107.56568289284711,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 470.11177666666663,
+        "max_torso_residual_px": 20.54450035095215,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          8277,
+          4746,
+          3967,
+          -1
+        ],
+        "num_measured_joints": 16,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": null,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          8277,
+          4746,
+          3967,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 29077,
+          "cam1": 28198,
+          "cam2": 29737,
+          "cam3": 30390
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 1,
+        "body_source_camera": 0,
+        "clip_frame": 789,
+        "clip_t_s": 13.16315,
+        "forward_deg": -105.62224686088918,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 470.12845999999996,
+        "max_torso_residual_px": 19.131610870361328,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          8288,
+          4752,
+          3972,
+          -1
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": null,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          8288,
+          4752,
+          3972,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 29078,
+          "cam1": 28199,
+          "cam2": 29738,
+          "cam3": 30391
+        },
+        "strong_reference": false
+      }
+    ],
+    "jump": {
+      "centre": 787,
+      "change_deg": 157.48828944878375,
+      "class": "unresolved_heading",
+      "endpoint_errors_deg": [
+        null,
+        null
+      ],
+      "identity_ambiguous": true,
+      "no_mesh_inside": false,
+      "player": 3,
+      "player_index": 2,
+      "reference_motion_deg": null,
+      "seconds": 0.15015,
+      "so3_deg": 157.31516289724846,
+      "span_for_measurement": [
+        781,
+        787
+      ],
+      "start": 779,
+      "stop": 789
+    },
+    "kind": "reversal_or_unresolved",
+    "merit": 157.48828944878375,
+    "player": 3,
+    "player_index": 2,
+    "window": [
+      779,
+      788
+    ]
+  },
+  {
+    "centre": 1342,
+    "clip_id": "video_000/clip_023",
+    "evidence": [
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1333,
+        "clip_t_s": 22.238883333333334,
+        "forward_deg": -125.15311035441319,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 1,
+        "global_t_s": 762.3536253333333,
+        "max_torso_residual_px": 7.696983337402344,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12467,
+          9614,
+          6803,
+          9416
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -133.62827883402437,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12467,
+          9614,
+          6803,
+          9416
+        ],
+        "source_frames": {
+          "cam0": 46594,
+          "cam1": 45715,
+          "cam2": 47254,
+          "cam3": 47907
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1340,
+        "clip_t_s": 22.355666666666668,
+        "forward_deg": -87.44046088439707,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 1,
+        "global_t_s": 762.4704086666667,
+        "max_torso_residual_px": 6.396763801574707,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12535,
+          9662,
+          6846,
+          9463
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -74.0030463314455,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12535,
+          9662,
+          6846,
+          9463
+        ],
+        "source_frames": {
+          "cam0": 46601,
+          "cam1": 45722,
+          "cam2": 47261,
+          "cam3": 47914
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1342,
+        "clip_t_s": 22.389033333333334,
+        "forward_deg": -76.99538903861166,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 1,
+        "global_t_s": 762.5037753333334,
+        "max_torso_residual_px": 7.135815143585205,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12554,
+          9676,
+          6856,
+          9478
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -66.37167663061281,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12554,
+          9676,
+          6856,
+          9478
+        ],
+        "source_frames": {
+          "cam0": 46603,
+          "cam1": 45724,
+          "cam2": 47263,
+          "cam3": 47916
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1344,
+        "clip_t_s": 22.4224,
+        "forward_deg": -66.62783670233448,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 1,
+        "global_t_s": 762.537142,
+        "max_torso_residual_px": 7.42092752456665,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12574,
+          9689,
+          6868,
+          9494
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -54.41690988573703,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12574,
+          9689,
+          6868,
+          9494
+        ],
+        "source_frames": {
+          "cam0": 46605,
+          "cam1": 45726,
+          "cam2": 47265,
+          "cam3": 47918
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1352,
+        "clip_t_s": 22.555866666666667,
+        "forward_deg": -32.53437272785107,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 1,
+        "global_t_s": 762.6706086666667,
+        "max_torso_residual_px": 6.477989673614502,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12656,
+          9748,
+          6919,
+          9553
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -24.6715512705364,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12656,
+          9748,
+          6919,
+          9553
+        ],
+        "source_frames": {
+          "cam0": 46613,
+          "cam1": 45734,
+          "cam2": 47273,
+          "cam3": 47926
+        },
+        "strong_reference": true
+      }
+    ],
+    "kind": "geometry_turn",
+    "merit": 109.721225879308,
+    "player": 6,
+    "player_index": 3,
+    "window": [
+      1333,
+      1352
+    ]
+  },
+  {
+    "centre": 320,
+    "clip_id": "video_000/clip_022",
+    "evidence": [
+      {
+        "body_segment": -1,
+        "body_source_camera": 1,
+        "clip_frame": 0,
+        "clip_t_s": 0.0,
+        "forward_deg": null,
+        "gap_cause": "unresolved_upstream",
+        "global_id_index": 0,
+        "global_t_s": 711.143276,
+        "max_torso_residual_px": null,
+        "mesh_valid": false,
+        "near_detector_rows": [
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "num_measured_joints": 0,
+        "observed_views": 0,
+        "placement_mesh_valid": false,
+        "reference_deg": null,
+        "root_rejection": 1,
+        "source_detector_rows": [
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 43525,
+          "cam1": 42646,
+          "cam2": 44184,
+          "cam3": 44837
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": -1,
+        "body_source_camera": 1,
+        "clip_frame": 318,
+        "clip_t_s": 5.3053,
+        "forward_deg": null,
+        "gap_cause": "02_identity_association",
+        "global_id_index": 0,
+        "global_t_s": 716.448576,
+        "max_torso_residual_px": null,
+        "mesh_valid": false,
+        "near_detector_rows": [
+          3541,
+          1937,
+          1727,
+          1883
+        ],
+        "num_measured_joints": 0,
+        "observed_views": 0,
+        "placement_mesh_valid": false,
+        "reference_deg": null,
+        "root_rejection": 1,
+        "source_detector_rows": [
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "source_frames": {
+          "cam0": 43843,
+          "cam1": 42964,
+          "cam2": 44502,
+          "cam3": 45155
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 1,
+        "clip_frame": 320,
+        "clip_t_s": 5.338666666666667,
+        "forward_deg": -44.17206717200765,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 716.4819426666667,
+        "max_torso_residual_px": 4.9996562004089355,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          3558,
+          1949,
+          1740,
+          1894
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -7.154732777593359,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          3558,
+          1949,
+          1740,
+          1894
+        ],
+        "source_frames": {
+          "cam0": 43845,
+          "cam1": 42966,
+          "cam2": 44504,
+          "cam3": 45157
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 1,
+        "clip_frame": 322,
+        "clip_t_s": 5.372033333333333,
+        "forward_deg": -45.128871700531086,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 716.5153093333333,
+        "max_torso_residual_px": 5.242058753967285,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          3577,
+          1963,
+          1751,
+          1906
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -12.701885581334317,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          3577,
+          1963,
+          1751,
+          1906
+        ],
+        "source_frames": {
+          "cam0": 43847,
+          "cam1": 42968,
+          "cam2": 44506,
+          "cam3": 45159
+        },
+        "strong_reference": true
+      }
+    ],
+    "gap": {
+      "blocked": [
+        "clip_edge"
+      ],
+      "cause_frames": {
+        "02_identity_association": 5,
+        "04_body_segment": 1,
+        "unresolved_upstream": 314
+      },
+      "eligible_020": false,
+      "eligible_050": false,
+      "field_state_frames": {
+        "root_heading_pose_unavailable": 320
+      },
+      "internal": false,
+      "n": 320,
+      "player": 20,
+      "player_index": 3,
+      "seconds": 5.338666666666667,
+      "start": 0,
+      "stop": 320,
+      "v5_same_endpoint_id": false
+    },
+    "kind": "clip_or_body_boundary",
+    "merit": 90,
+    "player": 20,
+    "player_index": 3,
+    "window": [
+      0,
+      320
+    ]
+  },
+  {
+    "centre": 127,
+    "clip_id": "video_000/clip_024",
+    "evidence": [
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 118,
+        "clip_t_s": 1.9686333333333335,
+        "forward_deg": 100.01857281195781,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 785.4852903333333,
+        "max_torso_residual_px": 4.624794006347656,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          1079,
+          711,
+          627,
+          754
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 93.7109764150567,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          1079,
+          711,
+          627,
+          754
+        ],
+        "source_frames": {
+          "cam0": 47981,
+          "cam1": 47102,
+          "cam2": 48640,
+          "cam3": 49293
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 125,
+        "clip_t_s": 2.0854166666666667,
+        "forward_deg": 99.91692851396424,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 785.6020736666667,
+        "max_torso_residual_px": 4.428246021270752,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          1141,
+          754,
+          662,
+          805
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 94.2001440541814,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          1141,
+          754,
+          662,
+          805
+        ],
+        "source_frames": {
+          "cam0": 47988,
+          "cam1": 47109,
+          "cam2": 48647,
+          "cam3": 49300
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 127,
+        "clip_t_s": 2.1187833333333335,
+        "forward_deg": 99.8271295461188,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 785.6354403333333,
+        "max_torso_residual_px": 4.345126152038574,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          1160,
+          766,
+          672,
+          818
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 94.02686343610253,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          1160,
+          766,
+          672,
+          818
+        ],
+        "source_frames": {
+          "cam0": 47990,
+          "cam1": 47111,
+          "cam2": 48649,
+          "cam3": 49302
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 129,
+        "clip_t_s": 2.1521500000000002,
+        "forward_deg": 99.68218293508289,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 785.668807,
+        "max_torso_residual_px": 4.235273838043213,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          1180,
+          778,
+          681,
+          832
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 94.44958214987912,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          1180,
+          778,
+          681,
+          832
+        ],
+        "source_frames": {
+          "cam0": 47992,
+          "cam1": 47113,
+          "cam2": 48651,
+          "cam3": 49304
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 2,
+        "clip_frame": 137,
+        "clip_t_s": 2.285616666666667,
+        "forward_deg": 98.8571066533649,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 785.8022736666667,
+        "max_torso_residual_px": 4.714145660400391,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          1258,
+          826,
+          721,
+          892
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 93.91202386973953,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          1258,
+          826,
+          721,
+          892
+        ],
+        "source_frames": {
+          "cam0": 48000,
+          "cam1": 47121,
+          "cam2": 48659,
+          "cam3": 49312
+        },
+        "strong_reference": true
+      }
+    ],
+    "kind": "stationary",
+    "merit": -0.0002862269466277212,
+    "player": 3,
+    "player_index": 2,
+    "window": [
+      118,
+      137
+    ]
+  },
+  {
+    "centre": 1299,
+    "clip_id": "video_000/clip_023",
+    "evidence": [
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1290,
+        "clip_t_s": 21.5215,
+        "forward_deg": -15.383484643562774,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 761.6362419999999,
+        "max_torso_residual_px": 26.631067276000977,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12008,
+          9323,
+          6587,
+          9116
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -7.179171115610431,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12008,
+          9323,
+          6587,
+          9116
+        ],
+        "source_frames": {
+          "cam0": 46551,
+          "cam1": 45672,
+          "cam2": 47211,
+          "cam3": 47864
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1297,
+        "clip_t_s": 21.638283333333334,
+        "forward_deg": -11.93863929962312,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 761.7530253333333,
+        "max_torso_residual_px": 6.839960098266602,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12077,
+          9374,
+          6619,
+          9168
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -15.386551293052435,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12077,
+          9374,
+          6619,
+          9168
+        ],
+        "source_frames": {
+          "cam0": 46558,
+          "cam1": 45679,
+          "cam2": 47218,
+          "cam3": 47871
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1299,
+        "clip_t_s": 21.67165,
+        "forward_deg": -7.457727046246602,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 761.786392,
+        "max_torso_residual_px": 7.594983100891113,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12098,
+          9385,
+          6629,
+          9181
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -9.742591664766845,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12098,
+          9385,
+          6629,
+          9181
+        ],
+        "source_frames": {
+          "cam0": 46560,
+          "cam1": 45681,
+          "cam2": 47220,
+          "cam3": 47873
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1301,
+        "clip_t_s": 21.705016666666666,
+        "forward_deg": -0.8262629716237756,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 761.8197586666666,
+        "max_torso_residual_px": 6.209488391876221,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12121,
+          9398,
+          6637,
+          9195
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": -0.5781567270927213,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12121,
+          9398,
+          6637,
+          9195
+        ],
+        "source_frames": {
+          "cam0": 46562,
+          "cam1": 45683,
+          "cam2": 47222,
+          "cam3": 47875
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 1309,
+        "clip_t_s": 21.838483333333333,
+        "forward_deg": 31.67910219363332,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 761.9532253333333,
+        "max_torso_residual_px": 4.99767541885376,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          12207,
+          9451,
+          6679,
+          9252
+        ],
+        "num_measured_joints": 15,
+        "observed_views": 3,
+        "placement_mesh_valid": true,
+        "reference_deg": 35.82036153938848,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          12207,
+          9451,
+          -1,
+          9252
+        ],
+        "source_frames": {
+          "cam0": 46570,
+          "cam1": 45691,
+          "cam2": 47230,
+          "cam3": 47883
+        },
+        "strong_reference": false
+      }
+    ],
+    "kind": "lateral",
+    "merit": 3.7711846828460693,
+    "player": 0,
+    "player_index": 0,
+    "window": [
+      1290,
+      1309
+    ]
+  },
+  {
+    "centre": 875,
+    "clip_id": "video_000/clip_002",
+    "evidence": [
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 866,
+        "clip_t_s": 14.447766666666666,
+        "forward_deg": 127.73884649742263,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 210.98677666666666,
+        "max_torso_residual_px": 9.953513145446777,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          9009,
+          5228,
+          4557,
+          5399
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": null,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          9009,
+          5228,
+          4557,
+          5399
+        ],
+        "source_frames": {
+          "cam0": 13546,
+          "cam1": 12666,
+          "cam2": 14205,
+          "cam3": 14858
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 873,
+        "clip_t_s": 14.56455,
+        "forward_deg": 125.7974012300943,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 211.10356,
+        "max_torso_residual_px": 13.990730285644531,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          9079,
+          5265,
+          4599,
+          5441
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": null,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          9079,
+          5265,
+          4599,
+          5441
+        ],
+        "source_frames": {
+          "cam0": 13553,
+          "cam1": 12673,
+          "cam2": 14212,
+          "cam3": 14865
+        },
+        "strong_reference": false
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 875,
+        "clip_t_s": 14.597916666666666,
+        "forward_deg": 125.70367870924642,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 211.13692666666665,
+        "max_torso_residual_px": 13.989481925964355,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          9099,
+          5276,
+          4611,
+          5453
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 144.65396746565264,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          9099,
+          5276,
+          4611,
+          5453
+        ],
+        "source_frames": {
+          "cam0": 13555,
+          "cam1": 12675,
+          "cam2": 14214,
+          "cam3": 14867
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 877,
+        "clip_t_s": 14.631283333333334,
+        "forward_deg": 125.0089257671503,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 211.17029333333332,
+        "max_torso_residual_px": 14.070218086242676,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          9120,
+          5286,
+          4623,
+          5465
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 140.56637800394597,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          9120,
+          5286,
+          4623,
+          5465
+        ],
+        "source_frames": {
+          "cam0": 13557,
+          "cam1": 12677,
+          "cam2": 14216,
+          "cam3": 14869
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 0,
+        "clip_frame": 885,
+        "clip_t_s": 14.764750000000001,
+        "forward_deg": 118.91687479790477,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 2,
+        "global_t_s": 211.30375999999998,
+        "max_torso_residual_px": 4.738009452819824,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          9199,
+          5328,
+          4671,
+          5512
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 104.51435013330278,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          9199,
+          5328,
+          4671,
+          5512
+        ],
+        "source_frames": {
+          "cam0": 13565,
+          "cam1": 12685,
+          "cam2": 14224,
+          "cam3": 14877
+        },
+        "strong_reference": true
+      }
+    ],
+    "kind": "shot",
+    "merit": 18.66259002685547,
+    "player": 2,
+    "player_index": 2,
+    "window": [
+      866,
+      885
+    ]
+  },
+  {
+    "centre": 579,
+    "clip_id": "video_000/clip_002",
+    "evidence": [
+      {
+        "body_segment": 0,
+        "body_source_camera": 1,
+        "clip_frame": 577,
+        "clip_t_s": 9.626283333333333,
+        "forward_deg": 91.1316266949166,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 206.16529333333332,
+        "max_torso_residual_px": 7.077374458312988,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          6176,
+          3488,
+          2901,
+          3707
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 93.4055563693356,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          6176,
+          3488,
+          2901,
+          3707
+        ],
+        "source_frames": {
+          "cam0": 13257,
+          "cam1": 12377,
+          "cam2": 13916,
+          "cam3": 14569
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 1,
+        "clip_frame": 578,
+        "clip_t_s": 9.642966666666666,
+        "forward_deg": 91.03583703891691,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 206.18197666666666,
+        "max_torso_residual_px": 6.950448036193848,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          6186,
+          3494,
+          2907,
+          3713
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 93.3454138322124,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          6186,
+          3494,
+          2907,
+          3713
+        ],
+        "source_frames": {
+          "cam0": 13258,
+          "cam1": 12378,
+          "cam2": 13917,
+          "cam3": 14570
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 1,
+        "clip_frame": 579,
+        "clip_t_s": 9.659650000000001,
+        "forward_deg": 90.94833876468923,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 206.19866,
+        "max_torso_residual_px": 6.882805824279785,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          6196,
+          3500,
+          2913,
+          3719
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 93.91060167958706,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          6196,
+          3500,
+          2913,
+          3719
+        ],
+        "source_frames": {
+          "cam0": 13259,
+          "cam1": 12379,
+          "cam2": 13918,
+          "cam3": 14571
+        },
+        "strong_reference": true
+      },
+      {
+        "body_segment": 0,
+        "body_source_camera": 1,
+        "clip_frame": 581,
+        "clip_t_s": 9.693016666666667,
+        "forward_deg": 90.3594030155229,
+        "gap_cause": "visible_mesh",
+        "global_id_index": 0,
+        "global_t_s": 206.23202666666666,
+        "max_torso_residual_px": 6.692612171173096,
+        "mesh_valid": true,
+        "near_detector_rows": [
+          6214,
+          3512,
+          2924,
+          3731
+        ],
+        "num_measured_joints": 17,
+        "observed_views": 4,
+        "placement_mesh_valid": true,
+        "reference_deg": 92.87435253342986,
+        "root_rejection": 0,
+        "source_detector_rows": [
+          6214,
+          3512,
+          2924,
+          3731
+        ],
+        "source_frames": {
+          "cam0": 13261,
+          "cam1": 12381,
+          "cam2": 13920,
+          "cam3": 14573
+        },
+        "strong_reference": true
+      }
+    ],
+    "jump": {
+      "adjacent_motion_deg": 0.08749827422769117,
+      "centre": 579,
+      "circular_archive_yaw_deg": 0.08025835454463959,
+      "class": "01_wrap_only",
+      "linear_archive_yaw_deg": 359.9197082519531,
+      "physical_wrap": false,
+      "player": 0,
+      "player_index": 0,
+      "seconds": 0.016683333333333335,
+      "start": 578,
+      "stop": 580,
+      "storage_wrap": true
+    },
+    "kind": "storage_wrap",
+    "merit": 999.9125017257724,
+    "player": 0,
+    "player_index": 0,
+    "window": [
+      578,
+      579
+    ]
+  }
+]

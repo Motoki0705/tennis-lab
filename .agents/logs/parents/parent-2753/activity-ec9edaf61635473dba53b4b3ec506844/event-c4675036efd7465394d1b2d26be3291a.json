@@ -1,0 +1,175 @@
+{
+  "record": {
+    "data": {
+      "action_id": "6454e8cfe8da44de8b647d576332b117",
+      "auxiliary": {
+        "effective_model": {
+          "status": "observed",
+          "value": {
+            "effort": {
+              "status": "observed",
+              "value": "max"
+            },
+            "model": {
+              "status": "observed",
+              "value": "gpt-6.2-sol"
+            },
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=fd4a583e4520c17d4d765fbd7d910f2f7e5fdb3f9a9f1bc7d346682fca737ff7; private evidence"
+            }
+          }
+        },
+        "elapsed_seconds": {
+          "status": "observed",
+          "value": {
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=fd4a583e4520c17d4d765fbd7d910f2f7e5fdb3f9a9f1bc7d346682fca737ff7; private evidence"
+            },
+            "value": 1288.1598525047302
+          }
+        },
+        "selected_model": {
+          "status": "observed",
+          "value": {
+            "effort": "max",
+            "model": "gpt-6.2-sol",
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=contract.settings (selection_sources retained in private snapshot); content_sha256=693587947068a702d60d11530c5bbcf44ecc10424bd268e8c309e0a2c5ef31da; private evidence"
+            },
+            "specified_by": "settings"
+          }
+        },
+        "usage": {
+          "status": "observed",
+          "value": {
+            "basis": "turn",
+            "cached_input_tokens": {
+              "status": "observed",
+              "value": 64057600
+            },
+            "counter_key": "118df75b150f4f7481152e5b6e2f09e7",
+            "input_tokens": {
+              "status": "observed",
+              "value": 65428609
+            },
+            "output_tokens": {
+              "status": "observed",
+              "value": 295224
+            },
+            "source": {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=fd4a583e4520c17d4d765fbd7d910f2f7e5fdb3f9a9f1bc7d346682fca737ff7; private evidence"
+            },
+            "total_tokens": {
+              "reason": "total_tokens not reported",
+              "status": "unavailable"
+            }
+          }
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.run-worker; artifact=result.json; content_sha256=fd4a583e4520c17d4d765fbd7d910f2f7e5fdb3f9a9f1bc7d346682fca737ff7; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.worker-context; artifact=saved preflight comparison inputs; content_sha256=193428a518a1bc5c00b9a1beb7049c3f53650037647089b7fb5f4ba32587a04d; private evidence"
+        }
+      ],
+      "final_report": {
+        "status": "observed",
+        "value": {
+          "kind": "unavailable",
+          "reason": "capture_source=runner.result; artifact=final.md; content_sha256=31d0492c3eb5b85a6ffd51a63a42712b26e9bbd1c01d84ad64385bd82675ee65; private evidence"
+        }
+      },
+      "observation": {
+        "execution": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=fd4a583e4520c17d4d765fbd7d910f2f7e5fdb3f9a9f1bc7d346682fca737ff7; private evidence"
+            }
+          ],
+          "state": "ended"
+        },
+        "final": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=final.md; content_sha256=31d0492c3eb5b85a6ffd51a63a42712b26e9bbd1c01d84ad64385bd82675ee65; private evidence"
+            }
+          ],
+          "state": "present"
+        },
+        "kind": "worker_turn",
+        "publication": {
+          "error": null,
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=runner.result; artifact=result.json; content_sha256=fd4a583e4520c17d4d765fbd7d910f2f7e5fdb3f9a9f1bc7d346682fca737ff7; private evidence"
+            }
+          ],
+          "main_revision": null,
+          "pr_head": null,
+          "pr_url": null,
+          "stage": null,
+          "state": "unknown"
+        },
+        "version": 1
+      },
+      "observer": "machine",
+      "previous_result_id": "83c66e1c603943c48c37698225a1f6fc",
+      "repeat": null,
+      "status": "success",
+      "summary": "runner.result: completed; turn_end_reason=completed; exit_code=0; task acceptance unconfirmed",
+      "verifies": []
+    },
+    "id": "c4675036efd7465394d1b2d26be3291a",
+    "kind": "result",
+    "schema_version": 2,
+    "scope": {
+      "activity_key": "ec9edaf61635473dba53b4b3ec506844",
+      "delegation": {
+        "key": "d-4ae3acd71e884af896a8f0ab8ab0faa0",
+        "turn": 8
+      },
+      "issue": 2753,
+      "parent": 2753,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "status": "observed",
+        "value": "2026-11-29T10:51:40.646270+00:00"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T10:51:40.654349+00:00"
+      },
+      "recorded_at": "2026-11-29T10:51:40.654356+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

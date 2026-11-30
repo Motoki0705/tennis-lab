@@ -26,6 +26,7 @@ from tests.e2e.agents_ops.test_parent_improvements import (
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.improvements import candidate_spec, finish_for
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def test_sustained_http403_during_manual_admission_rolls_back_without_requests(
@@ -35,7 +36,7 @@ def test_sustained_http403_during_manual_admission_rolls_back_without_requests(
     p = reserved
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     manual = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     state = importlib.import_module("parent.state")
@@ -196,7 +197,7 @@ def test_manual_revocation_between_preparation_and_spawn_never_starts_runner(
     approved = create_approved_child(p)
     for k, v in p.env.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     manual = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     real_execute = admission.execute_manual

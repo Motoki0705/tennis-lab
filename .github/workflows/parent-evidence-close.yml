@@ -30,6 +30,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PARENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
         shell: bash
         run: |
           # Exit 3 requests another observation of this issue's evidence binding.

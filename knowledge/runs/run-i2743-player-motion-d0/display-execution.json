@@ -1,0 +1,28 @@
+{
+  "executed_script_sha256": {
+    "audit_display.py": "87e4c39cebe76b71ddc21aac711988dbc951681312f67986860e13dbe2062e45",
+    "display_examples.py": "fd81e37a8c9b522754a5ad708be31b1f53153c7393293795432ca3d266beb8d5",
+    "export_display.sh": "cb95b19892df3fdffd2c63320d522fbe7a017b03fb8375f45f9cc98110977225"
+  },
+  "jobs": [
+    {
+      "command": "env CUDA_VISIBLE_DEVICES= PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MPLBACKEND=Agg PYTHONPATH=. .venv/bin/python knowledge/runs/run-i2743-player-motion-d0/audit_display.py --diagnosis outputs/i2743-d0-readback --output outputs/i2743-d0-display/audit.json",
+      "duration_seconds": 40.949,
+      "exit_code": 0,
+      "job_id": "20261129T041447Z_241664bc04f5_i2743-display-audit"
+    },
+    {
+      "command": "bash knowledge/runs/run-i2743-player-motion-d0/export_display.sh outputs/i2743-d0-display/blender",
+      "duration_seconds": 64.201,
+      "exit_code": 0,
+      "job_id": "20261129T041542Z_8758fcafdf17_i2743-display-pc2"
+    },
+    {
+      "command": "env CUDA_VISIBLE_DEVICES= PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MPLBACKEND=Agg PYTHONPATH=. .venv/bin/python knowledge/runs/run-i2743-player-motion-d0/display_examples.py --blender outputs/i2743-d0-display/blender --audit outputs/i2743-d0-display/audit.json --output outputs/i2743-d0-display/frames",
+      "duration_seconds": 79.617,
+      "exit_code": 0,
+      "job_id": "20261129T041759Z_20dc716af841_i2743-display-frames"
+    }
+  ],
+  "pipeline_head": "ca6b21e9a5ececbf6304a5bb3624358142ccf737"
+}

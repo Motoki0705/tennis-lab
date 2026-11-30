@@ -13,8 +13,7 @@
 Claude Code / Codex の手動親では、`setsid ... &` で背景起動する。
 
 ```bash
-export PYTHONPATH=.agents/ops
-p=(.venv/bin/python -m parent --parent 1216)
+p=(tl parent --parent 1216)
 base=$(git rev-parse origin/main)
 run_logs=$(mktemp -d)
 setsid "${p[@]}" run-worker --child 1217 --worker primary --from "$base" --prompt-file impl.md </dev/null >"$run_logs/impl.log" 2>&1 &
@@ -35,7 +34,7 @@ setsid "${p[@]}" run-worker --child 1217 --worker quality --from "$base" --promp
 - `run-worker` は `setsid` や末尾 `&` を付けず、`run_command` の非同期タスクとして直接起動する（起動失敗やターン終了の通知も `run_command` で受け取れる）。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" --prompt-file impl.md
+tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" --prompt-file impl.md
 ```
 
 - `wait-worker --after-run` も `setsid` や末尾 `&` を付けず、`run_command` の非同期タスクとして直接起動する。runの登録前から待てる。起動自体の成否は `run-worker` の結果や `inspect-worker` で確認する。

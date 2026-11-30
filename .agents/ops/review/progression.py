@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import sys
 import time
 import uuid
@@ -15,10 +16,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
-from issues.cli import GitHubHTTPError, GitHubTransportError
-from lib.checkout_lock import CheckoutRefused, checkout_wait
+from issues.cli import GitHubHTTPError, GitHubTransportError, repo_name
 from lib.d_capacity import CapacityError
+from lib.review_settings import run_id, validate_selection
+from lib.state_files import read_observed_text
+from parent.execution import validate_authorization
 from parent.github import GitHubWriteError
+from parent.policy import nonempty, number, object_value
 from parent.state import Store, unique_object
 
 POLL_SECONDS = 60
@@ -27,10 +31,11 @@ REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
 MERGEABILITY_DELAYS = (5, 10, 15, 30, 30, 60)
 TRANSIENT_READ_DELAYS = (10, 20, 40, 60, 60)
-MAIN_CI_RERUN_LIMIT = 2
-MAIN_CI_RERUN_GRACE = 2 * POLL_SECONDS
+# Knowledge PRs observe GitHub closing their issues after the merge.
+ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
+ACTIVE_STAGES = {"ci_wait", "dependency_wait", "repair_pending", "merge_pending", "post_merge_wait"}
 
 
 class RateWait(Exception):
@@ -55,8 +60,7 @@ class Backend(Protocol):
     def local(self, state: dict[str, Any]) -> str | None: ...
     def review(self, state: dict[str, Any], directory: Path) -> dict[str, Any]: ...
     def pr(self, number: int) -> dict[str, Any]: ...
-    def ci(self, number: int, head: str, *, main: bool = False) -> dict[str, Any]: ...
-    def rerun_workflow(self, run_id: int) -> None: ...
+    def ci(self, number: int, head: str) -> dict[str, Any]: ...
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None: ...
     def human(self, state: dict[str, Any], target: dict[str, Any]) -> str | None: ...
     def dependency(self, target: dict[str, Any]) -> bool: ...
@@ -84,12 +88,11 @@ class Backend(Protocol):
         self, state: dict[str, Any], pr: int | None
     ) -> dict[str, Any]: ...
     def notify(self, state: dict[str, Any], event: dict[str, Any]) -> None: ...
+    def kick_runtime_update(self) -> dict[str, Any]: ...
 
 
 def read(path: Path) -> dict[str, Any]:
-    value = json.loads(
-        path.read_text(encoding="utf-8"), object_pairs_hook=unique_object
-    )
+    value = json.loads(read_observed_text(path), object_pairs_hook=unique_object)
     if not isinstance(value, dict):
         raise ValueError("progression state must be an object")
     return value
@@ -142,6 +145,186 @@ def new_state(
     }
 
 
+def _object(record: dict[str, Any], key: str) -> dict[str, Any]:
+    value = record.get(key)
+    if not isinstance(value, dict):
+        raise ValueError(f"progression {key} must be an object")
+    return value
+
+
+def _list(record: dict[str, Any], key: str) -> list[Any]:
+    value = record.get(key)
+    if not isinstance(value, list):
+        raise ValueError(f"progression {key} must be a list")
+    return value
+
+
+def progression_subject(state: dict[str, Any]) -> tuple[str, int]:
+    request = _object(state, "request")
+    repo = repo_name(request.get("repo"))
+    parent = number(request.get("parent_issue"))
+    return repo, parent
+
+
+def _validate_review(review: dict[str, Any]) -> None:
+    if review.get("stage") not in (
+        "requested", "running", "accepted", "parent_wait", "not_required",
+    ):
+        raise ValueError("unknown review stage")
+    if type(review.get("round")) is not int or review["round"] < 0:
+        raise ValueError("invalid review round")
+    if "next_poll" in review and (
+        type(review["next_poll"]) not in (int, float)
+        or not math.isfinite(review["next_poll"])
+    ):
+        raise ValueError("invalid review next_poll")
+    if "result" in review or review["stage"] == "accepted":
+        result = _object(review, "result")
+        if result.get("verdict") not in ("approve", "major"):
+            raise ValueError("invalid review verdict")
+        if "major" in result:
+            for finding in _list(result, "major"):
+                for pr in _list(object_value(finding), "prs"):
+                    number(pr)
+        if "reviewed_heads" in result:
+            _object(result, "reviewed_heads")
+    if "changes" in review:
+        _object(review, "changes")
+
+
+def validate_state(state: dict[str, Any]) -> bool:
+    """Validate the fields used by the progression engine itself."""
+    if type(state.get("schema_version")) is not int or state["schema_version"] != 1:
+        raise ValueError("unknown progression state version")
+    request = _object(state, "request")
+    targets = _object(state, "targets")
+    review = _object(state, "review")
+    numbers = [number(object_value(pr).get("number")) for pr in _list(request, "prs")]
+    if (
+        not numbers
+        or len(numbers) != len(set(numbers))
+        or set(targets) != {str(n) for n in numbers}
+    ):
+        raise ValueError("progression targets differ from request")
+    if state.get("status") not in ("requested", "running", "parent_wait", "completed", "transferred"):
+        raise ValueError("unknown progression status")
+    _validate_review(review)
+    if "review_history" in state:
+        for previous in _list(state, "review_history"):
+            _validate_review(object_value(previous))
+    for event in _list(state, "events"):
+        event = object_value(event)
+        number(event.get("id"))
+        nonempty(event.get("kind"), "progression event kind")
+        if type(event.get("delivered")) is not bool:
+            raise ValueError("progression event delivery status must be a boolean")
+    _list(state, "decisions")
+    knowledge = request.get("kind") == KNOWLEDGE_MERGE
+    confirmation = request.get("kind") == "post_merge_confirmation"
+    for n, value in targets.items():
+        target = object_value(value)
+        stage = target.get("stage")
+        if (
+            str(number(target.get("number"))) != n
+            or not isinstance(stage, str)
+            or stage not in ACTIVE_STAGES | INACTIVE_STAGES
+            or (
+                stage == "transferred"
+                and not (knowledge or target.get("transferred_to"))
+            )
+        ):
+            raise ValueError("unknown progression target or stage")
+        nonempty(target.get("head_sha"), "target head SHA")
+        effective_stage = stage
+        if stage == "parent_wait":
+            effective_stage = target.get("resume_stage")
+            if not isinstance(effective_stage, str) or effective_stage not in ACTIVE_STAGES:
+                raise ValueError("invalid progression target resume_stage")
+        for issue in _list(target, "issues"):
+            number(issue)
+        attempts = _list(target, "attempts")
+        for attempt in attempts:
+            nonempty(object_value(attempt).get("id"), "repair attempt ID")
+        if effective_stage == "repair_pending" and not attempts:
+            raise ValueError("pending repair is missing its attempt record")
+        if effective_stage == "merge_pending":
+            nonempty(target.get("merge_head"), "pending merge head")
+        if "ci_head" not in target or (
+            target["ci_head"] is not None and not isinstance(target["ci_head"], str)
+        ):
+            raise ValueError("invalid progression target ci_head")
+        for key in ("next_poll", "ci_since"):
+            stamp = target.get(key)
+            if key == "ci_since" and stamp is None:
+                continue
+            if type(stamp) not in (int, float) or not math.isfinite(stamp):
+                raise ValueError(f"invalid progression target {key}")
+        if confirmation and stage not in {"post_merge_wait", "parent_wait", "completed"}:
+            raise ValueError("confirmation cannot authorize review, repair or merge")
+        if knowledge and (stage == "repair_pending" or target["attempts"]):
+            raise ValueError("knowledge merge forbids repair runs")
+    if (review["stage"] == "not_required") != (confirmation or knowledge):
+        raise ValueError("unexpected review omission")
+    if knowledge:
+        nonempty(request.get("evidence"), "knowledge evidence")
+    return knowledge
+
+
+def read_controller_state(path: Path) -> dict[str, Any]:
+    """Read the persisted engine and backend inputs without opening any locks."""
+    state = read(path)
+    validate_state(state)
+    _, parent = progression_subject(state)
+    request = state["request"]
+    if request.get("schema_version") != 4:
+        raise ValueError("unknown progression request version")
+    identifier = run_id(state.get("id"))
+    if request.get("review_run_id") != identifier or not identifier.startswith(f"parent-{parent}-"):
+        raise ValueError("progression ID differs from request")
+    nonempty(state.get("owner"), "progression owner")
+    number(state.get("generation"))
+    if not Path(nonempty(state.get("checkout"), "progression checkout")).is_absolute():
+        raise ValueError("progression checkout must be absolute")
+    options = _object(state, "options")
+    timeout = options.get("agent_timeout", 1800)
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("invalid progression agent_timeout")
+    if options.get("agent_exec") is not None:
+        nonempty(options["agent_exec"], "progression agent_exec")
+    validate_authorization(request.get("authorization"))
+    formal = request.get("kind") not in (KNOWLEDGE_MERGE, "post_merge_confirmation")
+    if formal:
+        selection = validate_selection(request.get("review_selection"))
+        if selection["kind"] != "run":
+            raise ValueError("formal progression requires a run review selection")
+        nonempty(request.get("instruction"), "review instruction")
+    for pr in request["prs"]:
+        target = state["targets"][str(pr["number"])]
+        for row in (pr, target):
+            for key in ("branch", "base_ref", "head_sha"):
+                nonempty(row.get(key), f"progression PR {key}")
+            for issue in _list(row, "issues"):
+                number(issue)
+            for dependency in _list(row, "dependencies"):
+                dependency = object_value(dependency)
+                number(dependency.get("issue"))
+                if formal:
+                    for number_value in _list(dependency, "prs"):
+                        number(number_value)
+            if "worker" not in row:
+                raise ValueError("missing progression PR worker")
+            if row["worker"] is not None:
+                worker = _object(row, "worker")
+                if worker.get("kind") not in ("dispatcher", "manual"):
+                    raise ValueError("invalid progression worker kind")
+                number(worker.get("child"))
+                nonempty(worker.get("delegation_id"), "progression worker delegation ID")
+                if worker["kind"] == "dispatcher":
+                    nonempty(worker.get("progression_id"), "worker progression ID")
+                    nonempty(options.get("dispatcher_state_dir"), "dispatcher_state_dir")
+    return state
+
+
 class Engine:
     def __init__(
         self,
@@ -154,60 +337,7 @@ class Engine:
     ) -> None:
         self.path, self.backend, self.clock, self.sleep = path, backend, clock, sleep
         self.state = read(path) if state is None else state
-        if self.state.get("schema_version") != 1:
-            raise ValueError("unknown progression state version")
-        numbers = [p["number"] for p in self.state["request"]["prs"]]
-        if (
-            not numbers
-            or len(numbers) != len(set(numbers))
-            or set(self.state["targets"]) != {str(n) for n in numbers}
-        ):
-            raise ValueError("progression targets differ from request")
-        if self.state["review"].get("stage") not in {
-            "requested",
-            "running",
-            "accepted",
-            "parent_wait",
-            "not_required",
-        }:
-            raise ValueError("unknown review stage")
-        self.knowledge = self.state["request"].get("kind") == KNOWLEDGE_MERGE
-        for n, target in self.state["targets"].items():
-            stage = target["stage"]
-            if (
-                str(target["number"]) != n
-                or stage
-                not in INACTIVE_STAGES
-                | {
-                    "ci_wait",
-                    "dependency_wait",
-                    "repair_pending",
-                    "merge_pending",
-                    "post_merge_wait",
-                }
-                or (stage == "transferred" and not self.knowledge)
-            ):
-                raise ValueError("unknown progression target or stage")
-        confirmation = self.state["request"].get("kind") == "post_merge_confirmation"
-        if (self.state["review"]["stage"] == "not_required") != (
-            confirmation or self.knowledge
-        ):
-            raise ValueError("unexpected review omission")
-        if confirmation and any(
-            t["stage"] not in {"post_merge_wait", "parent_wait", "completed"}
-            for t in self.state["targets"].values()
-        ):
-            raise ValueError("confirmation cannot authorize review, repair or merge")
-        if self.knowledge and (
-            not self.state["request"].get("evidence", "").strip()
-            or any(
-                t["stage"] == "repair_pending" or t["attempts"]
-                for t in self.state["targets"].values()
-            )
-        ):
-            raise ValueError(
-                "knowledge merge requires evidence and forbids repair runs"
-            )
+        self.knowledge = validate_state(self.state)
 
     def save(self) -> None:
         save(self.path, self.state)
@@ -273,23 +403,7 @@ class Engine:
         self.state["status"] = "parent_wait"
 
     def _wait(self, delay: float) -> None:
-        try:
-            with checkout_wait():
-                self.sleep(min(POLL_SECONDS, delay))
-        except CheckoutRefused as exc:
-            # The checkout may now hold incompatible code. Commit only the
-            # interruption and its outbox event using the in-memory state.
-            reason = f"checkout_interrupted: {exc.reason}"
-            self._park_active_targets(reason)
-            self.state["checkout_interrupted"] = True
-            try:
-                self._record_event("parent_wait", None, reason, {})
-            except (OSError, ValueError) as failure:
-                print(
-                    f"checkout interruption could not be saved: {failure}",
-                    file=sys.stderr,
-                )
-            raise
+        self.sleep(min(POLL_SECONDS, delay))
 
     def continue_run(
         self,
@@ -367,6 +481,8 @@ class Engine:
         if self.state["status"] == "transferred":
             return self.state
         self.deliver()
+        # checkout_interrupted was persisted by pre-tl controllers; it waits
+        # for the parent's continuation like before.
         if self.state["status"] == "completed" or self.state.get(
             "checkout_interrupted"
         ):
@@ -596,6 +712,11 @@ class Engine:
         ci = self.backend.ci(target["number"], head)
         target["ci"] = ci
         if ci["status"] == "pending":
+            # GitHub starts no pull_request workflow while the PR conflicts, so
+            # a conflicting HEAD without a Python check never gets a CI result.
+            if "ci_python_missing" in ci["reasons"] and pr.get("mergeable") is False:
+                self.start_repair(target, "conflict")
+                return
             if self.clock() - target["ci_since"] >= CI_TIMEOUT:
                 self.pause(target, "ci_timeout", resume="ci_wait")
             else:
@@ -763,6 +884,9 @@ class Engine:
         elif report["outcome"] == "repaired":
             target.update(stage="ci_wait", next_poll=0, ci_since=None)
             self.save()
+        elif report["outcome"] == "failed":
+            # The attempt stays counted. Continuing re-reads the current HEAD's CI.
+            self.pause(target, f"repair_failed: {report['reason']}", resume="ci_wait")
         else:
             raise ValueError("unknown repair outcome")
 
@@ -784,75 +908,45 @@ class Engine:
             next_poll=0,
         )
         self.save()
+        # The merge result is saved first: a failed request only delays the
+        # runtime's adoption of the merge until its next timer cycle.
+        kick = self.backend.kick_runtime_update()
+        target["runtime_update"] = {**kick, "at": self.clock()}
+        if kick["status"] == "failed":
+            print(
+                f"PR #{target['number']}: runtime update request failed: {kick['detail']}",
+                file=sys.stderr,
+            )
+        self.save()
 
     def post_merge(self, target: dict[str, Any]) -> None:
+        # Completion confirms the merge and its issues; main CI is not awaited.
         if target.get("merged_at") is None:
             target["merged_at"] = self.clock()
             self.save()
         if self.knowledge:
             states = self.backend.issue_states(target["related_issues"])
             target["issue_states"] = states
-            issues_closed = all(
+            if not all(
                 states[str(n)] == {"state": "closed", "state_reason": "completed"}
                 for n in target["issues"]
-            )
+            ):
+                if self.clock() - target["merged_at"] >= ISSUE_CLOSE_TIMEOUT:
+                    self.pause(target, "issue_not_completed")
+                else:
+                    self.later(target)
+                return
+            pr = self.backend.pr(target["number"])
+            if (
+                pr.get("merged") is not True
+                or pr.get("merge_commit_sha") != target["merge_commit"]
+                or pr["head"]["sha"] != target["merge_head"]
+            ):
+                self.pause(target, "knowledge merge result changed")
+                return
+            self.backend.confirm_knowledge(target, pr)
         elif not self.backend.issues_completed(target):
             self.pause(target, "issue_not_completed")
             return
-        else:
-            issues_closed = True
-        ci = self.backend.ci(target["number"], target["merge_commit"], main=True)
-        target["main_ci"] = ci
-        if ci["status"] == "success" and issues_closed:
-            if self.knowledge:
-                pr = self.backend.pr(target["number"])
-                if (
-                    pr.get("merged") is not True
-                    or pr.get("merge_commit_sha") != target["merge_commit"]
-                    or pr["head"]["sha"] != target["merge_head"]
-                ):
-                    self.pause(target, "knowledge merge result changed")
-                    return
-                self.backend.confirm_knowledge(target, pr)
-            target.update(stage="completed", issues_confirmed=bool(target["issues"]))
-            self.save()
-        elif ci["status"] == "failure":
-            self.pause(target, "main_ci_failed")
-        elif ci["status"] == "cancelled_before_start":
-            self.rerun_main_ci(target, ci["run"])
-        elif ci["status"] not in {"pending", "success"}:
-            raise ValueError("unknown main CI observation")
-        elif self.clock() - target["merged_at"] >= CI_TIMEOUT:
-            self.pause(
-                target, "main_ci_timeout" if issues_closed else "issue_not_completed"
-            )
-        else:
-            self.later(target)
-
-    def rerun_main_ci(self, target: dict[str, Any], run: dict[str, Any]) -> None:
-        run_id, run_attempt = run["id"], run["run_attempt"]
-        history = target.setdefault("main_ci_reruns", [])
-        reason = "main_ci_cancelled_before_start"
-        now = self.clock()
-        for attempt in history:
-            if (attempt["run_id"], attempt["run_attempt"]) != (run_id, run_attempt):
-                continue
-            remaining = attempt["at"] + MAIN_CI_RERUN_GRACE - now
-            if remaining <= 0:
-                self.pause(target, reason)
-            else:
-                self.later(target, min(POLL_SECONDS, remaining))
-            return
-        if len(history) >= MAIN_CI_RERUN_LIMIT:
-            self.pause(target, reason)
-            return
-        # A lost response or controller restart may leave this POST applied.
-        history.append({"run_id": run_id, "run_attempt": run_attempt, "at": now})
+        target.update(stage="completed", issues_confirmed=bool(target["issues"]))
         self.save()
-        try:
-            self.backend.rerun_workflow(run_id)
-        except Exception as exc:
-            target["error"] = str(exc)
-            self.pause(target, reason)
-        else:
-            self.later(target)

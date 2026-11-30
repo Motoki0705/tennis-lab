@@ -63,10 +63,6 @@ if args == ["--version"]:
     sys.exit(0)
 if args[:2] == ["run", "watch"]:
     assert "--repo" in args and args[args.index("--repo") + 1] == "o/r"
-    if os.environ.get("PARENT_EXPECT_UNLOCKED_WATCH"):
-        import fcntl
-        with open(".git/ops-code.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     if state.get("watch_label"):
         state["issues"]["1"]["labels"].append({"name": state["watch_label"]})
         save()
@@ -552,17 +548,6 @@ class ParentEnv:
         summary: str | None = "テスト親の要約",
         stdin: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        launcher = (
-            [
-                sys.executable,
-                str(OPS / "checkout_job.py"),
-                "--repo",
-                str(self.repo),
-                "--",
-            ]
-            if args and args[0] == "improvement-expire"
-            else []
-        )
         # Most callers exercise other parent contracts. Tests of missing/saved
         # summaries pass summary=None to send the command exactly as written.
         if (
@@ -573,7 +558,6 @@ class ParentEnv:
             args = (*args, "--summary", summary)
         result = subprocess.run(
             [
-                *launcher,
                 sys.executable,
                 "-m",
                 "parent",
@@ -737,7 +721,7 @@ class ParentEnv:
 @pytest.fixture
 def parent_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ParentEnv:
     monkeypatch.syspath_prepend(str(OPS))
-    monkeypatch.syspath_prepend(str(OPS / "ops-report"))
+    monkeypatch.syspath_prepend(str(OPS))
     formats = importlib.import_module("issues")
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -819,6 +803,9 @@ def parent_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ParentEnv:
         PARENT_GH_STATE=str(state_path),
         PARENT_GH_CALLS=str(calls_path),
         AGENTS_TEST_DIRECT_MERGE_GATE="1",
+        # Processes started outside this test process (agy TUI fixtures) are
+        # development launches configured for the fixture repository.
+        TL_REPO_ROOT=str(repo),
     )
     # Parent operations must never reach the host Herdr executable. Display
     # integration tests explicitly replace this sentinel with their fake CLI.
@@ -909,18 +896,12 @@ def test_wait_supplement_watches_latest_exact_title_and_refreshes_labels(
         watch_label=final,
     )
     p.save(state)
-    env = {"CLAUDE_CODE_SESSION_ID": ""}
-    if final == "supplement:done":
-        ops = p.repo / ".agents/ops"
-        shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__"))
-        run_git(p.repo, "add", ".agents/ops")
-        run_git(p.repo, "commit", "-m", "install native parent for supplement wait")
-        env.update(PYTHONPATH=str(ops), PARENT_EXPECT_UNLOCKED_WATCH="1")
-    result = p.cli("wait-supplement", extra=env)
+    result = p.cli("wait-supplement", extra={"CLAUDE_CODE_SESSION_ID": ""})
     assert json.loads(result.stdout) == {
         "parent": 1,
         "supplement_state": final.removeprefix("supplement:"),
         "run_id": 102,
+        "runtime": {"mode": "dev"},
     }
     assert [c for c in p.calls() if c[:2] == ["run", "watch"]] == [
         ["run", "watch", "102", "--repo", "o/r"]
@@ -1004,6 +985,7 @@ def test_wait_supplement_pages_runs_once_and_skips_wait_for_final_state(
         "parent": 1,
         "supplement_state": "done",
         "run_id": None,
+        "runtime": {"mode": "dev"},
     }
     assert not any(c[:2] == ["run", "watch"] for c in p.calls()[offset:])
 
@@ -2467,6 +2449,5 @@ def independent_pair_review_env(
 
 
 def review_policy_module(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.syspath_prepend(str(OPS / "review"))
     monkeypatch.syspath_prepend(str(OPS))
     return importlib.import_module("lib.ops_review.parent_review_policy")

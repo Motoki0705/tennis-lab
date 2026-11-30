@@ -12,6 +12,7 @@ import pytest
 
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def test_register_returns_assignment_without_unrelated_status_traversal(
@@ -113,7 +114,7 @@ def test_delegation_shares_inputs_within_its_independent_fresh_check(
     p.agreed()
     p.child("implementation")
     worktree = p.worktree("cost")
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     store = importlib.import_module("parent.state").Store(

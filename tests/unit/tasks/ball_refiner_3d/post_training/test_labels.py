@@ -117,11 +117,11 @@ def test_known_events_are_scored_inside_unlabelable_frames() -> None:
 
 
 def test_v4_scene_annotations_support_detailed_subtypes_and_mask_unknown_kind() -> None:
-    from src.tennis_scene.ball_event_schema import (
+    from src.tennis_scene.ball_event_labels import (
         EVENT_CLASSES_V4,
         EVENT_SUBTYPES_V4,
-        ball_event_metadata,
     )
+    from src.tennis_scene.ball_event_schema import ball_event_metadata
     from src.tennis_scene.schema import SceneResult
 
     frames = 18

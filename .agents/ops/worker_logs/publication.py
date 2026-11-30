@@ -13,6 +13,7 @@ from time import sleep
 from typing import Any
 from uuid import uuid4
 
+from lib.git_environment import git_environment
 from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
 from worktree_cleanup.storage import CleanupError
 
@@ -264,6 +265,7 @@ class Publisher:
     def git(self, *args: str, cwd: Path | None = None) -> bytes:
         result = subprocess.run(
             ["git", *args],
+            env=git_environment(),
             cwd=cwd or self.root,
             capture_output=True,
             check=False,
@@ -331,6 +333,7 @@ class Publisher:
         branch_exists = (
             subprocess.run(
                 ["git", "show-ref", "--verify", "--quiet", ref],
+                env=git_environment(),
                 cwd=self.root,
                 capture_output=True,
                 check=False,
@@ -531,6 +534,7 @@ class Publisher:
     ) -> None:
         result = subprocess.run(
             ["git", "merge-base", "--is-ancestor", row["base"], main],
+            env=git_environment(),
             cwd=self.root,
             capture_output=True,
             check=False,

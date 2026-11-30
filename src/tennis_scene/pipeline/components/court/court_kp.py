@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from src.tasks.court_detection.geometry.hybrid_homography import (
-    HybridHomographyConfig as CourtKPPostprocessConfig,
+    HybridHomographyConfig,
 )
 from src.tasks.court_detection.inference.contracts import (
     validate_hybrid_inference_config,
@@ -77,7 +77,7 @@ class CourtKPConfig:
     checkpoint: Path
     device: str
     subpixel_refine: bool
-    postprocess: CourtKPPostprocessConfig
+    postprocess: HybridHomographyConfig
     region_search: CourtRegionSearchConfig
     resolver: PathResolver
     asset_catalog: CourtAssetCatalog = field(default_factory=CourtAssetCatalog, init=False, compare=False, repr=False)

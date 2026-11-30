@@ -7,6 +7,8 @@
 - [2026-06-21のPLCS整理では、指標記録済みでbackfill不能な旧ckptの手動削除が認められた](ckpt-force-delete-policy.md)
 - [Colabで複数条件を学習するときは、1セッションで逐次に実行し、VMの消失から再開できるようにする](colab-single-session-sequential.md)
 - [独立した目的の変更は別PRに分ける](focused-pull-requests.md)
+- [人間が確定した試合の得点記録は絶対的な正解として扱う](manual-score-record-is-authoritative.md)
+- [コンフリクトが無ければ既存のPR CIでマージし、マージ後のmain CIは待たない](merge-on-existing-pr-ci.md)
 - [特定の実験だけを進めるためのscript・controllerは、常設のsrcに残さない](one-off-experiment-code-not-in-src.md)
 - [公開向け文書は英語版を既定にして日本語・簡体字中国語版を別ファイルに分け、ハッシュ値は書かない](public-docs-english-default.md)
 - [機能や方式が伝わる命名を優先し、Issue番号は追跡情報に使う](semantic-implementation-names.md)

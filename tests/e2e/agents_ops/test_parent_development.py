@@ -36,6 +36,7 @@ from tests.support.agents_ops.model_pins import (
     WORKER_ALTERNATE_MODEL,
     WORKER_DEFAULT_MODEL,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_preflight import completed_implementation
 
 
@@ -64,7 +65,7 @@ def workflow(
             return dict(super().inspect(directory, stop=stop))
 
     monkeypatch.setattr(d.mod, "Runtime", MixedRuntime)
-    monkeypatch.chdir(d.h.work)
+    use_repository(monkeypatch, d.h.work)
     for name in ("claude", "codex"):
         path = d.h.root / "bin" / name
         shutil.copyfile(Path(__file__).with_name("fake_dispatch_cli.py"), path)
@@ -700,6 +701,29 @@ def test_workflow_cli_never_recreates_registry_with_dispatcher_history(
     assert not (d.h.root / "runtime-calls.jsonl").exists()
 
 
+def test_oversized_worker_instruction_is_refused_before_its_turn_is_saved(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex rejects input over its limit only after the runner started (#2875).
+    mod, session, env = workflow(d, monkeypatch)
+    limit = importlib.import_module("parent.worker_instruction").CODEX_INPUT_LIMIT
+    with pytest.raises(ValueError, match=f"Codex accepts at most {limit}"):
+        mod.start_worker(
+            session,
+            d.schedule.directory,
+            env,
+            child=1,
+            prompt="x" * limit,
+            model=None,
+            branch="codex/parser",
+            worktree=child_tree(d),
+        )
+    assert d.row()["tasks"]["1"]["preflight"]["turns"] == []
+    jobs = d.row()["dispatch"]["jobs"].values()
+    assert not [job for job in jobs if job.get("child") == 1]
+    assert not (d.h.root / "runtime-calls.jsonl").exists()
+
+
 def test_active_parent_judges_changed_prose_but_runtime_identity_is_required(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1223,7 +1247,14 @@ def test_completed_parent_distinguishes_confirmed_cancellation_from_success(
     assert result.returncode == (0 if change == "none" else 2), result.stderr
     if change == "none":
         report = json.loads(result.stdout)
-        assert set(report) == {"schema_version", "state", "reason", "resume_condition"}
+        assert set(report) == {
+            "schema_version",
+            "state",
+            "reason",
+            "resume_condition",
+            "runtime",
+        }
+        assert report["runtime"] == {"mode": "dev"}
         assert report["state"] == "completed"
         row = json.loads((directory / "registry.json").read_text())["parents"]["o/r#1"]
         assert row["development_result"]["cancelled"] == [11]
@@ -1321,6 +1352,7 @@ def test_explicit_state_path_and_report_keep_owner_and_use_note(
         "state": state,
         "reason": reason,
         "resume_condition": "CI完了の証拠で明示resume",
+        "runtime": {"mode": "dev"},
     }
     assert not (p.root / "unused-state").exists()
     row = json.loads((alternate / "registry.json").read_text())["parents"]["o/r#1"]

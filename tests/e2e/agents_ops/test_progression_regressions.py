@@ -23,8 +23,10 @@ from tests.e2e.agents_ops.test_parent_session import (
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import (
     complete_pending_python,
+    join_controller,
     pending_python,
     prepared,
+    progression_path,
     request,
 )
 from tests.support.agents_ops.model_pins import (
@@ -33,6 +35,7 @@ from tests.support.agents_ops.model_pins import (
     REVIEW_FIXED_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def registry(p: ParentEnv) -> Any:
@@ -137,6 +140,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
     elif fault == "issue_open":
         remote["issues"]["10"].update(state="open", state_reason=None)
     elif fault == "main_ci":
+        # Confirmation does not wait for or judge the merge commit's main CI.
         remote["prs"][0]["statusCheckRollup"][0]["conclusion"] = "FAILURE"
     p.save(remote)
     p.env.pop("AGENT_AUTO_MERGE", None)  # Confirmation has no merge permission.
@@ -144,6 +148,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
         p.env["PARENT_FAIL_GET_PATH"] = (
             "repos/o/r/commits/" + remote["prs"][0]["merge_commit_sha"]
         )
+    confirmed = fault in {None, "main_ci"}
     before = len(p.calls())
     response = p.cli(
         "merge-confirm",
@@ -158,7 +163,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
     else:
         assert response.returncode == 0, response.stderr
         value = json.loads(response.stdout)
-        if fault is None:
+        if confirmed:
             assert value["status"] == "completed"
         else:
             assert value["status"] in {"parent_wait", "running"}
@@ -166,7 +171,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
                 next(t for t in value["prs"] if t["number"] == 100)["stage"]
                 == "parent_wait"
             )
-        if fault is None:
+        if confirmed:
             with registry(p).locked() as saved:
                 # The production completion consumer reads the new receipt, not legacy approval.
                 check = importlib.import_module(
@@ -174,7 +179,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
                 ).completion
                 for n in numbers:
                     assert check(saved, "o/r", 1, n)["issues_confirmed"]
-    if fault is None:
+    if confirmed:
         capture_file = (
             registry(p).directory
             / "progressions"
@@ -191,7 +196,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
             if entry["record"]["kind"] == "result"
         ]
         assert results and all(r["data"]["observer"] == "machine" for r in results)
-    if fault is None:
+    if confirmed:
         import sys
 
         script = p.root / "confirm-completion.py"
@@ -212,6 +217,196 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
     assert calls.read_text() == ""
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls()[before:])
     assert registry(p).read_data()["parents"]["o/r#1"]["reviews"] == [archived]
+
+
+@pytest.mark.parametrize(
+    "prior", ["review_paused", "repair_paused", "running", "active"]
+)
+def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
+    parent_env: ParentEnv,
+    prior: str,
+) -> None:
+    # #2875: the run that owned the PR stopped in parent_wait and could not
+    # recover, so the parent merged by hand. Confirmation used to refuse while
+    # that run kept the PR's lease.
+    p = parent_env
+    numbers, fake, _ = prepared(p, count=1)
+    (n,) = numbers
+    remote = p.state()
+    remote["prs"][0]["labels"] = [{"name": "needs-human"}]
+    p.save(remote)
+    value = request(p, numbers, fake)
+    assert value["status"] == "parent_wait"
+    path = progression_path(p, value)
+    join_controller(path)
+    remote = p.state()
+    remote["prs"][0]["labels"] = []
+    p.save(remote)
+    done = subprocess.run(
+        [
+            "gh",
+            "pr",
+            "merge",
+            str(n),
+            "--merge",
+            "--match-head-commit",
+            p.state()["prs"][0]["head"]["sha"],
+        ],
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    p.env.pop("AGENT_AUTO_MERGE", None)
+    before = json.loads(path.read_text())
+    if prior == "active":
+        before["status"] = "running"
+    elif prior == "repair_paused":
+        # The #2875 incident: a repair attempt whose runtime never completed.
+        before["targets"][str(n)].update(
+            stage="parent_wait",
+            resume_stage="repair_pending",
+            reason="recovery_required",
+        )
+    path.write_text(json.dumps(before))
+    with path.with_suffix(".lock").open("a") as lock:
+        if prior == "running":
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        response = p.cli("merge-confirm", "--prs", str(n), "--wait", ok=None)
+    state = json.loads(path.read_text())
+    if prior in {"running", "active"}:
+        assert response.returncode == 2
+        expected = "is running" if prior == "running" else "is not paused"
+        assert f"PR #{n}: progression {value['review_run_id']} {expected}" in (
+            response.stderr
+        )
+        assert state == before
+        assert (
+            registry(p)
+            .read_data()["parents"]["o/r#1"]
+            .get("post_merge_confirmations", [])
+            == []
+        )
+        return
+    assert response.returncode == 0, response.stderr
+    confirmed = json.loads(response.stdout)
+    assert confirmed["status"] == "completed"
+    target = state["targets"][str(n)]
+    assert "resume_stage" not in target
+    assert (target["stage"], target["transferred_to"]) == (
+        "transferred",
+        confirmed["review_run_id"],
+    )
+    assert state["status"] == "completed"
+    check = importlib.import_module("lib.ops_review.merge_gate_impl").completion
+    with registry(p).locked() as saved:
+        assert check(saved, "o/r", 1, n)["issues_confirmed"]
+    # Confirming again reuses the finished run.
+    again = json.loads(p.cli("merge-confirm", "--prs", str(n)).stdout)
+    assert again == {
+        "review_run_id": confirmed["review_run_id"],
+        "reused": True,
+        "runtime": {"mode": "dev"},
+        "status": "completed",
+    }
+
+
+def test_rerun_merge_confirm_releases_a_confirmation_blocked_before_takeover(
+    parent_env: ParentEnv,
+) -> None:
+    # #2875: a confirmation saved before takeover existed stopped on the
+    # paused run's lease. Re-running merge-confirm hands the PR over, and
+    # merge-continue then finishes the same confirmation.
+    import sys
+
+    p = parent_env
+    numbers, fake, _ = prepared(p, count=1)
+    (n,) = numbers
+    remote = p.state()
+    remote["prs"][0]["labels"] = [{"name": "needs-human"}]
+    p.save(remote)
+    paused = request(p, numbers, fake)
+    assert paused["status"] == "parent_wait"
+    join_controller(progression_path(p, paused))
+    remote = p.state()
+    remote["prs"][0]["labels"] = []
+    p.save(remote)
+    head = remote["prs"][0]["head"]["sha"]
+    merged = subprocess.run(
+        ["gh", "pr", "merge", str(n), "--merge", "--match-head-commit", head],
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert merged.returncode == 0, merged.stderr
+    p.env.pop("AGENT_AUTO_MERGE", None)
+    script = p.root / "confirm-without-takeover.py"
+    script.write_text(f"""\
+import contextlib, json, os
+from lib.ops_review import post_merge
+from parent.github import GitHub
+from parent.session import ParentSession
+from parent.state import Store, state_directory
+
+@contextlib.contextmanager
+def before_takeover(*args):
+    yield lambda: None
+
+post_merge.parked_claims = before_takeover
+store = Store(state_directory())
+with store.locked():
+    session = ParentSession(
+        GitHub("o/r", store=store),
+        store,
+        1,
+        "claude:" + os.environ["CLAUDE_CODE_SESSION_ID"],
+    )
+    print(json.dumps(post_merge.register(session, [{n}])))
+""")
+    saved = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert saved.returncode == 0, saved.stderr
+    identifier = json.loads(saved.stdout)["review_run_id"]
+    blocked = p.cli(
+        "merge-continue",
+        "--run-id",
+        identifier,
+        "--instruction-file",
+        p.note("確認を続ける。"),
+        "--wait",
+        ok=None,
+    )
+    assert "PR has an unfinished progression" in blocked.stdout + blocked.stderr
+
+    reused = json.loads(p.cli("merge-confirm", "--prs", str(n)).stdout)
+    assert reused["review_run_id"] == identifier and reused["reused"] is True
+    prior = json.loads(progression_path(p, paused).read_text())
+    assert prior["targets"][str(n)]["transferred_to"] == identifier
+    finished = json.loads(
+        p.cli(
+            "merge-continue",
+            "--run-id",
+            identifier,
+            "--instruction-file",
+            p.note("止まったrunから引き継いだ。"),
+            "--wait",
+        ).stdout
+    )
+    assert finished["status"] == "completed"
+    check = importlib.import_module("lib.ops_review.merge_gate_impl").completion
+    with registry(p).locked() as row:
+        assert check(row, "o/r", 1, n)["issues_confirmed"]
 
 
 def test_review_context_and_mcp_include_bound_evidence_and_dependency_pr(
@@ -500,7 +695,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
     p.save(remote)
     for k, v in p.env.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
     api = importlib.import_module("parent.manual_workers")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
@@ -548,6 +743,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
         "--wait",
         AGENT_AUTO_MERGE="1",
         ok=not changed_session,
+        runner=None,  # Named, so the hook's variables only reach the environment.
         **complete_pending_python(p),
     )
     if changed_session:

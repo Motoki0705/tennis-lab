@@ -11,8 +11,7 @@
 ## 契约正本与入口
 
 [schema.py](schema.py) 是 wire 模型、HTTP 路径与响应类型、job 转移、公开错误和 JSON/Python
-用例的唯一正本。下游直接 import；使用仓库 Python，设置 `PYTHONPATH=.agents/ops` 并运行
-`python -m explain_html.schema` 可生成 OpenAPI 3.1。不要将 schema 复制到 adapter 或 web assets。
+用例的唯一正本。下游直接 import；运行 `tl explain-html-schema` 可生成 OpenAPI 3.1。不要将 schema 复制到 adapter 或 web assets。
 `contract_schema()` 在内存中返回同一契约；`examples()` 包含初始候选及故意未完成、不能 commit 的
 验证结果。使用 `parse()` 严格解析 JSON，拒绝未知字段和类型转换。
 
@@ -91,7 +90,7 @@ srcset 接受 canonical managed URL 和可选的一致 `w` 或 `x` descriptor；
 
 ## Gemini 撰写与编辑
 
-设置 `PYTHONPATH=.agents/ops`，使用 `explain_html.gemini` 的
+以 `.agents/ops` 为 import root，使用 `explain_html.gemini` 的
 `Gemini(private_root, agy=...)` 创建 `explain_html.editor` 的
 `GeminiEditor(gemini, compile_document=compiler)`。必需的关键字参数类型为
 `DocumentCompiler = Callable[[Document], Document]`。可信 compiler 展开图占位、插入
@@ -196,7 +195,7 @@ process group 后返回 cancelled。预先 set 的 Event 阻止启动。timeout�
 
 ## 本地服务与受信集成
 
-设置 `PYTHONPATH=.agents/ops` 后构造 `JobController(store, editor_factory, validator, prepare=...)` 和
+以 `.agents/ops` 为 import root 构造 `JobController(store, editor_factory, validator, prepare=...)` 和
 `create_app(controller, port=actual_bound_port, ui_files=...)`。CLI 始终绑定 **127.0.0.1**，默认使用
 OS 分配端口，不提供 wildcard/LAN bind 选项。runtime root 由一个 controller 持有非阻塞 filesystem lock，
 直到所有 worker 返回。不同文档可同时生成，同一文档串行执行。排队期间 base 过期的请求在生成前失败。
@@ -228,16 +227,17 @@ CLI 先对全部 staged bytes 执行真实 `validate_visuals`，再调用指定�
 使用仓库 Python，把示例 validator 替换成实现 BundleValidator 的运营者受控 module：
 
 ```bash
-export PYTHONPATH=.agents/ops
-.venv/bin/python -m explain_html start --root outputs/explain-html --document triangulation --validator my_rendering:validate_bundle
-.venv/bin/python -m explain_html status --root outputs/explain-html
-.venv/bin/python -m explain_html stop --root outputs/explain-html
-.venv/bin/python -m explain_html export --root outputs/explain-html --document triangulation
+tl explain-html start --root outputs/explain-html --document triangulation --validator my_rendering:validate_bundle
+tl explain-html status --root outputs/explain-html
+tl explain-html stop --root outputs/explain-html
+tl explain-html export --root outputs/explain-html --document triangulation
 ```
 
 `serve` 用同样选项在前台运行。`--agy` 指定 adapter 的固定版本可执行文件，不更改 timeout/model/effort。
 `--prepare module:callable` 和 `--ui module:callable` 加载受信本地代码，UI callable 返回固定 UI 文件名到
 bytes 的闭合 map。浏览器请求不能选择 module。未指定 `--ui` 时 root 显示服务已启动的 placeholder。
+经 `tl` 启动时，`--validator`、`--prepare`、`--ui`、`--compiler` 的 module 从调用方的 `PYTHONPATH`
+（`TL_RUNTIME_CALLER_PYTHONPATH`）导入，排在启动源码之后，因此 ops module 始终来自启动的世代。
 start 等待 HTTP 启动后输出 localhost URL；status 通过 PID/boot/start identity 检查存活状态。
 `--document` 验证现有文档，并将其 ID 放进启动 fragment。
 stop 使用 Linux pidfd，仅向同一 identity 发 signal 并等待 shutdown/子进程回收。

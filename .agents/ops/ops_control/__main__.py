@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import sys
-from pathlib import Path
 
+from runtime.context import current, repo_root
+from runtime.entries import read as read_entries
+
+from . import legacy
 from .control import Controller
 from .systemd import ControlError, ManagerUnavailable
 from .targets import TARGETS, select
@@ -15,7 +27,10 @@ from .targets import TARGETS, select
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="spin ops", description=__doc__)
     parser.add_argument(
-        "action", choices=("status", "install", "on", "off", "run", "logs")
+        "action",
+        choices=("status", "install", "on", "off", "run", "logs", "legacy"),
+        help="legacy: list processes and hook settings still running ops code "
+        "outside tl (exit 1 while any remain)",
     )
     parser.add_argument("target", choices=tuple(TARGETS), nargs="?")
     parser.add_argument(
@@ -30,6 +45,17 @@ def main(argv: list[str] | None = None) -> int:
         "--follow", action="store_true", help="follow journal (logs only)"
     )
     args = parser.parse_args(argv)
+    if args.action == "legacy":
+        if args.target is not None:
+            parser.error("legacy takes no target")
+        context = current()
+        found = legacy.report(
+            repo_root(),
+            context.runtime_home,
+            read_entries(context.code_root).values(),
+        )
+        print(json.dumps(found, ensure_ascii=False, indent=2))
+        return int(found["outcome"] != "clean")
     if args.action not in {"status", "install"} and args.target is None:
         parser.error(f"{args.action} requires a target")
     if args.dry_run and args.action != "install":
@@ -43,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(
             "run requires a timer + oneshot target (dispatcher/agents cannot run once)"
         )
-    controller = Controller(Path(__file__).resolve().parents[3])
+    controller = Controller(repo_root())
     reports = []
     try:
         if args.action == "logs":
@@ -102,4 +128,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops/ops-report"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops"))
 native: Any = importlib.import_module("opsreport.native")
 FIXTURE = Path(__file__).parent / "fixtures/native_transcripts.json"
 

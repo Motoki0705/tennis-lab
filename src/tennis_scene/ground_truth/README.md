@@ -1,12 +1,12 @@
 # 人間提供の評価用正解 reader
 
 `tennis_lab_ball3d_user_reference.v1` の統合 JSON を、再構成 pipeline と独立して読みます。
-正解は前半の調整・採点・評価可視化にだけ使います。検出結果、heatmap evidence、
-再構成方式の入力への変換や接続は提供しません。採点処理への接続は #1556 の担当範囲です。
+正解は調整・採点・評価可視化に使います。採点用配列への変換は
+[`evaluation.ball3d.annotations`](../evaluation/ball3d/annotations.py) が担当し、このreaderは再構成pipelineから独立しています。
 
 ## 公開 API
 
-`src.tennis_scene.ground_truth` から import します。
+データ型は [`contracts.py`](contracts.py)、読み込み関数は [`reader.py`](reader.py) から import します。
 
 | API | 契約 |
 |---|---|
@@ -74,8 +74,8 @@ camera ごとの件数も行データと照合します。推定区間の frame 
 ローカル動画の明示的な対応、`ground_truth_path` と `pinned_json_sha256` は保存済み参照の場所と hash です。
 
 ```python
-from src.tennis_scene.ground_truth import (
-    ReferenceIdentity,
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
+from src.tennis_scene.ground_truth.reader import (
     load_user_reference,
     sha256_file,
 )

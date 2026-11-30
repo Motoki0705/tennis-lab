@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.evaluation.ball3d.annotations import load_annotations
-from src.tennis_scene.ground_truth import sha256_file
+from src.tennis_scene.ground_truth.reader import sha256_file
 
 FIXTURE = Path(__file__).parents[2] / "ground_truth/fixtures/reference.json"
 

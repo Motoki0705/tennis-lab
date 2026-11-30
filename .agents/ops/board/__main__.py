@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import os
@@ -20,12 +29,16 @@ from .service import agents, whoami
 
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
-        raise BoardError("invalid board arguments; use board --help")
+        raise BoardError("invalid board arguments; use parent board --help")
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        parser = Parser(prog="board", description=__doc__)
+        parser = Parser(
+            prog="parent board",
+            description=__doc__,
+            epilog="手順  .agents/skills/parent-session/references/board.md",
+        )
         commands = parser.add_subparsers(dest="command", required=True)
         commands.add_parser("whoami", help="show the caller's active parent name")
         commands.add_parser("agents", help="list registered active parents")
@@ -92,11 +105,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "web":
             if not 1 <= args.port <= 65535:
                 raise BoardError("board web port must be between 1 and 65535")
-            print(
-                "board web: use checkout_job.py --repo <main> --board-web-port PORT",
-                file=sys.stderr,
-            )
-            return 75
+            from .web import serve
+
+            return serve(env, port=args.port)
         if args.command in {"post", "reply"}:
             with Path(args.body_file).open(encoding="utf-8") as source:
                 body = source.read(60001)
@@ -154,4 +165,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

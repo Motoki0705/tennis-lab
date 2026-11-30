@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import copy
 import json
@@ -15,6 +24,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
+
+from lib.git_environment import git_environment
+from runtime.context import repo_root
 
 from .consistency import Issue, check_consistency, gpu_load_label_error
 from .evidence import EVIDENCE_LABEL, require_work_issue
@@ -165,8 +177,8 @@ def render_spec(value: object) -> dict[str, object]:
     }
 
 
-def _repo_name(value: str) -> str:
-    if not re.fullmatch(
+def repo_name(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", value
     ) or value.split("/")[-1] in {".", ".."}:
         raise ValueError("repo must be owner/repo")
@@ -180,6 +192,8 @@ def local_repository() -> str:
         try:
             result = subprocess.run(
                 ["git", *args],
+                cwd=repo_root(),
+                env=git_environment(),
                 text=True,
                 capture_output=True,
                 timeout=60,
@@ -224,7 +238,7 @@ def local_repository() -> str:
             if not github:
                 raise ValueError("non-GitHub git remote; specify --repo owner/repo")
             path = parsed.path.removeprefix("/")
-        name = _repo_name(path.removesuffix(".git"))
+        name = repo_name(path.removesuffix(".git"))
         repos.setdefault(name.casefold(), name)
     if len(repos) != 1:
         raise ValueError("ambiguous GitHub remotes; specify --repo owner/repo")
@@ -262,7 +276,7 @@ class GitHubTransportError(ValueError):
 
 class GitHub:
     def __init__(self, repo: str | None) -> None:
-        self.repo = _repo_name(repo) if repo is not None else local_repository()
+        self.repo = repo_name(repo) if repo is not None else local_repository()
         self._http = HTTPClient()
         self._conditional_cache: dict[tuple[str, str], tuple[str, object]] = {}
         self._secondary_limits: dict[str, int] = {}
@@ -279,8 +293,11 @@ class GitHub:
     ) -> tuple[subprocess.CompletedProcess[str], int]:
         # Only REST GET reaches this loop. An HTTP response ends transport
         # retries even for auth/rate-limit/server errors or malformed bodies.
+        from parent import metrics
+
         for attempt, delay in enumerate((0.0, *_GET_RETRY_DELAYS), start=1):
             if delay:
+                metrics.count("github_retry_wait_seconds", delay)
                 time.sleep(delay)
             try:
                 result = self._run(
@@ -324,6 +341,8 @@ class GitHub:
         )
 
     def get(self, endpoint: str, *, missing_parent: bool = False) -> object:
+        from parent import metrics
+
         result, attempts = self._get_response(endpoint)
         headers, separator, body = result.stdout.replace("\r\n", "\n").partition("\n\n")
         status = _HTTP_STATUS.match(headers)
@@ -349,7 +368,9 @@ class GitHub:
         if not separator:
             raise ValueError(f"{context} last_error_kind=missing_http_body_separator")
         try:
-            payload: object = json.loads(self._http.redact_json(body))
+            redacted = self._http.redact_json(body)
+            with metrics.timed("github.decode"):
+                payload: object = json.loads(redacted)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"{context} last_error_kind=invalid_json_response ({exc})"
@@ -430,7 +451,8 @@ class GitHub:
                 self._http.redact(endpoint), response.status, response.http_error()
             )
         try:
-            payload: object = json.loads(response.body)
+            with metrics.timed("github.decode"):
+                payload: object = json.loads(response.body)
         except ValueError:
             raise ValueError("GitHub conditional GET returned invalid JSON") from None
         if payload is None:
@@ -605,4 +627,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

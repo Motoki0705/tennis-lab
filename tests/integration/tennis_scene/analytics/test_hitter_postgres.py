@@ -180,6 +180,11 @@ def _seed_run(
         annotation_sha256=ANNOTATION_SHA,
         metadata_json={"event_detection": {"sha256": event_sha}},
     )
+    stream = _insert(
+        connection, "event_streams", owner_team_id=team, clip_id=clip,
+        source_kind="annotation", producer="v4", producer_version="2",
+        input_sha256=event_sha, status="complete", coverage=[[0, FRAMES]], provenance_json={},
+    )
     common = {
         "owner_team_id": team,
         "clip_id": clip,
@@ -188,6 +193,7 @@ def _seed_run(
         "subtype": "serve_overhead",
         "court_side": -1,
         "event_source": "annotation",
+        "event_stream_id": stream,
     }
     resolved = _insert(
         connection,
@@ -198,6 +204,7 @@ def _seed_run(
         status="probable",
         time_s=CONTACT / FPS,
         adopted_in_v4=True,
+        statistical_eligible=True,
         in_point=True,
         visibility="private",
     )
@@ -210,6 +217,7 @@ def _seed_run(
         status="certain",
         time_s=MISSING / FPS,
         adopted_in_v4=True,
+        statistical_eligible=True,
         in_point=True,
     )
     _insert(
@@ -221,6 +229,7 @@ def _seed_run(
         status="certain",
         time_s=(CONTACT + 1) / FPS,
         adopted_in_v4=False,
+        statistical_eligible=False,
         in_point=False,
         excluded_reason="dead_ball",
     )

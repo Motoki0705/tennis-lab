@@ -16,22 +16,24 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     Engine,
     new_state,
     read,
+    read_controller_state,
     review_attempt,
     review_launch_directory,
     save,
 )
 from lib.review_settings import run_id
+from parent import metrics
 from parent.execution import authorization
 from parent.policy import closing_issues, dependencies, nonempty, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
 from parent.state import Store
+from runtime.context import repo_root
 
 
 class ControllerRunning(ValueError):
@@ -48,12 +50,15 @@ def controller_lock(path: Path) -> Iterator[None]:
     with path.with_suffix(".lock").open("a") as lock:
         os.chmod(lock.name, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="controller")
         except BlockingIOError as exc:
             raise ControllerRunning(
                 "automatic progression controller is already running"
             ) from exc
-        yield
+        try:
+            yield
+        finally:
+            metrics.closed(lock)
 
 
 def knowledge_states(store: Store, row: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -150,7 +155,7 @@ def register(
         ):
             raise ValueError("review requires same-repository PRs")
         with session.gh.io_scope():
-            scope, _ = knowledge_records.assess(Path.cwd(), session.gh.repo, pr)
+            scope, _ = knowledge_records.assess(repo_root(), session.gh.repo, pr)
             if scope.records_only:
                 raise ValueError(
                     f"PR #{n}: knowledge records only; use merge-knowledge --prs {n}"
@@ -214,7 +219,7 @@ def register(
         owner=nonempty(session.session, "parent identity"),
         generation=row["generation"],
     )
-    state.update(checkout=str(Path.cwd()), options=options)
+    state.update(checkout=str(repo_root()), options=options)
     # Parent registration serializes new requests. Existing legacy rows remain
     # untouched and can be inspected, but cannot authorize this progression.
     for entry in entries:
@@ -390,7 +395,7 @@ def start(path: Path) -> None:
     from lib.ops_review.progression_backend import LiveBackend
 
     path = path.resolve()
-    state = read(path)
+    state = read_controller_state(path)
     try:
         launch(path, Path(state["checkout"]))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -431,7 +436,7 @@ def continue_progression(
     if retry_review is not None and (retry_review < 1 or prs is not None):
         raise ValueError("--retry-review requires a positive round and the full PR set")
     with controller_lock(path):
-        state = read(path)
+        state = read_controller_state(path)
         backend = LiveBackend(state, store)
         with store.consistent_snapshot():
             session = ParentSession(backend.gh, store, backend.parent, identity)
@@ -485,6 +490,7 @@ def wait(path: Path, *, after: int = 0, timeout: float | None = None) -> dict[st
     while True:
         state = read(path)
         if (
+            # Persisted by controllers that ran from the checkout before tl.
             state.get("checkout_interrupted")
             or any(e["id"] > after for e in state["events"])
             or state["status"] in {"completed", "transferred"}
@@ -492,8 +498,7 @@ def wait(path: Path, *, after: int = 0, timeout: float | None = None) -> dict[st
             return view(path)
         if deadline is not None and time.monotonic() >= deadline:
             return {**view(path), "wait_timed_out": True}
-        with checkout_wait():
-            time.sleep(0.25)
+        time.sleep(0.25)
 
 
 def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
@@ -519,7 +524,6 @@ def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
                     and not target["issues"]
                 )
             )
-            and target.get("main_ci", {}).get("status") == "success"
         ):
             return object_value(target)
     raise ValueError(f"PR #{pr}: automatic post-merge confirmation is missing")
@@ -528,11 +532,7 @@ def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, required=True)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--launch-id", help=argparse.SUPPRESS)
-    mode.add_argument(
-        "--deliver-checkout-interruption", action="store_true", help=argparse.SUPPRESS
-    )
+    parser.add_argument("--launch-id", help=argparse.SUPPRESS)
     args = parser.parse_args()
     from lib.ops_review.progression_backend import LiveBackend
     from lib.ops_review.review_locks import PRLeaseConflict, targets
@@ -541,20 +541,16 @@ def main() -> int:
     store = Store(path.parents[2])
     try:
         with controller_lock(path), ExitStack() as leases:
-            state = read(path)
+            state = read_controller_state(path)
             if args.launch_id is not None:
-                from lib.ops_review.controller_service import require_checkout
+                from lib.ops_review.controller_service import require_service
 
-                require_checkout(path, args.launch_id, Path(state["checkout"]))
+                require_service(args.launch_id, Path(state["checkout"]))
             engine = Engine(path, LiveBackend(state, store), state=state)
             if args.launch_id is not None:
                 from parent.local_jobs import notify_ready
 
                 notify_ready()
-            if args.deliver_checkout_interruption:
-                if state.get("checkout_interrupted"):
-                    engine.deliver()
-                return 0
             try:
                 leases.enter_context(targets(store.directory, state))
             except PRLeaseConflict as exc:
@@ -564,24 +560,6 @@ def main() -> int:
                 result = engine.run()
             print(json.dumps(view(path), ensure_ascii=False))
             return 0 if result["status"] == "completed" else 1
-    except CheckoutRefused:
-        # Release controller/PR leases before a fresh CLI takes the state lock.
-        # That CLI only delivers the durable notice under the current checkout.
-        try:
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).with_name("merge_gate.py")),
-                    "--state",
-                    str(path),
-                    "--deliver-checkout-interruption",
-                ],
-                timeout=60,
-                check=True,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            print(f"checkout interruption notice pending: {exc}", file=sys.stderr)
-        return 75
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print(str(exc), file=sys.stderr)
         return 2

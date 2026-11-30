@@ -1,0 +1,1309 @@
+"""Build every dictionary metric from canonical points and physical contacts."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, replace
+from typing import Any
+
+from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
+from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.metrics import (
+    METRIC_DEFINITIONS,
+    POINT_RULE_SOURCE,
+    SCORE_METRICS,
+    EstimateKind,
+    MetricDefinition,
+    MetricRecord,
+    ScoreRateOutcome,
+    SourceId,
+    SubjectType,
+    metric_status,
+    rate_bounds,
+)
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_SCORE_VERSION,
+    SCORE_EVIDENCE,
+)
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.statistics_confirmation import (
+    CONFIRMATION_POLICIES,
+    GT_SERVE_ROUTE_REASONS,
+    NUMBER_DEPENDS_ON_RESULT,
+    OUTCOME_DEPENDENT_CONFIRMATION,
+    OUTCOME_DEPENDENT_EXCLUSIONS,
+    PREDICTED_CONTACT_POLICIES,
+    SCORE_CANDIDATE_OUTCOMES,
+    ConfirmationPolicy,
+    ConfirmationRoute,
+)
+from src.tennis_scene.analytics.statistics_inputs import (
+    CanonicalPoint,
+    Contact,
+    StatisticsInput,
+    statistics_input,
+)
+from src.tennis_scene.analytics.statistics_outcome_gt import (
+    GtRef,
+    attempt_gt_ref,
+)
+from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_score_candidates import (
+    RateUnit,
+    score_candidate_population,
+)
+from src.tennis_scene.analytics.statistics_scoring import (
+    SCORE_RECONSTRUCTION_UNAVAILABLE,
+    Game,
+    ScoreOpportunity,
+    score_populations,
+    score_rules,
+)
+from src.tennis_scene.analytics.statistics_serves import (
+    serve_number_evidence,
+    serve_outcome_route,
+)
+from src.tennis_scene.ball_event_labels import (
+    EVENT_SUBTYPES_BY_KIND_V4,
+    EVENT_SUBTYPES_V4,
+)
+from src.utils.tennis_scoring import Side, other_side, require_side
+
+SHOT_SUBTYPES = tuple(
+    EVENT_SUBTYPES_V4[index] for index in EVENT_SUBTYPES_BY_KIND_V4[0]
+)
+SHOT_ROLES = ("serve", "return", "rally")
+CAUSES = (*SHOT_ERRORS, "double_fault", "unreturned", "other")
+_GT_ROUTES = frozenset({ConfirmationRoute.GT_TERMINAL, *GT_SERVE_ROUTE_REASONS})
+_LANDING_CALL_METRICS = (
+    "conditional.landing_out_rate",
+    "conditional.landing_geometry_out_rate",
+)
+_ROLE_OPTIONAL_METRICS = {
+    "conditional.point_win_rate",
+    "conditional.landing_point_win_rate",
+    *_LANDING_CALL_METRICS,
+}
+_NUMBERED_POINT_METRICS = {
+    "serve.first_in_rate",
+    "serve.first_point_win_rate",
+    "serve.second_point_win_rate",
+}
+
+
+@dataclass(frozen=True)
+class Sample:
+    id: int | None
+    numerator_ids: tuple[int, ...] | None = None
+    reason: str | None = None
+    excluded: bool = False
+    shots: tuple[int, ...] = ()
+    points: tuple[int, ...] = ()
+    attempts: tuple[int, ...] = ()
+    pairs: tuple[int, ...] = ()
+    number_basis: str | None = None
+    route: ConfirmationRoute | None = None
+    outcome_gt: tuple[GtRef, ...] = ()
+    candidate_outcomes: tuple[ScoreRateOutcome, ...] = ()
+
+
+def _with_outcome_gt(
+    sample: Sample, refs: Iterable[GtRef | None], *, used: bool | None = None
+) -> Sample:
+    """Record the GT labels of a sample whose result came through a GT route.
+
+    ``used`` marks a fixed-route sample whose underlying fact came from the GT.
+    """
+    if not (sample.route in _GT_ROUTES if used is None else used):
+        return sample
+    found = tuple(
+        sorted({ref for ref in refs if ref is not None}, key=lambda ref: ref.label_id)
+    )
+    if not found:
+        raise ValueError(f"GT route {sample.route} has no GT label reference")
+    return replace(sample, outcome_gt=found)
+
+
+def _outcome_gt_sources(samples: Iterable[Sample]) -> dict[str, Any]:
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    drafts = set()
+    for sample in samples:
+        for kind in sorted({ref.source_kind for ref in sample.outcome_gt}):
+            counts[kind]["candidates"] += 1
+            if sample.numerator_ids is not None:
+                counts[kind]["adopted"] += 1
+                if kind == "ai_draft" and sample.id is not None:
+                    drafts.add(sample.id)
+    return {
+        "outcome_gt_sources": {
+            kind: {"candidates": count["candidates"], "adopted": count["adopted"]}
+            for kind, count in sorted(counts.items())
+        },
+        "draft_unit_ids": sorted(drafts),
+    }
+
+
+def _result(event_id: int, value: bool, **evidence: Any) -> Sample:
+    return Sample(event_id, (event_id,) if value else (), **evidence)
+
+
+def _unknown(event_id: int | None, reason: str) -> Sample:
+    return Sample(event_id, reason=reason)
+
+
+def _excluded(event_id: int | None, reason: str) -> Sample:
+    return Sample(event_id, reason=reason, excluded=True)
+
+
+def _candidate_sample(unit: RateUnit, *, game: bool) -> Sample:
+    if unit.hold_reason is not None:
+        return _unknown(unit.point_id, unit.hold_reason)
+    assert unit.point_id is not None
+    if unit.outcomes == {"outside"}:
+        return _excluded(unit.point_id, "outside_played_games" if game else "not_a_played_opportunity")
+    route = ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+    return Sample(
+        unit.point_id, route=route, points=unit.point_ids,
+        candidate_outcomes=tuple(sorted(unit.outcomes)),
+    )
+
+
+def _number_basis(bases: Iterable[str]) -> str:
+    values = set(bases)
+    if not values:
+        return "numbering_basis_unavailable"
+    return next(iter(values)) if len(values) == 1 else "multiple_numbering_bases"
+
+
+def _population_counts(
+    population: tuple[Sample, ...], basis: Callable[[Sample], str | None]
+) -> dict[str, Any]:
+    groups: dict[str, list[Sample]] = defaultdict(list)
+    for sample in population:
+        if (key := basis(sample)) is not None:
+            groups[key].append(sample)
+    return {
+        key: {
+            "candidates": len(samples),
+            "adopted": sum(sample.numerator_ids is not None for sample in samples),
+            "excluded_by_reason": dict(
+                Counter(
+                    sample.reason
+                    for sample in samples
+                    if sample.excluded and sample.reason
+                )
+            ),
+            "unknown_by_reason": dict(
+                Counter(
+                    sample.reason
+                    for sample in samples
+                    if not sample.excluded and sample.reason
+                )
+            ),
+        }
+        for key, samples in sorted(groups.items())
+    }
+
+
+def _apply_confirmation(sample: Sample, policy: ConfirmationPolicy) -> Sample:
+    if sample.candidate_outcomes:
+        if sample.route not in policy.outcome_dependent:
+            raise ValueError("Score candidate rates require an outcome-dependent confirmation route")
+        return replace(sample, excluded=True, reason=OUTCOME_DEPENDENT_CONFIRMATION)
+    if sample.numerator_ids is None:
+        return sample
+    route = sample.route or policy.fixed_route
+    if route in policy.independent:
+        return replace(sample, route=route)
+    if route in policy.outcome_dependent:
+        return replace(
+            sample,
+            route=route,
+            numerator_ids=None,
+            excluded=True,
+            reason=OUTCOME_DEPENDENT_CONFIRMATION,
+        )
+    raise ValueError(f"Missing confirmation route in {policy.population}: {route}")
+
+
+def _sample_route(sample: Sample) -> str:
+    if sample.route is not None:
+        route: str = sample.route.value
+        return route
+    return "outside_population" if sample.excluded else "unconfirmed"
+
+
+@dataclass(frozen=True)
+class Subject:
+    kind: SubjectType
+    id: str
+
+
+@dataclass(frozen=True)
+class Cell:
+    record: MetricRecord
+    unknown_by_reason: dict[str, int]
+
+
+def _cell(
+    definition: MetricDefinition,
+    subject: Subject,
+    samples: Iterable[Sample],
+    filters: dict[str, Any],
+    *,
+    reference: bool = False,
+    predicted_contact_coverage: dict[str, Any] | None = None,
+) -> Cell:
+    policy = (
+        PREDICTED_CONTACT_POLICIES[definition.metric_id]
+        if predicted_contact_coverage is not None
+        else CONFIRMATION_POLICIES[definition.metric_id]
+    )
+    population = tuple(_apply_confirmation(sample, policy) for sample in samples)
+    resolved = [sample for sample in population if sample.numerator_ids is not None]
+    numerator = sorted(
+        {item for sample in resolved for item in sample.numerator_ids or ()}
+    )
+    denominator = sorted(sample.id for sample in resolved if sample.id is not None)
+    unknown = Counter(
+        sample.reason for sample in population if sample.reason and not sample.excluded
+    )
+    excluded = Counter(
+        sample.reason for sample in population if sample.reason and sample.excluded
+    )
+    keys = definition.evidence_keys
+    source_ids: dict[str, list[SourceId]] = {
+        keys["numerator"]: list(numerator),
+        keys["denominator"]: list(denominator),
+    }
+    dependent = [
+        sample
+        for sample in population
+        if sample.excluded
+        and sample.reason in OUTCOME_DEPENDENT_EXCLUSIONS
+    ]
+    for purpose, rows in (
+        ("numerator", [sample for sample in resolved if sample.numerator_ids]),
+        ("denominator", resolved),
+        ("excluded", dependent),
+    ):
+        for suffix, ids in (
+            ("ball_event_ids", {item for sample in rows for item in sample.shots}),
+            ("point_ids", {item for sample in rows for item in sample.points}),
+            (
+                "serve_attempt_ids",
+                {item for sample in rows for item in sample.attempts},
+            ),
+            (
+                "team_pair_assignment_ids",
+                {item for sample in rows for item in sample.pairs},
+            ),
+            (
+                "outcome_gt_label_ids",
+                {ref.label_id for sample in rows for ref in sample.outcome_gt},
+            ),
+        ):
+            if ids:
+                source_ids[f"{purpose}_support_{suffix}"] = sorted(ids)
+
+    routes = _population_counts(population, _sample_route)
+    confirmation: dict[str, Any] = {
+        "population": policy.population,
+        "unit": definition.unit,
+        "by_route": routes,
+    }
+    if labels := {ref for sample in population for ref in sample.outcome_gt}:
+        confirmation["outcome_gt_labels"] = [
+            asdict(ref) for ref in sorted(labels, key=lambda ref: ref.label_id)
+        ]
+    if predicted_contact_coverage is not None:
+        confirmation.update(
+            unit="clip_local_predicted_contact",
+            stream_coverage=predicted_contact_coverage,
+        )
+    for route in (*policy.independent, *policy.outcome_dependent):
+        if route.value in routes:
+            routes[route.value]["outcome_dependent"] = route in policy.outcome_dependent
+    for key, group in routes.items():
+        members = [
+            sample
+            for sample in population
+            if _sample_route(sample) == key and sample.outcome_gt
+        ]
+        if members:
+            group.update(_outcome_gt_sources(members))
+    if dependent:
+        excluded_units = {
+            sample.id: {
+                "route": _sample_route(sample),
+                "reason": sample.reason,
+                **(
+                    {SCORE_CANDIDATE_OUTCOMES: list(sample.candidate_outcomes)}
+                    if sample.candidate_outcomes else {}
+                ),
+                **(
+                    {"numbering_basis": sample.number_basis}
+                    if sample.number_basis
+                    else {}
+                ),
+                **(
+                    {
+                        "outcome_gt_label_source_kinds": sorted(
+                            {ref.source_kind for ref in sample.outcome_gt}
+                        )
+                    }
+                    if sample.outcome_gt
+                    else {}
+                ),
+            }
+            for sample in dependent
+            if sample.id is not None
+        }
+        confirmation["excluded_units"] = {
+            str(key): excluded_units[key] for key in sorted(excluded_units)
+        }
+        source_ids[f"excluded_{keys['denominator'].removeprefix('denominator_')}"] = (
+            sorted(excluded_units)
+        )
+        if not resolved:
+            confirmation["availability_reason"] = OUTCOME_DEPENDENT_CONFIRMATION
+    if definition.metric_id in _NUMBERED_POINT_METRICS or (
+        definition.metric_id == "conditional.shot_error_rate"
+        and filters.get("shot_role") == "serve"
+    ):
+        confirmation["by_numbering_basis"] = _population_counts(
+            population, lambda sample: sample.number_basis
+        )
+        numbered_attempts = {
+            key
+            for sample in population
+            if sample.number_basis and sample.numerator_ids is None
+            for key in sample.attempts
+        }
+        if numbered_attempts:
+            source_ids["support_serve_attempt_ids"] = sorted(numbered_attempts)
+
+    n, d = len(numerator), len(denominator)
+    unknown_count = sum(unknown.values())
+    value = low = high = None
+    kind: EstimateKind = "unavailable"
+    if dependent and definition.value_kind == "rate":
+        low, high = rate_bounds(n, d, len(dependent))
+        kind = "bounds"
+    elif d:
+        value = n / d if definition.value_kind == "rate" else float(n)
+        kind = "reference" if reference else "exact"
+    return Cell(
+        MetricRecord(
+            definition.metric_id,
+            definition.definition_version,
+            subject.kind,
+            subject.id,
+            {**filters, "confirmation_evidence": confirmation},
+            BIN_VERSION if definition.bin_axes else None,
+            n,
+            d,
+            value,
+            len(population),
+            d,
+            unknown_count,
+            dict(sorted(excluded.items())),
+            metric_status(d, unknown_count),
+            source_ids,
+            kind,
+            low,
+            high,
+        ),
+        dict(sorted(unknown.items())),
+    )
+
+
+def _point_base(point: CanonicalPoint) -> Sample | None:
+    if point.reason == "score_not_point":
+        return _excluded(point.id, point.reason)
+    return _unknown(point.id, point.reason) if point.reason else None
+
+
+def _point_team(point: CanonicalPoint, subject: Subject) -> Side | None:
+    if subject.kind == "team":
+        return require_side(subject.id, "statistics team")
+    return point.pairs.get(subject.id)
+
+
+def _point_role(metric_id: str) -> str | None:
+    if metric_id.startswith("serve.") or metric_id == "score.break_point_saved_rate":
+        return "serve"
+    if (
+        metric_id.startswith("return.")
+        or metric_id == "score.break_point_conversion_rate"
+    ):
+        return "return"
+    return None
+
+
+def _point_role_team(point: CanonicalPoint, role: str) -> Side | None:
+    if point.server is None:
+        return None
+    return point.server if role == "serve" else other_side(point.server)
+
+
+def _point_opportunity(
+    point: CanonicalPoint,
+    side: Side,
+    metric_id: str,
+    score: ScoreOpportunity | None,
+) -> Sample:
+    assert point.id is not None
+    if score is None:
+        return _unknown(
+            point.id,
+            SCORE_RECONSTRUCTION_UNAVAILABLE
+            if point.inferred
+            else "game_boundaries_or_score_unavailable",
+        )
+    if "break_point" in metric_id:
+        if not score.regular_game:
+            return _excluded(point.id, "final_game_or_tiebreak")
+        if point.server is None:
+            return _unknown(point.id, "server_unknown")
+        eligible = score.break_point is not None
+    else:
+        opportunities = (
+            score.game_point
+            if metric_id == "score.game_point_conversion_rate"
+            else score.match_point
+        )
+        eligible = side in opportunities
+    if not eligible:
+        return _excluded(point.id, "not_a_played_opportunity")
+    if point.winner is None:
+        return _unknown(point.id, "winner_unknown")
+    return _result(
+        point.id,
+        point.winner == side,
+        points=score.point_ids,
+        route=ConfirmationRoute.AUTO_SCORE_OPPORTUNITY if score.reconstructed else None,
+    )
+
+
+def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample:
+    event_id = point.id
+    assert event_id is not None
+    second = metric_id == "serve.second_point_win_rate"
+    route = None
+    attempts = point.attempts
+    evidence: list[tuple[Row, str, str | None, bool | None]] = []
+    for attempt in attempts:
+        number, result = attempt["serve_number"], attempt["result"]
+        if number == 1 and result != "let":
+            eligible = (result == "fault") if second else (result == "in")
+            value = eligible if result in ("in", "fault") else None
+        elif second and number == 2:
+            value = True
+        else:
+            continue
+        basis, hold = serve_number_evidence(attempt)
+        evidence.append((attempt, basis, hold, value))
+    accepted = [
+        (attempt, basis, value)
+        for attempt, basis, hold, value in evidence
+        if hold is None and value is not None
+    ]
+    if accepted:
+        if second and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted):
+            # A numbered second serve is the direct evidence for the opportunity.
+            # Preserve a conflict if an independent first serve was called in.
+            accepted = [
+                (attempt, basis, value)
+                for attempt, basis, value in accepted
+                if attempt["serve_number"] == 2 or value is False
+            ]
+        basis = _number_basis(basis for _, basis, _ in accepted)
+        support = tuple(attempt["id"] for attempt, _, _ in accepted)
+        value = only_known(value for _, _, value in accepted)
+        route = (
+            ConfirmationRoute.SECOND_OPPORTUNITY
+            if second
+            and any(
+                attempt["serve_number"] == 2 and attempt["source_kind"] != POINT_RULE_SOURCE
+                for attempt, _, _ in accepted
+            )
+            else CONFIRMATION_POLICIES[metric_id].choose(
+                serve_outcome_route(attempt) for attempt, _, _ in accepted
+            )
+        )
+        if value is None:
+            sample = _unknown(event_id, "conflicting_numbered_serve_evidence")
+        elif metric_id == "serve.first_in_rate":
+            sample = _result(event_id, value)
+        elif not value:
+            sample = _excluded(event_id, "other_serve_number")
+        elif point.winner is None:
+            sample = _unknown(event_id, "winner_unknown")
+        else:
+            sample = _result(event_id, point.winner == side)
+            if point.inferred:
+                route = ConfirmationRoute.RULE_WINNER
+    elif evidence:
+        basis = _number_basis(basis for _, basis, _, _ in evidence)
+        support = tuple(attempt["id"] for attempt, _, _, _ in evidence)
+        holds = {hold or "serve_result_unknown" for _, _, hold, _ in evidence}
+        if holds == {NUMBER_DEPENDS_ON_RESULT}:
+            sample = _excluded(event_id, NUMBER_DEPENDS_ON_RESULT)
+            route = ConfirmationRoute.OWN_FAULT_NUMBERING
+        else:
+            sample = _unknown(
+                event_id, only_known(holds) or "serve_number_or_result_unknown"
+            )
+    else:
+        basis = _number_basis(serve_number_evidence(attempt)[0] for attempt in attempts)
+        support = tuple(attempt["id"] for attempt in attempts)
+        sample = _unknown(
+            event_id,
+            "first_serve_result_unknown"
+            if not second
+            else "serve_number_or_result_unknown",
+        )
+    sample = replace(sample, number_basis=basis, attempts=support, route=route)
+    return _with_outcome_gt(sample, (attempt_gt_ref(attempt) for attempt in attempts))
+
+
+def _gt_hold(point: CanonicalPoint) -> str | None:
+    """The reason a run's GT policy held this point's label, if it did."""
+    hold: str | None = only_known(view.outcome_gt_hold for view in point.local)
+    return hold
+
+
+def _point_result(
+    metric_id: str,
+    subject: Subject,
+    point: CanonicalPoint,
+    filters: dict[str, Any],
+    opportunities: dict[int, ScoreOpportunity],
+) -> Sample:
+    if metric_id.startswith("score.") and point.score_hold_reason is not None:
+        return _unknown(point.id, point.score_hold_reason)
+    if (hold := _point_base(point)) is not None:
+        return hold
+    event_id = point.id
+    assert event_id is not None
+    role = _point_role(metric_id)
+    side = _point_team(point, subject)
+    if subject.kind == "pair" and subject.id not in point.pairs:
+        return _unknown(event_id, "pair_participation_unknown")
+    pairs = point.pair_evidence(subject.id) if subject.kind == "pair" else ()
+    inferred = point.inferred
+    if metric_id == "point.played_count":
+        return _result(
+            event_id,
+            True,
+            pairs=pairs,
+            route=ConfirmationRoute.RULE_SEGMENT if inferred else None,
+        )
+
+    if role is not None:
+        role_team = _point_role_team(point, role)
+        if role_team is None:
+            return _unknown(event_id, "server_unknown")
+        if subject.kind == "player":
+            player = only_known(
+                view.server_player if role == "serve" else view.receiver_player
+                for view in point.local
+            )
+            if player is None:
+                return _unknown(
+                    event_id,
+                    "server_player_unknown"
+                    if role == "serve"
+                    else "designated_receiver_unknown",
+                )
+            if player != subject.id:
+                return _excluded(event_id, "other_player")
+            side = role_team
+        elif side is not None and side != role_team:
+            return _excluded(event_id, "other_point_role")
+    if side is None:
+        return _unknown(event_id, "scoring_team_unknown")
+    if metric_id.startswith("score."):
+        return replace(
+            _point_opportunity(point, side, metric_id, opportunities.get(event_id)),
+            pairs=pairs,
+        )
+
+    attempts = tuple(attempt["id"] for attempt in point.attempts)
+    if metric_id in _NUMBERED_POINT_METRICS:
+        return replace(_numbered_point(metric_id, point, side), pairs=pairs)
+    if metric_id in (
+        "serve.double_fault_count",
+        "serve.double_fault_rate",
+        "serve.ace_count",
+        "serve.ace_rate",
+    ):
+        double_fault = "double_fault" in metric_id
+        result = only_known(
+            view.double_fault if double_fault else view.ace for view in point.local
+        )
+        if result is None:
+            return _unknown(
+                event_id,
+                _gt_hold(point)
+                or (
+                    "double_fault_status_unknown"
+                    if double_fault
+                    else "ace_status_unknown"
+                ),
+            )
+        underlying = [
+            view.double_fault_route if double_fault else view.ace_route
+            for view in point.local
+        ]
+        route = CONFIRMATION_POLICIES[metric_id].choose(underlying)
+        return _with_outcome_gt(
+            _result(
+                event_id,
+                result,
+                attempts=attempts,
+                shots=point.return_evidence_ids,
+                pairs=pairs,
+                route=route,
+            ),
+            (*point.outcome_gt, *point.serve_outcome_gt),
+            used=any(item in _GT_ROUTES for item in underlying),
+        )
+    if point.winner is None:
+        return _unknown(event_id, "winner_unknown")
+    if metric_id in ("point.win_rate", "serve.point_win_rate", "return.point_win_rate"):
+        return _result(
+            event_id,
+            point.winner == side,
+            attempts=attempts if subject.kind == "player" else (),
+            pairs=pairs,
+            route=ConfirmationRoute.RULE_WINNER if inferred else None,
+        )
+    if point.winner == side:
+        return _excluded(event_id, "point_won")
+    if metric_id == "point.terminal_cause_count":
+        cause = only_known(view.cause for view in point.local)
+        unknown_reason = only_known(view.cause_unknown_reason for view in point.local)
+        return (
+            _unknown(event_id, unknown_reason or "terminal_cause_unknown")
+            if cause is None
+            else _with_outcome_gt(
+                _result(
+                    event_id,
+                    cause == filters["terminal_cause"],
+                    pairs=pairs,
+                    route=CONFIRMATION_POLICIES[metric_id].choose(
+                        view.cause_route for view in point.local if view.cause == cause
+                    ),
+                    shots=tuple(
+                        sorted(
+                            {
+                                key
+                                for view in point.local
+                                for key in view.terminal_event_ids
+                                if view.cause == cause
+                            }
+                        )
+                    ),
+                    attempts=tuple(
+                        sorted(
+                            {
+                                key
+                                for view in point.local
+                                for key in view.terminal_attempt_ids
+                                if view.cause == cause
+                            }
+                        )
+                    ),
+                ),
+                point.outcome_gt,
+            )
+        )
+    assessment = only_known(view.assessment for view in point.local)
+    if assessment is None:
+        return _unknown(event_id, "error_assessment_undetermined")
+    expected = "forced" if metric_id == "point.forced_error_count" else "unforced"
+    return _result(event_id, assessment == expected, pairs=pairs)
+
+
+def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
+    attempt_id = point.serve_attempt_id
+    if point.reason == "score_not_point":
+        return _excluded(attempt_id, point.reason)
+    if point.reason:
+        return _unknown(attempt_id, point.reason)
+    receiver = _point_role_team(point, "return")
+    if receiver is None:
+        return _unknown(attempt_id, "server_unknown")
+    if subject.kind == "player":
+        player = only_known(view.receiver_player for view in point.local)
+        if player is not None and player != subject.id:
+            return _excluded(attempt_id, "other_player")
+    else:
+        side = _point_team(point, subject)
+        if side is not None and side != receiver:
+            return _excluded(attempt_id, "other_point_role")
+    if only_known(view.double_fault for view in point.local) is True:
+        return _excluded(attempt_id, "double_fault")
+    if attempt_id is None:
+        return _unknown(None, "legal_serve_unknown")
+    if subject.kind == "player" and player is None:
+        return _unknown(attempt_id, "designated_receiver_unknown")
+    if subject.kind != "player" and side is None:
+        return _unknown(attempt_id, "scoring_team_unknown")
+    result = only_known(view.return_in_play for view in point.local)
+    if result is None:
+        return _unknown(attempt_id, "return_result_unknown")
+    assert point.id is not None
+    sample = _with_outcome_gt(
+        _result(
+            attempt_id,
+            result,
+            points=(point.id,),
+            shots=point.return_evidence_ids,
+            attempts=point.serve_attempt_ids,
+            pairs=point.pair_evidence(subject.id) if subject.kind == "pair" else (),
+            route=CONFIRMATION_POLICIES["return.in_play_rate"].choose(
+                view.return_route for view in point.local
+            ),
+        ),
+        (*point.outcome_gt, *point.serve_outcome_gt),
+    )
+    refs = tuple(
+        ref
+        for shot in point.shots
+        if any(view.id in point.return_evidence_ids for view in shot.views)
+        for ref in shot.role_gt
+    )
+    return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True) if refs else sample
+
+
+def _game_sample(
+    metric_id: str, subject: Subject, game: Game, points: dict[int, CanonicalPoint]
+) -> Sample:
+    event_id = game.id
+    if not game.regular:
+        return _excluded(event_id, "final_game_or_tiebreak")
+    if game.reason is not None:
+        return _unknown(event_id, game.reason)
+    if game.server is None or game.winner is None or event_id is None:
+        return _unknown(event_id, "game_server_or_winner_unknown")
+    sides = [_point_team(points[point_id], subject) for point_id in game.point_ids]
+    side = only_known(sides)
+    if side is None or None in sides:
+        return _unknown(event_id, "game_subject_unknown")
+    eligible = (
+        game.server if metric_id == "game.service_win_rate" else other_side(game.server)
+    )
+    if eligible != side:
+        return _excluded(event_id, "other_game_role")
+    return _result(
+        event_id,
+        game.winner == side,
+        points=game.point_ids,
+        route=ConfirmationRoute.AUTO_GAME_LEDGER if game.reconstructed else None,
+    )
+
+
+def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:
+    if (hold := _point_base(point)) is not None:
+        return hold
+    values = (
+        point.rally_contact_ids
+        if metric_id == "rally.contact_count"
+        else point.rally_completed_ids
+    )
+    if values is None:
+        return _unknown(point.id, "rally_boundaries_or_contacts_unknown")
+    refs = [*point.outcome_gt] if point.terminal_from_gt else []
+    refs.extend(
+        ref
+        for shot in point.shots
+        if shot.id in (point.rally_contact_ids or ())
+        for ref in (*shot.context_gt, *shot.role_gt)
+    )
+    return _with_outcome_gt(Sample(point.id, values), refs, used=bool(refs))
+
+
+def _shot_bins(shot: Contact) -> dict[str, str]:
+    bins = dict(shot.bins)
+    if shot.role is not None:
+        bins["shot_role"] = shot.role
+    if shot.subtype is not None:
+        bins["shot_subtype"] = shot.subtype
+    return bins
+
+
+def _missing_bin(shot: Contact, axis: str) -> str:
+    if axis in ("shot_role", "shot_subtype"):
+        return f"{axis}_unknown"
+    reasons: dict[str, str] = shot.bin_reasons
+    if axis in reasons:
+        return reasons[axis]
+    if shot.geometry is None:
+        return "geometry_missing"
+    quality = shot.geometry["quality_json"]
+    if axis == "contact_height":
+        if quality.get("contact_height_bin_ambiguous"):
+            return "contact_height_boundary_spanned"
+        return "contact_height_bin_unassigned"
+    return (
+        quality.get("landing_bin_evidence", {}).get(axis, {}).get("held_reason")
+        or f"{axis}_unassigned"
+    )
+
+
+def _shot_owner(shot: Contact, subject: Subject) -> tuple[str | None, Side | None]:
+    team = only_known(
+        view.attribution.team for view in shot.views if view.excluded is None
+    )
+    if subject.kind == "team":
+        return team, team
+    field = "pair" if subject.kind == "pair" else "player"
+    actor = only_known(
+        getattr(view.attribution, field) for view in shot.views if view.excluded is None
+    )
+    # Team credit for a player's or pair's point requires consistent team
+    # evidence among the copies in which that subject is attributed.
+    actor_team = (
+        only_known(
+            view.attribution.team
+            for view in shot.views
+            if view.excluded is None and getattr(view.attribution, field) == actor
+        )
+        if actor is not None
+        else None
+    )
+    return actor, actor_team
+
+
+def _shot_population(
+    shot: Contact, subject: Subject, metric_id: str, filters: dict[str, Any]
+) -> Sample | None:
+    if shot.exclusion is not None:
+        return _excluded(shot.id, shot.exclusion)
+    role = shot.role
+    required_role = filters.get("shot_role")
+    if metric_id == "shot.terminal_error_rate":
+        required_role = "non_serve"
+    if required_role == "non_serve" and role == "serve":
+        return _excluded(shot.id, "serve_attempt")
+    if required_role in SHOT_ROLES and role is not None and role != required_role:
+        return _excluded(shot.id, "other_shot_role")
+    actor, _ = _shot_owner(shot, subject)
+    if metric_id.startswith("conditional.landing_") and shot.geometry is not None:
+        source = shot.geometry["landing_source_kind"]
+        if source is None:
+            reason = shot.geometry["landing_missing_reason"]
+            if reason in (
+                "net_stopped",
+                "intercepted_before_bounce",
+                "self_court_bounce",
+                "bounce_outside_point",
+                "let_after_bounce",
+                "service_let",
+            ):
+                return _excluded(shot.id, reason)
+            if actor is not None and actor != subject.id:
+                return _excluded(shot.id, "other_shot_subject")
+            return _unknown(shot.id, reason or "landing_missing")
+        if source != "observed":
+            return _excluded(shot.id, "estimated_landing")
+    actual = _shot_bins(shot)
+    bins = filters.get("bins", {})
+    if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
+        return _excluded(shot.id, "other_bin")
+    if actor is not None and actor != subject.id:
+        return _excluded(shot.id, "other_shot_subject")
+    detected_contact = shot.predicted and metric_id in ("shot.count", "shot.type_share")
+    if not detected_contact and (reason := shot.eligibility_reason) is not None:
+        return _unknown(shot.id, reason)
+    if role is None and metric_id not in _ROLE_OPTIONAL_METRICS and not detected_contact:
+        return _unknown(shot.id, "shot_role_unknown")
+    for axis in bins:
+        if axis not in actual:
+            return _unknown(shot.id, _missing_bin(shot, axis))
+    if actor is None:
+        reason = only_known(
+            getattr(view.attribution, f"{subject.kind}_missing_reason")
+            for view in shot.views
+            if view.excluded is None
+        )
+        return _unknown(shot.id, reason or f"shot_{subject.kind}_unknown")
+    return None
+
+
+def _shot_population_gt(
+    shot: Contact, metric_id: str, filters: dict[str, Any]
+) -> tuple[GtRef, ...]:
+    uses_role = (
+        metric_id not in _ROLE_OPTIONAL_METRICS
+        or "shot_role" in filters
+        or "shot_role" in filters.get("bins", {})
+    )
+    return (*shot.context_gt, *(shot.role_gt if uses_role else ()))
+
+
+def _shot_sample(
+    metric_id: str, subject: Subject, shot: Contact, filters: dict[str, Any]
+) -> Sample:
+    if (hold := _shot_population(shot, subject, metric_id, filters)) is not None:
+        return hold
+    if metric_id == "shot.count":
+        sample = _result(shot.id, True)
+    elif metric_id == "shot.type_share":
+        sample = (
+            _unknown(shot.id, "shot_subtype_unknown")
+            if shot.subtype is None
+            else _result(shot.id, shot.subtype == filters["shot_subtype"])
+        )
+    else:
+        attempts = tuple(row["id"] for row in shot.attempts)
+        policy = CONFIRMATION_POLICIES[metric_id]
+        sample = _with_outcome_gt(
+            _shot_result(metric_id, shot, filters, attempts, policy), shot.outcome_gt
+        )
+    if refs := _shot_population_gt(shot, metric_id, filters):
+        return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True)
+    return sample
+
+
+def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
+    if not shot.geometry_line_call_allowed:
+        return _unknown(shot.id, "geometry_line_call_source_not_selected")
+    """S4's line call as a candidate. It is never a confirmed line call."""
+    if shot.geometry is None:
+        return _unknown(shot.id, "geometry_missing")
+    call = shot.geometry["landing_result"]
+    if call == "uncertain":
+        return _unknown(shot.id, "geometry_line_call_uncertain")
+    if call not in ("in", *OUT_CAUSES):
+        return _unknown(shot.id, "geometry_line_call_unavailable")
+    requested = filters.get("landing_result")
+    return _result(
+        shot.id, call in OUT_CAUSES if requested is None else call == requested
+    )
+
+
+def _shot_result(
+    metric_id: str,
+    shot: Contact,
+    filters: dict[str, Any],
+    attempts: tuple[int, ...],
+    policy: ConfirmationPolicy,
+) -> Sample:
+    if metric_id == "conditional.landing_geometry_out_rate":
+        return _geometry_call_sample(shot, filters)
+    if metric_id == "conditional.landing_out_rate":
+        line = shot.landing_call
+        if line not in ("in", *OUT_CAUSES):
+            return _unknown(shot.id, "landing_line_call_unknown")
+        requested = filters.get("landing_result")
+        return _result(
+            shot.id,
+            line in OUT_CAUSES if requested is None else line == requested,
+            route=shot.landing_route,
+            shots=shot.evidence_ids,
+            attempts=attempts,
+        )
+    immediate = shot.immediate
+    if shot.role == "serve":
+        decisions = [serve_number_evidence(attempt) for attempt in shot.attempts]
+        basis = _number_basis(basis for basis, _ in decisions)
+        holds = {hold for _, hold in decisions if hold is not None}
+        route = None
+        if not decisions:
+            sample = _unknown(shot.id, "serve_number_unknown")
+        elif all(hold is not None for _, hold in decisions):
+            hold_reason = only_known(holds) or "serve_number_or_result_unknown"
+            sample = (
+                _excluded(shot.id, hold_reason)
+                if hold_reason == NUMBER_DEPENDS_ON_RESULT
+                else _unknown(shot.id, hold_reason)
+            )
+            if hold_reason == NUMBER_DEPENDS_ON_RESULT:
+                route = ConfirmationRoute.OWN_FAULT_NUMBERING
+        elif immediate not in ("in", "fault"):
+            sample = _unknown(shot.id, "serve_result_unknown")
+        else:
+            sample = _result(shot.id, immediate == "fault")
+            route = policy.choose(
+                serve_outcome_route(attempt)
+                for attempt, (_, hold) in zip(shot.attempts, decisions, strict=True)
+                if hold is None
+            )
+        return replace(
+            sample,
+            number_basis=basis,
+            attempts=attempts,
+            shots=shot.evidence_ids,
+            route=route,
+        )
+    if immediate not in ("legal", *SHOT_ERRORS):
+        return _unknown(shot.id, "immediate_result_unknown")
+    return _result(
+        shot.id,
+        immediate in SHOT_ERRORS,
+        route=policy.choose(shot.immediate_routes),
+        shots=shot.evidence_ids,
+    )
+
+
+def _shot_point_sample(
+    metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
+) -> Sample | None:
+    conditional = metric_id.startswith("conditional.")
+    if not point.shots:
+        if not conditional or point.reason == "score_not_point":
+            return None
+        reason = point.contact_coverage_reason
+        return (
+            _unknown(point.id, reason)
+            if reason
+            else _excluded(point.id, "no_qualifying_shot")
+        )
+    eligible = []
+    holds = []
+    for shot in point.shots:
+        hold = _shot_population(shot, subject, metric_id, filters)
+        if hold is None:
+            eligible.append(shot)
+        else:
+            holds.append(hold)
+    if not eligible:
+        reasons = sorted(
+            {sample.reason for sample in holds if sample.reason and not sample.excluded}
+        )
+        if reasons:
+            return _unknown(
+                point.id,
+                reasons[0] if len(reasons) == 1 else "multiple_unresolved_shots",
+            )
+        if conditional and (reason := point.contact_coverage_reason) is not None:
+            return _unknown(point.id, reason)
+        excluded = sorted({sample.reason for sample in holds if sample.reason})
+        return _excluded(
+            point.id, excluded[0] if len(excluded) == 1 else "no_qualifying_shot"
+        )
+    assert point.id is not None
+    refs = tuple(
+        ref for shot in eligible for ref in _shot_population_gt(shot, metric_id, filters)
+    )
+    if metric_id == "shot.unreturned_point_count":
+        if only_known(view.double_fault for view in point.local) is True:
+            return _excluded(point.id, "double_fault")
+        if not point.unreturned or point.unreturned_shot_id is None:
+            return _unknown(point.id, "unreturned_shot_unknown")
+        credit = next(
+            shot for shot in point.shots if shot.id == point.unreturned_shot_id
+        )
+        actor, _ = _shot_owner(credit, subject)
+        if actor is None or credit.eligibility_reason is not None:
+            return _unknown(point.id, "unreturned_attribution_unknown")
+        refs = (*refs, *_shot_population_gt(credit, metric_id, filters))
+        if point.terminal_from_gt:
+            refs = (*refs, *point.outcome_gt)
+        return _with_outcome_gt(
+            _result(
+                point.id,
+                actor == subject.id,
+                shots=tuple(sorted({credit.id, *(shot.id for shot in eligible)})),
+            ),
+            refs,
+            used=bool(refs),
+        )
+    sides = {_shot_owner(shot, subject)[1] for shot in eligible} - {None}
+    if point.winner is None:
+        return _unknown(point.id, "winner_unknown")
+    if len(sides) != 1:
+        return _unknown(point.id, "shot_scoring_team_unknown")
+    side = next(iter(sides))
+    return _with_outcome_gt(
+        _result(
+            point.id,
+            point.winner == side,
+            shots=tuple(
+                shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
+            ),
+            route=ConfirmationRoute.RULE_WINNER if point.inferred else None,
+        ),
+        refs,
+        used=bool(refs),
+    )
+
+
+def _filters(
+    definition: MetricDefinition, contacts: tuple[Contact, ...]
+) -> Iterable[dict[str, Any]]:
+    metric_id = definition.metric_id
+    if metric_id == "point.terminal_cause_count":
+        yield from ({"terminal_cause": cause} for cause in CAUSES)
+    elif metric_id == "shot.type_share":
+        yield from ({"shot_subtype": subtype} for subtype in SHOT_SUBTYPES)
+    elif definition.bin_axes:
+        bins: dict[str, set[str]] = defaultdict(set)
+        bins.update(
+            {
+                "shot_role": set(SHOT_ROLES),
+                "shot_subtype": set(SHOT_SUBTYPES),
+                "landing_lane": set(LANES),
+                "landing_depth": set(DEPTH_BINS),
+            }
+        )
+        for shot in contacts:
+            for axis, key in _shot_bins(shot).items():
+                bins[axis].add(key)
+            if shot.geometry:
+                bins["contact_height"].update(
+                    shot.geometry["quality_json"].get(
+                        "contact_height_bin_candidates", ()
+                    )
+                )
+        for axis in definition.bin_axes:
+            for bin_id in sorted(bins.get(axis, ())):
+                condition = {"bins": {axis: bin_id}}
+                if metric_id == "conditional.shot_error_rate":
+                    for role in (*SHOT_ROLES, "non_serve"):
+                        yield {**condition, "shot_role": role}
+                elif metric_id in _LANDING_CALL_METRICS:
+                    yield condition
+                    for result in OUT_CAUSES:
+                        yield {**condition, "landing_result": result}
+                else:
+                    yield condition
+    else:
+        yield {}
+
+
+_SHOT_POINT_METRICS = {
+    "conditional.point_win_rate",
+    "conditional.landing_point_win_rate",
+    "shot.unreturned_point_count",
+}
+
+
+def aggregate_statistics(
+    tables: Tables, *, generation: str, input_policy: InputPolicy | None = None
+) -> tuple[StatisticsInput, list[Cell]]:
+    data = statistics_input(tables, input_policy=input_policy)
+    mode = input_policy.mode if input_policy is not None else "gt"
+    auto_identity = any(
+        row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
+    )
+    predicted_events = any(row.get("event_source", "annotation") != "annotation" for row in tables["ball_events"])
+    match = tables["match_contexts"][0]
+    runs = tables.get("ingest_runs", ())
+    config = runs[0]["summary_json"].get(SCORE_EVIDENCE, {}) if runs else {}
+    candidate_population = None
+    if config.get("estimator_version") == AUTO_SCORE_VERSION:
+        rules = score_rules(match)
+        if rules is None:
+            raise ValueError("Candidate score statistics require valid scoring rules")
+        candidate_population = score_candidate_population(data.points, rules)
+    games, opportunities = (
+        score_populations(data.points, match) if candidate_population is None else ([], {})
+    )
+    points = {point.id: point for point in data.points if point.id is not None}
+    subjects = (
+        Subject("team", "A"),
+        Subject("team", "B"),
+        *(Subject("pair", pair) for pair in data.pairs),
+        *(Subject("player", player) for player in data.players),
+    )
+    scope: dict[str, Any] = {"generation": generation}
+    if input_policy is not None:
+        scope.update(mode=input_policy.mode, input_policy=input_policy.to_record())
+    predicted_coverage = _predicted_coverage(tables)
+    cells = []
+    for definition in METRIC_DEFINITIONS.values():
+        metric_id = definition.metric_id
+        if metric_id.startswith("rally."):
+            for point_id, point in points.items():
+                cells.append(
+                    _cell(
+                        definition,
+                        Subject("point", str(point_id)),
+                        [_rally_sample(metric_id, point)],
+                        scope,
+                        reference=mode == "auto",
+                    )
+                )
+            continue
+        uses_attribution = (
+            definition.unit in ("shot_attempt", "serve_attempt")
+            or metric_id.startswith("conditional.")
+            or metric_id == "shot.unreturned_point_count"
+        )
+        reference_inputs = (
+            mode == "auto" or metric_id == "conditional.landing_geometry_out_rate"
+            or ((auto_identity or predicted_events) and uses_attribution)
+        )
+        for filters in _filters(definition, data.contacts):
+            for subject in subjects:
+                if subject.kind not in definition.subject_types:
+                    continue
+                samples: Iterable[Sample]
+                if candidate_population is not None and metric_id in SCORE_METRICS:
+                    samples = (
+                        _candidate_sample(unit, game=definition.unit == "game")
+                        for unit in candidate_population.units(metric_id, subject.kind, subject.id)
+                    )
+                elif definition.unit == "shot_attempt":
+                    samples = (
+                        _shot_sample(metric_id, subject, shot, filters)
+                        for shot in data.contacts
+                    )
+                elif definition.unit == "game":
+                    samples = (
+                        _game_sample(metric_id, subject, game, points) for game in games
+                    )
+                elif definition.unit == "serve_attempt":
+                    samples = (_return_sample(subject, point) for point in data.points)
+                elif metric_id in _SHOT_POINT_METRICS:
+                    samples = (
+                        sample
+                        for point in (*data.points, *data.orphan_shot_groups)
+                        if (
+                            sample := _shot_point_sample(
+                                metric_id, subject, point, filters
+                            )
+                        )
+                        is not None
+                    )
+                else:
+                    samples = (
+                        _point_result(metric_id, subject, point, filters, opportunities)
+                        for point in data.points
+                    )
+                cells.append(
+                    _cell(
+                        definition,
+                        subject,
+                        samples,
+                        {**filters, **scope},
+                        reference=reference_inputs or (auto_identity and subject.kind in ("pair", "player")),
+                        predicted_contact_coverage=(
+                            predicted_coverage if metric_id in PREDICTED_CONTACT_POLICIES else None
+                        ),
+                    )
+                )
+    return data, cells
+
+
+def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
+    streams = [
+        row for row in tables.get("event_streams", ()) if row["source_kind"] in ("rule", "model")
+    ]
+    if not streams:
+        return None
+    return {
+        "source": streams[0]["source_kind"],
+        "event_stream_ids": sorted(row["id"] for row in streams),
+        "clips_by_status": dict(sorted(Counter(row["status"] for row in streams).items())),
+        "covered_frames": sum(
+            end - start for row in streams for start, end in row["coverage"]
+        ),
+        "total_frames": sum(clip["num_frames"] for clip in tables["clips"]),
+    }

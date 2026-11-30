@@ -61,8 +61,8 @@ def main(cfg: DictConfig) -> int:
     """Visualize tennis scene results."""
     from src.tennis_scene.archive import load_scene_result
     from src.tennis_scene.configuration.visualization import parse_visualization_config
-    from src.tennis_scene.visualization.rendering import TennisSceneRenderer
     from src.tennis_scene.visualization.rendering.tennis_scene_renderer import (
+        TennisSceneRenderer,
         TennisSceneStyle,
     )
 

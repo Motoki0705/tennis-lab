@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from src.tasks.ball_refiner_3d.data.targets.events import gaussian_event_target
 from src.tasks.ball_refiner_3d.events import EVENT_CLASS_BITS, EVENT_CLASSES
-from src.tennis_scene.ball_event_schema import EVENT_CLASSES_V4
+from src.tennis_scene.ball_event_labels import EVENT_CLASSES_V4
 from src.tennis_scene.schema import SceneResult
 
 MATCH_TOLERANCE = 2

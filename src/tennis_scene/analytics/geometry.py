@@ -549,7 +549,19 @@ def _one_x_side(xs: Sequence[float], radius: float) -> int:
     return 0
 
 
-def _line_call(
+def diagonal_service_box(
+    profile: CourtNetProfile, contact_x_side: int
+) -> tuple[float, float]:
+    """Return the X bounds of the diagonal box in hitter-normalized coordinates."""
+    half_width = profile.singles_width_m / 2
+    if contact_x_side == 1:
+        return -half_width, 0.0
+    if contact_x_side == -1:
+        return 0.0, half_width
+    raise ValueError("A diagonal service box requires a resolved contact X side")
+
+
+def landing_line_call(
     x: float,
     y: float,
     left: float,
@@ -557,6 +569,7 @@ def _line_call(
     far: float,
     radius: float,
 ) -> tuple[float, str]:
+    """Return the signed ball-to-line margin and direction for a landing box."""
     wide, long = min(x - left, right - x), min(y, far - y)
     if wide >= 0 and long >= 0:
         return min(wide, long) + radius, "in"
@@ -736,15 +749,12 @@ def _landing(
                     "landing_bin_evidence": bin_evidence,
                 },
             )
-        half_singles = profile.singles_width_m / 2
-        left, right = (
-            (-half_singles, 0.0) if contact_x_side > 0 else (0.0, half_singles)
-        )
+        left, right = diagonal_service_box(profile, contact_x_side)
         far = profile.service_line_m
-    margin, nominal = _line_call(x, y, left, right, far, profile.ball_radius_m)
+    margin, nominal = landing_line_call(x, y, left, right, far, profile.ball_radius_m)
     candidates = sorted(
         {
-            _line_call(px, py, left, right, far, profile.ball_radius_m)[1]
+            landing_line_call(px, py, left, right, far, profile.ball_radius_m)[1]
             if py > 0
             else "self_court"
             for px, py, _ in landing_positions

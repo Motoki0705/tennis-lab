@@ -1,20 +1,26 @@
-"""Inject the direct controller entry for progression tests using fake GitHub."""
+"""Inject the direct controller entry for progression tests using fake GitHub.
 
+Production starts the controller as a systemd service through ``tl``. Tests
+start the same ``merge-gate`` entry through the test ``tl`` without systemd:
+an entry file started by its path refuses to run (exit 78).
+"""
+
+import importlib
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 
 
 def install(gate: ModuleType) -> None:
-    assert gate.__file__ is not None
-    script = Path(gate.__file__).with_name("merge_gate.py")
+    # The ops tree is on the path of the process under test, not of mypy.
+    child_command = importlib.import_module("runtime.context").child_command
 
     def start(path: Path) -> None:
         state = gate.read(path)
+        command = child_command("merge-gate", "--state", str(path)).argv
         with path.with_name("controller.log").open("ab") as log:
             subprocess.Popen(
-                [sys.executable, str(script), "--state", str(path)],
+                command,
                 cwd=state["checkout"],
                 stdin=subprocess.DEVNULL,
                 stdout=log,

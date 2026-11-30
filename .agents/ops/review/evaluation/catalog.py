@@ -9,11 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
 from lib.review_tools.retrieval import path_arg, strict_json
+from runtime.context import ops_root
 from worker_logs.journal import atomic, private_directory
 from worker_logs.schema import json_bytes
 
-DATA = Path(__file__).with_name("cases")
+DATA = ops_root() / "review/evaluation/cases"
 APPROVED_CASES = (1699, 1766, 1867, 1872, 1888, 1686, 1744)
 MODELS = ("gpt-6-astra", "gpt-6.1-sol")
 DIFF_FLAGS = (
@@ -187,6 +189,7 @@ def validate_input(value: dict[str, Any], case: dict[str, Any]) -> None:
 def git(repo: Path, *args: str) -> bytes:
     return subprocess.run(
         ["git", "-C", str(repo), *args],
+        env=git_environment(),
         check=True,
         capture_output=True,
         timeout=45,

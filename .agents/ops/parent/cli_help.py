@@ -33,6 +33,8 @@ TOPICS = {
         "照合と復旧",
         "reconcile stop-worker cancel-worker-launch refresh-worker-plan record-worker-run record-worker-ended evidence evidence-close worker-log-status publish-worker-log decision-log-status retry-decision-capture publish-decision-log state-migrate",
     ),
+    "board": ("親同士の掲示板", "board"),
+    "display": ("Herdrの担当表示", "display"),
 }
 
 # Example suffixes follow the common prefix printed by the top-level help.
@@ -57,7 +59,7 @@ EXAMPLES = {
     "merge-continue": "merge-continue --run-id RUN --instruction-file fixes.md --wait\nmajorごとの修正commit・検証結果・親の判断を記す。同じrunで現HEADのマージ条件へ進む。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。\n正式レビューの障害復旧は merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md。終了したラウンド番号は merge-status の review.round を使う。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "wait-merge": "wait-merge --run-id RUN --after 1\n最後に受け取った通知ID以降のイベントを待つ。",
-    "merge-confirm": "merge-confirm --prs 1250 --wait\n切替前にマージ済みのPRのmerge commit・Issue終了・main CIを後確認する。",
+    "merge-confirm": "merge-confirm --prs 1250 --wait\n切替前にマージ済みのPR、または親待ちのrunから手動マージしたPRのmerge commit・Issue終了を後確認する。",
     "notify": 'notify --spec notification.json\n共通項目は schema_version=1, key, kind, summary, evidence（証拠コメントURL配列）, resolves（質問key配列）, details。\nkind別のdetails:\n  question: question, resume_condition\n  agreement: change, impact, answers（source, quoteの配列）\n  impact: result, decision, next_action, affected, achievements, remaining\n  completion: achievements, artifacts（https URL配列）, remaining。\n完了通知の例（証拠は同じ親の機械記録のURL、成果物はその実URLに置換）\n{"schema_version":1,"key":"completion","kind":"completion","summary":"合意範囲を検証した","evidence":["https://github.com/OWNER/REPO/issues/1234#issuecomment-5678"],"resolves":[],"details":{"achievements":["品質比較を完了"],"artifacts":["https://github.com/OWNER/REPO/pull/1250"],"remaining":[]}}',
     "stop": "stop --child 1217 --spec stop.json\nJSONの5項目は reason, facts, impact, resume_condition, next_action（すべて文章）。Issueと依存する作業を保留する。",
     "resume": "resume --child 1217 --spec resume.json\nreason, facts, impact, resume_condition, next_action に再開条件が満たされた根拠と次の操作を記す。",
@@ -79,7 +81,7 @@ DESCRIPTIONS = {
     "wait-supplement": "対象Issueの補足workflowを待ち、確定状態を読み取る。",
     "summary": "担当表示の短い要約を更新する。",
     "receive-proposal": "採用レポートの提案を現在の親へ結び付ける。",
-    "basis-input": "自律着手の判断に使うIssue、依存、合意の入力を取得する。",
+    "basis-input": "自律着手の判断に使うIssue、依存、合意の入力を取得する。basis-recordのinputsとそのハッシュには応答のruntimeを含めない。",
     "basis-record": "dispatcherの自律着手判断と入力を保存する。",
     "basis-check": "保存した根拠と現在の入力を予約直前に照合する。",
     "basis-revoke": "親全体の実行根拠の取消しを記録する。",
@@ -114,10 +116,12 @@ def configure(
     root: argparse.ArgumentParser, commands: Mapping[str, argparse.ArgumentParser]
 ) -> None:
     lines = [
-        "実行例  PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1216 status",
-        "操作の詳細  PYTHONPATH=.agents/ops .venv/bin/python -m parent delegate --help",
+        "実行例  tl parent --parent 1216 status",
+        "操作の詳細  tl parent delegate --help",
         "--spec / --*-file の入力は1つだけ - で標準入力から読める。",
-        "日次jobのimprovement-expireはcheckout_job.py経由で実行する（helpを含む）。.agents/ops/parent/README.md「改善提案の期限」参照。",
+        "board / display は共通引数を付けず、操作名の後へ掲示板・表示の引数を渡す（例 tl parent board inbox --unread）。",
+        "引数・出力・終了コードは各CLIと同じ。操作の説明は tl parent board --help / tl parent display --help。",
+        "日次jobのimprovement-expireはtimerがtl経由で実行する。.agents/ops/parent/README.md「改善提案の期限」参照。",
         "",
     ]
     for reference, (title, names) in TOPICS.items():

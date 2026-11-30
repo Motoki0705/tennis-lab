@@ -37,6 +37,22 @@ class Position:
     def server(self, match: MatchSettings) -> Side:
         return server_at(match.rules, self.count, self.first_server)
 
+    @classmethod
+    def anchored(
+        cls, match: MatchSettings, before: ScoreCount, server: Side
+    ) -> Position:
+        # A later-set anchor supplies the service order lost when games reset.
+        opening = (
+            match.first_server
+            if before.sets in (None, (0, 0))
+            else server_at(match.rules, before, server)
+        )
+        return cls(before, opening)
+
+    def advance(self, match: MatchSettings, winner: Side) -> Position:
+        after = advance_point(match.rules, self.count, winner)
+        return Position(after, first_server_after(self.count, after, self.first_server))
+
 
 @dataclass(frozen=True)
 class ChainEntry:
@@ -68,28 +84,10 @@ def _position(
     return Position(count, fallback_first) if fallback_first is not None else None
 
 
-def _anchor_position(
-    match: MatchSettings, before: ScoreCount, server: Side
-) -> Position:
-    # Games reset between hard-tennis sets. A later-set anchor carries the saved
-    # service order, even when a correction to a preceding set changes its parity.
-    first = (
-        match.first_server
-        if before.sets in (None, (0, 0))
-        else server_at(match.rules, before, server)
-    )
-    return Position(before, first)
-
-
 def _after(
     match: MatchSettings, position: Position, winner: Side | None
 ) -> Position | None:
-    if winner is None:
-        return None
-    after = advance_point(match.rules, position.count, winner)
-    return Position(
-        after, first_server_after(position.count, after, position.first_server)
-    )
+    return None if winner is None else position.advance(match, winner)
 
 
 def _timeline(project: ClipStudioProject) -> list[Clip]:
@@ -118,7 +116,7 @@ def _entries(clips: Iterable[Clip], match: MatchSettings) -> Iterator[ChainEntry
                 expected_server = server
         position = previous if expected_server is None else None
         if anchor:
-            position = _anchor_position(match, before, score.server)
+            position = Position.anchored(match, before, score.server)
         after = _after(match, position, score.winner) if position is not None else None
         yield ChainEntry(
             clip, incoming, position, after, position is None, expected_server
@@ -232,7 +230,7 @@ def _parse_edit(
         data["server"] = position.server(match)
     score = ClipScore.from_dict(data)
     if score.before is not None and score.before_source == "anchor":
-        position = _anchor_position(match, score.before, score.server)
+        position = Position.anchored(match, score.before, score.server)
     return score, position
 
 
@@ -331,7 +329,7 @@ def set_match(project: ClipStudioProject, match: MatchSettings | None) -> None:
                 raise ValueError("新しい設定で直前のカウントから連鎖できません。")
             count = incoming.count if linked and incoming is not None else score.before
             validate_before(match.rules, count)
-            saved_position = entry.position or _anchor_position(
+            saved_position = entry.position or Position.anchored(
                 old_match, score.before, score.server
             )
             first = saved_position.first_server
@@ -356,7 +354,7 @@ def set_match(project: ClipStudioProject, match: MatchSettings | None) -> None:
                 else score.server,
             )
             if anchor:
-                position = _anchor_position(match, count, clip.score.server)
+                position = Position.anchored(match, count, clip.score.server)
             incoming = (
                 _after(match, position, score.winner) if linked or anchor else None
             )

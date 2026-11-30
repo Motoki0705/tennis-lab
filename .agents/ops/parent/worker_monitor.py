@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import os
@@ -16,19 +25,29 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from dispatcher.runtime import process_identity
-from lib.checkout_lock import common_directory
-from lib.ops_review.progression import CI_TIMEOUT, RateWait
-from lib.ops_review.progression_backend import LiveBackend
-from lib.ops_review.review_locks import pr_lease
-from lib.worktree_service import OPS_SOURCE_PATHS, worktree_properties
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
 
-from . import worker_followup, worker_slots
-from .github import GitHub
-from .local_jobs import LOCAL_JOB_ENV_VAR, notify_ready
-from .snapshot import git
-from .state import Store
-from .worker_wait_sources import ci_result, local_result, queue_result
+    require()
+
+from dispatcher.runtime import process_identity  # noqa: E402
+from lib.ops_review.progression import CI_TIMEOUT, RateWait  # noqa: E402
+from lib.ops_review.progression_backend import LiveBackend  # noqa: E402
+from lib.ops_review.review_locks import pr_lease  # noqa: E402
+from runtime.context import (  # noqa: E402
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    child_command,
+    current,
+    detached_environment,
+)
+
+from . import worker_followup, worker_slots  # noqa: E402
+from .github import GitHub  # noqa: E402
+from .local_jobs import LOCAL_JOB_ENV_VAR, notify_ready  # noqa: E402
+from .snapshot import git  # noqa: E402
+from .state import Store  # noqa: E402
+from .worker_wait_sources import ci_result, local_result, queue_result  # noqa: E402
 
 POLL_SECONDS = 10
 FORWARDED_ENV = (
@@ -40,31 +59,21 @@ FORWARDED_ENV = (
 )
 
 
-def _monitor_checkout(store: Store, chain: str) -> Path:
+def _require_chain(chain: str) -> None:
     if not re.fullmatch(r"[0-9a-f]{32}", chain):
         raise ValueError("invalid worker follow-up ID")
-    return store.directory.resolve() / "worker-monitor-checkouts" / chain
 
 
 def start(
     store: Store, repo: str, parent: int, child: int, worker: str, chain: str
 ) -> None:
-    checkout = _monitor_checkout(store, chain)
-    source = Path(__file__).resolve().parents[3]
-    head = git("rev-parse", "--verify", "HEAD^{commit}", cwd=source).decode().strip()
-    if git("status", "--porcelain", "--", *OPS_SOURCE_PATHS, cwd=source).strip():
-        raise ValueError("commit the worker monitor source before starting a follow-up")
+    _require_chain(chain)
+    context = current()
     directory = store.directory.resolve()
-    # The service owns the pin from setup to cleanup. A linked worktree shares
-    # the registry's Git common lock for short transactions and loads its own
-    # code throughout the wait, including when it starts the next runner.
-    setup = worktree_properties(
-        checkout,
-        common=common_directory(source),
-        head=head,
-        venv=Path(sys.prefix).resolve(),
+    setup = [f"--setenv={HOME_ENV}={context.runtime_home}"]
+    command = child_command(
+        "parent-worker-monitor", str(directory), repo, str(parent), str(child), worker, chain
     )
-    ops = checkout / ".agents/ops"
     # A transient service is forked by the user manager. setsid alone would
     # still leave a descendant of an agent runner subject to subreaper cleanup.
     options = [f"--setenv={name}" for name in FORWARDED_ENV if name in os.environ]
@@ -81,26 +90,18 @@ def start(
             "--service-type=notify",
             "--property=TimeoutStartSec=30s",
             "--property=UMask=0077",
-            # ExecStartPre creates this directory before the monitor imports.
-            f"--property=WorkingDirectory=-{checkout}",
-            f"--setenv=PYTHONPATH={ops}{os.pathsep}{checkout}",
+            f"--property=UnsetEnvironment={GENERATION_FD_ENV}",
+            f"--property=WorkingDirectory=-{context.repo_root}",
             *setup,
             *options,
             "--",
-            sys.executable,
-            "-m",
-            "parent.worker_monitor",
-            str(directory),
-            repo,
-            str(parent),
-            str(child),
-            worker,
-            chain,
+            *command.argv,
         ],
         capture_output=True,
         text=True,
         timeout=40,
         check=False,
+        env=detached_environment(),
     )
     if result.returncode:
         raise ValueError(
@@ -429,21 +430,11 @@ def main() -> int:
     parser.add_argument("chain")
     args = parser.parse_args()
     store = Store(args.state_dir)
-    source = Path(__file__).resolve().parents[3]
     try:
-        if source != _monitor_checkout(store, args.chain):
-            raise ValueError("start the follow-up service from its pinned worktree")
-        git_dir, common, head = git(
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-dir",
-            "--git-common-dir",
-            "--abbrev-ref",
-            "HEAD",
-            cwd=source,
-        ).splitlines()
-        if git_dir == common or head != b"HEAD":
-            raise ValueError("worker follow-up checkout must be a detached worktree")
+        _require_chain(args.chain)
+        context = current()
+        if not os.environ.get("NOTIFY_SOCKET") or Path.cwd() != context.repo_root.resolve():
+            raise ValueError("worker follow-up requires its configured repository and service socket")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"worker follow-up checkout refused: {exc}", file=sys.stderr)
         return 75

@@ -32,6 +32,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 def require_current_body_artifacts(
     root: Path, scene_reference: Mapping[str, Any], *, recipe: RecipeName = STANDARD_RECIPE,
     fasthmr_settings: Mapping[str, Any] | None = None,
+    index: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Follow this scene's body dependencies, including saved feature integrity.
 
@@ -39,7 +40,7 @@ def require_current_body_artifacts(
     dependencies of the scene being published. No models are constructed.
     """
     root = root.resolve()
-    document = json.loads((root / 'scene.json').read_text())
+    document = json.loads((root / 'scene.json').read_text()) if index is None else index
     assert_current_component_lineage(document, root, {'scene_assembly': dict(scene_reference)})
     artifacts = document['artifacts']
 

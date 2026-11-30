@@ -12,6 +12,7 @@ import tempfile
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
@@ -134,7 +135,7 @@ class ClipStore:
     """Disk is authoritative; bounded in-memory entries never change semantics."""
 
     def __init__(self, root: Path, source: Mapping[str, Any], *, memory_entries: int = 8,
-                 shared_cache: ClipStoreCache | None = None) -> None:
+                 shared_cache: ClipStoreCache | None = None, defer_adoption: bool = False) -> None:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.source = json_value(source)
@@ -142,11 +143,19 @@ class ClipStore:
         self.memory_entries = memory_entries
         self.shared_cache = shared_cache
         self._memory: OrderedDict[str, Any] = OrderedDict()
+        self._staged_index: dict[str, Any] | None = None
+        self._base_index: str | None = None
         with self._lock():
+            if defer_adoption:
+                require_stable_scene_pointers(self.root)
             if not self.index_path.exists():
                 write_json_atomic(self.index_path, {"schema": "tennis_scene_index_v1", "source": self.source,
                     "source_sha256": self.source_key, "revision": 0, "artifacts": {}, "exports": {}})
-            self._index()
+            snapshot = self.index_path.read_bytes().decode("utf-8")
+            index = self._decode_index(snapshot)
+            if defer_adoption:
+                self._base_index = snapshot
+                self._staged_index = index
 
     @property
     def index_path(self) -> Path:
@@ -157,11 +166,28 @@ class ClipStore:
         with clip_store_lock(self.root):
             yield
 
-    def _index(self) -> dict[str, Any]:
-        value = json.loads(self.index_path.read_text())
+    def _decode_index(self, snapshot: str) -> dict[str, Any]:
+        value = json.loads(snapshot)
         if value.get("schema") != "tennis_scene_index_v1" or value.get("source_sha256") != self.source_key:
             raise ValueError("Clip store source/schema mismatch; use a separate clip store")
         return cast(dict[str, Any], value)
+
+    def _index(self) -> dict[str, Any]:
+        if self._staged_index is not None:
+            return self._staged_index
+        return self._decode_index(self.index_path.read_text(encoding="utf-8"))
+
+    def _save_index(self, index: dict[str, Any]) -> None:
+        if self._staged_index is None:
+            write_json_atomic(self.index_path, index)
+        else:
+            self._staged_index = index
+
+    def staged_index_for_publication(self, live: str) -> dict[str, Any]:
+        """Check the original live index under the caller's publication lock."""
+        if self._staged_index is None or live != self._base_index:
+            raise ValueError(f"Live clip index changed since the publication was staged: {self.root}")
+        return deepcopy(self._staged_index)
 
     def references(self) -> dict[str, ArtifactRef]:
         return {key: ArtifactRef(**value) for key, value in self._index()["artifacts"].items()}
@@ -275,7 +301,7 @@ class ClipStore:
                         index["exports"].clear()
                     index["artifacts"][node] = encoded
                     index["revision"] += 1
-                    write_json_atomic(self.index_path, index)
+                    self._save_index(index)
             # The first consumer uses the same decoded representation as a restarted run.
             self._memory.pop(artifact_id, None)
             return reference
@@ -299,4 +325,4 @@ class ClipStore:
             index["exports"][name] = {"files": {key: {"path": str(path.resolve().relative_to(self.root)), "sha256": dual_sha256(path)} for key, path in files.items()},
                 "inputs": json_value(inputs)}
             index["revision"] += 1
-            write_json_atomic(self.index_path, index)
+            self._save_index(index)
