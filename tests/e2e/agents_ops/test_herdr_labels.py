@@ -1722,7 +1722,7 @@ def test_parent_success_and_display_failure_are_distinguished(
     assert response["assignment"] == "active"
     assert response["parent_action_applied"] is True
     assert response["display_sync"]["status"] == "error"
-    assert "-m parent display sync" in response["display_sync"]["repair"]
+    assert "tl parent display sync" in response["display_sync"]["repair"]
     assert json.loads(parent_env.cli("status").stdout)["assignment"] == "active"
     state = labels.read()
     del state[failure]

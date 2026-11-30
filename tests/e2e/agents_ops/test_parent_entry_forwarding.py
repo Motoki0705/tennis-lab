@@ -10,7 +10,6 @@ from the same state.
 
 from __future__ import annotations
 
-import ast
 import importlib
 import io
 import json
@@ -29,7 +28,7 @@ from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 
 DIRECT = {"board": "board", "display": "herdr_labels"}
-# Both public parent entries go through the checkout guard before cli_impl.
+# Both public parent entries check the tl launch, then run cli_impl.
 ENTRIES = ("parent", "parent.cli")
 
 
@@ -94,7 +93,8 @@ def world(board: SimpleNamespace, labels: Labels) -> World:
         (("status",), 0),
         (("receipts",), 0),
         (("read", "0" * 32), 2),
-        (("web",), 75),
+        # An invalid port fails before the resident server starts.
+        (("web", "--port", "0"), 2),
         (("rename", "--parent", "99"), 2),
     ],
     ids=lambda value: " ".join(value) if isinstance(value, tuple) else str(value),
@@ -231,7 +231,7 @@ OWNER_ARGUMENTS_LIKE_COMMON_OPTIONS = [
 def test_public_entries_leave_owner_arguments_to_the_owner(
     world: World, entry: str, name: str, args: tuple[str, ...]
 ) -> None:
-    """The checkout guard must not read arguments after board / display."""
+    """The parent CLI must not read arguments after board / display."""
     post = world.post()
     concrete = tuple(value.format(post=post["id"]) for value in args)
     env = world.env(2)
@@ -251,36 +251,6 @@ def test_public_entries_reject_common_options_before_board_or_display(
     assert result.returncode == 2
     assert result.stdout == ""
     assert f"parent {name}: 共通引数" in result.stderr
-
-
-@pytest.mark.parametrize("entry", ENTRIES)
-def test_public_entries_keep_the_guard_parsing_of_other_operations(
-    labels: Labels, entry: str
-) -> None:
-    """Other operations still meet the guard's common-option parsing first."""
-    result = run(entry, ("--parent", "1", "status", "--re"), labels.env, labels.root)
-    assert result.returncode == 2
-    assert result.stdout == ""
-    assert "argument --repo: expected one argument" in result.stderr
-    assert "Traceback" not in result.stderr
-
-
-@pytest.mark.parametrize("entry", ENTRIES)
-def test_public_entries_pass_through_exactly_the_forwarded_operations(
-    parent_cli: Any, entry: str
-) -> None:
-    """Entries cannot import forwarding before the guard, so pin the copy."""
-    source = OPS / (entry.replace(".", "/") + ".py")
-    if entry == "parent":
-        source = OPS / "parent/__main__.py"
-    (call,) = [
-        node
-        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "run_cli"
-    ]
-    keywords = {item.arg: ast.literal_eval(item.value) for item in call.keywords}
-    forwarding = importlib.import_module("parent.forwarding")
-    assert keywords["passthrough_commands"] == tuple(forwarding.OWNERS)
 
 
 @pytest.fixture

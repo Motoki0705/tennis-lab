@@ -61,6 +61,11 @@ class DispatchGitHub(FakeGitHub):
 class DispatchHarness:
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.h = Harness(tmp, monkeypatch)
+        # Workers start in a user scope; keep them off the host's systemd.
+        scope = self.h.root / "bin/systemd-run"
+        shutil.copyfile(Path(__file__).with_name("fake_systemd_scope.py"), scope)
+        scope.chmod(0o700)
+        monkeypatch.setenv("FAKE_SYSTEMD_SCOPES", str(tmp / "systemd-scopes"))
         self.h.gh = DispatchGitHub()
         self.mod = importlib.import_module("dispatcher.supervisor")
         self.service = importlib.import_module("dispatcher.service")

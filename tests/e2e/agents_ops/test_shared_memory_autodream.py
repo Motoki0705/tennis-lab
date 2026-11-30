@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from tests.support.agents_ops.runtime_dev import (
+    INJECTED,
     configured_home,
     dev_command,
     unmanaged_launch,
@@ -588,7 +589,7 @@ def _install_fake_codex(
     repo: Repository, monkeypatch: pytest.MonkeyPatch, scenario: str = "success"
 ) -> None:
     # The runner gets a minimal environment, so its tl reads the configured repo.
-    configured_home(monkeypatch, repo.tmp / "tl-runtime", repo.source)
+    home = configured_home(monkeypatch, repo.tmp / "tl-runtime", repo.source)
     plan = repo.tmp / "plan.json"
     plan.write_text(
         json.dumps(
@@ -641,8 +642,9 @@ def _install_fake_codex(
         "from fake_agent_cli import main\nmain()\n"
     )
     codex.chmod(0o700)
-    # AutoDream gives the real runner an allowlisted environment. Inject only
-    # its capacity probe, then remove the bootstrap path before Codex is launched.
+    # AutoDream gives the real runner an allowlisted environment and starts it
+    # as ``tl agent-runtime``. Inject only its capacity probe through the test
+    # launcher, then remove the bootstrap path before Codex is launched.
     probe = repo.tmp / "autodream-runner-probe"
     probe.mkdir(exist_ok=True)
     (probe / "sitecustomize.py").write_text(
@@ -653,16 +655,18 @@ def _install_fake_codex(
         f"d_capacity.CONFIG_PATH = Path({os.environ[CONFIG_ENV]!r})\n"
         "d_capacity.measure_available_bytes = "
         f"lambda: int(Path({os.environ[BYTES_FILE]!r}).read_text())\n"
-        "del os.environ['PYTHONPATH']\n"
+        f"del os.environ['PYTHONPATH'], os.environ[{INJECTED!r}]\n"
     )
-    bash = codex.with_name("bash")
-    bash.write_text(
+    launcher = home / "bin/tl"
+    served = launcher.with_name("tl-served")
+    launcher.replace(served)
+    launcher.write_text(
         "#!/bin/sh\n"
-        f'if [ "$1" = {shlex.quote(str(OPS / "lib/agent_exec.sh"))} ]; then\n'
-        f"    export PYTHONPATH={shlex.quote(str(probe))}\n"
-        'fi\nexec /bin/bash "$@"\n'
+        'if [ "$3" = agent-runtime ]; then\n'
+        f"    export {INJECTED}={shlex.quote(str(probe))}\n"
+        f'fi\nexec {shlex.quote(str(served))} "$@"\n'
     )
-    bash.chmod(0o700)
+    launcher.chmod(0o755)
     host_home = repo.tmp / "host-codex"
     host_home.mkdir(exist_ok=True)
     (host_home / "AGENTS.md").write_text("Host-only instructions.\n")

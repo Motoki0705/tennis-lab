@@ -172,10 +172,11 @@ class Bells:
         return env, rollout, calls
 
     def post(self, parent: int = 3) -> dict[str, Any]:
-        return self.w.post(
+        posted: dict[str, Any] = self.w.post(
             to=[self.w.assignments[parent].name],
             notifiers=self.modules.notifiers.configured(self.w.env()),
         )
+        return posted
 
     def dispatch(self, post: dict[str, Any]) -> list[dict[str, Any]]:
         return cast(
@@ -1000,12 +1001,12 @@ def test_board_hook_configuration_is_additive() -> None:
     hooks = settings["hooks"]
     for event in ("SessionStart", "UserPromptSubmit"):
         assert any(
-            "board/claude_hook.py" in command["command"]
+            command["command"] == '"$HOME/.local/bin/tl" board-claude-hook'
             for group in hooks[event]
             for command in group["hooks"]
         )
     assert any(
-        "herdr_labels/claude_hook.py" in command["command"]
+        command["command"] == '"$HOME/.local/bin/tl" herdr-claude-hook'
         for group in hooks["SessionStart"]
         for command in group["hooks"]
     )

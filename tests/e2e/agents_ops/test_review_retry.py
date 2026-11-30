@@ -25,6 +25,7 @@ from tests.e2e.agents_ops.test_progression_cli import (
     request,
 )
 from tests.support.agents_ops.capacity_admission import late_capacity_runner
+from tests.support.agents_ops.runtime_dev import INJECTED
 
 SERVICE_UNAVAILABLE = "Codex backend 503 Service Unavailable"
 
@@ -33,7 +34,13 @@ def startup_hook(p: ParentEnv, source: str, **env: str) -> dict[str, str]:
     hook = p.root / "startup-hook"
     hook.mkdir()
     (hook / "sitecustomize.py").write_text(source)
-    return {**env, "PYTHONPATH": os.pathsep.join((str(hook), p.env["PYTHONPATH"]))}
+    # Direct Python children read PYTHONPATH; entries launched by tl, such as
+    # the common runner, get the hook from the test launcher (see INJECTED).
+    return {
+        **env,
+        "PYTHONPATH": os.pathsep.join((str(hook), p.env["PYTHONPATH"])),
+        INJECTED: str(hook),
+    }
 
 
 def retry_args(

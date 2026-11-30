@@ -32,8 +32,10 @@ ROOT = Path(__file__).resolve().parents[3]
 SUPPORT = ROOT / "tests/support"
 # Present only in a test environment that must reach the entry without a launch.
 UNMANAGED = "AGENTS_TEST_NO_DEV_LAUNCH"
-# Directories the fake launcher puts first on the launched entry's path, for a
-# test that instruments the entry process (e.g. with a ``sitecustomize``).
+# Directories the fake launcher adds to the launched entry's path, for a test
+# that instruments the entry process (e.g. with a ``sitecustomize``). They follow
+# the caller's test support entries: the HTTP bootstrap's ``sitecustomize`` runs
+# first and then chains the next one, as it does for a direct launch.
 INJECTED = "AGENTS_TEST_LAUNCH_PYTHONPATH"
 
 FAKE_TL = '''#!{python}
@@ -72,10 +74,10 @@ caller = os.environ.get("PYTHONPATH")
 # Like the installed launcher, drop the caller's path, except test support code
 # and the directories a test injects explicitly (see INJECTED).
 kept = [
-    item for item in os.environ.get({injected!r}, "").split(os.pathsep) if item
-] + [
     item for item in (caller or "").split(os.pathsep)
     if item and Path(item).resolve().is_relative_to(SUPPORT)
+] + [
+    item for item in os.environ.get({injected!r}, "").split(os.pathsep) if item
 ]
 env = {{
     key: value for key, value in os.environ.items()

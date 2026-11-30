@@ -36,7 +36,6 @@ PR #1065 で手動削除をclean・承認制に限定した。#1893 / #1917 の�
 `tl cleanup` で起動する（[運用入口の起動](../lib/README.md#運用入口の起動)）。直接のmodule実行は終了78で拒否する。
 
 ```bash
-PY=.venv/bin/python
 C=(tl cleanup)
 "${C[@]}" scan --report-json /tmp/cleanup.json        # dry-run（何も消さない）。--no-disk で du を省略
 "${C[@]}" apply-auto --report-json FILE               # auto_delete の branch だけ削除（timer と同じ）

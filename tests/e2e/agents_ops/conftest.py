@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from tests.support.agents_ops.runtime_dev import activate, dev_command
+from tests.support.agents_ops.runtime_dev import activate, configured_home, dev_command
 from tests.support.agents_ops.runtime_dev import (
     runtime_dev_home as runtime_dev_home,
 )
@@ -663,7 +663,11 @@ def agent_output() -> dict[str, Any]:
 
 
 @pytest.fixture
-def ops_env(tmp_path: Path) -> Iterator[OpsEnv]:
+def ops_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[OpsEnv]:
+    repo = make_repo(tmp_path / "repo")
+    # The audit agent starts the MCP server without the launcher variables, as
+    # the installed tl does from its config.
+    configured_home(monkeypatch, tmp_path / "tl-runtime", repo)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _install(bin_dir / "gh", f"#!{sys.executable}\n{FAKE_GH}")
@@ -700,7 +704,7 @@ def ops_env(tmp_path: Path) -> Iterator[OpsEnv]:
     )
     ops = OpsEnv(
         tmp=tmp_path,
-        repo=make_repo(tmp_path / "repo"),
+        repo=repo,
         env=env,
         state_file=tmp_path / "gh_state.json",
         calls_file=tmp_path / "gh_calls.jsonl",

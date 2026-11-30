@@ -31,17 +31,46 @@ merge controller は merge を確定して保存した後、この service を `
 ## 初回移行
 
 ホストで一度だけ、次の順に行う。各段階の確認が通るまで次へ進まない。
+切替前のメイン checkout のコードは、起動した入口ごとに `.git/ops-code.lock` を共有で持ち、
+旧 git-sync はその保持者がいる間、更新を見送る（`checkout_jobs_running`）。切替後のコードはこの lock を使わない。
 
 1. 共有 `.venv` を `uv.lock` に同期する（`uv sync --frozen`）。世代の検査は共有 Python と候補の `uv.lock` を照合する。
 2. [ビルドと導入](#ビルドと導入)の `build`・`init`・`install --link-dir "$HOME/.local/bin"` を実行する。`command -v tl` が `~/.local/bin/tl` を返すことを確かめる。
 3. `tl-runtime update` で最初の世代を作り、`tl-runtime doctor` と `tl-runtime status` で `active` と `verification.status: "passed"` を確かめる。`tl parent --help` が終了0であることを確かめる。
-4. 入口を `tl` に切り替える commit を main へ取り込む前に `systemctl --user stop tennis-lab-git-sync.timer` を実行する。切替後の unit は `tl` を前提にするため、旧 unit との混在を避ける。
-5. その commit を main へ取り込む。常駐 service を止める（`systemctl --user stop tennis-lab-dispatch-supervisor.service tennis-lab-board-web.service tennis-lab-d-capacity.service`）。実行中の merge controller と worker monitor の transient unit は旧 checkout のコードで動いているため、完了を待つか、親CLIで停止してから進む。
-6. メイン checkout を `git pull --ff-only` で更新する。`tl-runtime update` で新しい世代を有効にし、`status` で確かめる。
-7. `tl ops install` で unit をリンクし直す。常駐 service を `tl ops on <target>` で起動し、`systemctl --user enable --now tennis-lab-runtime-update.timer tennis-lab-git-sync.timer` を実行する。
-8. `tl ops status`、`journalctl --user -u tennis-lab-runtime-update.service -n 20`、`tl parent --parent <番号> status` の `runtime.mode` が `generation` であることを確かめる。
+4. 入口を `tl` に切り替える commit を main へ取り込む前に、`systemctl --user stop tennis-lab-git-sync.timer` を実行する。旧 git-sync は更新の後に旧定義のまま常駐を再起動するため、切替の commit を取り込ませない。
+5. その commit を main へ取り込む。`tl-runtime update` でその commit の世代を有効にし、`status` で確かめる。更新は作業ツリーを変えないので、メイン checkout が古いままでも行える。
+6. 旧コードの保持者を空にする。常駐 service を止める（`systemctl --user stop tennis-lab-dispatch-supervisor.service tennis-lab-board-web.service tennis-lab-d-capacity.service`）。保持者は次で一覧できる。
 
-旧 unit は `ExecStart` が残った checkout のコードを指すため、7 の再リンクまで起動しない。Claude Code の hook、agy の wrapper、`agent_exec.sh`、`spin ops` は `~/.local/bin/tl` を使うため、2 より前には動かない。
+   ```bash
+   lock=<メイン checkout>/.git/ops-code.lock
+   ino=$(stat -c %i "$lock")
+   awk -v ino="$ino" '$2 == "FLOCK" { split($6, id, ":"); if (id[3] == ino) print $5 }' /proc/locks |
+     sort -u | xargs -r ps -o pid=,etimes=,args= -p
+   ```
+
+   親CLIの待機（`wait-worker`、`--wait` 付きの操作）は、担当の親が中断し、移行後に `tl parent ...` で再実行する。
+   旧 `agent_exec.sh` の worker、merge controller、worker monitor は、完了を待つか、担当の親が親CLIで停止する。
+   保持者が残ったまま 7 へ進まない。旧コードは実行中に checkout のファイルを読み込み、子プロセスも checkout から起動するため、
+   更新後のファイルと混ざる。切替後の入口は `tl` なしの起動を終了 78 で拒否する。
+   PID が負の行は、元の所有者が終了して子が FD を受け継いだ lock である。`ls -l /proc/*/fd 2>/dev/null | grep ops-code.lock` で持ち主を探す。
+7. 保持者が空になったら、排他 lock の中で旧入口を止める印を置き、メイン checkout を更新する。`flock` が失敗したら 6 に戻る。
+
+   ```bash
+   flock -xn "$lock" sh -c 'touch "$(dirname "$1")/ops-code.blocked" && git -C "$2" pull --ff-only' sh "$lock" <メイン checkout>
+   ```
+
+   旧コードの入口は、lock を取った後にこの印を見て `checkout recovery pending` で止まり、更新後のファイルを読み込まない。
+8. `tl ops install` で unit をリンクし直す。unit はメイン checkout のファイルへのリンクなので、7 の後に行う。
+   `systemctl --user cat tennis-lab-dispatch-supervisor.service` の `ExecStart` が `%h/.local/bin/tl` で始まることを確かめる。
+9. 次の順に有効にする。
+   1. `systemctl --user enable --now tennis-lab-runtime-update.timer` を実行し、`journalctl --user -u tennis-lab-runtime-update.service -n 20` で更新が成功したことを確かめる。merge の kick もこの service を使う。
+   2. 6 で止めた常駐 service を `tl ops on <target>` で起動する。
+   3. 最後に `systemctl --user enable --now tennis-lab-git-sync.timer` を実行する。git-sync は unit が参照するメイン checkout を進めるため、新しい入口を使う unit の更新が、その入口を含む世代より先に届かないようにする。
+10. `tl ops status`、`tl parent --parent <番号> status` の `runtime.mode` が `generation` であることを確かめる。6 の一覧が空のままであることも確かめる。
+
+旧 unit は `ExecStart` が残った checkout のコードを指すため、8 の再リンクまで起動しない。Claude Code の hook、agy の wrapper、`agent_exec.sh`、`spin ops` は `~/.local/bin/tl` を使うため、2 より前には動かない。
+`.git/ops-code.blocked` は旧コードの入口を拒否し続けるので残す。切替後のコードは、この印も `.git/ops-code.lock` も読まない。
+旧 git-sync の `~/.local/state/tennis-lab-agents/git-sync/resume.json`（停止した常駐の再開票）が残っていても、切替後のコードは読まない。載っている常駐は 9 で起動し直してから消す。
 常駐 service の入替えに `systemctl restart` は使わない。新しい世代への入替えは次節のとおり処理の区切りで行う。
 
 ## 常駐serviceの入替え
