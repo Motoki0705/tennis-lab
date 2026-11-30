@@ -161,7 +161,13 @@ def run_clip(
     identity: dict[str, Any],
     code_commit: str,
     reuse: bool,
+    *,
+    orientation_at_s1: bool = False,
 ) -> dict[str, Any]:
+    if orientation_at_s1 and name in plan["test"]:
+        raise ValueError(
+            f"The S1 orientation comparison excludes fixed test clip {name}"
+        )
     wall, cpu = perf_counter(), process_time()
     target = output / name
     if target.exists():
@@ -191,23 +197,41 @@ def run_clip(
     fps = record["fps"]
     metrics = plan["metrics"]
     assets = geometry_asset_paths(models)
-    shots = [window for window in plan["windows"] if window["clip"] == name]
+    shots = [
+        window
+        for window in plan["windows"]
+        if window["clip"] == name
+        and (not orientation_at_s1 or not window["id"].startswith("missingness_"))
+    ]
     validation = name in plan["validation"]
     diagnostic = bool(shots)
     detailed = validation or diagnostic
-    orientation_cases = [
-        key
-        for key in plan["orientation"]
-        if key != "B0" and detailed and name != "clip_016"
-    ]
-    cases = {
-        **{key: (key, "B0") for key in (*plan["solver"], *CONTROLS)},
-        **{key: ("S0", key) for key in orientation_cases},
-    }
+    if orientation_at_s1:
+        comparison = plan["orientation_with_s1"]
+        base_case = comparison["baseline"]
+        cases = {key: (comparison["solver"], key) for key in comparison["conditions"]}
+        expected_fields = {"orientation_mode", "orientation_weight"}
+    else:
+        base_case = "S0"
+        orientation_cases = [
+            key
+            for key in plan["orientation"]
+            if key != "B0" and detailed and name != "clip_016"
+        ]
+        cases = {
+            **{key: (key, "B0") for key in (*plan["solver"], *CONTROLS)},
+            **{key: ("S0", key) for key in orientation_cases},
+        }
+        expected_fields = {
+            "max_nfev",
+            "solver_method",
+            "orientation_mode",
+            "orientation_weight",
+        }
     evidence: dict[str, Any] = {}
     with TemporaryDirectory(prefix=f".{name}.", dir=output) as staging:
         root = Path(staging)
-        saved = clip.read_saved_placement()
+        saved = None if orientation_at_s1 else clip.read_saved_placement()
         with cpu_geometry(clip, assets) as body:
             for case, (solver, orient) in cases.items():
                 budget_info = None
@@ -231,15 +255,9 @@ def run_clip(
                 )
                 if config.temporal_weight != metrics["position_weight"]:
                     raise ValueError(f"Saved position coefficient changed in {name}")
-                if case == "S0":
+                if case == base_case:
                     baseline_config = asdict(config)
                     support = input_support(clip, config)
-                expected_fields = {
-                    "max_nfev",
-                    "solver_method",
-                    "orientation_mode",
-                    "orientation_weight",
-                }
                 if {
                     key
                     for key, value in asdict(config).items()
@@ -260,7 +278,7 @@ def run_clip(
                 )
                 missing = first_missing(placed, support)
                 signature = input_signature(trace)
-                if case == "S0":
+                if case == base_case:
                     baseline, base_trace, base_missing, base_signature = (
                         placed,
                         trace,
@@ -332,7 +350,7 @@ def run_clip(
                 }
                 case_dir = root / case
                 case_dir.mkdir()
-                if case == "S0":
+                if case == base_case and saved is not None:
                     report["saved_v5_parity"] = placement_parity(saved, placed)
                 if detailed:
                     common = trace["mesh_valid"] & base_trace["mesh_valid"]
@@ -354,7 +372,7 @@ def run_clip(
                     report["motion_windows"] = [
                         motion_window(trace, fps, window) for window in windows
                     ]
-                if validation or name in plan["test"]:
+                if validation or (not orientation_at_s1 and name in plan["test"]):
                     np.savez(case_dir / "stages.npz", allow_pickle=False, **trace)
                 np.savez(
                     case_dir / "boundary-samples.npz",
@@ -365,7 +383,7 @@ def run_clip(
                     if (
                         window["id"].startswith("missingness_")
                         and case in plan["solver"]
-                    ) or case in ("S0", "R1", "R2"):
+                    ) or case in (base_case, "R1", "R2"):
                         _write_shot(
                             case_dir,
                             window,

@@ -58,6 +58,10 @@ Sの候補は固定test外の65本で、設計変更節の必須条件と順位�
 
 `replay/clip_*/report.json` に全設定・条件別の入力配列SHA-256・収束診断・費用を残す。`phase1/` の `solver-clips.csv` はclipごとの費用とcoverage、`coverage-changes.csv` は回復・新規棄却区間（終点排他）、`solver.json` は全clip集計と016の区間詳細。`validation-non-heading.json` は各clipの共通有効行と固定モーション窓を含む。動画のファイルハッシュ・fps・4視点の入力PTSは `preview/video-receipt.json` に残す。
 
+phase 1の実行時のコードとprotocolは `94e6429ddac230a2446b9f9bc56b5c012e245604` にある。S1の追加計測は現行版の `replay_s1_orientation.py` で実行する。`--input-receipt` にphase 1の入力照合記録、`--phase1-replay` にphase 1の `replay/`、`--benchmark` にv5ディレクトリ、`--body-models` に照合済み資産、`--output` に追加計測専用の出力先を指定する。`tl parent-local-jobs start` から、`PYTHONPATH=.`、`PYTHONDONTWRITEBYTECODE=1`、OpenBLAS・MKL・OMPの1スレッド、空の `CUDA_VISIBLE_DEVICES` を設定して起動する。
+
+B0×S1は同じ65本で再計測する。全clipでphase 1のS1と設定、入力配列SHA-256、coverage、欠測理由、計時を除く収束診断と作業量を照合する。固定validationでは保存済みのtrace全列を追加で照合する。clipごとの報告と描画用データを `s1-orientation/` に保存し、完了時に `s1-orientation-replay.json` を書く。追加計測の指標は終了通知後に集計する。
+
 ## 先行計測
 
 clip_000でS0–S3・同予算の一括対照2条件・B1/B2/R1/R2が完走した。全10条件で入力配列のSHA-256が一致した。S0のroot・heading・mesh有効maskとroot棄却理由は保存版と一致し、有効root位置差のp95は2.01 µmだった。残差評価数はS2相当の上限1,460,877に対して一括対照689,496、S3相当の上限689,496に対して一括対照689,496だった。 [設定・費用・照合](pilot.json)

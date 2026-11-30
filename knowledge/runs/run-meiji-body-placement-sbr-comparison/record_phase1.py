@@ -61,16 +61,20 @@ def reports_and_audit(
         PROTOCOL.name: identity["protocol_sha256"],
         "summarize.py": summary["summarizer_sha256"],
     }
+    plan = read_json(PROTOCOL)
     for name, digest in committed.items():
         relative = (bundle / name).relative_to(Path.cwd().resolve())
         executed = subprocess.check_output(["git", "show", f"{commit}:{relative}"])
-        if (
-            hashlib.sha256(executed).hexdigest() != digest
-            or dual_sha256(bundle / name) != digest
-        ):
-            raise ValueError(f"The phase 1 source changed: {name}")
-
-    plan = read_json(PROTOCOL)
+        if hashlib.sha256(executed).hexdigest() != digest:
+            raise ValueError(
+                f"The phase 1 execution source does not match its receipt: {name}"
+            )
+        if name == PROTOCOL.name:
+            frozen = json.loads(executed)
+            if any(plan.get(key) != value for key, value in frozen.items()):
+                raise ValueError(
+                    "The current protocol changed a frozen phase 1 setting"
+                )
     orientations = set(plan["orientation"]) - {"B0"}
     needs_orientation = (
         set(plan["validation"]) | {window["clip"] for window in plan["windows"]}
