@@ -9,6 +9,8 @@ from math import isfinite
 import numpy as np
 from numpy.typing import NDArray
 
+_FRAME_ROUNDOFF = 1e-9
+
 
 @dataclass(frozen=True, slots=True)
 class BallSamples:
@@ -64,26 +66,52 @@ class TimedBall:
 def sample_ball(
     sources: Sequence[TimedBall], times: NDArray[np.float64]
 ) -> BallSamples:
-    """Find the nearest sample within half a frame and the donor's own interval."""
-    if times.ndim != 1 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
-        raise ValueError("Target times must be finite and strictly increasing")
+    """Sample each half-open interval, breaking ties toward the earlier frame."""
+    if (
+        times.ndim != 1
+        or times.dtype.type is not np.float64
+        or not np.isfinite(times).all()
+        or np.any(times[1:] <= times[:-1])
+    ):
+        raise ValueError("Target times must be a finite, strictly increasing float64 vector")
     donors = sorted(sources, key=lambda source: source.start_sec)
-    if any(
-        a.end_sec > b.start_sec for a, b in zip(donors[:-1], donors[1:], strict=True)
+    starts = np.array([source.start_sec for source in donors], dtype=np.float64)
+    ends = np.array([source.end_sec for source in donors], dtype=np.float64)
+    rates = np.array([source.fps for source in donors], dtype=np.float64)
+    gaps = starts[1:] - ends[:-1]
+    boundary_roundoff_sec = _FRAME_ROUNDOFF / np.maximum(rates[1:], rates[:-1])
+    latest_previous_end = np.maximum.accumulate(ends)[:-1]
+    # The adjacent check applies each earlier donor's tolerance to its closest
+    # successor. The prefix maximum checks all earlier ends at the new donor's FPS.
+    if (
+        np.any(gaps < -boundary_roundoff_sec)
+        or np.any(latest_previous_end - starts[1:] > _FRAME_ROUNDOFF / rates[1:])
+        or np.any(starts[1:] == starts[:-1])
     ):
         raise ValueError("Ball donor intervals overlap")
+
+    touching = np.flatnonzero(gaps <= boundary_roundoff_sec)
+    shared = starts[touching + 1] - boundary_roundoff_sec[touching]
+    ends[touching] = shared
+    starts[touching + 1] = shared
+    if np.any(starts >= ends) or np.any(ends[:-1] > starts[1:]):
+        raise ValueError("Ball donor boundaries must form ordered, disjoint intervals")
+
+    # A shared boundary belongs to the later donor. Searching the ordered bounds
+    # on the same reference axis keeps the resulting frame slices disjoint.
+    first_frames = np.asarray(np.searchsorted(times, starts))
+    end_frames = np.asarray(np.searchsorted(times, ends))
     positions: NDArray[np.float32] = np.zeros((len(times), 3), np.float32)
     observed: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
     available: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
-    for source in donors:
-        first = int(np.searchsorted(times, source.start_sec))
-        last = int(np.searchsorted(times, source.end_sec))
-        relative = (times[first:last] - source.start_sec) * source.fps
+    half_frame = 0.5 + _FRAME_ROUNDOFF
+    for source, first, end in zip(donors, first_frames, end_frames, strict=True):
+        relative = (times[first:end] - np.float64(source.start_sec)) * source.fps
         samples = source.samples
-        donor_frames = (
-            np.rint(relative).astype(np.intp).clip(0, len(samples.available) - 1)
-        )
-        close = np.abs(relative - donor_frames) <= 0.5 + 1e-9
+        earlier = np.floor(relative).astype(np.intp)
+        nearest = np.where(relative - earlier <= half_frame, earlier, earlier + 1)
+        donor_frames = nearest.clip(0, len(samples.available) - 1)
+        close = np.abs(relative - donor_frames) <= half_frame
         target_frames = np.flatnonzero(close) + first
         donor_frames = donor_frames[close]
         available[target_frames] = samples.available[donor_frames]

@@ -54,6 +54,152 @@ def test_ball_samples_reject_overlapping_times_and_observed_missing_points() -> 
         _samples([1], [True], [False])
 
 
+def test_half_frame_ties_select_each_earlier_frame_at_fractional_fps() -> None:
+    fps = 60000 / 1001
+    source = TimedBall(
+        0.0,
+        6 / fps,
+        fps,
+        _samples(
+            [10, 11, 12, 13, 14, 15],
+            [True, False, True, False, True, False],
+            [True] * 6,
+        ),
+    )
+    times = (np.arange(6) + 0.5) / fps
+
+    result = sample_ball([source], times)
+
+    np.testing.assert_array_equal(result.positions[:, 0], [10, 11, 12, 13, 14, 15])
+    np.testing.assert_array_equal(result.observed, [1, 0, 1, 0, 1, 0])
+    np.testing.assert_array_equal(result.available & ~result.observed, [0, 1, 0, 1, 0, 1])
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_half_frame_clock_rejects_low_precision_times(
+    dtype: type[np.float16] | type[np.float32],
+) -> None:
+    fps = 60000 / 1001
+    source = TimedBall(
+        0.0, 6 / fps, fps, _samples([10, 11, 12, 13, 14, 15], [True] * 6)
+    )
+    times = ((np.arange(6) + 0.5) / fps).astype(dtype)
+
+    with pytest.raises(ValueError, match="float64"):
+        sample_ball([source], times)  # type: ignore[arg-type]
+
+
+def test_different_reference_fps_preserves_observed_filled_and_missing_samples() -> None:
+    donor_fps = 60000 / 1001
+    reference_fps = 40000 / 1001
+    start = -0.334
+    source = TimedBall(
+        start,
+        start + 9 / donor_fps,
+        donor_fps,
+        _samples(
+            [101, 113, 127, 137, 149, 163, 181, 191, 199],
+            [True, False, True, False, True, False, False, False, True],
+            [True, False, True, False, True, False, True, False, True],
+        ),
+    )
+    times = (start + 0.5 / donor_fps) + np.arange(6) / reference_fps
+
+    result = sample_ball([source], times)
+
+    np.testing.assert_array_equal(result.positions[:, 0], [101, 127, 0, 0, 181, 199])
+    np.testing.assert_array_equal(result.observed, [1, 1, 0, 0, 0, 1])
+    np.testing.assert_array_equal(result.available & ~result.observed, [0, 0, 0, 0, 1, 0])
+
+
+def test_touching_intervals_share_boundary_across_equivalent_frame_formulas() -> None:
+    fps = 60000 / 1001
+    origin = -0.334
+    start = origin + 3594 / fps
+    boundary = origin + 3596 / fps
+    first = TimedBall(start, boundary, fps, _samples([31, 32], [True, True]))
+    second = TimedBall(
+        boundary, origin + 3599 / fps, fps, _samples([101, 102, 103], [True] * 3)
+    )
+    times = start + np.arange(5) / fps
+    assert times[2] < boundary
+
+    result = sample_ball([second, first], times)
+
+    np.testing.assert_array_equal(result.positions[:, 0], [31, 32, 101, 102, 103])
+    np.testing.assert_array_equal(result.observed, np.ones(5, dtype=bool))
+    np.testing.assert_array_equal(result.available, result.observed)
+
+
+def test_touching_boundary_belongs_to_later_donor_even_when_missing() -> None:
+    boundary = 11.25
+    first = TimedBall(
+        10.0, float(np.nextafter(boundary, np.inf)), 1.0, _samples([31, 32], [True] * 2)
+    )
+    second = TimedBall(boundary, 12.25, 2.0, _samples([99, 101], [False, True]))
+    times = np.array([boundary - 1e-7, np.nextafter(boundary, -np.inf), 11.75])
+
+    result = sample_ball([first, second], times)
+
+    np.testing.assert_array_equal(result.positions[:, 0], [32, 0, 101])
+    np.testing.assert_array_equal(result.observed, [1, 0, 1])
+    np.testing.assert_array_equal(result.available, [1, 0, 1])
+
+
+def test_short_middle_interval_rejects_crossed_boundary_splits() -> None:
+    middle_end = 1.0 + 0.25e-9
+    first = TimedBall(0.7, 1.0, 4.0, _samples([31, 32], [True, True]))
+    middle = TimedBall(1.0, middle_end, 1.0, _samples([99], [True]))
+    last = TimedBall(middle_end, middle_end + 1, 1.0, _samples([101], [False]))
+
+    # The first cut is 1.0 - 0.25 ns and the second is 1.0 - 0.75 ns.
+    # This time lies between them and would be assigned to both outer donors.
+    with pytest.raises(ValueError, match="boundaries"):
+        sample_ball([first, middle, last], np.array([1.0 - 0.5e-9]))
+
+
+def test_short_middle_interval_with_ordered_splits_keeps_one_owner() -> None:
+    middle_end = 1.0 + 0.25e-9
+    first = TimedBall(0.75, 1.0, 1.0, _samples([31], [True]))
+    middle = TimedBall(1.0, middle_end, 1.0, _samples([99], [False]))
+    last = TimedBall(middle_end, middle_end + 1, 1.0, _samples([101], [True]))
+    times = np.array([0.9, 1.0 - 0.875e-9, 1.0 - 0.5e-9])
+
+    result = sample_ball([last, middle, first], times)
+
+    np.testing.assert_array_equal(result.positions[:, 0], [31, 0, 101])
+    np.testing.assert_array_equal(result.observed, [1, 0, 1])
+    np.testing.assert_array_equal(result.available, [1, 0, 1])
+
+
+def test_short_middle_interval_cannot_hide_overlapping_outer_intervals() -> None:
+    first = TimedBall(0.25, 1.0, 1.0, _samples([31], [True]))
+    middle = TimedBall(1.0 - 0.875e-9, 1.0 - 0.75e-9, 1.0, _samples([99], [True]))
+    last_start = 1.0 - 0.55e-9
+    last = TimedBall(last_start, last_start + 0.25, 4.0, _samples([101], [True]))
+
+    # The outer donors overlap by 0.55 ns, above their 0.25 ns allowance.
+    with pytest.raises(ValueError, match="overlap"):
+        sample_ball([first, middle, last], np.array([0.5, 1.0]))
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        pytest.param(np.array([2, 1], dtype=np.uint64), id="unsigned-descending"),
+        pytest.param(np.array([2.0, 1.0]), id="descending"),
+        pytest.param(np.array([1.0, 1.0]), id="duplicate"),
+        pytest.param(np.array([1.0, np.inf]), id="nonfinite"),
+    ],
+)
+def test_ball_sampling_rejects_invalid_target_times(
+    times: NDArray[np.float64] | NDArray[np.uint64],
+) -> None:
+    source = TimedBall(0, 4, 1, _samples([1, 2, 3, 4], [True] * 4))
+    with pytest.raises(ValueError, match="Target times"):
+        sample_ball([source], times)  # type: ignore[arg-type]
+
+
 def test_ball_recall_pools_the_reference_frames_and_uses_only_paired_positions() -> (
     None
 ):
