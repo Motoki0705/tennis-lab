@@ -1,4 +1,4 @@
-"""Run the Meiji fixed-input comparison against three prepared analytics scopes."""
+"""Run the Meiji fixed-input comparison using oracle and observed boundaries."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from src.tennis_scene.analytics.hitter_eval.evaluation import read_visual_labels
 from src.tennis_scene.analytics.ingest.auto import read_settings
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE
+from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE, SCORE_METRICS
 from src.tennis_scene.analytics.outcome_gt.line_calls import line_call_references
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
 from src.tennis_scene.analytics.point_outcome.auto_score import (
@@ -36,6 +36,7 @@ from .components import (
     identity_accuracy,
     line_accuracy,
     point_score_accuracy,
+    score_ledger_holds,
 )
 from .inputs import (
     CONTACT_TOLERANCE_FRAMES,
@@ -61,6 +62,8 @@ def _scope(
     mode: str,
     outcome_gt: OutcomeGtPolicy | None,
     release: FrozenRelease,
+    *,
+    oracle: bool = True,
 ) -> tuple[Tables, InputPolicy]:
     sources = None
     if mode == "hybrid":
@@ -68,14 +71,14 @@ def _scope(
         sources["player_id"] = ("auto_link",)
     tables, policy = read_statistics_tables(
         connection,
-        getattr(args, f"{mode}_context"),
+        getattr(args, f"{mode}_context") if oracle else args.observed_context,
         args.owner_team,
         mode,
         sources,
         outcome_gt,
         release.manifest_sha256,
     )
-    release.validate(tables, policy)
+    release.validate(tables, policy, oracle=oracle)
     for name in ("team_pair_assignments", "player_identity_maps"):
         if not tables[name] or any(
             row["evidence_json"].get("benchmark_manifest_sha256")
@@ -86,6 +89,34 @@ def _scope(
                 f"{mode}: {name} does not cover the pinned identity release"
             )
     return tables, policy
+
+
+def _benchmark_observed(
+    gt: Tables,
+    observed: Tables,
+    policy: InputPolicy,
+    outcome_gt: OutcomeGtPolicy,
+) -> Row:
+    [run] = observed["ingest_runs"]
+    _, cells = aggregate_statistics(
+        observed, generation="benchmark_observed", input_policy=policy
+    )
+    score_index = index_cells(
+        [cell for cell in cells if cell.record.metric_id in SCORE_METRICS],
+        observed,
+        oracle=False,
+    )
+    return {
+        "dataset_id": DATASET,
+        "video_id": VIDEO,
+        "manifest_sha256": run["v4_manifest_sha256"],
+        "clip_count": len(observed["clips"]),
+        "input_policy": policy.to_record(),
+        "score_reconstruction": run["summary_json"][SCORE_EVIDENCE],
+        "point_and_score": point_score_accuracy(gt, observed, outcome_gt),
+        "score_ledger": score_ledger_holds(observed),
+        "score_cell_counts": cell_counts(score_index),
+    }
 
 
 def _unsegmented(
@@ -145,30 +176,55 @@ def run(
         GT_SOURCE_KINDS,
         "high",
     )
+    if (
+        len(
+            {
+                args.gt_context,
+                args.hybrid_context,
+                args.auto_context,
+                args.observed_context,
+            }
+        )
+        != 4
+    ):
+        raise ValueError("The comparison requires four distinct scopes")
     # Load Auto with its ordinary policy and no GT tables or joins.
     auto, auto_policy = _scope(connection, args, "auto", None, release)
+    observed, observed_policy = _scope(
+        connection, args, "auto", None, release, oracle=False
+    )
     gt, gt_policy = _scope(connection, args, "gt", outcome_gt, release)
     hybrid, hybrid_policy = _scope(connection, args, "hybrid", outcome_gt, release)
-    if len({args.gt_context, args.hybrid_context, args.auto_context}) != 3:
-        raise ValueError("The comparison requires three distinct scopes")
     settings = read_settings(args.match_settings)
     settings_pin = sha256_value(args.match_settings_sha256, "match-settings-sha256")
     [auto_run] = auto["ingest_runs"]
     [gt_run] = gt["ingest_runs"]
     [hybrid_run] = hybrid["ingest_runs"]
+    [observed_run] = observed["ingest_runs"]
     summary = auto_run["summary_json"]
+    observed_summary = observed_run["summary_json"]
     if (
         settings_pin != settings.sha256
         or settings_pin != summary["match_settings_sha256"]
         or summary[SCORE_EVIDENCE]["estimator_version"] != AUTO_SCORE_VERSION
         or auto_policy.sources["events"] != ("rule",)
+        or observed_policy.sources["events"] != auto_policy.sources["events"]
+        or any(
+            observed_summary[key] != summary[key]
+            for key in (
+                "match_settings_sha256",
+                "identity_links_sha256",
+                "streams",
+                SCORE_EVIDENCE,
+            )
+        )
         or hybrid_run["summary_json"].get("identity_links_sha256")
         != summary.get("identity_links_sha256")
         or gt_run["projects_json_sha256"] != hybrid_run["projects_json_sha256"]
         or gt_run["manual_supplement_sha256"] != hybrid_run["manual_supplement_sha256"]
     ):
         raise ValueError("Ingest scopes disagree with the comparison pins or versions")
-    for tables in (gt, hybrid, auto):
+    for tables in (gt, hybrid, auto, observed):
         [match] = tables["match_contexts"]
         if (
             match["rules_json"] != settings.match.to_dict()["rules"]
@@ -254,6 +310,11 @@ def run(
             index, evidence = variants[policy]
             case = f"{direction}.{step}"
             substitution_indexes[case] = index
+            counts: Row | None
+            population_changes: list[Row]
+            counts, population_changes = (
+                changes(before, index) if before is not None else (None, [])
+            )
             path.append(
                 {
                     "case": case,
@@ -261,9 +322,8 @@ def run(
                     "input_policy": policy.to_record(gt_policy),
                     "cell_counts": cell_counts(index),
                     **evidence,
-                    "changes_from_previous": changes(before, index)
-                    if before is not None
-                    else None,
+                    "changes_from_previous": counts,
+                    "population_changes_from_previous": population_changes,
                 }
             )
             before = index
@@ -278,7 +338,7 @@ def run(
         raise ValueError("Hitter reference SHA-256 mismatch")
     line_refs, _ = line_call_references(gt, outcome_gt)
     return {
-        "report_version": "analytics.comparison.v1",
+        "report_version": "analytics.comparison.v2",
         "statistics_version": STATISTICS_VERSION,
         "oracle": {
             "dataset_id": DATASET,
@@ -288,6 +348,11 @@ def run(
             "projects_json_sha256": gt_run["projects_json_sha256"],
             "terminal_gt_policy": outcome_gt.to_json(),
             "identity_links_sha256": summary["identity_links_sha256"],
+            "score_reconstruction": summary[SCORE_EVIDENCE],
+            "score_ledger": score_ledger_holds(auto),
+            "auto_score_cell_counts": cell_counts(
+                {metric: indexes["auto"][metric] for metric in SCORE_METRICS}
+            ),
             "clip_count": len(release.timeline),
             "splits": SPLIT_COUNTS,
             "inputs": {
@@ -322,6 +387,9 @@ def run(
                 **compare_cells(substitution_indexes),
             },
         },
+        "benchmark_observed": _benchmark_observed(
+            gt, observed, observed_policy, outcome_gt
+        ),
         "unsegmented": _unsegmented(connection, args, release),
     }
 
@@ -337,7 +405,13 @@ def main() -> None:
         "terminal-gt-sha256",
     ):
         parser.add_argument(f"--{arg}", required=True)
-    for arg in ("gt-context", "hybrid-context", "auto-context", "owner-team"):
+    for arg in (
+        "gt-context",
+        "hybrid-context",
+        "auto-context",
+        "observed-context",
+        "owner-team",
+    ):
         parser.add_argument(f"--{arg}", required=True, type=int)
     parser.add_argument("--unsegmented-context", type=int)
     parser.add_argument("--unsegmented-manifest-sha256")

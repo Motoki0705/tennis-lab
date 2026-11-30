@@ -1,4 +1,4 @@
-"""Pin the oracle benchmark and align the validated analytics scopes by clip."""
+"""Pin the benchmark and align the validated analytics scopes by clip."""
 
 from __future__ import annotations
 
@@ -93,14 +93,16 @@ class FrozenRelease:
             raise ValueError("Oracle comparison requires disjoint source intervals")
         return cls(root, pin, rows, timeline)
 
-    def validate(self, tables: Tables, policy: InputPolicy) -> None:
+    def validate(self, tables: Tables, policy: InputPolicy, *, oracle: bool) -> None:
         [run] = tables["ingest_runs"]
         if (run["dataset_id"], run["video_id"], run["v4_manifest_sha256"]) != (
             DATASET,
             VIDEO,
             self.manifest_sha256,
-        ) or not policy.oracle_clip_boundaries:
-            raise ValueError("Analytics scope differs from the pinned oracle release")
+        ) or policy.oracle_clip_boundaries != oracle:
+            raise ValueError(
+                "Analytics scope differs from the pinned release or requested boundaries"
+            )
         rows = tables["clips"]
         inventory = {
             row["clip_id"]: (
@@ -114,7 +116,7 @@ class FrozenRelease:
         }
         if len(rows) != len(self.timeline) or inventory != self.timeline:
             raise ValueError("Analytics clip timeline differs from the pinned release")
-        if Counter(point["clip_id"] for point in tables["points"]) != {
+        if oracle and Counter(point["clip_id"] for point in tables["points"]) != {
             clip["id"]: 1 for clip in rows
         }:
             raise ValueError(
@@ -123,7 +125,7 @@ class FrozenRelease:
         if Counter(stream["clip_id"] for stream in tables["event_streams"]) != {
             clip["id"]: 1 for clip in rows
         }:
-            raise ValueError("Oracle comparison requires one event stream per clip")
+            raise ValueError("The fixed comparison requires one event stream per clip")
         for clip in rows:
             pinned = self.rows[clip["clip_id"]]
             metadata = clip["metadata_json"]

@@ -11,9 +11,12 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.comparison import substitutions
-from src.tennis_scene.analytics.comparison.components import identity_accuracy
+from src.tennis_scene.analytics.comparison.components import (
+    identity_accuracy,
+    point_score_accuracy,
+)
 from src.tennis_scene.analytics.comparison.inputs import FrozenRelease, match_contacts
-from src.tennis_scene.analytics.comparison.report import compare_cells
+from src.tennis_scene.analytics.comparison.report import changes, compare_cells
 from src.tennis_scene.analytics.comparison.substitutions import (
     AUTOMATIC,
     REFERENCE,
@@ -27,6 +30,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
 from src.tennis_scene.analytics.statistics import aggregate_cells
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
+from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 from tests.support.tennis_scene.auto_scene import (
     FPS,
@@ -310,12 +314,96 @@ def test_cell_join_preserves_a_bound_with_zero_independent_observations() -> Non
             "estimate_kind": "unavailable",
         },
     }
-    sections = compare_cells({"gt": gt, "auto": auto})
+    sections = compare_cells({"gt": gt, "hybrid": gt, "auto": auto})
     report = sections["metrics"]
     assert len(report) == 31
     assert set(sections["diagnostic_metrics"]) == {
         "conditional.landing_geometry_out_rate"
     }
-    a, b = report[metric_id]["cells"]
+    [a] = report[metric_id]["cells"]
     assert a["cells"]["auto"] == auto[metric_id]["A"]["value"]
-    assert b["cells"]["gt"] is None
+    assert sections["common_cell_counts"]["auto"]["total"] == 1
+    [extra] = sections["non_common_cells"]
+    assert extra["metric_id"] == metric_id
+    assert extra["subject_id"] == "B"
+    assert extra["present_in"] == ["auto"]
+    assert extra["absent_by_scope"] == {
+        "gt": "subject_not_generated",
+        "hybrid": "subject_not_generated",
+    }
+
+
+def test_adjacent_step_records_why_a_bin_was_added_or_removed() -> None:
+    metric_id = "conditional.landing_out_rate"
+
+    def index(*bins: str) -> dict[str, dict[str, Any]]:
+        result: dict[str, dict[str, Any]] = {
+            metric: {} for metric in METRIC_DEFINITIONS
+        }
+        for label in bins:
+            result[metric_id][label] = {
+                "subject_type": "team",
+                "subject_id": "A",
+                "filters": {"bins": {"contact_height": label}},
+                "bin_version": "1",
+                "value": {
+                    "value": None,
+                    "status": "unavailable",
+                    "estimate_kind": "unavailable",
+                },
+            }
+        return result
+
+    before, after = index("mid", "low"), index("mid", "high")
+    counts, extras = changes(before, after)
+    assert counts[metric_id]["added"] == counts[metric_id]["removed"] == 1
+    assert counts[metric_id]["changed"] == 0
+    assert {
+        row["change"]: (row["filters"]["bins"], row["absent_by_scope"])
+        for row in extras
+    } == {
+        "added": ({"contact_height": "high"}, {"before": "bin_not_generated"}),
+        "removed": ({"contact_height": "low"}, {"after": "bin_not_generated"}),
+    }
+
+
+def test_oracle_score_substitution_branches_on_a_point_rule_hold(
+    tmp_path: Path,
+) -> None:
+    fixture = MatchFixture()
+    fixture.tables["ingest_runs"] = [{"summary_json": {}}]
+    clip = fixture.clip()
+    fixture.point(
+        clip, point_key="point", evidence_json={"hold_reason": "contact_side_unknown"}
+    )
+    _replay_scores(fixture.tables, _settings(tmp_path), reference_results=False)
+    [point] = fixture.tables["points"]
+    evidence = point["evidence_json"][SCORE_EVIDENCE]
+    assert evidence["hold_reason"] is None
+    assert evidence["observations"]["point_inference_hold"] == "contact_side_unknown"
+    assert {edge["winner"] for edge in evidence["transitions"]} == {"A", "B"}
+    assert (
+        fixture.tables["clips"][0]["metadata_json"]["point_inference"]["boundaries"]
+        == "oracle_clip"
+    )
+
+
+def test_observed_clip_with_multiple_points_has_no_unique_point_or_score() -> None:
+    reference = MatchFixture()
+    clip = reference.clip()
+    score = {"games": [0, 0], "points": [0, 0]}
+    reference.point(clip, score_before_json=score, score_after_json=score)
+    policy = DEFAULT_OUTCOME_GT_POLICY
+    reference.add("point_outcome_gt_releases", gt_sha256=policy.gt_sha256)
+    observed = MatchFixture()
+    observed_clip = observed.clip()
+    observed.point(observed_clip, winner="A")
+    observed.point(observed_clip, winner="B")
+    observed.tables["point_outcome_predictions"] = []
+    result = point_score_accuracy(reference.tables, observed.tables, policy)["train"]
+    assert result["points_per_clip"] == {2: 1}
+    assert result["winner_team"]["missing"] == 1
+    assert result["score_after"]["contains_reference"] == 0
+    assert result["score_after"]["holds_by_reason"] == {
+        "single_predicted_point_unavailable": 1
+    }

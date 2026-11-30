@@ -25,6 +25,7 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     stored_outcome,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
     CandidateScoreState,
     reconstruct_auto_ledger,
@@ -108,6 +109,9 @@ class SubstitutionPolicy:
             "score": {
                 "source": self.score,
                 "anchor_policy": "P0" if self.score == "auto_score" else None,
+                "estimator_version": AUTO_SCORE_VERSION
+                if self.score == "auto_score"
+                else None,
             },
             "outcome_gt": gt_policy.to_record()["outcome_gt"]
             if "reference" in (self.line_call, self.point_result)
@@ -535,11 +539,19 @@ def _replay_scores(
     [run] = tables["ingest_runs"]
     [match] = tables["match_contexts"]
     config = score_configuration(match["rules_json"], settings.match.first_server)
+    # These are projections of the fixed oracle cohort. Annotation ingests
+    # have no C3 inference metadata, so declare the shared boundary here.
+    boundaries = "oracle_clip"
     summary = {
         **run["summary_json"],
         SCORE_EVIDENCE: config,
         "team_a_court_side": settings.team_a_court_side,
         "initial_score": settings.initial_score,
+        "oracle_clip_boundaries": True,
+        "point_inference": {
+            **run["summary_json"].get("point_inference", {}),
+            "boundaries": boundaries,
+        },
     }
     tables["ingest_runs"] = [{**run, "summary_json": summary}]
     tables["clips"] = [
@@ -551,7 +563,12 @@ def _replay_scores(
                     for key, value in row["metadata_json"].items()
                     if key not in ("clip_studio_score", SCORE_EVIDENCE)
                 },
-                "point_inference": {"points": 1, "missing_reason": None},
+                "point_inference": {
+                    **row["metadata_json"].get("point_inference", {}),
+                    "boundaries": boundaries,
+                    "points": 1,
+                    "missing_reason": None,
+                },
             },
         }
         for row in tables["clips"]

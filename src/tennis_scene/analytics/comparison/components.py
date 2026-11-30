@@ -319,34 +319,42 @@ def event_accuracy(gt: Tables, auto: Tables, matches: dict[int, int]) -> Row:
     }
 
 
-def _score_accuracy(pairs: Sequence[tuple[Row, Row]], phase: str) -> Row:
-    references = covered = singleton = unique_correct = 0
+def _score_accuracy(pairs: Sequence[tuple[Row, Row | None]], phase: str) -> Row:
+    covered = singleton = unique_correct = unique_games_correct = 0
     candidate_sizes: Counter[int] = Counter()
     holds: Counter[str] = Counter()
     for truth, predicted in pairs:
         expected = count_from_dict(truth[f"score_{phase}_json"])
-        evidence = predicted["evidence_json"][SCORE_EVIDENCE]
+        evidence: Row = (
+            predicted["evidence_json"][SCORE_EVIDENCE]
+            if predicted is not None
+            else {
+                "transitions": [],
+                "hold_reason": "single_predicted_point_unavailable",
+            }
+        )
         edges = (ScoreTransition.from_record(edge) for edge in evidence["transitions"])
         counts = {getattr(edge, phase).position.count for edge in edges}
-        references += 1
         covered += expected in counts
         singleton += len(counts) == 1
         unique_correct += counts == {expected}
+        unique_games_correct += {count.games for count in counts} == {expected.games}
         candidate_sizes[len(counts)] += 1
         if evidence["hold_reason"] is not None:
             holds[evidence["hold_reason"]] += 1
     return {
-        "reference": references,
+        "reference": len(pairs),
         "contains_reference": covered,
         "singleton": singleton,
         "singleton_correct": unique_correct,
+        "singleton_games_correct": unique_games_correct,
         "candidate_sizes": dict(sorted(candidate_sizes.items())),
         "holds_by_reason": dict(sorted(holds.items())),
     }
 
 
 def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> Row:
-    target = {row["clip_id"]: row for row in auto["points"]}
+    target = group_rows(auto["points"], "clip_id")
     clips = {row["id"]: row for row in gt["clips"]}
     translate = clip_translation(gt, auto)
     gt_outcomes = select_outcome_gt(gt, policy)
@@ -354,31 +362,39 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
         row["id"]: stored_outcome(row) for row in auto["point_outcome_predictions"]
     }
     events = {row["id"]: row for row in (*gt["ball_events"], *auto["ball_events"])}
-    auto_attempts = group_rows(auto["serve_attempts"], "point_id")
+    auto_attempts = group_rows(auto["serve_attempts"], "clip_id")
     counts = {}
-    for split in SPLIT_COUNTS:
-        pairs = [
-            (row, target[translate[row["clip_id"]]])
+    for split in ("overall", *SPLIT_COUNTS):
+        clip_groups = [
+            (row, target.get(translate[row["clip_id"]], []))
             for row in gt["points"]
-            if clips[row["clip_id"]]["split"] == split
+            if split == "overall" or clips[row["clip_id"]]["split"] == split
+        ]
+        # The benchmark supplies one scored point per clip. A clip with
+        # multiple observed segments has no unique point or score to compare.
+        pairs = [
+            (row, points[0] if len(points) == 1 else None)
+            for row, points in clip_groups
         ]
         compared = [
             (
                 gt_outcomes.get(truth["id"]),
-                prediction[auto_point["outcome_prediction_id"]],
+                prediction[auto_point["outcome_prediction_id"]]
+                if auto_point is not None
+                else None,
             )
             for truth, auto_point in pairs
         ]
         attempts: list[tuple[Row, Row]] = []
         num_predicted = 0
-        for truth, point in pairs:
+        for truth, _ in pairs:
             label = gt_outcomes.get(truth["id"])
             reference = (
                 label.attempts if label is not None and label.hold is None else ()
             )
             # All Auto attempts in a reviewed clip belong to the precision denominator.
             predicted = (
-                auto_attempts.get(point["id"], ())
+                auto_attempts.get(translate[truth["clip_id"]], ())
                 if label is not None and label.hold is None
                 else ()
             )
@@ -398,14 +414,28 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
                 for index, row in enumerate(reference)
             )
         counts[split] = {
+            "points_per_clip": dict(
+                sorted(Counter(len(group) for _, group in clip_groups).items())
+            ),
             "winner_team": accuracy(
-                (truth["winner_team"], point["winner_team"]) for truth, point in pairs
+                (
+                    truth["winner_team"],
+                    point["winner_team"] if point is not None else None,
+                )
+                for truth, point in pairs
             ),
             "server_team": accuracy(
-                (truth["server_team"], point["server_team"]) for truth, point in pairs
+                (
+                    truth["server_team"],
+                    point["server_team"] if point is not None else None,
+                )
+                for truth, point in pairs
             ),
             "terminal_cause": accuracy(
-                (label.cause if label is not None else None, outcome.terminal_cause)
+                (
+                    label.cause if label is not None else None,
+                    outcome.terminal_cause if outcome is not None else None,
+                )
                 for label, outcome in compared
             ),
             "serve_attempts": {
@@ -434,3 +464,32 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
             "score_after": _score_accuracy(pairs, "after"),
         }
     return counts
+
+
+def score_ledger_holds(tables: Tables) -> Row:
+    """Report each stop with its clip and count the interrupted suffix."""
+    groups = group_rows(tables["points"], "clip_id")
+    stops = []
+    interrupted = 0
+    for clip in sorted(
+        tables["clips"], key=lambda row: (row["global_start_sec"], row["clip_id"])
+    ):
+        points = sorted(groups.get(clip["id"], ()), key=lambda row: row["start_frame"])
+        evidence = [
+            (point["point_key"], point["evidence_json"][SCORE_EVIDENCE])
+            for point in points
+        ] or [(None, clip["metadata_json"][SCORE_EVIDENCE])]
+        for point_key, score in evidence:
+            reason = score["hold_reason"]
+            if reason == "score_chain_interrupted":
+                interrupted += 1
+            elif reason is not None:
+                stops.append(
+                    {
+                        "clip_id": clip["clip_id"],
+                        "point_key": point_key,
+                        "split": clip["split"],
+                        "reason": reason,
+                    }
+                )
+    return {"stops": stops, "interrupted": interrupted}
