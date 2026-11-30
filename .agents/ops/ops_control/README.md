@@ -19,6 +19,7 @@ spin ops off report
 spin ops run triage                      # timerの有効化を変えずoneshotを単発実行
 spin ops logs dispatcher --lines 100
 spin ops logs agents --follow
+spin ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
 ```
 
 `status` / `install` の対象省略は全対象。`on` / `off` / `run` / `logs` は対象を必須とする。
@@ -58,6 +59,21 @@ dispatcherは先に既存CLIの `enable` を実行する。初回だけ [dispatc
 接続が復帰して後続対象を停止できても、全体の `manager` / `outcome` は `unavailable`、終了コードは非0とする。
 回復待ちの判定や子については [dispatcher README](../dispatcher/README.md) の既存の復旧契約に従う。
 終了を確認できない記録を削除・初期化しない。状態が `failed` のserviceは終了済みとして扱い、最終失敗をstatusに残す。
+
+## 旧コードの検出
+
+`legacy`（[legacy.py](legacy.py)）は、`tl` への切替の後も `tl` の外で ops のコードを動かしているものを `/proc` と worktree の設定から一覧する。
+[初回移行](../native/README.md#初回移行)は、これが空になって完了する。対象を取らず、systemd には触れない。
+
+| キー | 対象 |
+|---|---|
+| `processes` | 同じユーザーの Python で、`TL_RUNTIME_ROOT` が無く（`tl` も `tl --dev` も通っていない）、世代の外の ops を動かすもの。`.agents/ops/` 配下のファイルのパス起動と、cwd か `PYTHONPATH` の `.agents/ops` から ops の package を `-m` で起動したもの。training queue がパスで起動する `lib/d_capacity.py` は除く |
+| `sessions` | 旧 hook を持ちうる Claude Code（`claude`）の session。cwd の worktree の `.claude/settings.json` に `"$HOME/.local/bin/tl" ` で始まらない hook がある（`old_hooks`）か、session がその設定の最後の変更より前に始まった（`started_before_settings`。hook は session の開始時に読まれる）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
+| `stale_worktrees` | 設定に旧 hook が残る worktree。いま何も動いていなくても、そこで始めた session は旧 hook を使う |
+| `unreadable_processes` | 読めずに判定しなかったプロセス |
+
+`processes` と `sessions` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
+`stale_worktrees` は判定に含めない。所有者が main を merge するか、worktree の期限削除で消える。
 
 ## 導入と接続エラー
 

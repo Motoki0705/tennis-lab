@@ -15,8 +15,10 @@ import argparse
 import json
 import sys
 
-from runtime.context import repo_root
+from runtime.context import current, repo_root
+from runtime.entries import read as read_entries
 
+from . import legacy
 from .control import Controller
 from .systemd import ControlError, ManagerUnavailable
 from .targets import TARGETS, select
@@ -25,7 +27,10 @@ from .targets import TARGETS, select
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="spin ops", description=__doc__)
     parser.add_argument(
-        "action", choices=("status", "install", "on", "off", "run", "logs")
+        "action",
+        choices=("status", "install", "on", "off", "run", "logs", "legacy"),
+        help="legacy: list processes and hook settings still running ops code "
+        "outside tl (exit 1 while any remain)",
     )
     parser.add_argument("target", choices=tuple(TARGETS), nargs="?")
     parser.add_argument(
@@ -40,6 +45,17 @@ def main(argv: list[str] | None = None) -> int:
         "--follow", action="store_true", help="follow journal (logs only)"
     )
     args = parser.parse_args(argv)
+    if args.action == "legacy":
+        if args.target is not None:
+            parser.error("legacy takes no target")
+        context = current()
+        found = legacy.report(
+            repo_root(),
+            context.runtime_home,
+            read_entries(context.code_root).values(),
+        )
+        print(json.dumps(found, ensure_ascii=False, indent=2))
+        return int(found["outcome"] != "clean")
     if args.action not in {"status", "install"} and args.target is None:
         parser.error(f"{args.action} requires a target")
     if args.dry_run and args.action != "install":
