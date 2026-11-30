@@ -17,7 +17,192 @@ from src.tennis_scene.unsegmented.windows import (
     flight_spans,
 )
 from src.utils.checksum import dual_sha256
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathContractError,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    ResolvedBoundaryPaths,
+    RuntimePathRoots,
+)
 from src.utils.io import load_json, write_json_atomic
+from src.utils.paths import PROJECT_ROOT
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.unsegmented",
+    fields=(
+        BoundaryPathField(
+            "raw",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "offsets",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "windows",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "dataset",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "checkpoint_root",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "detector_receipt",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "store",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "ball_receipt",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "alignment",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "config",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "base_court",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
+        BoundaryPathField(
+            "report",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+        BoundaryPathField(
+            "track",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+    ),
+)
+
+
+def _path_request(args: argparse.Namespace) -> tuple[dict[str, Path], PathResolver]:
+    arguments = {
+        field.name: value.expanduser().absolute()
+        for field in PATH_BOUNDARY.fields
+        if (value := getattr(args, field.name, None)) is not None
+    }
+    if "track" in arguments and arguments["track"].suffix != ".npz":
+        track = arguments["track"]
+        arguments["track"] = track.with_name(f"{track.name}.npz")
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=arguments["raw"].resolve() if "raw" in arguments else PROJECT_ROOT,
+        checkpoint_root=(
+            arguments["checkpoint_root"].resolve()
+            if "checkpoint_root" in arguments
+            else PROJECT_ROOT
+        ),
+        artifact_root=PROJECT_ROOT,
+        output_root=(PROJECT_ROOT / "outputs").resolve(),
+        cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    return arguments, PathResolver(roots)
+
+
+def _apply_paths(args: argparse.Namespace, paths: ResolvedBoundaryPaths) -> None:
+    used = {
+        entry.path
+        for entry in paths.entries
+        if entry.field.direction is PathDirection.INPUT
+    }
+    for entry in paths.entries:
+        field, path = entry.field, entry.path
+        if not field.must_exist and path.exists():
+            expected = (
+                path.is_dir() if field.kind is PathKind.DIRECTORY else path.is_file()
+            )
+            if not expected:
+                raise PathContractError(
+                    f"{field.name} must be a {field.kind.value}: {path}"
+                )
+        if field.direction is PathDirection.OUTPUT:
+            if path in used:
+                raise PathContractError(f"Output path is already in use: {path}")
+            used.add(path)
+        setattr(args, field.name, path)
 
 
 def _export(args: argparse.Namespace) -> None:
@@ -113,14 +298,15 @@ def _windows(args: argparse.Namespace) -> None:
     )
     if args.track is not None:
         args.track.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(
-            args.track,
-            times=track.times,
-            positions=track.positions,
-            valid=track.valid,
-            fps=track.fps,
-            chunk_starts=track.chunk_starts,
-        )
+        with args.track.open("wb") as stream:
+            np.savez_compressed(
+                stream,
+                times=track.times,
+                positions=track.positions,
+                valid=track.valid,
+                fps=track.fps,
+                chunk_starts=track.chunk_starts,
+            )
     flights = flight_spans(track, cfg)
     windows = cut_windows(flights, start, end, cfg)
     seconds = sum(w.end_sec - w.start_sec for w in windows)
@@ -171,7 +357,7 @@ def _stage2(args: argparse.Namespace) -> None:
         )
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     export = sub.add_parser("export", help="CPU export of chunks or windows")
@@ -231,7 +417,15 @@ def main() -> None:
     for command in (export, ball, windows):
         command.add_argument("--video-id", required=True)
         command.add_argument("--report", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    try:
+        arguments, resolver = _path_request(args)
+        paths = PATH_BOUNDARY.validate(
+            arguments, resolver=resolver, independent_artifact_inputs=True
+        )
+        _apply_paths(args, paths)
+    except PathContractError as error:
+        parser.error(str(error))
     args.run(args)
 
 
