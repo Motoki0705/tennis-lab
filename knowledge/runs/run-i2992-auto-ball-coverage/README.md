@@ -15,8 +15,9 @@ GPU half の枠を占有した時間は約5,908.6秒で、検出と2D点選択�
 
 全長チャンクの候補比較は [CPU 比較の実装・検証方針](sweep-protocol.md) の順に行う。
 `DETECTOR_RUN` に固定の全長チャンク成果物、`ALIGNMENT` に固定カメラ校正 descriptor、
-`REFINER_CHECKPOINT` に固定 Refiner の重みを指定する。C6 修正後の実装
-`d77c27dda1d9fc59a244a57e3792d6924fe8b59a` を使う。
+`REFINER_CHECKPOINT` に固定 Refiner の重みを指定する。初回の実装は
+`d77c27dda1d9fc59a244a57e3792d6924fe8b59a`。
+[レビュー修正後の実装](#時刻照合の修正後の再実行) も同じ手順で再現できる。
 
 ```bash
 TENNIS_REPO="$PWD" DETECTOR_RUN="$detector_run" ALIGNMENT="$aligned_cameras" \
@@ -89,6 +90,28 @@ v5 の train 47本・val 11本で、同じ選手・S3・試合設定に `analyti
 11条件の全軌道ハッシュ、116,711フレームと33境界、47/11の全ID、比較入力と選択記録を照合した。
 注釈基準・現行・score-020・reproj-40・Refiner 座標補正の train、val、合算を保存軌道から再集計し、比較時と一致した。
 追加 GPU 使用は0秒。
+
+### 時刻照合の修正後の再実行
+
+実装 `96d286ef7230a5bdc1fb55fabb0d1ae6c1ffbdd8` と再現コード
+`e074892d27f9dc4ea53838790c3d81a92b67672a` を固定し、同じ入力で
+`sweep-repro.sh --smoke` と `sweep-repro.sh --workers 4` を CPU で実行した。
+出力は `outputs/i2992-train-val-review-v1`。終了値は0で、1チャンクの照合を含めて
+1,236.2秒、全量比較は1,120.9秒だった。
+
+現行と10候補、および注釈ボール基準について、train・val・合算の全指標とクリップ別の採点が前回と一致した。
+現行・10候補の軌道ファイル11本はそれぞれの SHA-256 が一致し、
+候補の順位・適格性と採用なしの判断も一致した。終了原因と得点チームの判定は11条件とも0件だった。
+
+| 照合した出力 | SHA-256 |
+|---|---|
+| 前回の `train-val-summary.json` | `913874cdb0439893e340366afb3f6b88217de625a8d95925c9f62ffd8483a2a5` |
+| 初回の `train-val.json` | `e96096d59e039f93e957c22e2630984e425b4ba5f59eddf3a75839848483e51a` |
+| 修正後の `train-val.json` | `86b7b8522d4894cf15170278572162d52d6df5318725503c9404bf0736875fa6` |
+| 両実行の12条件の集計 | `d738ae859c75781d872738fcd7630580b2930a1dd297430ea763e9be31fba0a7` |
+
+集計のハッシュには、`conditions` の各条件から `train`・`val`・`train_val` を抜き出し、
+キーを昇順に並べて空白を省いた UTF-8 JSON を使った。
 
 ## C6 試験区間での CPU 確認
 

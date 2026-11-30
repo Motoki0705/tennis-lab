@@ -19,7 +19,7 @@ metrics:
   best_detector_terminal_correct: 0
   best_detector_winner_correct: 0
 repro:
-  commit: d77c27dda1d9fc59a244a57e3792d6924fe8b59a
+  commit: 96d286ef7230a5bdc1fb55fabb0d1ae6c1ffbdd8
   command: bash knowledge/runs/run-i2992-auto-ball-coverage/sweep-repro.sh
 parents: [run-i2937-auto-point-rule-stream]
 artifacts:
