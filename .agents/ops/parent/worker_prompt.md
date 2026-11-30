@@ -38,7 +38,7 @@ Issue本文や親の指示にある「成功まで確認」は担当全体の完
 GPU不要な長時間ローカルコマンド（目安1分以上かかる `pytest`、`mypy`、`uv lock`、CPU評価・注釈・再現スクリプト等）は直接実行やPTY待機をせず、次の形式で独立したsystemd user serviceとして起動し、返された `job_id` を `waiting: local` で宣言する（パイプラインや複合コマンドは `--shell "..."` を使う）。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent.local_jobs start --name <label> -- <cmd...>
+tl parent-local-jobs start --name <label> -- <cmd...>
 ```
 
 通常ターンは自由文の後、最終メッセージの最後に次の形式の `PARENT_RESULT` を1行だけ置く。行頭の空白とコードフェンスは省く。

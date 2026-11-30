@@ -42,6 +42,10 @@ jobs:
         id: scope
         env:
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
         run: python3 -m lib.knowledge_ci scope
       - uses: actions/setup-python@v7
         with:
@@ -83,6 +87,10 @@ jobs:
         if: ${{ always() && steps.scope.outputs.records_only == 'true' }}
         env:
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
           KG_PR_NUMBER: ${{ steps.scope.outputs.pr_number }}
           KG_HEAD_SHA: ${{ steps.scope.outputs.head_sha }}
           KG_BASE_SHA: ${{ steps.scope.outputs.base_sha }}

@@ -25,23 +25,29 @@ from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
 pytestmark = pytest.mark.unit
 
 
-def _settings(score: tuple[int, int] = (0, 0)) -> dict[str, Any]:
+def _settings(
+    score: tuple[int, int] = (0, 0), *, legacy: bool = True, boundaries: str = "observed",
+) -> dict[str, Any]:
     return {
         "team_a_court_side": 1,
         "initial_score": {"games": [0, 0], "points": list(score)},
+        "point_inference": {"boundaries": boundaries},
         SCORE_EVIDENCE: score_configuration(
-            {"type": "soft_tennis", "match_games": 9}, "A", legacy=True,
+            {"type": "soft_tennis", "match_games": 9}, "A", legacy=legacy,
         ),
     }
 
 
-def _clip(clip_id: int, start: float, points: int = 1) -> dict[str, Any]:
+def _clip(
+    clip_id: int, start: float, points: int = 1, *, boundaries: str = "observed",
+) -> dict[str, Any]:
     return {
         "id": clip_id,
         "clip_id": f"clip_{clip_id}",
         "global_start_sec": start,
         "global_end_sec": start + 10,
         "metadata_json": {"point_inference": {
+            "boundaries": boundaries,
             "points": points,
             "missing_reason": None if points else "no_point_segment_detected",
         }},
@@ -184,10 +190,7 @@ def test_later_tennis_set_without_earlier_games_holds_the_service_order() -> Non
 
 
 def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> None:
-    settings = _settings()
-    settings[SCORE_EVIDENCE] = score_configuration(
-        {"type": "soft_tennis", "match_games": 9}, "A",
-    )
+    settings = _settings(legacy=False)
     point = _point(1, 1, server="B")
     point["evidence_json"].update(
         server_frame=0, winner_frame=0, server_pair_assignment_id=1,
@@ -204,3 +207,132 @@ def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> 
     assert evidence["observations"]["service"] is None
     assert evidence["observations"]["winner"] is None
     assert sorted(edge["winner"] for edge in evidence["transitions"]) == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("no_decisive_contact", None),
+        ("tracking_gap", None),
+        ("serve_not_observed", "serve_not_observed"),
+        ("ambiguous_event_order", "ambiguous_event_order"),
+        ("first_fault_without_second_serve", "first_fault_without_second_serve"),
+        ("serve_restart_tracking_gap", "serve_restart_tracking_gap"),
+    ],
+)
+def test_candidate_score_ledger_distinguishes_point_structure_from_winner_hold(
+    reason: str, expected: str | None,
+) -> None:
+    point = _point(1, 1)
+    point["winner_team"] = None
+    point["evidence_json"].update(hold_reason=reason, winner_side=None)
+    ledger = reconstruct_auto_ledger(_settings(legacy=False), [_clip(1, 0)], [point])
+    evidence = score_evidence(ledger.points[1])
+    assert evidence["observations"]["point_inference_hold"] == reason
+    assert evidence["hold_reason"] == expected
+    assert {edge["winner"] for edge in evidence["transitions"]} == (
+        {"A", "B"} if expected is None else set()
+    )
+
+
+@pytest.mark.parametrize("boundaries", ["observed", "oracle_clip"])
+def test_candidate_score_ledger_rejects_an_unknown_point_hold_reason(boundaries: str) -> None:
+    point = _point(1, 1)
+    point["evidence_json"]["hold_reason"] = "unknown_to_score_reconstruction"
+    with pytest.raises(ValueError, match="Unknown rule point hold reason"):
+        reconstruct_auto_ledger(
+            _settings(legacy=False, boundaries=boundaries),
+            [_clip(1, 0, boundaries=boundaries)], [point],
+        )
+
+
+@pytest.mark.parametrize(
+    "hold", ["contact_side_unknown", "first_fault_without_second_serve", "terminal_landing_followed_by_contact"],
+)
+def test_oracle_ledger_branches_on_a_structural_hold_and_keeps_its_reason(hold: str) -> None:
+    first, following = _point(1, 1), _point(2, 2)
+    first["winner_team"] = None
+    first["evidence_json"].update(hold_reason=hold, winner_side=None)
+    ledger = reconstruct_auto_ledger(
+        _settings(legacy=False, boundaries="oracle_clip"),
+        [_clip(1, 0, boundaries="oracle_clip"), _clip(2, 10, boundaries="oracle_clip")],
+        [first, following],
+    )
+    scores = [score_evidence(state) for state in ledger.points.values()]
+    assert [score["hold_reason"] for score in scores] == [None, None]
+    assert scores[0]["observations"]["point_inference_hold"] == hold
+    assert {edge["winner"] for edge in scores[0]["transitions"]} == {"A", "B"}
+    assert len(scores[1]["transitions"]) == 4
+
+
+@pytest.mark.parametrize("hold", ["multiple_points_or_server_conflict", None])
+def test_oracle_ledger_uses_only_uncontested_service_to_filter_candidates(
+    hold: str | None,
+) -> None:
+    first, following = _point(1, 1, server="B"), _point(2, 2)
+    first["winner_team"] = None
+    first["evidence_json"].update(
+        hold_reason=hold, winner_side=None, server_frame=0, server_pair_assignment_id=1,
+    )
+    pair = {
+        "id": 1, "clip_id": 1, "court_side": 1, "start_frame": 0, "end_frame": 10,
+        "scoring_team": "B",
+    }
+    ledger = reconstruct_auto_ledger(
+        _settings(legacy=False, boundaries="oracle_clip"),
+        [_clip(1, 0, boundaries="oracle_clip"), _clip(2, 10, boundaries="oracle_clip")],
+        [first, following], [pair],
+    )
+    opening, later = (score_evidence(state) for state in ledger.points.values())
+    if hold is None:
+        assert opening["observations"]["service"]["team"] == "B"
+        assert opening["hold_reason"] == "score_server_conflict"
+        assert later["hold_reason"] == "score_chain_interrupted"
+    else:
+        assert opening["observations"]["service"] is None
+        assert opening["observations"]["service_observation_hold"] == hold
+        assert {edge["winner"] for edge in opening["transitions"]} == {"A", "B"}
+        assert opening["hold_reason"] is later["hold_reason"] is None
+
+
+@pytest.mark.parametrize("boundaries", ["observed", "oracle_clip"])
+def test_conflicting_s3_team_assignments_follow_the_boundary_policy(boundaries: str) -> None:
+    point = _point(1, 1)
+    point.update(server_team=None, winner_team=None)
+    point["evidence_json"].update(
+        server_frame=0, winner_frame=5, server_pair_assignment_id=1, winner_pair_assignment_id=2,
+    )
+    pairs = [
+        {"id": 1, "clip_id": 1, "court_side": 1, "start_frame": 0, "end_frame": 4, "scoring_team": "A"},
+        {"id": 2, "clip_id": 1, "court_side": 1, "start_frame": 4, "end_frame": 10, "scoring_team": "B"},
+    ]
+    ledger = reconstruct_auto_ledger(
+        _settings(legacy=False, boundaries=boundaries), [_clip(1, 0, boundaries=boundaries)],
+        [point], pairs,
+    )
+    evidence = score_evidence(ledger.points[1])
+    assert evidence["observations"]["service_observation_hold"] == "court_side_team_conflict"
+    if boundaries == "oracle_clip":
+        assert evidence["hold_reason"] is None
+        assert {edge["winner"] for edge in evidence["transitions"]} == {"A", "B"}
+    else:
+        assert evidence["hold_reason"] == "court_side_team_conflict"
+        assert evidence["transitions"] == []
+
+
+@pytest.mark.parametrize("kind", [None, "unrecognized"])
+def test_auto_score_requires_a_declared_boundary_kind(kind: str | None) -> None:
+    settings = _settings(legacy=False)
+    if kind is None:
+        del settings["point_inference"]
+    else:
+        settings["point_inference"]["boundaries"] = kind
+    with pytest.raises(ValueError, match="Unknown point boundary source"):
+        reconstruct_auto_ledger(settings, [_clip(1, 0)], [_point(1, 1)])
+
+
+def test_auto_score_rejects_a_clip_with_conflicting_boundaries() -> None:
+    with pytest.raises(ValueError, match="Point boundaries disagree with the Auto ingest"):
+        reconstruct_auto_ledger(
+            _settings(legacy=False, boundaries="oracle_clip"), [_clip(1, 0)], [_point(1, 1)],
+        )

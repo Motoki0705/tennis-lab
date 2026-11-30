@@ -125,4 +125,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if __package__:
+        # ``tl agy-tool-hook`` (the --help probe) checks its launch first.
+        from runtime.entry import require
+
+        require()
+    # The PreToolUse hook runs this file by path with ``python -I -B`` from the
+    # tree that wrote the hook (install_command_hook), so it needs neither tl
+    # nor the caller's environment.
     main()

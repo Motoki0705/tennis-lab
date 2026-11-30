@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
 
+from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
 from src.tennis_scene.analytics.point_outcome.rule_evidence import resolve_rule_teams
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
@@ -31,12 +32,68 @@ from src.utils.tennis_scoring import CountPair, Side, require_side
 
 AUTO_SCORE_SOURCE = "auto_score"
 LEGACY_SCORE_VERSION = "analytics.auto_score.v1"
-AUTO_SCORE_VERSION = "analytics.auto_score.v2"
+AUTO_SCORE_VERSION = "analytics.auto_score.v4"
 AUTO_SCORE_OBSERVATIONS: ObservationPolicy = "service"
 AUTO_ANCHOR_POLICY: AnchorPolicy = "P0"
 SCORE_EVIDENCE = "score_reconstruction"
 
 Row = Mapping[str, Any]
+
+# C3 point holds include reasons propagated from flight and landing evidence.
+# Keep the policy closed so a new C3 hold needs an explicit scoring decision.
+_SCORE_STOP_BY_POINT_HOLD: dict[str | None, bool] = {
+    None: False,
+    "hitter_side_unknown": False,
+    "intercepted_before_bounce": False,
+    "landing_unavailable": False,
+    "near_line": False,
+    "net_stopped": False,
+    "no_decisive_contact": False,
+    "no_landing": False,
+    "point_truncated": False,
+    "second_bounce_side_unresolved": False,
+    "self_court_bounce": False,
+    "serve_result_unknown": False,
+    "service_box_side_unknown": False,
+    "tracking_gap": False,
+    "uncertain_contact": False,
+    "uncertain_landing": False,
+    "ambiguous_event_order": True,
+    "bounce_outside_point": True,
+    "contact_side_unknown": True,
+    "first_fault_without_second_serve": True,
+    "legal_serve_followed_by_serve": True,
+    "let_after_bounce": True,
+    "multiple_points_or_server_conflict": True,
+    "net_fault_followed_by_contact": True,
+    "no_live_contact": True,
+    "point_boundary": True,
+    "point_start_unresolved": True,
+    "same_side_or_unresolved_consecutive_contacts": True,
+    "serve_attempt_number_unknown": True,
+    "serve_contact_uncertain": True,
+    "serve_not_observed": True,
+    "serve_restart_tracking_gap": True,
+    "serve_restart_unknown_contact": True,
+    "serve_restart_unresolved": True,
+    "serve_volley_net_contact_unresolved": True,
+    "service_fault_followed_by_return": True,
+    "service_let": True,
+    "service_let_without_replay": True,
+    "terminal_landing_followed_by_contact": True,
+    "unknown_contact": True,
+    "unknown_event": True,
+}
+
+# These holds can make the first detected serve disagree with the actual point's server.
+_UNRELIABLE_SERVICE_HOLDS = frozenset({
+    "ambiguous_event_order",
+    "legal_serve_followed_by_serve",
+    "multiple_points_or_server_conflict",
+    "serve_restart_tracking_gap",
+    "serve_restart_unknown_contact",
+    "serve_restart_unresolved",
+})
 
 
 def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
@@ -130,22 +187,38 @@ def _paired_observation(
 
 def _candidate_input(
     clip: Row, point: Row, pairs: Sequence[Row], policy: ObservationPolicy,
+    *, oracle: bool,
 ) -> tuple[ScoreInput, dict[str, Any]]:
     key = f"{clip['clip_id']}:{point['point_key']}"
     evidence = point["evidence_json"]
+    hold = evidence.get("hold_reason")
+    try:
+        stop = _SCORE_STOP_BY_POINT_HOLD[hold]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"{key}: Unknown rule point hold reason {hold!r}") from exc
+    observations = {"point_inference_hold": hold}
+    if stop and not oracle:
+        return ScoreInput(key, hold_reason=hold), observations
     if point["match_point_key"] is None:
         return ScoreInput(
             key, status="point_missing", hold_reason=evidence["match_point_key_missing_reason"],
-        ), {}
+        ), observations
     teams, binding = resolve_rule_teams(
         pairs, evidence.get("server_side"), evidence.get("server_frame"),
         evidence.get("winner_side"), evidence.get("winner_frame"),
     )
+    service_hold = None
     if binding["server_team_missing_reason"] == "court_side_team_conflict":
-        return ScoreInput(key, hold_reason="court_side_team_conflict"), {}
+        service_hold = "court_side_team_conflict"
+    elif hold in _UNRELIABLE_SERVICE_HOLDS:
+        service_hold = hold
+    if service_hold is not None:
+        observations["service_observation_hold"] = service_hold
+        if not oracle:
+            return ScoreInput(key, hold_reason=service_hold), observations
 
-    server = _paired_observation(point, teams, binding, "server")
-    winner = _paired_observation(point, teams, binding, "winner")
+    server = _paired_observation(point, teams, binding, "server") if service_hold is None else None
+    winner = _paired_observation(point, teams, binding, "winner") if hold is None else None
     end = (server or winner) if policy == "service_and_end" else None
     a_side = side_for_team(end[0], end[1]) if end is not None else None
     return ScoreInput(
@@ -158,7 +231,7 @@ def _candidate_input(
         "service": server[2] if server else None,
         "winner": winner[2] if winner else None,
         "end": {**end[2], "team_a_court_side": a_side} if end else None,
-        "point_inference_hold": evidence.get("hold_reason"),
+        **observations,
     }
 
 
@@ -183,6 +256,11 @@ def reconstruct_auto_ledger(
     """Reconstruct the versioned score ledger from the saved automatic observations."""
     config = summary[SCORE_EVIDENCE]
     legacy = config["estimator_version"] == LEGACY_SCORE_VERSION
+    inference = summary.get("point_inference")
+    boundaries = inference.get("boundaries") if isinstance(inference, Mapping) else None
+    if boundaries not in BOUNDARY_KINDS:
+        raise ValueError(f"Unknown point boundary source in Auto ingest: {boundaries!r}")
+    oracle = boundaries == "oracle_clip"
     match = MatchSettings.from_dict(
         {
             "sides": {"A": "A", "B": "B"},
@@ -208,7 +286,9 @@ def reconstruct_auto_ledger(
         clips, key=lambda clip: (clip["global_start_sec"], clip["global_end_sec"], clip["clip_id"])
     ):
         local = sorted(by_clip.pop(clip["id"], ()), key=lambda row: row["start_frame"])
-        inference = clip["metadata_json"]["point_inference"]
+        inference = clip["metadata_json"].get("point_inference")
+        if not isinstance(inference, Mapping) or inference.get("boundaries") != boundaries:
+            raise ValueError(f"{clip['clip_id']}: Point boundaries disagree with the Auto ingest")
         if inference["points"] != len(local):
             raise ValueError(f"{clip['clip_id']}: saved point count differs from inference")
         if not local:
@@ -227,6 +307,7 @@ def reconstruct_auto_ledger(
             else:
                 item, observed = _candidate_input(
                     clip, point, pairs_by_clip[clip["id"]], config["observation_policy"],
+                    oracle=oracle,
                 )
                 observations.append(observed)
             timeline.append(item)

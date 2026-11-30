@@ -6,7 +6,7 @@ from copy import deepcopy
 from threading import Lock
 from typing import Any
 
-from worker_status import collect_status
+from worker_status.collector import collect_status
 from worker_status.task_view import prefer_local_title
 
 from . import runtime

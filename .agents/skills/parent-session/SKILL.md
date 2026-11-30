@@ -10,8 +10,10 @@ description: 親Issueの担当・分割・委任・レビュー・引継ぎを�
 手動親はrepoのcheckoutで次のように現在地を調べる。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。掲示板の `parent board …` とHerdr表示の `parent display …` には共通引数を付けない。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1216 status
+tl parent --parent 1216 status
 ```
+
+`tl` は毎回の操作を最新の有効世代で実行する。応答の `runtime.skill_notice` が `null` でなければ、Skillの参照が会話の開始後に変わっている（`since_generation` が `null` なら、通知の記録が無いセッションへの最初の通知）。次の操作の前に `reread` のファイルを読み直す。`reread` は通知した世代の絶対パスなので、cwd の checkout の同名ファイルで代えない（`summary` と `changes` が変わった節を示す）。同じ変更は各セッションに一度だけ届く。
 
 **必要な場面で対応する参照先を読む。** 初手は手動親なら「担当と合意」、dispatcherから起動された親なら「自律親」。以降は現在の操作に進む。引数・入力ファイルの形は `parent <操作> --help` で確認する。
 

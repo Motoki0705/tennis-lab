@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,10 @@ from pydantic import Field
 
 REPO = Path(__file__).resolve().parents[4]
 SCRIPTS = Path(__file__).resolve().parent
-sys.path.insert(0, str(REPO / ".agents/ops"))
+if "explain_html" not in sys.modules:
+    # As a script, import the ops library of this tree. The tl-launched service
+    # imports this module as a validator and keeps its own launched source.
+    sys.path.insert(0, str(REPO / ".agents/ops"))
 
 from explain_html.editor import GeminiEditor, WritingContext  # noqa: E402
 from explain_html.gemini import DEFAULT_AGY, Gemini  # noqa: E402
@@ -271,12 +275,17 @@ def publish(root: Path, stage_id: str, review_file: Path) -> dict[str, object]:
 
 
 def runtime(command: str, root: Path, *options: str) -> dict[str, object]:
+    """Run the explain-html entry through tl, the active runtime generation."""
+    launcher = shutil.which("tl")
+    if launcher is None:
+        raise RuntimeError("tl is not installed; see .agents/ops/native/README.md#初回移行")
     environment = dict(os.environ)
+    # The service imports this module's validate_bundle from the caller's path.
     environment["PYTHONPATH"] = os.pathsep.join(
-        [str(REPO / ".agents/ops"), str(SCRIPTS), environment.get("PYTHONPATH", "")]
+        item for item in (str(SCRIPTS), environment.get("PYTHONPATH")) if item
     )
     completed = subprocess.run(
-        [sys.executable, "-m", "explain_html", command, "--root", str(root), *options],
+        [launcher, "explain-html", command, "--root", str(root), *options],
         cwd=REPO,
         env=environment,
         text=True,

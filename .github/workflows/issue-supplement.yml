@@ -17,6 +17,10 @@ concurrency:
   cancel-in-progress: false
 env:
   PYTHONPATH: .agents/ops
+  # Explicit development launch of this checkout (no tl on the runner).
+  TL_RUNTIME_ROOT: ${{ github.workspace }}
+  TL_REPO_ROOT: ${{ github.workspace }}
+  TL_RUNTIME_HOME: ${{ github.workspace }}/.tl-runtime
   SUPPLEMENT_ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
   ISSUE_SUPPLEMENT_ENABLED_SINCE: ${{ vars.ISSUE_SUPPLEMENT_ENABLED_SINCE }}
 jobs:

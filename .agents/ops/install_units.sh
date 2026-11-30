@@ -5,9 +5,9 @@
 # User entry: spin ops install [target] [--dry-run]; spin ops on <target>
 # Internal usage: install_units.sh [--repo MAIN_CHECKOUT] [--dry-run] [--unit NAME ...]
 #
-# Units must reference the main checkout via %h/projects/tennis-lab (or TENNIS_LAB_ROOT
-# set in the unit) so they keep working after worktrees are removed.
-# Unit links stay in the main checkout during the runtime migration.
+# Unit files stay in the main checkout so they keep working after worktrees are removed.
+# Their ExecStart runs %h/.local/bin/tl <entry>, which executes the active runtime
+# generation; see .agents/ops/native/README.md.
 set -euo pipefail
 
 main() {

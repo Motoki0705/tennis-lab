@@ -2,7 +2,9 @@ use crate::{gc, manage, source, verify};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::fs::TryLockError;
-use tl_core::contract::{Config, Manifest, SCHEMA, VerificationStatus, git_id, read_pointer};
+use tl_core::contract::{
+    Config, Manifest, PREPARATION, SCHEMA, VerificationStatus, git_id, read_pointer,
+};
 use tl_core::files::{Layout, write_json};
 use tl_core::process::now;
 use tl_core::state::{ACTIVE, GenerationRecord, GenerationState, Index, PIN, STATUS, disabled};
@@ -138,8 +140,14 @@ fn select_and_update(
         cycle.pending("pinned", "pinned", pinned);
         return Ok(());
     }
+    // An older Supervisor prepared the active tree with fewer steps; prepare
+    // the same source again instead of keeping it (see PREPARATION).
+    let prepared = active
+        .as_ref()
+        .is_some_and(|manifest| manifest.preparation >= PREPARATION);
     if let Some(active) = &active
         && active.source_sha == sha
+        && prepared
     {
         cycle.candidate(&active.id, GenerationState::Active);
         cycle.outcome = "unchanged";
@@ -186,6 +194,7 @@ fn select_and_update(
     };
     let spec_sha256 = spec.sha256()?;
     if let Some(active) = &active
+        && prepared
         && active.tree_ids == tree_ids
         && active.spec_sha256.as_ref() == Some(&spec_sha256)
     {

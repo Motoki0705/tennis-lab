@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import copy
 import json
@@ -17,7 +26,7 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from lib.git_environment import git_environment
-from runtime.context import git_cwd
+from runtime.context import repo_root
 
 from .consistency import Issue, check_consistency, gpu_load_label_error
 from .evidence import EVIDENCE_LABEL, require_work_issue
@@ -183,7 +192,7 @@ def local_repository() -> str:
         try:
             result = subprocess.run(
                 ["git", *args],
-                cwd=git_cwd(),
+                cwd=repo_root(),
                 env=git_environment(),
                 text=True,
                 capture_output=True,
@@ -618,4 +627,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

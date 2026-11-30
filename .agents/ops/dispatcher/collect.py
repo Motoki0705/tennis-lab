@@ -9,12 +9,11 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from lib.git_environment import git_environment
-
 from issues import parse_proposal_source, parse_sections, parse_task_metadata
 from issues.evidence import is_evidence_issue, is_proposal_issue, require_work_issue
 from issues.improvement import parse_source as improvement_source
 from issues.supplement_state import read_enabled_since, supplement_state
+from lib.git_environment import git_environment
 from parent.execution import comment_snapshot, requirement_body
 from parent.github import GitHub
 from parent.history import History, from_projection, instruction_comments

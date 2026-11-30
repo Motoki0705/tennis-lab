@@ -37,10 +37,10 @@ issue担当の指定は既存のGitHub運用で行う。このツールはissue�
 既定は上記ユーザーProject。認証中のghにProject読取・更新権限が必要。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-setup --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-setup --apply
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --apply
+tl parent --parent 1204 project-setup --dry-run
+tl parent --parent 1204 project-setup --apply
+tl parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --dry-run
+tl parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --apply
 ```
 
 両コマンドとも省略時はdry-run。`--apply`だけがGitHubに書き込む。
@@ -64,7 +64,7 @@ syncは `{ "schema_version": 1, "items": [...] }` を受け取る。初期登録
 ```
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-sync --event start --spec tmp/project-start.json --apply
+tl parent --parent 1204 project-sync --event start --spec tmp/project-start.json --apply
 ```
 
 | event | 更新責任者とタイミング・検査 |
@@ -130,7 +130,7 @@ Item closedやPR mergedを新しい段階・親受入へ一律に接続しない
 ## 読み取り専用PMと失敗時
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m project_progress inspect --repo Motoki0705/tennis-lab --parent 1204
+tl project-progress inspect --repo Motoki0705/tennis-lab --parent 1204
 ```
 
 inspectは認証中のghでProject設定・登録状況・正式関係・PR・集計を読み、JSONで返す。

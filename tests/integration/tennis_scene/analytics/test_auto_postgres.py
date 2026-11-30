@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from functools import partial
@@ -19,8 +20,11 @@ from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
+from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
@@ -643,6 +647,69 @@ def test_held_rule_winner_produces_a_score_rate_interval_without_gt(
         "estimate_kind": "bounds", "lower_bound": [0, 0], "upper_bound": [0, 1],
     }
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+
+
+def test_observed_rule_point_conflict_interrupts_auto_score_ledger(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = _owner(postgres_db)
+    root, pin, _, links, links_pin, settings = _observations(tmp_path, include_held=True)
+    predict = auto_point.predict_point
+
+    def predict_with_conflict(
+        trajectory: BallTrajectory, events: Sequence[GeometryEvent], **kwargs: Any,
+    ) -> PointOutcome:
+        outcome = predict(trajectory, events, **kwargs)
+        if outcome.winner_side is None:
+            return outcome
+        # Replace the first segment's outcome at the C3 boundary, keeping its
+        # detected serve and cited contact for production persistence.
+        return PointOutcome(
+            server_side=outcome.server_side,
+            serve_attempts=outcome.serve_attempts,
+            evidence_event_ids=outcome.evidence_event_ids,
+            hold_reason="multiple_points_or_server_conflict",
+        )
+
+    monkeypatch.setattr(auto_point, "predict_point", predict_with_conflict)
+    auto = _call(
+        capsys, "ingest", "--mode", "auto", "--owner-team", owner,
+        "--release-root", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings), "--auto-identity-dir", str(links),
+        "--identity-links-sha256", links_pin, "--clip-boundaries", "observed",
+    )
+    assert auto["point_inference"]["boundaries"] == "observed"
+    scope = ["--owner-team", owner, "--match-context", str(auto["match_context_id"])]
+    saved = _call(capsys, "export", *scope)
+    by_key = {row["match_point_key"]: row for row in saved["points"]}
+    first = by_key["auto:video_000/clip_000:segment:0"]
+    later = by_key["auto:video_000/clip_001:segment:0"]
+    assert first["evidence_json"]["hold_reason"] == "multiple_points_or_server_conflict"
+    assert (first["server_team"], later["server_team"]) == ("A", "A")
+    for point, reason in (
+        (first, "multiple_points_or_server_conflict"), (later, "score_chain_interrupted"),
+    ):
+        score = point["evidence_json"]["score_reconstruction"]
+        assert (score["hold_reason"], score["transitions"]) == (reason, [])
+        assert point["score_status"] == "unknown"
+        assert point["score_before_json"] is point["score_after_json"] is None
+    report = _call(
+        capsys, "metrics", "generate", "--mode", "auto", *scope,
+        "--manifest-sha256", pin, "--identity-manifest-sha256", pin,
+    )
+    cell = next(
+        row for row in report["metric_snapshots"]
+        if (row["metric_id"], row["subject_type"], row["subject_id"])
+        == ("score.break_point_conversion_rate", "team", "B")
+    )
+    assert cell["estimate_kind"] == "unavailable"
+    assert cell["unknown_by_reason"] == {
+        "multiple_points_or_server_conflict": 1, "score_chain_interrupted": 1,
+    }
 
 
 def test_model_stream_is_registered_in_its_own_input_scope(

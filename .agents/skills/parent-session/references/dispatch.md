@@ -3,9 +3,8 @@
 末尾の `bootstrap_input` は予約JSONのファイルパス。中の `parent`、`repo`、`parent_state_dir`、`dispatcher_state_dir`、候補と根拠を読む。以下の変数はこの入力から取る。**dispatcherの `--state-dir` とparentの `--state-dir` は別の場所を指す。**
 
 ```bash
-export PYTHONPATH=.agents/ops
-.venv/bin/python -m dispatcher --parent-state-dir "$parent_state_dir" --state-dir "$dispatcher_state_dir" accept --input "$bootstrap_input"
-p=(.venv/bin/python -m parent --repo "$repo" --parent "$parent" --state-dir "$parent_state_dir" --dispatcher-state-dir "$dispatcher_state_dir")
+tl dispatcher --parent-state-dir "$parent_state_dir" --state-dir "$dispatcher_state_dir" accept --input "$bootstrap_input"
+p=(tl parent --repo "$repo" --parent "$parent" --state-dir "$parent_state_dir" --dispatcher-state-dir "$dispatcher_state_dir")
 "${p[@]}" status
 ```
 

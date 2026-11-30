@@ -90,7 +90,7 @@ memoryは毎日読まれるので、大きくなるほど高くつく。`SUMMARY
 
 ## 定期保守（AutoDream）
 
-期限・壊れた引用・上限の使用量は `PYTHONPATH=.agents/ops .venv/bin/python -m shared_memory audit` で確認する。検証期限の定義は [schema.py](../../ops/shared_memory/schema.py) を参照する。人間の判断は、その後の指示と矛盾しないかを確かめる。
+期限・壊れた引用・上限の使用量は `tl shared-memory audit` で確認する。検証期限の定義は [schema.py](../../ops/shared_memory/schema.py) を参照する。人間の判断は、その後の指示と矛盾しないかを確かめる。
 
 全4層の定期統合、発火条件、手動実行と状態確認は [AutoDream](../../ops/shared_memory/README.md#autodream) を参照する。
 

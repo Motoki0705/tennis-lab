@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import socket
 import subprocess
 import sys
@@ -16,6 +15,8 @@ def run() -> int:
     options = sys.argv[1 : sys.argv.index("--")]
     command = sys.argv[sys.argv.index("--") + 1 :]
     assert {"--user", "--collect", "--service-type=notify"} <= set(options)
+    # The controller is a tl launch: tl --dev <source> merge-gate <arguments>.
+    assert command[1] == "--dev" and command[3] == "merge-gate", command
     # Pretend the manager still has old authorization and source settings.
     env = {
         key: value
@@ -32,38 +33,33 @@ def run() -> int:
     }
     env.update(AGENT_AUTO_MERGE="1", PYTHONPATH="/stale/controller/source")
     properties: dict[str, str] = {}
-    pre: list[list[str]] = []
-    post: list[list[str]] = []
     for flag in options:
         kind, _, value = flag.partition("=")
         if kind == "--property":
             name, _, setting = value.partition("=")
-            if name in ("ExecStartPre", "ExecStopPost"):
-                assert setting.startswith(":")
-                (pre if name == "ExecStartPre" else post).append(
-                    shlex.split(setting[1:])
-                )
-            else:
-                properties[name] = setting
+            assert not name.startswith("Exec"), flag
+            properties[name] = setting
         elif kind == "--setenv":
             name, supplied, setting = value.partition("=")
             env[name] = setting if supplied else os.environ[name]
     for name in properties["UnsetEnvironment"].split():
         env.pop(name, None)
+    # The production launcher reads the repository from its config.json; the
+    # test launcher takes the configured repository from the environment.
+    env["TL_REPO_ROOT"] = os.environ["TL_REPO_ROOT"]
     cwd = Path(properties["WorkingDirectory"].removeprefix("-"))
     log_path = Path(properties["StandardOutput"].removeprefix("append:"))
     assert properties["StandardError"] == properties["StandardOutput"]
-    checkout = Path(command[1]).parents[3]
+    unit = next(
+        flag.removeprefix("--unit=") for flag in options if flag.startswith("--unit=")
+    )
     with Path(env["MERGE_GATE_TEST_LAUNCHES"]).open("a") as record:
         record.write(
             json.dumps(
                 {
-                    "checkout": str(checkout),
-                    "unit": next(
-                        flag.removeprefix("--unit=")
-                        for flag in options
-                        if flag.startswith("--unit=")
-                    ),
+                    "command": command,
+                    "cwd": str(cwd),
+                    "unit": unit,
                     "env": {
                         name: env.get(name)
                         for name in (
@@ -74,7 +70,6 @@ def run() -> int:
                             "XDG_STATE_HOME",
                             "TRAINING_QUEUE_DIR",
                             "PARENT_LOCAL_JOBS_DIR",
-                            "PYTHONPATH",
                             "PATH",
                         )
                     },
@@ -82,7 +77,10 @@ def run() -> int:
             )
             + "\n"
         )
-    # Only the transport and capacity test shims are added to the service.
+    if env.get("MERGE_GATE_TEST_FAIL_START"):
+        print(f"Job for {unit}.service failed: injected start failure", file=sys.stderr)
+        return 1
+    # Only the transport and capacity test shims reach the service.
     env["PYTHONPATH"] += os.pathsep + env["MERGE_GATE_TEST_BOOTSTRAP"]
     with (
         tempfile.TemporaryDirectory(prefix="gate-ready-") as short,
@@ -92,31 +90,17 @@ def run() -> int:
         env["NOTIFY_SOCKET"] = str(Path(short) / "ready")
         ready.bind(env["NOTIFY_SOCKET"])
         ready.settimeout(10)
-        for index, argv in enumerate(pre):
-            if index == 1 and env.get("MERGE_GATE_TEST_FAIL_SETUP"):
-                for cleanup in post:
-                    subprocess.run(cleanup, cwd=cwd, env=env, check=True)
-                print("injected restore failure", file=sys.stderr)
-                return 1
-            subprocess.run(argv, cwd=cwd, env=env, check=True, stdout=log, stderr=log)
-        # A separate supervisor executes the actual entry point and reaps the
-        # checkout after it exits, even when it never returns normally.
+        # A separate supervisor reports the controller's exit status.
         supervise = """
-import json, os, socket, subprocess, sys
-from pathlib import Path
-post, *command = sys.argv[1:]
-try:
-    result = subprocess.run([sys.executable, *command], check=False)
-finally:
-    for argv in json.loads(post):
-        subprocess.run(argv, check=True)
-    if address := os.environ.get("MERGE_GATE_TEST_STOPPED"):
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as notice:
-            notice.connect(address)
-            notice.sendall(str(result.returncode).encode())
+import os, socket, subprocess, sys
+result = subprocess.run(sys.argv[1:], check=False)
+if address := os.environ.get("MERGE_GATE_TEST_STOPPED"):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as notice:
+        notice.connect(address)
+        notice.sendall(str(result.returncode).encode())
 """
         subprocess.Popen(
-            [command[0], "-c", supervise, json.dumps(post), *command[1:]],
+            [sys.executable, "-c", supervise, *command],
             cwd=cwd,
             env=env,
             stdin=subprocess.DEVNULL,

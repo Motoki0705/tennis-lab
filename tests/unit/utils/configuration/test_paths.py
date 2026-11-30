@@ -625,7 +625,7 @@ def test_archived_input_fails_at_common_resolver_with_hydrate_command(
     mirror = mount / repository.relative_to("/") / directory / "task/version/input.bin"
     mirror.parent.mkdir(parents=True)
     mirror.write_bytes(b"archived bytes")
-    with pytest.raises(PathContractError, match="storage_tier hydrate") as error:
+    with pytest.raises(PathContractError, match="tl storage-tier --repo .* hydrate") as error:
         resolver.resolve(role, "task/version/input.bin")
     assert str(repository / directory / "task/version/input.bin") in str(error.value)
     assert not (repository / directory).exists()
@@ -650,7 +650,7 @@ def test_missing_archived_boundary_input_fails_and_new_output_still_resolves(
             ),
         ),
     )
-    with pytest.raises(PathContractError, match="storage_tier hydrate"):
+    with pytest.raises(PathContractError, match="tl storage-tier --repo .* hydrate"):
         boundary.validate(
             {"input": repository / "outputs/task/train/experiment/run/input.bin"},
             resolver=resolver,
@@ -678,7 +678,7 @@ def test_missing_persistent_worktree_output_prompts_canonical_hydration(
     mirror = mount / repository.relative_to("/") / relative
     mirror.parent.mkdir(parents=True)
     mirror.write_bytes(b"archived output")
-    with pytest.raises(PathContractError, match="storage_tier hydrate") as error:
+    with pytest.raises(PathContractError, match="tl storage-tier --repo .* hydrate") as error:
         local_storage.require_hydrated_input(repository / relative)
     assert str(relative) in str(error.value)
     assert not (repository / ".worktree-outputs").exists()
