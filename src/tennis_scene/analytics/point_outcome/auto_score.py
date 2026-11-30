@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeAlias
 
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
@@ -26,7 +26,7 @@ from src.tennis_scene.clip_studio.project import (
     count_from_dict,
     count_to_dict,
 )
-from src.utils.tennis_scoring import Side, require_side
+from src.utils.tennis_scoring import CountPair, Side, require_side
 
 AUTO_SCORE_SOURCE = "auto_score"
 LEGACY_SCORE_VERSION = "analytics.auto_score.v1"
@@ -164,7 +164,7 @@ class CandidateScoreState:
     observations: dict[str, Any]
 
 
-AutoScoreState = ScoreState | CandidateScoreState
+AutoScoreState: TypeAlias = ScoreState | CandidateScoreState
 
 
 @dataclass(frozen=True)
@@ -269,6 +269,19 @@ def score_columns(state: AutoScoreState) -> dict[str, Any]:
     }
 
 
+def _game_count_estimate(counts: set[CountPair]) -> dict[str, Any]:
+    if not counts:
+        return {"estimate_kind": "unavailable"}
+    if len(counts) == 1:
+        return {"estimate_kind": "reference", "value": list(next(iter(counts)))}
+    a, b = zip(*counts, strict=True)
+    return {
+        "estimate_kind": "bounds",
+        "lower_bound": [min(a), min(b)],
+        "upper_bound": [max(a), max(b)],
+    }
+
+
 def score_evidence(state: AutoScoreState) -> dict[str, Any]:
     if isinstance(state, CandidateScoreState):
         step = state.step
@@ -279,6 +292,14 @@ def score_evidence(state: AutoScoreState) -> dict[str, Any]:
             "incoming_candidates": step.incoming,
             "matching_candidates": step.matching,
             "following_candidates": step.following,
+            "game_counts": {
+                "before": _game_count_estimate(
+                    {edge.before.position.count.games for edge in step.transitions}
+                ),
+                "after": _game_count_estimate(
+                    {edge.after.position.count.games for edge in step.transitions}
+                ),
+            },
             "transitions": [edge.to_record() for edge in step.transitions],
         }
     return {

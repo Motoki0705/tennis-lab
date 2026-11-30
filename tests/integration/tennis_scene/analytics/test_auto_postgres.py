@@ -323,6 +323,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     score = point["evidence_json"]["score_reconstruction"]
     [transition] = score["transitions"]
     assert (transition["server"], transition["before"]["team_a_court_side"]) == ("A", 1)
+    assert score["game_counts"]["after"] == {"estimate_kind": "reference", "value": [0, 0]}
     assert score["hold_reason"] is None
     assert (point["terminal_cause"], point["terminal_cause_source"]) == (
         "unreturned",
@@ -597,7 +598,11 @@ def test_held_rule_winner_produces_a_score_rate_interval_without_gt(
     [view] = next(item["record"]["views"] for item in report["evidence"] if item["group"] == "support_point_ids")
     row = view["point"]
     assert row["winner_team"] is None and row["score_status"] == "unknown"
-    assert {edge["winner"] for edge in row["evidence_json"]["score_reconstruction"]["transitions"]} == {"A", "B"}
+    score = row["evidence_json"]["score_reconstruction"]
+    assert {edge["winner"] for edge in score["transitions"]} == {"A", "B"}
+    assert score["game_counts"]["after"] == {
+        "estimate_kind": "bounds", "lower_bound": [0, 0], "upper_bound": [0, 1],
+    }
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
 
 
