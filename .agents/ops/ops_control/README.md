@@ -63,17 +63,21 @@ dispatcherは先に既存CLIの `enable` を実行する。初回だけ [dispatc
 ## 旧コードの検出
 
 `legacy`（[legacy.py](legacy.py)）は、`tl` への切替の後も `tl` の外で ops のコードを動かしているものを `/proc` と worktree の設定から一覧する。
-[初回移行](../native/README.md#初回移行)は、これが空になって完了する。対象を取らず、systemd には触れない。
+[初回移行](../native/README.md#初回移行)では `processes` と `sessions` を確認する。対象を取らない読取専用の操作。
 
 | キー | 対象 |
 |---|---|
 | `processes` | 同じユーザーの Python で、`TL_RUNTIME_ROOT` が無く（`tl` も `tl --dev` も通っていない）、世代の外の ops を動かすもの。`.agents/ops/` 配下のファイルのパス起動と、cwd か `PYTHONPATH` の `.agents/ops` から ops の package を `-m` で起動したもの。training queue がパスで起動する `lib/d_capacity.py` は除く |
-| `sessions` | 旧 hook を持ちうる Claude Code（`claude`）の session。cwd の worktree の `.claude/settings.json` に `"$HOME/.local/bin/tl" ` で始まらない hook がある（`old_hooks`）か、session がその設定の最後の変更より前に始まった（`started_before_settings`。hook は session の開始時に読まれる）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
-| `stale_worktrees` | 設定に旧 hook が残る worktree。いま何も動いていなくても、そこで始めた session は旧 hook を使う |
-| `unreadable_processes` | 読めずに判定しなかったプロセス |
+| `sessions` | cwd の worktree の現在の `.claude/settings.json` に、checkout の Python で `.agents/ops/` を直接起動する旧 hook がある Claude Code（`old_hooks`）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
+| `stale_worktrees` | 旧 hook の設定が残る、現在は Claude Code から利用されていない worktree の警告 |
+| `hook_warnings` | 設定が読取不能（`settings_unreadable`）か不正（`settings_invalid`）、移行で把握している起動形式以外の command hook（`hook_command_unverified`）、または `SessionStart` の再読込が未確認の session（`session_start_reload_unverified`、PID 付き） |
+| `unreadable_processes` | 判定に必要な情報を読めなかったプロセスの警告 |
 
 `processes` と `sessions` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
-`stale_worktrees` は判定に含めない。所有者が main を merge するか、worktree の期限削除で消える。
+Claude Code は通常、設定ファイルの hook を変更時に再読込する。初回移行では、起動済み session の
+`UserPromptSubmit` が新しい hook を実行したことを確認した。`SessionStart` の command hook がある設定が
+session の開始後に変わった場合は、現行設定の旧 hook の有無で判定し、再読込の未確認を警告する。
+[Claude Code hooks reference](https://code.claude.com/docs/en/hooks)
 
 ## 導入と接続エラー
 

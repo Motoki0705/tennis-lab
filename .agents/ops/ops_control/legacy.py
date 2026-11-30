@@ -1,7 +1,7 @@
 """Find what still runs ops code outside ``tl``: processes and Claude sessions.
 
-The switch to ``tl`` is complete only when this finds nothing (native README,
-初回移行). Ops code started before the switch keeps running from its
+The migration check fails for running legacy processes and sessions (native
+README, 初回移行). Ops code started before the switch keeps running from its
 checkout's files, and the old checkout guard does not refuse it in a linked
 worktree:
 
@@ -11,17 +11,11 @@ worktree:
   ``tl --dev`` started them). ``lib/d_capacity.py`` is launched by path on
   purpose (training queue). Tests and other commands that only import ops
   code are not entries and are not listed.
-* ``sessions``: Claude Code processes (``claude``) whose hooks may still start
-  old files. Claude Code reads its hooks when the session starts, so a session
-  qualifies when its worktree's ``.claude/settings.json`` has a hook that does
-  not start the installed launcher, or when it started before that file last
-  changed. Also Codex sessions whose ``CODEX_TUI_SESSION_CLEAR_COMMAND`` names
-  an ops ``.py`` file (the old callback; the current one is the executable
-  ``herdr_labels/codex-terminal-clear``, which starts ``tl``).
-* ``stale_worktrees``: worktrees whose settings still have such hooks. A
-  session started there later runs them; nothing runs there now.
-
-Processes that cannot be read are listed apart: they are not judged.
+* ``sessions``: Claude Code processes whose worktree settings still invoke
+  the old ops hooks, and Codex sessions with an old ops ``.py`` clear callback.
+* ``stale_worktrees``: old hook settings with no matching Claude process.
+* ``hook_warnings``: unverified hook settings or SessionStart reloads.
+* ``unreadable_processes``: processes missing the information for a verdict.
 """
 
 from __future__ import annotations
@@ -38,6 +32,7 @@ from typing import Any
 LAUNCHER = '"$HOME/.local/bin/tl" '
 CLEAR_CALLBACK = "CODEX_TUI_SESSION_CLEAR_COMMAND"
 OPS = ".agents/ops"
+OLD_HOOK_PREFIX = f'"$CLAUDE_PROJECT_DIR/.venv/bin/python" "$CLAUDE_PROJECT_DIR/{OPS}/'
 PATH_LAUNCHED = (f"{OPS}/lib/d_capacity.py",)
 # Interpreter options whose value follows (python --help).
 VALUED = {"-W", "-X", "--check-hash-based-pycs"}
@@ -196,49 +191,86 @@ def worktrees(repo: Path) -> list[Path]:
     ]
 
 
-def old_hooks(settings: Path) -> list[str]:
-    data = json.loads(settings.read_bytes())
-    return [
-        hook["command"]
-        for groups in data.get("hooks", {}).values()
+def _command_hooks(settings: Path) -> tuple[list[tuple[str, str]], float]:
+    with settings.open("rb") as source:
+        data = json.load(source)
+        changed = os.fstat(source.fileno()).st_mtime
+    commands = [
+        (event, hook["command"])
+        for event, groups in data.get("hooks", {}).items()
         for group in groups
         for hook in group["hooks"]
-        if hook.get("type") == "command" and not hook["command"].startswith(LAUNCHER)
+        if hook.get("type") == "command"
     ]
+    if any(not isinstance(command, str) for _, command in commands):
+        raise ValueError("hook command must be text")
+    return commands, changed
 
 
 def claude_sessions(
     found: Iterable[Process], trees: list[Path]
-) -> tuple[list[dict[str, Any]], list[str]]:
-    """Sessions that may hold old hooks, and worktrees whose settings have them."""
+) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
+    """Check current project hooks and report any reload uncertainty."""
     # The innermost worktree wins: linked worktrees live under the main one.
     trees = sorted(trees, key=lambda tree: len(tree.parts), reverse=True)
-    settings: dict[Path, tuple[bool, float] | None] = {}
+    stale: set[Path] = set()
+    session_start_changes: dict[Path, float] = {}
+    warnings: list[dict[str, Any]] = []
     for tree in trees:
-        path = tree / ".claude/settings.json"
-        settings[tree] = (
-            (bool(old_hooks(path)), path.stat().st_mtime) if path.is_file() else None
-        )
+        try:
+            commands, changed = _command_hooks(tree / ".claude/settings.json")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            warnings.append({"worktree": str(tree), "reason": "settings_unreadable"})
+            continue
+        except (AttributeError, KeyError, TypeError, ValueError):
+            warnings.append({"worktree": str(tree), "reason": "settings_invalid"})
+            continue
+        if any(command.startswith(OLD_HOOK_PREFIX) for _, command in commands):
+            stale.add(tree)
+        if any(
+            not command.startswith((LAUNCHER, OLD_HOOK_PREFIX))
+            for _, command in commands
+        ):
+            warnings.append(
+                {"worktree": str(tree), "reason": "hook_command_unverified"}
+            )
+        if any(event == "SessionStart" for event, _ in commands):
+            session_start_changes[tree] = changed
+
     sessions = []
+    active_stale: set[Path] = set()
     for process in found:
         if process.name != "claude":
             continue
         tree = next((t for t in trees if process.cwd.is_relative_to(t)), None)
-        state = None if tree is None else settings[tree]
-        if tree is None or state is None:
+        if tree is None:
             continue
-        stale, changed = state
-        if stale or process.started < changed:
+        if tree in stale:
+            active_stale.add(tree)
             sessions.append(
                 {
                     "pid": process.pid,
                     "cwd": str(process.cwd),
                     "worktree": str(tree),
-                    "reason": "old_hooks" if stale else "started_before_settings",
+                    "reason": "old_hooks",
                 }
             )
-    stale_trees = sorted(str(t) for t, state in settings.items() if state and state[0])
-    return sessions, stale_trees
+        elif (
+            tree in session_start_changes
+            and process.started < session_start_changes[tree]
+        ):
+            # Settings edits normally reload hooks. The host confirmed
+            # UserPromptSubmit; it has not verified SessionStart after a reload.
+            warnings.append(
+                {
+                    "pid": process.pid,
+                    "worktree": str(tree),
+                    "reason": "session_start_reload_unverified",
+                }
+            )
+    return sessions, sorted(map(str, stale - active_stale)), warnings
 
 
 def clear_callbacks(
@@ -276,11 +308,12 @@ def report(repo: Path, runtime_home: Path, modules: Iterable[str]) -> dict[str, 
     found = [process for process in found if process.pid != own]
     packages = {module.split(".")[0] for module in modules}
     generations = runtime_home / "generations"
-    sessions, stale = claude_sessions(found, worktrees(repo))
+    sessions, stale, hook_warnings = claude_sessions(found, worktrees(repo))
     result = {
         "processes": legacy_processes(found, generations, packages),
         "sessions": [*sessions, *clear_callbacks(found, generations)],
         "stale_worktrees": stale,
+        "hook_warnings": hook_warnings,
         "unreadable_processes": unreadable,
     }
     clean = not result["processes"] and not result["sessions"]

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.agents_ops.runtime_dev import UNMANAGED, dev_command
+from tests.support.agents_ops.runtime_dev import UNMANAGED, dev_command, use_repository
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 if str(OPS) not in sys.path:
@@ -218,15 +218,21 @@ def _git(*args: str | Path) -> None:
     )
 
 
-def _settings(tree: Path, command: str) -> Path:
+def _settings(tree: Path, command: str, event: str = "UserPromptSubmit") -> Path:
     path = tree / ".claude/settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     hook = {"type": "command", "command": command, "timeout": 30}
-    path.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [hook]}]}}))
+    path.write_text(json.dumps({"hooks": {event: [{"hooks": [hook]}]}}))
     return path
 
 
-def test_claude_sessions_that_may_hold_old_hooks_fail_the_check(tmp_path: Path) -> None:
+@pytest.mark.parametrize("event", ["UserPromptSubmit", "SessionStart"])
+def test_claude_sessions_follow_current_worktree_hooks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git("-C", repo, "init", "-q")
@@ -245,10 +251,11 @@ def test_claude_sessions_that_may_hold_old_hooks_fail_the_check(tmp_path: Path) 
     )
     linked = repo / ".claude/worktrees/old-task"
     _git("-C", repo, "worktree", "add", "-q", "--detach", linked)
-    switched = _settings(repo, NEW_HOOK)
+    idle = repo / ".claude/worktrees/idle-task"
+    _git("-C", repo, "worktree", "add", "-q", "--detach", idle)
+    _settings(repo, OLD_HOOK, event)
     _settings(linked, OLD_HOOK)
-    earlier = time.time() - 10  # Both settings predate the sessions.
-    os.utime(switched, (earlier, earlier))
+    _settings(idle, OLD_HOOK)
     # Claude Code is a process named claude. The kernel names a process after
     # the file it executes, so a script of that name has it. (A copy of sleep
     # does not work everywhere: a multi-call coreutils refuses the name.)
@@ -257,33 +264,82 @@ def test_claude_sessions_that_may_hold_old_hooks_fail_the_check(tmp_path: Path) 
     claude.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(60)\n")
     claude.chmod(0o755)
     (linked / "src").mkdir()
+    cli = importlib.import_module("ops_control.__main__")
+    use_repository(monkeypatch, repo)
     env = _clean_env()
-    with (
-        started(
+    with started([str(claude)], cwd=repo, env=env, name="claude") as main_session:
+        with started(
             [str(claude)], cwd=linked / "src", env=env, name="claude"
-        ) as old_session,
-        started([str(claude)], cwd=repo, env=env, name="claude") as main_session,
-    ):
-        found, _ = legacy.processes()
-        mine = [p for p in found if p.pid in {old_session.pid, main_session.pid}]
-        sessions, stale = legacy.claude_sessions(mine, legacy.worktrees(repo))
-        assert sessions == [
-            {
-                "pid": old_session.pid,
-                "cwd": str(linked / "src"),
-                "worktree": str(linked),
-                "reason": "old_hooks",
-            }
-        ]
-        assert stale == [str(linked)]
-        # The main checkout's settings change after its session started (a pull).
-        later = time.time() + 5
-        os.utime(switched, (later, later))
-        sessions, _ = legacy.claude_sessions(mine, legacy.worktrees(repo))
-        assert {row["pid"]: row["reason"] for row in sessions} == {
-            old_session.pid: "old_hooks",
-            main_session.pid: "started_before_settings",
+        ) as old_session:
+            found, _ = legacy.processes()
+            mine = [p for p in found if p.pid in {old_session.pid, main_session.pid}]
+            monkeypatch.setattr(legacy, "processes", lambda: (mine, []))
+            # Simulate switching the settings while both sessions are running.
+            switched = _settings(repo, NEW_HOOK, event)
+            later = time.time() + 1
+            os.utime(switched, (later, later))
+
+            assert cli.main(["legacy"]) == 1
+            report = json.loads(capsys.readouterr().out)
+            assert report["outcome"] == "legacy_found"
+            assert report["sessions"] == [
+                {
+                    "pid": old_session.pid,
+                    "cwd": str(linked / "src"),
+                    "worktree": str(linked),
+                    "reason": "old_hooks",
+                }
+            ]
+            assert report["stale_worktrees"] == [str(idle)]
+
+        # The linked Claude session exited. Its old hooks are still on disk.
+        mine[:] = [p for p in mine if p.pid == main_session.pid]
+        assert cli.main(["legacy"]) == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["outcome"] == "clean"
+        assert report["sessions"] == []
+        assert report["stale_worktrees"] == sorted([str(idle), str(linked)])
+        if event == "SessionStart":
+            assert report["hook_warnings"] == [
+                {
+                    "pid": main_session.pid,
+                    "worktree": str(repo),
+                    "reason": "session_start_reload_unverified",
+                }
+            ]
+        else:
+            assert report["hook_warnings"] == []
+
+
+@pytest.mark.parametrize(
+    ("settings", "reason"),
+    [("unrelated", "hook_command_unverified"), ("invalid", "settings_invalid")],
+)
+def test_unverified_hook_settings_are_reported_as_warnings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    settings: str,
+    reason: str,
+) -> None:
+    _git("-C", tmp_path, "init", "-q")
+    path = _settings(tmp_path, "echo unrelated-command")
+    if settings == "invalid":
+        path.write_text("{")
+    use_repository(monkeypatch, tmp_path)
+    claude = legacy.Process(1, 0, "claude", ["claude"], tmp_path, {}, "claude", 0.0)
+    monkeypatch.setattr(legacy, "processes", lambda: ([claude], []))
+    cli = importlib.import_module("ops_control.__main__")
+    assert cli.main(["legacy"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["outcome"] == "clean"
+    assert report["sessions"] == report["stale_worktrees"] == []
+    assert report["hook_warnings"] == [
+        {
+            "worktree": str(tmp_path),
+            "reason": reason,
         }
+    ]
 
 
 def test_codex_sessions_with_an_old_clear_callback_are_listed_once(
