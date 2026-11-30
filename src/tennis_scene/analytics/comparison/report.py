@@ -79,6 +79,7 @@ def index_cells(
                 "unknown_count": row.unknown_count,
                 "unknown_by_reason": cell.unknown_by_reason,
                 "excluded_by_reason": row.excluded_by_reason,
+                "confirmation_evidence": row.filters["confirmation_evidence"],
             },
         }
     return indexed
@@ -209,7 +210,10 @@ def changes(
         counts: Counter[str] = Counter()
         for key in left.keys() & right.keys():
             a, b = left[key]["value"], right[key]["value"]
-            counts["changed"] += a != b
+            # Cell evidence uses IDs local to its execution. The aligned cell
+            # keeps each execution's evidence while quantifying metric changes.
+            compared_fields = (a.keys() | b.keys()) - {"confirmation_evidence"}
+            counts["changed"] += any(a.get(field) != b.get(field) for field in compared_fields)
             for field in ("estimate_kind", "status"):
                 counts[f"{field}_changed"] += a[field] != b[field]
             counts["scalar_changed"] += (

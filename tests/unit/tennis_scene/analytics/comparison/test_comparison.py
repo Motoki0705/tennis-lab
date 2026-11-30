@@ -4,18 +4,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
 from src.tennis_scene.analytics.comparison import substitutions
+from src.tennis_scene.analytics.comparison.__main__ import main
 from src.tennis_scene.analytics.comparison.components import (
     identity_accuracy,
     point_score_accuracy,
 )
-from src.tennis_scene.analytics.comparison.inputs import FrozenRelease, match_contacts
+from src.tennis_scene.analytics.comparison.hitter import (
+    common_test_hitters,
+    compare_hitters,
+)
+from src.tennis_scene.analytics.comparison.inputs import (
+    FrozenRelease,
+    match_contacts,
+    validate_match_format,
+)
 from src.tennis_scene.analytics.comparison.report import changes, compare_cells
 from src.tennis_scene.analytics.comparison.substitutions import (
     AUTOMATIC,
@@ -24,10 +34,18 @@ from src.tennis_scene.analytics.comparison.substitutions import (
     replay_annotation,
     substitution_paths,
 )
+from src.tennis_scene.analytics.hitter_eval.evaluation import VisualLabel
+from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSION,
+    MAPPING_VERSION,
+)
 from src.tennis_scene.analytics.ingest.auto import read_settings
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
+from src.tennis_scene.analytics.point_outcome.auto_point import OUTCOME_COLUMNS
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.statistics import aggregate_cells
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
@@ -111,6 +129,39 @@ def test_frozen_release_rejects_mismatched_pin_and_overlapping_clip_boundaries(
     entries[1]["clip_json"]["sha256"] = _write(path, {**clip, "global_start_sec": 0.5})
     with pytest.raises(ValueError, match="disjoint source intervals"):
         FrozenRelease.read(tmp_path, _write(tmp_path / "manifest.json", manifest))
+
+
+def test_fixed_comparison_cli_rejects_unsegmented_context(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["comparison"]
+    for option in ("release-root", "match-settings", "hitter-reference"):
+        argv.extend((f"--{option}", "unused"))
+    for option in ("manifest", "match-settings", "hitter-reference", "terminal-gt"):
+        argv.extend((f"--{option}-sha256", "a" * 64))
+    for option in ("gt-context", "hybrid-context", "auto-context", "observed-context", "owner-team"):
+        argv.extend((f"--{option}", "1"))
+    argv.extend(("--unsegmented-context", "5", "--unsegmented-manifest-sha256", "b" * 64))
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as raised:
+        main()
+    assert raised.value.code == 2
+    assert "unrecognized arguments: --unsegmented-context" in capsys.readouterr().err
+
+
+def test_match_format_requires_s3_evidence_for_every_clip() -> None:
+    fixture = MatchFixture()
+    first, second = fixture.clip(), fixture.clip()
+    fixture.add("team_pair_assignments", clip_id=first["id"], evidence_json={"players_per_side": 2})
+    with pytest.raises(ValueError, match=f"hybrid: {second['clip_id']} has no S3 match format"):
+        validate_match_format(fixture.tables, "doubles", scope="hybrid")
+    row = fixture.add("team_pair_assignments", clip_id=second["id"], evidence_json={"players_per_side": 2})
+    validate_match_format(fixture.tables, "doubles", scope="gt")
+    with pytest.raises(ValueError, match="auto: .*S3 players_per_side=2 does not match singles"):
+        validate_match_format(fixture.tables, "singles", scope="auto")
+    row["evidence_json"]["players_per_side"] = 1
+    with pytest.raises(ValueError, match=f"observed: {second['clip_id']} S3 players_per_side=1"):
+        validate_match_format(fixture.tables, "doubles", scope="observed")
 
 
 def test_substitution_paths_replace_one_component_at_each_step() -> None:
@@ -333,6 +384,77 @@ def test_cell_join_preserves_a_bound_with_zero_independent_observations() -> Non
     }
 
 
+@pytest.mark.parametrize(("mode", "before"), [("gt", "visual"), ("auto", "rule")])
+def test_visual_hitter_exchange_moves_only_matched_test_shots(
+    mode: str, before: Literal["visual", "rule"]
+) -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip()
+    clip.update(split="test", scene_npz_sha256="scene")
+    fixture.mappings(clip)
+    stream = "annotation" if mode == "gt" else "rule"
+    clip["metadata_json"]["scene_assembly"] = {"sha256": "assembly"}
+    fixture.tables["event_streams"] = [{
+        "id": 1, "clip_id": clip["id"], "source_kind": stream,
+        "input_sha256": "events", "status": "complete",
+        "coverage": [[0, 120]],
+    }]
+    identities = fixture.tables["player_identity_maps"]
+    for index, row in enumerate(identities):
+        row.update(mapping_version=MAPPING_VERSION, evidence_json={"local_player_index": index})
+    for row in fixture.tables["team_pair_assignments"]:
+        row.update(
+            assignment_version=ASSIGNMENT_VERSION,
+            evidence_json={
+                "global_player_ids": [
+                    identities[key - 1]["global_player_id"]
+                    for key in (row["first_identity_map_id"], row["second_identity_map_id"])
+                ],
+                "identity_scope": "fixture",
+                "compatible_hitter_sources": [
+                    {"scene_npz_sha256": "scene", "event_component_sha256": "events"},
+                    {"scene_assembly_sha256": "assembly"},
+                ],
+                "scoring_team_missing_reason": None,
+            },
+        )
+    point = fixture.point(clip)
+    serve = fixture.event(point, 10, "serve_overhead", -1, event_source=stream)
+    returned = fixture.event(point, 25, "groundstroke_forehand", 1, event_source=stream)
+    rally = fixture.event(point, 40, "groundstroke_forehand", -1, event_source=stream)
+    unmatched = fixture.event(point, 50, "groundstroke_forehand", 1, event_source=stream)
+    fixture.attempt(point, serve, 1, "in")
+    fixture.attribute_to(serve, "A")
+    for shot in (returned, rally, unmatched):
+        fixture.attribute_to(shot, "B")
+    labeled_shots = [
+        (VisualLabel(
+            clip["clip_id"], shot["source_event_id"], shot["frame"], shot["subtype"],
+            "test", *({"A": (11, 0), "B": (21, 2)}[team]), "confirmed", "visual",
+        ), shot)
+        for shot, team in ((serve, "A"), (returned, "B"), (rally, "A"), (unmatched, "B"))
+    ]
+    matches = {row["id"]: row["id"] for row in (serve, returned, rally)}
+    gt_labels, rule_labels, eligible = common_test_hitters(labeled_shots, matches)
+    assert eligible == 4
+    assert len(gt_labels) == len(rule_labels) == 3
+    policy = InputPolicy.for_mode(mode, event_source=stream)
+    data = statistics_input(fixture.tables, input_policy=policy)
+    comparison = compare_hitters(
+        fixture.tables, data, gt_labels if mode == "gt" else rule_labels, policy, before=before
+    )
+    counts = {
+        (row["subject_type"], row["subject_id"]): tuple(
+            row["cells"][phase]["value"] for phase in ("before", "after")
+        )
+        for row in comparison["metrics"]["shot.count"]["cells"]
+    }
+    a, b = ((2, 1), (1, 2)) if before == "visual" else ((1, 2), (2, 1))
+    assert counts["player", "A1"] == counts["pair", "A1+A2"] == a
+    assert counts["player", "B1"] == counts["pair", "B1+B2"] == b
+    assert fixture.tables["shot_attributions"][2]["global_player_id"] == "B1"
+
+
 def test_adjacent_step_records_why_a_bin_was_added_or_removed() -> None:
     metric_id = "conditional.landing_out_rate"
 
@@ -355,6 +477,7 @@ def test_adjacent_step_records_why_a_bin_was_added_or_removed() -> None:
         return result
 
     before, after = index("mid", "low"), index("mid", "high")
+    after[metric_id]["mid"]["value"]["confirmation_evidence"] = {"by_route": {}}
     counts, extras = changes(before, after)
     assert counts[metric_id]["added"] == counts[metric_id]["removed"] == 1
     assert counts[metric_id]["changed"] == 0
@@ -388,22 +511,72 @@ def test_oracle_score_substitution_branches_on_a_point_rule_hold(
     )
 
 
-def test_observed_clip_with_multiple_points_has_no_unique_point_or_score() -> None:
+@pytest.mark.parametrize(
+    ("candidate_bounds", "opening", "matched"),
+    [
+        ([(70, 90)], 12, False),
+        ([(70, 90), (4, 12)], 12, True),
+        ([(0, 12), (70, 90)], None, True),
+    ],
+    ids=["single_outside_opening", "multiple_opening", "multiple_terminal_fallback"],
+)
+def test_observed_points_use_the_c3_reference_anchor(
+    candidate_bounds: list[tuple[int, int]], opening: int | None, matched: bool
+) -> None:
     reference = MatchFixture()
     clip = reference.clip()
-    score = {"games": [0, 0], "points": [0, 0]}
-    reference.point(clip, score_before_json=score, score_after_json=score)
+    before = {"games": [0, 0], "points": [0, 0]}
+    after = {"games": [0, 0], "points": [1, 0]}
+    point = reference.point(clip, score_before_json=before, score_after_json=after)
     policy = DEFAULT_OUTCOME_GT_POLICY
-    reference.add("point_outcome_gt_releases", gt_sha256=policy.gt_sha256)
+    reference.gt_release()
+    label = reference.gt_label(point, "out_long", terminal_frame=80)
+    if opening is not None:
+        serve = reference.event(point, opening, "serve_overhead")
+        reference.gt_attempt(label, serve, 1, "in")
+
     observed = MatchFixture()
     observed_clip = observed.clip()
-    observed.point(observed_clip, winner="A")
-    observed.point(observed_clip, winner="B")
     observed.tables["point_outcome_predictions"] = []
-    result = point_score_accuracy(reference.tables, observed.tables, policy)["train"]
-    assert result["points_per_clip"] == {2: 1}
-    assert result["winner_team"]["missing"] == 1
-    assert result["score_after"]["contains_reference"] == 0
-    assert result["score_after"]["holds_by_reason"] == {
-        "single_predicted_point_unavailable": 1
-    }
+    for start, end in candidate_bounds:
+        # The single spurious candidate also carries the exact facts. They
+        # must only count when the candidate covers the reference anchor.
+        correct = len(candidate_bounds) == 1 or start == (4 if opening is not None else 70)
+        outcome = asdict(PointOutcome(terminal_cause="out_long" if correct else "net_error"))
+        prediction = observed.add(
+            "point_outcome_predictions",
+            input_mode="auto_events",
+            **{field: outcome.pop(field) for field in OUTCOME_COLUMNS},
+            evidence_json=outcome,
+        )
+        observed.point(
+            observed_clip,
+            winner="A" if correct else "B",
+            outcome_prediction_id=prediction["id"],
+            start_frame=start,
+            end_frame=end,
+            evidence_json={
+                SCORE_EVIDENCE: {
+                    "transitions": [
+                        {
+                            "before": {"count": before, "first_server": "A", "team_a_court_side": 1, "hard_tiebreak_phase": 0},
+                            "after": {"count": after, "first_server": "A", "team_a_court_side": 1, "hard_tiebreak_phase": 0},
+                            "server": "A",
+                            "winner": "A",
+                        }
+                    ] if correct else [],
+                    "hold_reason": None,
+                },
+            },
+        )
+    result = point_score_accuracy(
+        reference.tables, observed.tables, policy, boundaries="observed"
+    )["train"]
+    assert result["points_per_clip"] == {len(candidate_bounds): 1}
+    assert result["winner_team"]["correct"] == int(matched)
+    assert result["winner_team"]["missing"] == int(not matched)
+    assert result["terminal_cause"]["correct"] == int(matched)
+    assert result["score_after"]["contains_reference"] == int(matched)
+    assert result["score_after"]["holds_by_reason"] == (
+        {} if matched else {"observed_point_does_not_contain_reference_frame": 1}
+    )

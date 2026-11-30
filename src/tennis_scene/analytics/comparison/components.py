@@ -25,17 +25,22 @@ from src.tennis_scene.analytics.outcome_gt.line_calls import (
     geometry_call,
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_FAULT_CAUSES
-from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
+from src.tennis_scene.analytics.point_outcome.auto_point import (
+    BoundaryKind,
+    stored_outcome,
+)
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.point_outcome.score_candidates import ScoreTransition
 from src.tennis_scene.analytics.point_outcome.stored import (
     SERVE_MATCH_WINDOW_S,
     match_serves,
+    observed_point_index,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     OutcomeGtPolicy,
+    PointOutcomeGt,
     select_outcome_gt,
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
@@ -191,14 +196,11 @@ def _hitter_predictions(tables: Tables) -> dict[int, Row]:
     }
 
 
-def hitter_accuracy(
+def bind_hitter_labels(
     gt: Tables,
-    auto: Tables,
-    matches: dict[int, int],
     labels: dict[tuple[str, str], VisualLabel],
-) -> Row:
+) -> list[tuple[VisualLabel, Row]]:
     names = clip_ids(gt)
-    annotation, automatic = _hitter_predictions(gt), _hitter_predictions(auto)
     events = {
         (names[event["clip_id"]], event["source_event_id"]): event
         for event in gt["ball_events"]
@@ -210,13 +212,24 @@ def hitter_accuracy(
         raise ValueError(
             "Hitter reference must cover the eligible annotated val and test shots"
         )
-    rows: dict[str, list[tuple[int | None, Row, Row, bool]]] = {"val": [], "test": []}
     for key, label in labels.items():
         event = events[key]
         if (label.frame, label.subtype) != (event["frame"], event["subtype"]):
             raise ValueError(
                 f"Hitter reference disagrees with the pinned annotation: {key}"
             )
+    return [(label, events[key]) for key, label in labels.items()]
+
+
+def hitter_accuracy(
+    gt: Tables,
+    auto: Tables,
+    matches: dict[int, int],
+    labeled_shots: Sequence[tuple[VisualLabel, Row]],
+) -> Row:
+    annotation, automatic = _hitter_predictions(gt), _hitter_predictions(auto)
+    rows: dict[str, list[tuple[int | None, Row, Row, bool]]] = {"val": [], "test": []}
+    for label, event in labeled_shots:
         rows[label.split].append(
             (
                 label.gt_local_player_id,
@@ -319,19 +332,18 @@ def event_accuracy(gt: Tables, auto: Tables, matches: dict[int, int]) -> Row:
     }
 
 
-def _score_accuracy(pairs: Sequence[tuple[Row, Row | None]], phase: str) -> Row:
+def _score_accuracy(
+    pairs: Sequence[tuple[Row, Row | None, str | None]], phase: str
+) -> Row:
     covered = singleton = unique_correct = unique_games_correct = 0
     candidate_sizes: Counter[int] = Counter()
     holds: Counter[str] = Counter()
-    for truth, predicted in pairs:
+    for truth, predicted, hold in pairs:
         expected = count_from_dict(truth[f"score_{phase}_json"])
         evidence: Row = (
             predicted["evidence_json"][SCORE_EVIDENCE]
             if predicted is not None
-            else {
-                "transitions": [],
-                "hold_reason": "single_predicted_point_unavailable",
-            }
+            else {"transitions": [], "hold_reason": hold}
         )
         edges = (ScoreTransition.from_record(edge) for edge in evidence["transitions"])
         counts = {getattr(edge, phase).position.count for edge in edges}
@@ -353,15 +365,44 @@ def _score_accuracy(pairs: Sequence[tuple[Row, Row | None]], phase: str) -> Row:
     }
 
 
-def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> Row:
-    target = group_rows(auto["points"], "clip_id")
+def _match_point(
+    points: Sequence[Row],
+    label: PointOutcomeGt | None,
+    frames: dict[int, int],
+    boundaries: BoundaryKind,
+) -> tuple[Row | None, str | None]:
+    if boundaries == "oracle_clip":
+        [point] = points
+        return point, None
+    # Timing is used for point alignment, independently of whether the label's
+    # outcome or serve result is admitted by the reporting policy.
+    first = label.attempts[0]["ball_event_id"] if label and label.attempts else None
+    opening = frames[first] if first is not None else None
+    terminal = label.label["terminal_frame"] if label is not None else None
+    index = observed_point_index(
+        ((row["start_frame"], row["end_frame"]) for row in points), opening, terminal
+    )
+    if index is not None:
+        return points[index], None
+    if opening is None and terminal is None:
+        return None, "reference_point_frame_missing"
+    return None, "observed_point_does_not_contain_reference_frame"
+
+
+def point_score_accuracy(
+    gt: Tables, auto: Tables, policy: OutcomeGtPolicy, *, boundaries: BoundaryKind
+) -> Row:
+    target = group_rows(
+        sorted(auto["points"], key=lambda row: row["start_frame"]), "clip_id"
+    )
     clips = {row["id"]: row for row in gt["clips"]}
     translate = clip_translation(gt, auto)
     gt_outcomes = select_outcome_gt(gt, policy)
     prediction = {
         row["id"]: stored_outcome(row) for row in auto["point_outcome_predictions"]
     }
-    events = {row["id"]: row for row in (*gt["ball_events"], *auto["ball_events"])}
+    gt_frames = {row["id"]: row["frame"] for row in gt["ball_events"]}
+    auto_frames = {row["id"]: row["frame"] for row in auto["ball_events"]}
     auto_attempts = group_rows(auto["serve_attempts"], "clip_id")
     counts = {}
     for split in ("overall", *SPLIT_COUNTS):
@@ -370,10 +411,11 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
             for row in gt["points"]
             if split == "overall" or clips[row["clip_id"]]["split"] == split
         ]
-        # The benchmark supplies one scored point per clip. A clip with
-        # multiple observed segments has no unique point or score to compare.
         pairs = [
-            (row, points[0] if len(points) == 1 else None)
+            (
+                row,
+                *_match_point(points, gt_outcomes.get(row["id"]), gt_frames, boundaries),
+            )
             for row, points in clip_groups
         ]
         compared = [
@@ -383,11 +425,11 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
                 if auto_point is not None
                 else None,
             )
-            for truth, auto_point in pairs
+            for truth, auto_point, _ in pairs
         ]
         attempts: list[tuple[Row, Row]] = []
         num_predicted = 0
-        for truth, _ in pairs:
+        for truth, _, _ in pairs:
             label = gt_outcomes.get(truth["id"])
             reference = (
                 label.attempts if label is not None and label.hold is None else ()
@@ -401,12 +443,12 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
             num_predicted += len(predicted)
             mapping = match_serves(
                 [
-                    events[row["ball_event_id"]]["frame"]
+                    gt_frames[row["ball_event_id"]]
                     if row["ball_event_id"] is not None
                     else None
                     for row in reference
                 ],
-                [events[row["ball_event_id"]]["frame"] for row in predicted],
+                [auto_frames[row["ball_event_id"]] for row in predicted],
                 int(SERVE_MATCH_WINDOW_S * clips[truth["clip_id"]]["fps"]),
             )
             attempts.extend(
@@ -417,19 +459,27 @@ def point_score_accuracy(gt: Tables, auto: Tables, policy: OutcomeGtPolicy) -> R
             "points_per_clip": dict(
                 sorted(Counter(len(group) for _, group in clip_groups).items())
             ),
+            "point_alignment": {
+                "matched": sum(point is not None for _, point, _ in pairs),
+                "holds_by_reason": dict(
+                    sorted(Counter(
+                        hold for _, _, hold in pairs if hold is not None
+                    ).items())
+                ),
+            },
             "winner_team": accuracy(
                 (
                     truth["winner_team"],
                     point["winner_team"] if point is not None else None,
                 )
-                for truth, point in pairs
+                for truth, point, _ in pairs
             ),
             "server_team": accuracy(
                 (
                     truth["server_team"],
                     point["server_team"] if point is not None else None,
                 )
-                for truth, point in pairs
+                for truth, point, _ in pairs
             ),
             "terminal_cause": accuracy(
                 (

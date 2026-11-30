@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from src.tennis_scene.analytics.events import statistically_eligible
+from src.tennis_scene.analytics.geometry import MatchFormat
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import InputPolicy
@@ -134,6 +135,24 @@ class FrozenRelease:
             ):
                 raise ValueError(
                     f"Analytics clip pins differ from release: {clip['clip_id']}"
+                )
+
+
+def validate_match_format(tables: Tables, match_format: MatchFormat, *, scope: str) -> None:
+    expected = 1 if match_format == "singles" else 2
+    assignments: dict[int, list[Row]] = defaultdict(list)
+    for row in tables["team_pair_assignments"]:
+        assignments[row["clip_id"]].append(row)
+    for clip in tables["clips"]:
+        rows = assignments[clip["id"]]
+        if not rows:
+            raise ValueError(f"{scope}: {clip['clip_id']} has no S3 match format evidence")
+        for row in rows:
+            observed = row["evidence_json"].get("players_per_side")
+            if type(observed) is not int or observed != expected:
+                raise ValueError(
+                    f"{scope}: {clip['clip_id']} S3 players_per_side={observed!r} "
+                    f"does not match {match_format} settings ({expected})"
                 )
 
 

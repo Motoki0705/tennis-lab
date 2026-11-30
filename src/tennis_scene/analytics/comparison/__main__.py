@@ -31,6 +31,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 from .components import (
+    bind_hitter_labels,
     event_accuracy,
     hitter_accuracy,
     identity_accuracy,
@@ -38,12 +39,14 @@ from .components import (
     point_score_accuracy,
     score_ledger_holds,
 )
+from .hitter import common_test_hitters, compare_hitters
 from .inputs import (
     CONTACT_TOLERANCE_FRAMES,
     DATASET,
     VIDEO,
     FrozenRelease,
     match_contacts,
+    validate_match_format,
 )
 from .report import cell_counts, changes, compare_cells, index_cells
 from .substitutions import (
@@ -113,58 +116,11 @@ def _benchmark_observed(
         "clip_count": len(observed["clips"]),
         "input_policy": policy.to_record(),
         "score_reconstruction": run["summary_json"][SCORE_EVIDENCE],
-        "point_and_score": point_score_accuracy(gt, observed, outcome_gt),
+        "point_and_score": point_score_accuracy(
+            gt, observed, outcome_gt, boundaries="observed"
+        ),
         "score_ledger": score_ledger_holds(observed),
         "score_cell_counts": cell_counts(score_index),
-    }
-
-
-def _unsegmented(
-    connection: Connection,
-    args: argparse.Namespace,
-    release: FrozenRelease,
-) -> Row:
-    if args.unsegmented_context is None:
-        return {"status": "pending", "dataset_id": DATASET, "video_id": VIDEO}
-    pin = sha256_value(args.unsegmented_manifest_sha256, "unsegmented-manifest-sha256")
-    tables, policy = read_statistics_tables(
-        connection, args.unsegmented_context, args.owner_team, "auto", None, None, pin
-    )
-    [run] = tables["ingest_runs"]
-    if (
-        policy.oracle_clip_boundaries
-        or (run["dataset_id"], run["video_id"]) != (DATASET, VIDEO)
-        or pin == release.manifest_sha256
-        or {clip["clip_id"] for clip in tables["clips"]} == release.rows.keys()
-    ):
-        raise ValueError(
-            "The unsegmented section requires a Meiji video_000 observed-boundary Auto scope"
-        )
-    _, cells = aggregate_statistics(
-        tables, generation="unsegmented", input_policy=policy
-    )
-    index = index_cells(cells, tables, oracle=False)
-    return {
-        "status": "evaluated",
-        "dataset_id": DATASET,
-        "video_id": VIDEO,
-        "manifest_sha256": pin,
-        "input_policy": policy.to_record(),
-        "windows": [
-            {
-                key: row[key]
-                for key in (
-                    "clip_id",
-                    "global_start_sec",
-                    "global_end_sec",
-                    "num_frames",
-                    "fps",
-                )
-            }
-            for row in tables["clips"]
-        ],
-        "cell_counts": cell_counts(index),
-        **compare_cells({"auto": index}),
     }
 
 
@@ -224,7 +180,10 @@ def run(
         or gt_run["manual_supplement_sha256"] != hybrid_run["manual_supplement_sha256"]
     ):
         raise ValueError("Ingest scopes disagree with the comparison pins or versions")
-    for tables in (gt, hybrid, auto, observed):
+    for name, tables in (
+        ("gt", gt), ("hybrid", hybrid), ("auto", auto), ("observed", observed)
+    ):
+        validate_match_format(tables, settings.match_format, scope=name)
         [match] = tables["match_contexts"]
         if (
             match["rules_json"] != settings.match.to_dict()["rules"]
@@ -337,14 +296,17 @@ def run(
     ):
         raise ValueError("Hitter reference SHA-256 mismatch")
     line_refs, _ = line_call_references(gt, outcome_gt)
+    labeled_shots = bind_hitter_labels(gt, labels)
+    gt_hitters, auto_hitters, eligible = common_test_hitters(labeled_shots, matches)
     return {
-        "report_version": "analytics.comparison.v2",
+        "report_version": "analytics.comparison.v3",
         "statistics_version": STATISTICS_VERSION,
         "oracle": {
             "dataset_id": DATASET,
             "video_id": VIDEO,
             "manifest_sha256": release.manifest_sha256,
             "match_settings_sha256": settings_pin,
+            "match_format": settings.match_format,
             "projects_json_sha256": gt_run["projects_json_sha256"],
             "terminal_gt_policy": outcome_gt.to_json(),
             "identity_links_sha256": summary["identity_links_sha256"],
@@ -366,7 +328,7 @@ def run(
                 "hitter_reference_sha256": label_pin,
                 "contact_match_tolerance_frames": CONTACT_TOLERANCE_FRAMES,
                 "events": event_accuracy(gt, auto, matches),
-                "hitter": hitter_accuracy(gt, auto, matches, labels),
+                "hitter": hitter_accuracy(gt, auto, matches, labeled_shots),
                 "identity": {
                     "auto": identities,
                     "hybrid": hybrid_identities,
@@ -376,12 +338,22 @@ def run(
                     "annotated_events": line_accuracy(line_refs, None, bound["gt"]),
                     "rule_events": line_accuracy(line_refs, matches, bound["auto"]),
                 },
-                "point_and_score": point_score_accuracy(gt, auto, outcome_gt),
+                "point_and_score": point_score_accuracy(
+                    gt, auto, outcome_gt, boundaries="oracle_clip"
+                ),
             },
             "substitutions": {
                 "hitter": {
-                    "status": "shared",
-                    "reason": "the_same_hitter_rule_runs_on_the_selected_event_stream",
+                    "split": "test",
+                    "eligible_visually_labeled_shots": eligible,
+                    "matched_shots": len(gt_hitters),
+                    "gt_to_auto": compare_hitters(
+                        gt, bound["gt"], gt_hitters, gt_policy, before="visual"
+                    ),
+                    "auto_to_gt": compare_hitters(
+                        auto, bound["auto"], auto_hitters, auto_policy,
+                        before="rule", player_map=identity_map,
+                    ),
                 },
                 "paths": paths,
                 **compare_cells(substitution_indexes),
@@ -390,7 +362,6 @@ def run(
         "benchmark_observed": _benchmark_observed(
             gt, observed, observed_policy, outcome_gt
         ),
-        "unsegmented": _unsegmented(connection, args, release),
     }
 
 
@@ -413,11 +384,7 @@ def main() -> None:
         "owner-team",
     ):
         parser.add_argument(f"--{arg}", required=True, type=int)
-    parser.add_argument("--unsegmented-context", type=int)
-    parser.add_argument("--unsegmented-manifest-sha256")
     args = parser.parse_args()
-    if (args.unsegmented_context is None) != (args.unsegmented_manifest_sha256 is None):
-        parser.error("Supply the unsegmented context and its manifest SHA-256 together")
     release = FrozenRelease.read(args.release_root, args.manifest_sha256)
     engine = analytics_engine()
     try:

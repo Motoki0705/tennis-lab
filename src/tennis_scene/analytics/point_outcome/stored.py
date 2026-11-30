@@ -11,7 +11,7 @@ GT; they are read only here, after inference.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -217,6 +217,21 @@ def match_serves(
     return pairs
 
 
+def observed_point_index(
+    bounds: Iterable[tuple[int, int]],
+    opening_frame: int | None,
+    terminal_frame: int | None,
+) -> int | None:
+    """Find the first observed segment containing the reference point's anchor."""
+    anchor = opening_frame if opening_frame is not None else terminal_frame
+    if anchor is None:
+        return None
+    return next(
+        (index for index, (start, end) in enumerate(bounds) if start <= anchor <= end),
+        None,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _Attempt:
     reference: GroundTruthAttempt
@@ -262,20 +277,17 @@ def _clip_row(
     ]
     serve_frames = [event.frame if event is not None else None for event in serves]
     opening = serve_frames[0] if serve_frames else None
-    anchor = opening if opening is not None else gt.terminal_frame
     if boundaries == "oracle_clip":
         if len(stored.points) != 1:
             raise ValueError(f"{clip.clip_id}: an oracle clip holds exactly one point")
         primary: PersistedPoint | None = stored.points[0]
     else:
-        primary = next(
-            (
-                point
-                for point in stored.points
-                if anchor is not None and point.contains(anchor)
-            ),
-            None,
+        index = observed_point_index(
+            ((point.start_frame, point.end_frame) for point in stored.points),
+            opening,
+            gt.terminal_frame,
         )
+        primary = stored.points[index] if index is not None else None
     predicted = [attempt for point in stored.points for attempt in point.attempts]
     window = int(SERVE_MATCH_WINDOW_S * stored.fps)
     pairs = match_serves(serve_frames, [item.frame for item in predicted], window)
@@ -564,7 +576,8 @@ def evaluate_persisted(
                         "winner_side": reference.winner_side,
                         "terminal_gt": asdict(reference),
                     }))
-            return outcome_statistics(points)
+            summary: dict[str, Any] = outcome_statistics(points)
+            return summary
 
         report.update(
             point_outcome={name: outcomes(group) for name, group in groups.items()},
