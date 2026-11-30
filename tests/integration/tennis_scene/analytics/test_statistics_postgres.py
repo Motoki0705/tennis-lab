@@ -41,6 +41,7 @@ from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
 
@@ -406,6 +407,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         owner_team_id=owner,
         match_context_id=ids["match_context_id"],
         manifest_sha256=inputs.manifest_sha256,
+        outcome_gt=None,
     )
     with ThreadPoolExecutor(max_workers=2) as workers:
         pending = [workers.submit(build) for _ in range(2)]
@@ -620,14 +622,19 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
             record=MetricRecord(
                 metric_id="point.played_count", definition_version="1",
                 subject_type="team", subject_id="A",
-                filters={"mode": "gt", "input_policy": InputPolicy.for_mode("gt").to_record()},
+                filters={
+                    "mode": "gt",
+                    "input_policy": InputPolicy.for_mode(
+                        "gt", outcome_gt=DEFAULT_OUTCOME_GT_POLICY
+                    ).to_record(),
+                },
                 bin_version=None, numerator=3, denominator=3, value=3.0,
                 candidate_count=3, resolved_count=3, unknown_count=0,
                 excluded_by_reason={}, status="complete", estimate_kind="exact",
                 source_ids={"numerator_point_ids": list(point_ids), "denominator_point_ids": list(point_ids)},
             ),
         )
-    _cli(capsys, "db", "downgrade", "0003")
+    _cli(capsys, "db", "downgrade", "0004")
     with postgres_db.begin() as conn:
         metadata = MetaData()
         events, clips, hitters, snapshots, runs = (
@@ -636,7 +643,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
         )
         conn.execute(update(runs).values(definition_version="5"))
         legacy_filters = conn.scalar(select(snapshots.c.filters).where(snapshots.c.id == exact_id))
-        assert legacy_filters == {}
+        assert legacy_filters == {"outcome_gt_policy": DEFAULT_OUTCOME_GT_POLICY.to_json()}
         shot = conn.execute(select(events).where(events.c.source_event_id == "e004")).mappings().one()
         clip = conn.execute(select(clips).where(clips.c.id == shot["clip_id"])).mappings().one()
         # The frozen V4 ledger can establish a particular contact in an
@@ -703,7 +710,8 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
     for old_id, kind in old_ids.items():
         row = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(old_id)))[0]
         assert row["archived"] and row["estimate_kind"] == kind
-        assert row["definition_version"] == "1" and row["filters"] == {}
+        assert row["definition_version"] == "1"
+        assert row["filters"] == (legacy_filters if old_id == exact_id else {})
         assert main(["metrics", "evidence", "--id", str(old_id), "--owner-team", str(owner)]) == 1
         assert "Archived metric evidence" in capsys.readouterr().err
 
@@ -729,7 +737,7 @@ def test_unprovable_legacy_events_require_a_new_ingest(
     inputs = make_ingest_fixture(tmp_path)
     ingest = ["ingest", *inputs.cli_args(), "--owner-team", str(owner)]
     old = json.loads(_cli(capsys, *ingest))
-    _cli(capsys, "db", "downgrade", "0003")
+    _cli(capsys, "db", "downgrade", "0004")
     with postgres_db.begin() as conn:
         events, runs = (
             Table(table, MetaData(), autoload_with=conn)

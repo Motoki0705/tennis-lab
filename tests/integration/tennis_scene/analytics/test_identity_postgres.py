@@ -469,7 +469,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     policy_path.write_text(json.dumps({
         "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
         "score": ["projects_json"], "terminal_cause": ["manual_confirmed", "derived_v4_score"],
-        "line_call": ["geometry", "manual_confirmed", "derived_v4_score"],
+        "line_call": ["manual_confirmed", "derived_v4_score"],
         "serve_attempt": ["manual_confirmed", "derived_v4_score"],
     }))
     generate = [
@@ -488,6 +488,19 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     result = json.loads(_call(capsys, generate))
     assert result["mode"] == "hybrid"
     assert result["input_policy"]["sources"]["player_id"] == ["auto_link"]
+    assert "geometry" not in result["input_policy"]["sources"]["line_call"]
+    assert any(
+        row["metric_id"] == "conditional.point_win_rate"
+        and "contact_height" in row["filters"]["bins"]
+        and row["denominator"] > 0
+        for row in result["metric_snapshots"]
+    )
+    line_cells = [
+        row for row in result["metric_snapshots"]
+        if row["metric_id"] == "conditional.landing_geometry_out_rate"
+    ]
+    assert line_cells and all(row["estimate_kind"] == "unavailable" for row in line_cells)
+    assert all(not row["geometry_line_call_allowed"] for row in result["shot_results"])
     cell = next(
         row
         for row in result["metric_snapshots"]

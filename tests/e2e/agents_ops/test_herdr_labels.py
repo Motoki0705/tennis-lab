@@ -342,7 +342,7 @@ def assert_start_failure(result: subprocess.CompletedProcess[str], reason: str) 
     for message in (specific["additionalContext"], data["systemMessage"]):
         assert reason in message
         assert "失敗" in message
-        assert ".agents/skills/herdr-session-label/SKILL.md" in message
+        assert ".agents/skills/parent-session/references/display.md" in message
 
 
 @pytest.mark.parametrize("vacancy", ["missing", "replaced", "server_stopped"])
@@ -1722,7 +1722,7 @@ def test_parent_success_and_display_failure_are_distinguished(
     assert response["assignment"] == "active"
     assert response["parent_action_applied"] is True
     assert response["display_sync"]["status"] == "error"
-    assert "herdr_labels sync" in response["display_sync"]["repair"]
+    assert "-m parent display sync" in response["display_sync"]["repair"]
     assert json.loads(parent_env.cli("status").stdout)["assignment"] == "active"
     state = labels.read()
     del state[failure]
@@ -1730,7 +1730,7 @@ def test_parent_success_and_display_failure_are_distinguished(
     env = {**parent_env.env, **extra}
     if failure == "fail_call":
         # The first connection failed before a display destination was confirmed.
-        assert "herdr_labels bind" in response["display_sync"]["repair"]
+        assert "parent display bind" in response["display_sync"]["repair"]
         bound = labels.run(
             "bind",
             "--herdr-session",

@@ -15,7 +15,9 @@ from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
+    OUTCOME_GT_TABLES,
     export_records,
+    outcome_gt_records,
     query_records,
     write_json,
 )
@@ -38,10 +40,11 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v6"
+STATISTICS_VERSION = "analytics_statistics.v7"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -65,7 +68,12 @@ _SOURCE_TABLES = {
     "point_ids": "points",
     "team_pair_assignment_ids": "team_pair_assignments",
     _GAME_IDS: "points",
+    "outcome_gt_label_ids": "point_outcome_gt_labels",
 }
+
+
+def _input_tables(tables: Tables) -> tuple[str, ...]:
+    return (*INPUT_TABLES, *(name for name in OUTCOME_GT_TABLES if name in tables))
 
 
 def _pins_match(record: object, expected: dict[str, int | str]) -> bool:
@@ -169,7 +177,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy) -> str:
             }
             for row in tables[table]
         ]
-        for table in INPUT_TABLES
+        for table in _input_tables(tables)
     }
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
@@ -213,7 +221,7 @@ def _store_cells(
         "private"
         if any(
             row["visibility"] == "private"
-            for table in INPUT_TABLES
+            for table in _input_tables(tables)
             for row in tables[table]
         )
         else "team"
@@ -286,6 +294,12 @@ def _point_result(point: PointFacts) -> Row:
         "terminal_cause": point.cause,
         "terminal_cause_source": point.cause_source,
         "terminal_cause_confirmation": point.cause_route,
+        "terminal_cause_unknown_reason": point.cause_unknown_reason,
+        "outcome_gt_label_id": point.outcome_gt.label_id if point.outcome_gt else None,
+        "outcome_gt_label_source_kind": point.outcome_gt.source_kind
+        if point.outcome_gt
+        else None,
+        "outcome_gt_hold": point.outcome_gt_hold,
         "error_assessment": point.assessment,
         "error_assessment_source": point.row["error_assessment_source"]
         if point.assessment
@@ -335,6 +349,8 @@ def _contact_result(contact: Contact) -> Row:
         "bin_withheld_reasons": contact.bin_reasons,
         "landing_call": contact.landing_call,
         "landing_confirmation": contact.landing_route,
+        "geometry_line_call_allowed": contact.geometry_line_call_allowed,
+        "outcome_gt_label_ids": [ref.label_id for ref in contact.outcome_gt],
         "landing_missing_reason": (
             contact.geometry["landing_missing_reason"]
             if contact.geometry
@@ -548,20 +564,27 @@ def _statistics_tables(
     owner_team_id: int,
     mode: str,
     sources: dict[str, tuple[str, ...]] | None,
+    outcome_gt: OutcomeGtPolicy | None,
+    manifest_sha256: str | None = None,
 ) -> tuple[dict[str, list[Row]], InputPolicy]:
     tables = export_records(
         connection,
         match_context_id=match_context_id,
         owner_team_id=owner_team_id,
         include_metric_snapshots=False,
+        include_outcome_gt=False,
         mode=mode,
     )
-    summary = tables["ingest_runs"][0]["summary_json"]
+    ingest = tables["ingest_runs"][0]
+    if manifest_sha256 is not None and ingest["v4_manifest_sha256"] != manifest_sha256:
+        raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
+    summary = ingest["summary_json"]
     policy = InputPolicy.for_mode(
         mode,
         event_source=summary.get("event_source", "annotation"),
         oracle=summary.get("oracle_clip_boundaries", True),
         sources=sources,
+        outcome_gt=outcome_gt,
     )
     validate_inputs(tables, policy)
     _validate_geometry_lineage(connection, tables)
@@ -569,6 +592,14 @@ def _statistics_tables(
         row["assignment_version"] == ASSIGNMENT_VERSION for row in tables["team_pair_assignments"]
     ):
         tables["shot_attributions"] = derive_shot_attributions(tables)
+    if policy.outcome_gt is not None:
+        tables.update(outcome_gt_records(
+            connection,
+            owner_team_id=owner_team_id,
+            ingest_run_id=ingest["id"],
+            point_ids=[row["id"] for row in tables["points"]],
+            gt_sha256=policy.outcome_gt.gt_sha256,
+        ))
     return tables, policy
 
 
@@ -578,19 +609,19 @@ def generate_statistics(
     match_context_id: int,
     owner_team_id: int,
     manifest_sha256: str,
+    outcome_gt: OutcomeGtPolicy | None = None,
     identity_manifest_sha256: str | None = None,
     mode: str = "gt",
     input_sources: dict[str, tuple[str, ...]] | None = None,
 ) -> Row:
+    """Generate cells. ``outcome_gt=None`` uses no GT. There is no default policy."""
     pin = sha256_value(manifest_sha256, "manifest-sha256")
     with engine.connect() as connection:
         connection.execution_options(isolation_level="REPEATABLE READ")
         tables, policy = _statistics_tables(
-            connection, match_context_id, owner_team_id, mode, input_sources
+            connection, match_context_id, owner_team_id, mode, input_sources, outcome_gt, pin
         )
     ingest = tables["ingest_runs"][0]
-    if ingest["v4_manifest_sha256"] != pin:
-        raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
     identity_manifests = {
         digest
         for table in ("team_pair_assignments", "player_identity_maps")
@@ -609,13 +640,15 @@ def generate_statistics(
         )
     generation = _fingerprint(tables, policy)
     data, cells = aggregate_statistics(
-        tables, generation=generation, input_policy=policy.to_record()
+        tables, generation=generation, input_policy=policy
     )
     snapshots = _store_cells(engine, tables, generation, cells)
     return {
         "statistics_version": STATISTICS_VERSION,
         "generation": generation,
         "input_policy": policy.to_record(),
+        "outcome_gt_policy": policy.to_record()["outcome_gt"],
+        "outcome_gt_diagnostics": data.outcome_gt_diagnostics,
         "mode": policy.mode,
         "cell_status_counts": dict(Counter(cell["status"] for cell in snapshots)),
         "estimate_kind_counts": dict(Counter(cell["estimate_kind"] for cell in snapshots)),
@@ -732,10 +765,11 @@ class _Evidence:
     def __init__(self, tables: Tables, policy: InputPolicy):
         self.tables = tables
         self.rows = {
-            table: {row["id"]: row for row in tables[table]} for table in INPUT_TABLES
+            table: {row["id"]: row for row in tables[table]}
+            for table in _input_tables(tables)
         }
         self.match = tables["match_contexts"][0]
-        self.data = statistics_input(tables, line_sources=policy.sources["line_call"])
+        self.data = statistics_input(tables, input_policy=policy)
         self.contacts = {
             view.id: contact for contact in self.data.contacts for view in contact.views
         }
@@ -846,9 +880,27 @@ class _Evidence:
             "contacts": [shot.id for shot in point.shots],
         }
 
+    def outcome_gt_label(self, label_id: int) -> Row:
+        label = self.rows["point_outcome_gt_labels"][label_id]
+        return {
+            "label": label,
+            "release": self.rows["point_outcome_gt_releases"][label["release_id"]],
+            "serve_attempts": sorted(
+                (
+                    row
+                    for row in self.tables["point_outcome_gt_serve_attempts"]
+                    if row["label_id"] == label_id
+                ),
+                key=lambda row: row["attempt_index"],
+            ),
+            "point": self.point(label["point_id"]),
+        }
+
     def item(self, table: str, row_id: int) -> Row:
         if table == "points":
             return self.point(row_id)
+        if table == "point_outcome_gt_labels":
+            return self.outcome_gt_label(row_id)
         if table == "ball_events":
             return self.shot(row_id)
         if table == "team_pair_assignments":
@@ -886,7 +938,8 @@ def statistics_evidence(
         raise ValueError("Archived metric evidence predates input policies. Regenerate with metrics generate.")
     policy = snapshot_policy(snapshot["filters"])
     tables, current_policy = _statistics_tables(
-        connection, snapshot["match_context_id"], owner_team_id, policy.mode, dict(policy.sources)
+        connection, snapshot["match_context_id"], owner_team_id,
+        policy.mode, dict(policy.sources), policy.outcome_gt,
     )
     if policy != current_policy or snapshot["filters"].get("generation") != _fingerprint(tables, policy):
         raise ValueError(
@@ -908,7 +961,7 @@ def statistics_evidence(
             raise ValueError(f"Unknown statistics evidence group {group}")
         table = _SOURCE_TABLES[unit]
         for row_id in ids:
-            if type(row_id) is not int or row_id not in evidence.rows[table]:
+            if type(row_id) is not int or row_id not in evidence.rows.get(table, {}):
                 raise ValueError(
                     f"Invalid {group} reference {row_id!r} for snapshot {snapshot_id}"
                 )

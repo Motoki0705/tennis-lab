@@ -40,6 +40,23 @@ from src.tennis_scene.analytics.metrics import (
     TerminalCause,
     TerminalCauseSource,
 )
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_CONFIDENCES as OUTCOME_GT_CONFIDENCES,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_SCHEMA,
+    GT_VERSION,
+    ServeEvidenceBasis,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_SERVE_RESULTS as OUTCOME_GT_SERVE_RESULTS,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_SOURCE_KINDS as OUTCOME_GT_SOURCE_KINDS,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    STORED_FAULT_CAUSES as OUTCOME_GT_FAULT_CAUSES,
+)
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_SOURCES,
@@ -49,6 +66,7 @@ from src.tennis_scene.ball_event_labels import (
 )
 
 SCHEMA_VERSION = 1
+OUTCOME_GT_LINEAGES = ("same_release", "base_release")
 VISIBILITIES = ("private", "team", "org", "public")
 SPORT_TYPES = ("soft_tennis", "tennis")
 PROFILE_SOURCES = ("rule_default", "measured", "custom")
@@ -862,6 +880,154 @@ class ServeAttempt(_OwnedRecord, Base):
     )
 
 
+class PointOutcomeGtRelease(_OwnedRecord, Base):
+    """One frozen point outcome GT file checked against one ingest run."""
+
+    __tablename__ = "point_outcome_gt_releases"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("ingest_run_id", "ingest_runs", "dataset_id", "video_id"),
+        UniqueConstraint("owner_team_id", "id"),
+        UniqueConstraint(
+            "owner_team_id",
+            "ingest_run_id",
+            "gt_schema",
+            "gt_version",
+            name="uq_point_outcome_gt_releases_version",
+        ),
+        _owned_index("ingest_run_id"),
+        _choices("gt_schema", (GT_SCHEMA,)),
+        _choices("gt_version", (GT_VERSION,)),
+        _choices("release_lineage", OUTCOME_GT_LINEAGES),
+        _sha256("gt_sha256"),
+        _sha256("annotation_manifest_sha256"),
+        _sha256("projects_json_sha256"),
+        _sha256("serve_observations_sha256"),
+        _sha256("release_manifest_sha256"),
+    )
+
+    ingest_run_id: Mapped[int] = mapped_column(BigInteger)
+    dataset_id: Mapped[str] = mapped_column(Text)
+    video_id: Mapped[str] = mapped_column(Text)
+    gt_schema: Mapped[str] = mapped_column(Text)
+    gt_version: Mapped[int]
+    gt_sha256: Mapped[str] = mapped_column(Text)
+    protocol: Mapped[str] = mapped_column(Text)
+    annotation_manifest_sha256: Mapped[str] = mapped_column(Text)
+    projects_json_sha256: Mapped[str] = mapped_column(Text)
+    serve_observations_sha256: Mapped[str | None] = mapped_column(Text)
+    release_manifest_sha256: Mapped[str] = mapped_column(Text)
+    release_lineage: Mapped[str] = mapped_column(Text)
+    adapter_version: Mapped[str] = mapped_column(Text)
+    summary_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class PointOutcomeGtLabel(_OwnedRecord, Base):
+    """A reviewed terminal outcome for one ingested point, with its source kind."""
+
+    __tablename__ = "point_outcome_gt_labels"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("release_id", "point_outcome_gt_releases"),
+        _ref("point_id", "points", "clip_id"),
+        _ref("deciding_contact_event_id", "ball_events", "clip_id"),
+        _ref("terminal_event_id", "ball_events", "clip_id"),
+        UniqueConstraint("owner_team_id", "id"),
+        UniqueConstraint("owner_team_id", "clip_id", "id"),
+        UniqueConstraint("owner_team_id", "release_id", "point_id"),
+        _owned_index("clip_id"),
+        _choices("terminal_cause", get_args(TerminalCause)),
+        _choices("confidence", OUTCOME_GT_CONFIDENCES),
+        _choices("label_source_kind", OUTCOME_GT_SOURCE_KINDS),
+        _choices("winner_team", ("A", "B")),
+        _choices("winner_side", (-1, 1)),
+        _choices("deciding_contact_side", (-1, 1)),
+        _choices("winner_consistency", ("consistent", "conflict")),
+        CheckConstraint(
+            "(terminal_cause = 'unknown') = (undetermined_reason IS NOT NULL)",
+            name="undetermined_reason",
+        ),
+        CheckConstraint(
+            "(terminal_cause IN ('unreturned', 'other')) = (cause_detail IS NOT NULL)",
+            name="cause_detail",
+        ),
+        CheckConstraint(
+            "(label_source_kind = 'ai_draft' AND reviewer LIKE 'ai:_%') "
+            "OR (label_source_kind <> 'ai_draft' AND reviewer LIKE 'human:_%')",
+            name="reviewer",
+        ),
+        CheckConstraint(
+            "(terminal_frame IS NULL) = (terminal_time_s IS NULL) "
+            "AND (terminal_frame IS NULL OR (terminal_frame >= 0 AND terminal_time_s >= 0))",
+            name="terminal_time",
+        ),
+    )
+
+    release_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    point_id: Mapped[int] = mapped_column(BigInteger)
+    point_key: Mapped[str] = mapped_column(Text)
+    match_point_key: Mapped[str | None] = mapped_column(Text)
+    terminal_cause: Mapped[TerminalCause] = mapped_column(Text)
+    cause_detail: Mapped[str | None] = mapped_column(Text)
+    undetermined_reason: Mapped[str | None] = mapped_column(Text)
+    deciding_contact_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    deciding_contact_side: Mapped[int | None]
+    terminal_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    terminal_frame: Mapped[int | None]
+    terminal_time_s: Mapped[float | None] = mapped_column(Double)
+    winner_team: Mapped[str] = mapped_column(Text)
+    winner_side: Mapped[int]
+    winner_consistency: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[str] = mapped_column(Text)
+    label_source_kind: Mapped[str] = mapped_column(Text)
+    reviewer: Mapped[str] = mapped_column(Text)
+    rationale: Mapped[str] = mapped_column(Text)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class PointOutcomeGtServeAttempt(_OwnedRecord, Base):
+    """A reviewed serve attempt of one GT label, in the store's fault vocabulary."""
+
+    __tablename__ = "point_outcome_gt_serve_attempts"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("label_id", "point_outcome_gt_labels", "clip_id"),
+        _ref("ball_event_id", "ball_events", "clip_id"),
+        UniqueConstraint("owner_team_id", "label_id", "attempt_index"),
+        _owned_index("ball_event_id"),
+        _choices("serve_number", (1, 2)),
+        _choices("result", OUTCOME_GT_SERVE_RESULTS),
+        _choices("fault_cause", OUTCOME_GT_FAULT_CAUSES),
+        _choices("result_basis", tuple(basis.value for basis in ServeEvidenceBasis)),
+        CheckConstraint(
+            "jsonb_typeof(result_evidence_json) = 'object' AND "
+            "(result_basis <> 'unknown' OR "
+            "coalesce(jsonb_typeof(result_evidence_json->'reason') = 'string', false))",
+            name="result_evidence",
+        ),
+        CheckConstraint(
+            "result = 'fault' OR fault_cause IS NULL", name="fault_cause_result"
+        ),
+        CheckConstraint(
+            "attempt_index >= 0 AND (serve_number IS NULL) = (replay_index IS NULL) "
+            "AND (replay_index IS NULL OR replay_index >= 0)",
+            name="order",
+        ),
+    )
+
+    label_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    ball_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    attempt_index: Mapped[int]
+    serve_number: Mapped[int | None]
+    replay_index: Mapped[int | None]
+    result: Mapped[str] = mapped_column(Text)
+    fault_cause: Mapped[str | None] = mapped_column(Text)
+    result_basis: Mapped[str] = mapped_column(Text)
+    result_evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 def _metric_count_relation() -> CheckConstraint:
     exact_counts = ", ".join(
         repr(metric.metric_id)
@@ -902,7 +1068,9 @@ class MetricSnapshot(_OwnedRecord, Base):
         CheckConstraint(
             "archived OR coalesce(jsonb_typeof(filters->'input_policy') = 'object' "
             "AND filters->>'mode' IN ('gt', 'hybrid', 'auto') "
-            "AND filters->>'mode' = filters#>>'{input_policy,mode}', false)",
+            "AND filters->>'mode' = filters#>>'{input_policy,mode}' "
+            "AND jsonb_typeof(filters#>'{input_policy,outcome_gt}') IN ('null', 'object') "
+            "AND (filters->>'mode' <> 'auto' OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb), false)",
             name="current_input_policy",
         ),
         CheckConstraint("NOT archived", name="new_snapshots_active"),

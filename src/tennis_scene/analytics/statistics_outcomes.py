@@ -21,7 +21,15 @@ from src.tennis_scene.analytics.statistics_attribution import (
     only_known,
 )
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_outcome_gt import (
+    CAUSE_SOURCES_CONFLICT,
+    OUTCOME_GT_CAUSE_SOURCE,
+    GtRef,
+    PointOutcomeGt,
+    attempt_gt_ref,
+)
 from src.tennis_scene.analytics.statistics_serves import (
+    gt_released_context_hold,
     serve_context_hold,
     serve_outcome_route,
 )
@@ -43,6 +51,8 @@ class ShotFacts:
     context_hold: str | None = None
     immediate_route: ConfirmationRoute | None = None
     immediate_source: str | None = None
+    outcome_gt: GtRef | None = None
+    role_outcome_gt: GtRef | None = None
 
     @property
     def id(self) -> int:
@@ -63,6 +73,9 @@ class PointFacts:
     cause: TerminalCause | None = None
     cause_source: str | None = None
     cause_route: ConfirmationRoute | None = None
+    cause_unknown_reason: str | None = None
+    outcome_gt: GtRef | None = None
+    outcome_gt_hold: str | None = None
     assessment: ErrorAssessment | None = None
     terminal_shot_id: int | None = None
     terminal_serve_attempt_id: int | None = None
@@ -131,6 +144,32 @@ def _certain_sequence(
     )
 
 
+def v4_return_orders(clip: Row, events: Sequence[Row]) -> dict[int, str]:
+    """Classify opponent replies from the adopted V4 event sequence alone."""
+    shots = [
+        index for index, event in enumerate(events)
+        if event["kind"] == "shot" and event["adopted_in_v4"] and event["in_point"]
+    ]
+    orders = {}
+    for start, end in zip(shots, shots[1:], strict=False):
+        shot, reply = events[start], events[end]
+        if reply["subtype"] in SERVE_SUBTYPES:
+            continue
+        side, reply_side = shot["court_side"], reply["court_side"]
+        known_sides = side in (-1, 1) and reply_side in (-1, 1)
+        if known_sides and side == reply_side:
+            continue
+        path = events[start : end + 1]
+        if not known_sides or not _certain_sequence(clip, path):
+            orders[shot["id"]] = "order_unknown"
+            continue
+        bounces = sum(event["kind"] == "bounce" for event in path)
+        if bounces > 1 or any(event["subtype"] in ("net_fault", "service_let") for event in path):
+            continue
+        orders[shot["id"]] = "after_bounce" if bounces == 1 else "before_bounce"
+    return orders
+
+
 def _point_contact_coverage(point: Row, clip: Row, events: Sequence[Row]) -> str | None:
     if point["completeness"] in ("truncated_start", "truncated_end", "truncated_both"):
         return "point_contact_coverage_truncated"
@@ -184,12 +223,15 @@ def _initial_shot(
                 event, attribution, role, "let", "service_let", attempt=attempt
             )
     result = attempt["result"] if attempt and attempt["result"] != "unknown" else None
+    gt_ref = attempt_gt_ref(attempt) if attempt is not None else None
     return ShotFacts(
         event,
         attribution,
         role,
         immediate=result,
-        immediate_source=attempt["source_kind"] if attempt is not None and result is not None else None,
+        immediate_source=(
+            gt_ref.source_kind if gt_ref else attempt["source_kind"]
+        ) if attempt is not None and result is not None else None,
         attempt=attempt,
         immediate_route=serve_outcome_route(attempt)
         if attempt and result in ("in", "fault")
@@ -256,7 +298,14 @@ def _sequence_shots(
                     )
                     links.append((previous.id, shot.id))
                 elif previous.immediate == "in":
-                    shot = replace(shot, role="return")
+                    attempt = previous.attempt
+                    ref = attempt_gt_ref(attempt) if attempt is not None else None
+                    if ref is not None and attempt is not None and (
+                        attempt["evidence_json"]["s3_observation"]["result"] == "in"
+                        and gt_released_context_hold(attempt) is None
+                    ):
+                        ref = None
+                    shot = replace(shot, role="return", role_outcome_gt=ref)
                     links.append((previous.id, shot.id))
         shots.append(shot)
         locations.append(position)
@@ -272,12 +321,17 @@ def _terminal_contact(
     server: Side | None,
     winner: Side | None,
     legal_shot: ShotFacts | None,
+    outcome_gt: PointOutcomeGt | None = None,
 ) -> tuple[int | None, int | None, str | None]:
     """Return a terminal contact and the frame through which evidence is required."""
     if cause not in (*SHOT_ERRORS, "unreturned"):
         return None, point["end_frame"], "terminal_cause_unavailable"
     if winner is None or not shots:
         return None, None, "terminal_contact_unresolved"
+    if outcome_gt is not None:
+        return _gt_terminal_contact(
+            point, shots, events, cause, server, winner, legal_shot, outcome_gt
+        )
 
     end_frame = point["end_frame"]
     if point["completeness"] in ("truncated_end", "truncated_both"):
@@ -344,6 +398,63 @@ def _terminal_contact(
     if not _certain_sequence(clip, tail, end_frame=end_frame):
         return None, end_frame, "terminal_contact_coverage_gap"
     return shot.id, end_frame, None
+
+
+def _gt_terminal_contact(
+    point: Row,
+    shots: Sequence[ShotFacts],
+    events: Sequence[Row],
+    cause: TerminalCause,
+    server: Side | None,
+    winner: Side,
+    legal_shot: ShotFacts | None,
+    outcome_gt: PointOutcomeGt,
+) -> tuple[int | None, int | None, str | None]:
+    """Bind the GT's deciding contact, which the review identified in the video.
+
+    Evidence runs through the GT terminal event's frame window, the bound the
+    derived path also uses. A reviewed frame without an event bounds it
+    exactly, else the point end does. Without any of them, the GT label alone
+    supports the result and no later event is used.
+    """
+    label = outcome_gt.label
+    terminal = next(
+        (event for event in events if event["id"] == label["terminal_event_id"]),
+        None,
+    )
+    if label["terminal_event_id"] is not None and terminal is None:
+        return None, None, "terminal_gt_event_outside_point"
+    end: int | None
+    if terminal is not None:
+        end = _bounds(terminal)[1]
+    elif label["terminal_frame"] is not None:
+        end = label["terminal_frame"]
+    else:
+        end = point["end_frame"]
+    contact_id = label["deciding_contact_event_id"]
+    shot = next((item for item in shots if item.id == contact_id), None)
+    if contact_id is None or shot is None:
+        return None, end, "terminal_gt_contact_unbound"
+    if end is None:
+        end = shot.event["frame"]
+    if shot.excluded is not None or shot.context_hold is not None:
+        return None, end, "terminal_contact_unresolved"
+    expected = winner if cause == "unreturned" else other_side(winner)
+    team = shot.attribution.team
+    if shot.role == "serve":
+        if cause != "unreturned" or legal_shot is None or shot.id != legal_shot.id:
+            return None, end, "terminal_contact_is_serve"
+        compatible = server == expected and team in (None, server)
+    else:
+        compatible = team in (None, expected)
+    if not compatible:
+        return None, end, "terminal_contact_team_conflict"
+    if any(
+        item.excluded is None and item.event["frame"] > shot.event["frame"]
+        for item in shots
+    ):
+        return None, end, "terminal_gt_contact_followed_by_contact"
+    return shot.id, end, None
 
 
 def _landing_diagnostic(shot: ShotFacts, geometry: Row | None) -> dict[str, Any] | None:
@@ -430,6 +541,8 @@ def _cause_route(
             if cause == "double_fault"
             else ConfirmationRoute.NET_STOP
         )
+    if source == OUTCOME_GT_CAUSE_SOURCE:
+        return ConfirmationRoute.GT_TERMINAL
     raise ValueError(f"Unknown confirmed terminal source {source!r}")
 
 
@@ -500,6 +613,7 @@ def bind_point(
     attempts_by_event: dict[int, Row],
     reader: AttributionReader,
     geometry: dict[int, Row],
+    outcome_gt: PointOutcomeGt | None = None,
 ) -> PointFacts:
     confirmed = point["score_status"] == "confirmed"
     winner: Side | None = point["winner_team"] if confirmed else None
@@ -558,7 +672,10 @@ def bind_point(
         and not legal_attempts
     )
     cause_source = point["terminal_cause_source"] if cause is not None else None
-    diagnostics = []
+    diagnostics: list[dict[str, Any]] = []
+    cause, cause_source, cause_unknown_reason = _gt_cause(
+        cause, cause_source, outcome_gt if confirmed else None, diagnostics
+    )
     if reviewed_df and cause != "double_fault":
         if cause is not None:
             diagnostics.append(
@@ -594,7 +711,15 @@ def bind_point(
             double_fault_route = serve_outcome_route(legal)
 
     terminal_id, end, terminal_reason = _terminal_contact(
-        point, clip, shots, events, cause, server, winner, legal_shot
+        point,
+        clip,
+        shots,
+        events,
+        cause,
+        server,
+        winner,
+        legal_shot,
+        outcome_gt if cause_source == OUTCOME_GT_CAUSE_SOURCE else None,
     )
     if terminal_id is not None:
         assert cause is not None and end is not None
@@ -607,7 +732,11 @@ def bind_point(
                 shot,
                 immediate="legal" if cause == "unreturned" else cause,
                 immediate_route=cause_route,
-                immediate_source=point["terminal_cause_source"],
+                immediate_source=(outcome_gt.ref.source_kind if outcome_gt is not None
+                                  and cause_source == OUTCOME_GT_CAUSE_SOURCE else cause_source),
+                outcome_gt=outcome_gt.ref
+                if outcome_gt is not None and cause_source == OUTCOME_GT_CAUSE_SOURCE
+                else None,
                 evidence_event_ids=tuple(
                     event["id"]
                     for event in events
@@ -642,6 +771,25 @@ def bind_point(
         return_result,
         return_evidence,
     )
+    gt_ace = (
+        outcome_gt.ace
+        if outcome_gt is not None and cause_source == OUTCOME_GT_CAUSE_SOURCE
+        else None
+    )
+    if gt_ace is not None and df is not True:
+        assert outcome_gt is not None
+        # The GT reviews the whole point, so it settles aces the contacts leave open.
+        if ace is not None and ace != gt_ace:
+            diagnostics.append(
+                {
+                    "reason": "outcome_gt_ace_conflict",
+                    "label_id": outcome_gt.label["id"],
+                    "derived_ace": ace,
+                }
+            )
+            ace, ace_route = None, None
+        else:
+            ace, ace_route = gt_ace, ConfirmationRoute.GT_TERMINAL
     unreturned, unreturned_id = _unreturned(shots, links, terminal_id, cause, df)
     contacts, completed = _rally(
         point, clip, legal_shot, end, events, shots, terminal_id, cause, df
@@ -697,6 +845,11 @@ def bind_point(
         cause=cause,
         cause_source=cause_source,
         cause_route=cause_route,
+        cause_unknown_reason=cause_unknown_reason,
+        outcome_gt=outcome_gt.ref
+        if outcome_gt is not None and outcome_gt.hold is None
+        else None,
+        outcome_gt_hold=outcome_gt.hold if outcome_gt is not None else None,
         assessment=assessment,
         terminal_shot_id=terminal_id,
         terminal_serve_attempt_id=terminal_attempt["id"] if terminal_attempt else None,
@@ -718,6 +871,37 @@ def bind_point(
         rally_completed_ids=completed,
         diagnostics=tuple(diagnostics),
     )
+
+
+def _gt_cause(
+    cause: TerminalCause | None,
+    source: str | None,
+    outcome_gt: PointOutcomeGt | None,
+    diagnostics: list[dict[str, Any]],
+) -> tuple[TerminalCause | None, str | None, str | None]:
+    """Combine the store's cause with an admitted GT cause without overriding manual review."""
+    if outcome_gt is None:
+        return cause, source, None
+    gt_cause = outcome_gt.cause
+    if gt_cause is None:
+        return cause, source, None if cause is not None else outcome_gt.unknown_reason
+    if cause is None or (source != "manual_confirmed" and cause == gt_cause):
+        return gt_cause, OUTCOME_GT_CAUSE_SOURCE, None
+    if cause == gt_cause:
+        return cause, source, None
+    record = {
+        "label_id": outcome_gt.label["id"],
+        "gt_cause": gt_cause,
+        "confirmed_cause": cause,
+        "confirmed_source": source,
+    }
+    if source == "manual_confirmed":
+        diagnostics.append(
+            {"reason": "terminal_gt_conflicts_with_manual_cause", **record}
+        )
+        return cause, source, None
+    diagnostics.append({"reason": CAUSE_SOURCES_CONFLICT, **record})
+    return None, None, CAUSE_SOURCES_CONFLICT
 
 
 def _return_result(

@@ -38,6 +38,12 @@ class ConfirmationRoute(StrEnum):
     RECEIVER_WON = "receiver_win_rules_out_ace"
     DF_RULES_OUT_ACE = "double_fault_rules_out_ace"
     OWN_FAULT_NUMBERING = "first_serve_number_established_by_its_fault"
+    GT_TERMINAL = "outcome_gt_terminal_cause"
+    GT_SERVE_RETURN = "outcome_gt_serve_by_return"
+    GT_SERVE_ACE = "outcome_gt_serve_by_ace"
+    GT_SERVE_NET_FAULT = "outcome_gt_serve_net_fault"
+    GT_SERVE_VISUAL = "outcome_gt_visual_serve_result"
+    GEOMETRY_LINE_CALL = "geometry_line_call_candidate"
 
 
 @dataclass(frozen=True)
@@ -90,11 +96,20 @@ _RALLY = _fixed(
 _SERVE_RESULT = {
     R.REVIEWED_SERVE: "The same attempt review can call either in or fault.",
 }
+GT_SERVE_ROUTE_REASONS: Mapping[ConfirmationRoute, str] = MappingProxyType(
+    {
+        R.GT_SERVE_RETURN: "The v1 GT assigns in when an opponent returns the serve after a bounce.",
+        R.GT_SERVE_ACE: "The v1 GT can infer a legal serve from the visually confirmed ace outcome.",
+        R.GT_SERVE_NET_FAULT: "A GT observation selected for a visible net fault identifies only one kind of serve failure.",
+        R.GT_SERVE_VISUAL: "The v1 GT's visual overrides are selected observations of individual outcomes. The protocol does not record a two-sided review of all attempts.",
+    }
+)
 _ONE_SIDED_SERVES = {
     R.SERVE_BY_RETURN: "A receiver contact can establish in only and selects against no-contact serves.",
     R.NET_SERVE_FAULT: "The net event identifies only one kind of fault.",
     R.OTHER_DERIVED_SERVE: "No two-sided confirmation is recorded for this derived attempt result.",
     R.OWN_FAULT_NUMBERING: "The first serve is numbered because that very attempt faulted.",
+    **GT_SERVE_ROUTE_REASONS,
 }
 _REVIEWED_TERMINATION = {
     R.REVIEWED_TERMINAL: "Explicit terminal review allows either a successful terminal shot or a failure, and all terminal categories.",
@@ -102,7 +117,9 @@ _REVIEWED_TERMINATION = {
 _ONE_SIDED_SHOTS = {
     R.CONTINUED_PLAY: "A subsequent in-point contact establishes the earlier shot's success only.",
     R.NET_STOP: "The annotation establishes only net failures.",
+    R.GT_TERMINAL: "The outcome GT labels only the deciding contact, so a shot gets a GT result because the point ended there.",
 }
+_GT_POINT_REVIEW = "The outcome GT reviews every point and can assign any terminal cause, so the point-level status does not select the result."
 
 # Each metric's population, available routes and symmetry judgment are defined here.
 CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
@@ -143,7 +160,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         ),
         "serve.double_fault_rate": ConfirmationPolicy(
             "subject_service_points_with_adjudicated_double_fault_status",
-            {**_REVIEWED_TERMINATION, **_SERVE_RESULT},
+            {**_REVIEWED_TERMINATION, R.GT_TERMINAL: _GT_POINT_REVIEW, **_SERVE_RESULT},
             {
                 **_ONE_SIDED_SERVES,
                 R.NET_STOP: "The separately detected non-serve net stop establishes only no double fault.",
@@ -159,6 +176,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             "subject_service_points_with_adjudicated_ace_status",
             {
                 R.COVERED_SERVICE_POINT: "A reviewed legal serve and covered point end establish receiver contact or its absence using one window.",
+                R.GT_TERMINAL: "The outcome GT reviews every point and distinguishes a serve ace from every other terminal cause.",
             },
             {
                 **_ONE_SIDED_SERVES,
@@ -212,7 +230,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "score.match_point_conversion_rate": _OPPORTUNITY,
         "point.terminal_cause_count": ConfirmationPolicy(
             "subject_losses_with_a_reviewed_termination_classification",
-            _REVIEWED_TERMINATION,
+            {**_REVIEWED_TERMINATION, R.GT_TERMINAL: _GT_POINT_REVIEW},
             {
                 R.NET_STOP: "The V4-only net route cannot classify other terminal causes.",
                 R.NET_DOUBLE_FAULT: "The V4-only fault sequence cannot classify other terminal causes.",
@@ -229,13 +247,19 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "conditional.landing_out_rate": ConfirmationPolicy(
             "subject_observed_landings_in_the_selected_bin_with_adjudicated_line_calls",
             {
-                R.REVIEWED_LINE: "A reviewed line decision can record in or any out subtype."
+                R.REVIEWED_LINE: "A reviewed line decision can record in or any out subtype.",
             },
             {
                 R.CONTINUED_PLAY: "The next contact can confirm in only.",
                 R.TERMINAL_WIN_IMPLIES_IN: "A reviewed unreturned result can imply in but supplies no line decision for out contacts.",
+                R.GT_TERMINAL: "The outcome GT calls a rally landing only at the point's deciding contact, not for every shot.",
                 **_ONE_SIDED_SERVES,
             },
+        ),
+        "conditional.landing_geometry_out_rate": _fixed(
+            "subject_observed_landings_in_the_selected_bin_with_a_decisive_geometry_call",
+            R.GEOMETRY_LINE_CALL,
+            "S4 applies one rule to every observed landing and can call in or any out subtype. The value is a candidate, not a confirmed line call. Uncertain calls stay unknown.",
         ),
         "conditional.landing_point_win_rate": _fixed(
             "subject_points_with_a_landing_observed_in_the_selected_bin",

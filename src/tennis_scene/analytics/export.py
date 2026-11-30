@@ -30,6 +30,11 @@ DOMAIN_TABLES = {
     for table in Base.metadata.tables.values()
     if "owner_team_id" in table.c
 }
+OUTCOME_GT_TABLES = (
+    "point_outcome_gt_releases",
+    "point_outcome_gt_labels",
+    "point_outcome_gt_serve_attempts",
+)
 
 
 def _json_default(value: Any) -> str:
@@ -114,6 +119,37 @@ def query_records(
     return _rows(connection, table, statement.limit(limit))
 
 
+def outcome_gt_records(
+    connection: Connection,
+    *,
+    owner_team_id: int,
+    ingest_run_id: int,
+    point_ids: Sequence[int] | Select[tuple[int]],
+    gt_sha256: str | None = None,
+) -> dict[str, list[Record]]:
+    releases, labels, attempts = (DOMAIN_TABLES[name] for name in OUTCOME_GT_TABLES)
+    release_scope = releases.c.ingest_run_id == ingest_run_id
+    if gt_sha256 is not None:
+        release_scope &= releases.c.gt_sha256 == gt_sha256
+    release_ids = select(releases.c.id).where(
+        releases.c.owner_team_id == owner_team_id, release_scope
+    )
+    label_scope = labels.c.point_id.in_(point_ids) & labels.c.release_id.in_(release_ids)
+    label_ids = select(labels.c.id).where(
+        labels.c.owner_team_id == owner_team_id, label_scope
+    )
+    return {
+        table.name: _rows(
+            connection, table,
+            select(table).where(table.c.owner_team_id == owner_team_id, scope).order_by(table.c.id),
+        )
+        for table, scope in (
+            (releases, release_scope), (labels, label_scope),
+            (attempts, attempts.c.label_id.in_(label_ids)),
+        )
+    }
+
+
 def export_records(
     connection: Connection,
     *,
@@ -122,6 +158,7 @@ def export_records(
     owner_team_id: int | None = None,
     include_metric_snapshots: bool = True,
     mode: str | None = None,
+    include_outcome_gt: bool = True,
 ) -> dict[str, list[Record]]:
     """Fetch a scope and its evidence using the caller's database snapshot."""
     if (ingest_run_id is None) == (match_context_id is None):
@@ -155,12 +192,14 @@ def export_records(
     run_id = (
         root_rows[0]["ingest_run_id"] if match_context_id is not None else ingest_run_id
     )
+    ingest_rows = (
+        query_records(connection, runs, owner_team_id=owner_team_id, row_id=run_id)
+        if root is matches else root_rows
+    )
+    ingest = ingest_rows[0]
     if mode is not None:
-        ingest = (
-            query_records(connection, runs, owner_team_id=owner_team_id, row_id=run_id)[0]
-            if root is matches else root_rows[0]
-        )
         validate_input_scope(ingest, mode)
+    auto_scope = ingest["summary_json"].get("input_mode") == "auto"
     match_scope = (
         matches.c.ingest_run_id == run_id
         if match_context_id is None
@@ -171,7 +210,7 @@ def export_records(
     )
     clip_ids = select(clips.c.id).where(clips.c.match_context_id.in_(match_ids))
     point_ids = select(points.c.id).where(points.c.clip_id.in_(clip_ids))
-    if mode == "auto" and connection.scalar(
+    if auto_scope and connection.scalar(
         point_ids.where(points.c.owner_team_id == owner_team_id).limit(1)
     ) is not None:
         raise ValueError("Auto point ledger inputs require the state-machine integration")
@@ -214,10 +253,11 @@ def export_records(
             match_ids
         ),
     }
-    withheld = {"points", "serve_attempts"} if mode == "auto" else set()
+    withheld = {"points", "serve_attempts"} if auto_scope else set()
     records = {
         name: root_rows
         if name == root.name
+        else ingest_rows if name == "ingest_runs"
         else [] if name in withheld
         else _rows(
             connection,
@@ -229,7 +269,13 @@ def export_records(
         for name, table in tables.items()
         if (include_metric_snapshots or name != "metric_snapshots")
         and (mode is None or name not in ("point_outcome_predictions", "point_score_predictions"))
+        and name not in OUTCOME_GT_TABLES
     }
+    if include_outcome_gt and not auto_scope:
+        records.update(outcome_gt_records(
+            connection, owner_team_id=owner_team_id, ingest_run_id=ingest["id"],
+            point_ids=point_ids,
+        ))
     if mode is None and any(
         row["assignment_version"] == ASSIGNMENT_VERSION
         for row in records["team_pair_assignments"]

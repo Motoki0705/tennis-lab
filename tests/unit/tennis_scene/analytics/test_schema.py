@@ -24,6 +24,9 @@ REFERENCES = {
     "team_pair_assignments": {"clips", "player_identity_maps"},
     "serve_attempts": {"points", "ball_events"},
     "metric_snapshots": {"match_contexts"},
+    "point_outcome_gt_releases": {"ingest_runs"},
+    "point_outcome_gt_labels": {"point_outcome_gt_releases", "points", "ball_events"},
+    "point_outcome_gt_serve_attempts": {"point_outcome_gt_labels", "ball_events"},
 }
 
 

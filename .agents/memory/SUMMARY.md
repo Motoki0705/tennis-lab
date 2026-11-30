@@ -40,7 +40,6 @@
 - 汎用のignore規則で新しいlib・runs・JSONが一括stageから抜けることがある。git check-ignoreで確認する。
 - 記録専用PRを開き直しても同じbaseのtest merge SHAがずれる場合がある。比較の修復が必要ならmainを取り込み、新HEADで実行証拠を更新する。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
-- parent CLIの拒否が既知の修正済みバグに見えたら、まずcheckoutとorigin/mainの差（.agents/ops）とgit-syncの見送り理由を確かめる。
 - pre-commitのmypyは対象のstagedファイルをfollow-imports=skipで検査する。全体検査と違う型エラーは同じ対象で再現する。
 - spin setup-nhtは実行したcheckoutのNHTに共通コマンドを結び付ける。作業用worktreeでは専用の実行パスで試す。
 - 共有メモリのJST検証日がUTCのCIでは翌日だと、そのentryが未来日扱いで除外され、SUMMARYと層の索引も不一致になる。

@@ -14,6 +14,7 @@ from tests.support.tennis_scene.analytics_ingest import (
     make_ingest_fixture,
     write_json,
 )
+from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
 
 
 @pytest.fixture
@@ -25,71 +26,7 @@ def gt_inputs(tmp_path: Path) -> tuple[ScoredVideo, dict[str, Any]]:
         verify_scene_exports=False,
     )
     video = read_scores(release, fixture.projects, fixture.resolver())
-    rows = []
-    for clip in video.clips:
-        score = clip.confirmed
-        assert score is not None
-        rows.append(
-            {
-                "clip_id": clip.v4.clip_id,
-                "point_key": "point",
-                "match_point_key": clip.match_point_key,
-                "terminal_cause": "unknown",
-                "cause_detail": None,
-                "undetermined_reason": "clip_truncated",
-                "deciding_contact_event_id": None,
-                "deciding_contact_side": None,
-                "winner_side": -1,
-                "winner_team": score.winner,
-                "terminal_event_id": None,
-                "terminal_frame": None,
-                "terminal_time_s": None,
-                "serve_attempts": [],
-                "confidence": "low",
-                "rationale": "Point leaves view.",
-                "evidence": {"cameras": ["cam0"], "frames": [0]},
-                "provenance": "human_reviewed",
-                "reviewer": "human:fixture",
-                "winner_consistency": "consistent",
-            }
-        )
-    rows[0].update(
-        terminal_cause="net_error",
-        undetermined_reason=None,
-        deciding_contact_event_id="e006",
-        deciding_contact_side=1,
-        terminal_event_id="e007",
-        terminal_frame=26,
-        terminal_time_s=26 / 30,
-        serve_attempts=[
-            {
-                "serve_number": 1,
-                "replay_index": 0,
-                "result": "let",
-                "fault_cause": None,
-                "source_event_id": "e001",
-            },
-            {
-                "serve_number": 1,
-                "replay_index": 1,
-                "result": "in",
-                "fault_cause": None,
-                "source_event_id": "e004",
-            },
-        ],
-    )
-    return video, {
-        "schema": "tennis_point_outcome_gt",
-        "version": 1,
-        "dataset_id": video.release.dataset_id,
-        "video_id": video.release.video_id,
-        "inputs": {
-            "v4_manifest_sha256": video.release.manifest_sha256,
-            "projects_sha256": video.projects_sha256,
-        },
-        "protocol": "knowledge/runs/fixture/README.md",
-        "points": rows,
-    }
+    return video, outcome_gt_document(video)
 
 
 def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
@@ -168,6 +105,11 @@ def test_cli_rejects_an_explicit_alternate_gt_pin(
         ("terminal_cause", "unknown", "undetermined_reason"),
         ("match_point_key", None, "Point identity"),
         ("reviewer", "ai:fixture", "review provenance"),
+        (
+            "evidence",
+            {"cameras": ["cam0"], "frames": [0], "note": "x"},
+            "requires cameras and frames",
+        ),
     ],
 )
 def test_loader_rejects_mismatched_gt_evidence(
@@ -193,4 +135,15 @@ def test_loader_requires_one_row_per_clip(
     file = tmp_path / "synthetic-labels.json"
     write_json(file, data)
     with pytest.raises(ValueError, match="exactly one terminal GT row"):
+        load_ground_truth(file, video, expected_sha256=digest(file))
+
+
+def test_loader_rejects_gt_pinned_to_another_release(
+    tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]]
+) -> None:
+    video, data = gt_inputs
+    data["inputs"]["v4_manifest_sha256"] = "4" * 64
+    file = tmp_path / "synthetic-labels.json"
+    write_json(file, data)
+    with pytest.raises(ValueError, match="input pins differ"):
         load_ground_truth(file, video, expected_sha256=digest(file))

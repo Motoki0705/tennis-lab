@@ -8,8 +8,8 @@ from alembic import op
 from alembic.util import CommandError
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0004"
-down_revision = "0003"
+revision = "0005"
+down_revision = "0004"
 branch_labels = None
 depends_on = None
 
@@ -51,9 +51,10 @@ _RATE_METRICS = (
     "game.return_win_rate", "score.break_point_conversion_rate",
     "score.break_point_saved_rate", "score.game_point_conversion_rate",
     "score.match_point_conversion_rate", "conditional.shot_error_rate",
-    "conditional.landing_out_rate", "conditional.landing_point_win_rate",
+    "conditional.landing_out_rate", "conditional.landing_geometry_out_rate",
+    "conditional.landing_point_win_rate",
 )
-_VERSIONED_IN_0004 = {
+_VERSIONED_IN_0005 = {
     "serve.first_in_rate": "3",
     "serve.first_point_win_rate": "3",
     "serve.second_point_win_rate": "3",
@@ -285,14 +286,18 @@ def upgrade() -> None:
     op.add_column("metric_snapshots", sa.Column("upper_bound", sa.Double()))
     op.execute(
         "UPDATE metric_snapshots SET archived = true, estimate_kind = "
-        "CASE WHEN value IS NULL THEN 'unavailable' ELSE 'exact' END"
+        "CASE WHEN value IS NULL THEN 'unavailable' "
+        "WHEN metric_id = 'conditional.landing_geometry_out_rate' THEN 'reference' "
+        "ELSE 'exact' END"
     )
     op.alter_column("metric_snapshots", "estimate_kind", nullable=False)
     op.create_check_constraint(
         "current_input_policy", "metric_snapshots",
         "archived OR coalesce(jsonb_typeof(filters->'input_policy') = 'object' "
         "AND filters->>'mode' IN ('gt', 'hybrid', 'auto') "
-        "AND filters->>'mode' = filters#>>'{input_policy,mode}', false)",
+        "AND filters->>'mode' = filters#>>'{input_policy,mode}' "
+        "AND jsonb_typeof(filters#>'{input_policy,outcome_gt}') IN ('null', 'object') "
+        "AND (filters->>'mode' <> 'auto' OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb), false)",
     )
     op.create_check_constraint(
         "new_snapshots_active", "metric_snapshots", "NOT archived",
@@ -328,7 +333,19 @@ def upgrade() -> None:
 def _check_downgrade(bind: sa.Connection) -> None:
     versioned_metrics = " OR ".join(
         f"(metric_id = '{metric}' AND definition_version <> '{version}')"
-        for metric, version in _VERSIONED_IN_0004.items()
+        for metric, version in _VERSIONED_IN_0005.items()
+    )
+    # C1 had a single outcome selection shared by terminal, serve and line facts.
+    policy_path = "filters#>'{input_policy,outcome_gt}'"
+    admitted_sources = f"({policy_path}->'sources')"
+    narrowed = " OR ".join(
+        f"NOT (filters#>'{{input_policy,sources,{fact}}}' @> "
+        f"('{required}'::jsonb || coalesce({admitted_sources}, '[]'::jsonb)))"
+        for fact, required in (
+            ("terminal_cause", '["derived_v4_score", "manual_confirmed"]'),
+            ("serve_attempt", '["derived_v4_score", "manual_confirmed"]'),
+            ("line_call", '["geometry", "derived_v4_score", "manual_confirmed"]'),
+        )
     )
     guards = (
         ("non-GT ingest runs", "ingest_runs", "coalesce(summary_json->>'input_mode', 'gt') <> 'gt'"),
@@ -339,8 +356,11 @@ def _check_downgrade(bind: sa.Connection) -> None:
          "OR (event_source = 'annotation' AND statistical_eligible IS NOT NULL "
          "AND statistical_eligible <> adopted_in_v4)"),
         ("model hitter estimates", "shot_hitter_estimates", "evidence_json->>'source' = 'model'"),
-        ("bounds or reference snapshots", "metric_snapshots", "estimate_kind IN ('bounds', 'reference')"),
+        ("bounds or reference snapshots", "metric_snapshots",
+         "NOT archived AND (estimate_kind = 'bounds' OR "
+         "(estimate_kind = 'reference' AND metric_id <> 'conditional.landing_geometry_out_rate'))"),
         ("snapshots using new definitions", "metric_snapshots", f"NOT archived AND ({versioned_metrics})"),
+        ("snapshots using fact-specific restrictions", "metric_snapshots", f"NOT archived AND ({narrowed})"),
     )
     blocked = []
     for label, table, condition in guards:
@@ -349,9 +369,9 @@ def _check_downgrade(bind: sa.Connection) -> None:
             blocked.append(f"{label}: {count}")
     if blocked:
         raise CommandError(
-            "Cannot downgrade analytics to 0003 without losing data ("
+            "Cannot downgrade analytics to 0004 without losing data ("
             + "; ".join(blocked)
-            + "). Use a separate database or restore a backup at revision 0003."
+            + "). Use a separate database or restore a backup at revision 0004."
         )
 
 
@@ -360,7 +380,11 @@ def downgrade() -> None:
     op.drop_constraint(op.f("ck_metric_snapshots_bounds_rate"), "metric_snapshots", type_="check")
     op.drop_constraint(op.f("ck_metric_snapshots_current_input_policy"), "metric_snapshots", type_="check")
     op.drop_constraint(op.f("ck_metric_snapshots_new_snapshots_active"), "metric_snapshots", type_="check")
-    op.execute("UPDATE metric_snapshots SET filters = filters - 'mode' - 'input_policy' WHERE NOT archived")
+    op.execute(
+        "UPDATE metric_snapshots SET filters = "
+        "(filters - 'mode' - 'input_policy') || jsonb_build_object("
+        "'outcome_gt_policy', filters#>'{input_policy,outcome_gt}') WHERE NOT archived"
+    )
     op.drop_constraint(
         op.f("ck_metric_snapshots_estimate"), "metric_snapshots", type_="check"
     )

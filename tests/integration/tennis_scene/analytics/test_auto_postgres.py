@@ -216,6 +216,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     postgres_db: Engine,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    sql_statements: list[str],
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
@@ -252,7 +253,9 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     run = _call(capsys, *ingest)
     assert _call(capsys, *ingest) == run
     where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
+    sql_statements.clear()
     saved = _call(capsys, "export", *where)
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
     assert not saved["points"] and not saved["serve_attempts"]
     assert (
         run["serve_attempt_missing_reason"] == "point_and_serve_inference_unavailable"
@@ -289,10 +292,21 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert "gt requires an ingest with a pinned projects.json" in _call(
         capsys, *generate, expected=1
     )
+    sql_statements.clear()
+    assert "Auto input policy rejects outcome GT" in _call(
+        capsys, *generate, "--mode", "auto",
+        "--terminal-gt-sha256", "a" * 64,
+        "--terminal-gt-sources", "ai_draft",
+        "--terminal-gt-min-confidence", "high",
+        expected=1,
+    )
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+    sql_statements.clear()
     report = _call(capsys, *generate, "--mode", "auto")
     assert report["input_policy"]["oracle_clip_boundaries"] is True
     assert report["input_policy"]["sources"]["score"] == []
     assert report["input_policy"]["sources"]["events"] == ["rule"]
+    assert report["input_policy"]["outcome_gt"] is None
     count = next(
         row
         for row in report["metric_snapshots"]
@@ -305,8 +319,10 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         capsys, "metrics", "evidence", "--owner-team", owner, "--id", str(count["id"])
     )
     assert evidence["evidence"][0]["record"]["event_stream"]["id"] == stream["id"]
-    refusal = _call(capsys, "db", "downgrade", "0003", expected=1)
-    assert "Cannot downgrade analytics to 0003 without losing data" in refusal
+    assert sql_statements
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+    refusal = _call(capsys, "db", "downgrade", "0004", expected=1)
+    assert "Cannot downgrade analytics to 0004 without losing data" in refusal
     assert "non-GT ingest runs: 1" in refusal
     assert "bounds or reference snapshots:" in refusal
     _call(capsys, "db", "check")

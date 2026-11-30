@@ -14,8 +14,11 @@ from src.tennis_scene.analytics.events import (
     validate_coverage,
 )
 from src.tennis_scene.analytics.metrics import TERMINAL_CAUSES_BY_SOURCE
+from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 MODES = ("gt", "hybrid", "auto")
+_OUTCOME_GT_FACTS = ("terminal_cause", "serve_attempt")
 _UNKNOWN_SOURCE = "unknown"
 _GT_TERMINAL = tuple(
     source for source in TERMINAL_CAUSES_BY_SOURCE if source != _UNKNOWN_SOURCE
@@ -25,9 +28,9 @@ _GT = {
     "hitter": ("rule",),
     "player_id": ("annotation",),
     "score": ("projects_json",),
-    "terminal_cause": _GT_TERMINAL,
-    "line_call": ("geometry", *_GT_TERMINAL),
-    "serve_attempt": ("manual_confirmed", "derived_v4_score"),
+    "terminal_cause": (*_GT_TERMINAL, *GT_SOURCE_KINDS),
+    "line_call": ("geometry", *_GT_TERMINAL, *GT_SOURCE_KINDS),
+    "serve_attempt": ("manual_confirmed", "derived_v4_score", *GT_SOURCE_KINDS),
 }
 _AUTO: dict[str, tuple[str, ...]] = {
     "events": ("rule", "model"),
@@ -45,6 +48,7 @@ class InputPolicy:
     mode: str
     sources: Mapping[str, tuple[str, ...]]
     oracle_clip_boundaries: bool
+    outcome_gt: OutcomeGtPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in MODES or type(self.oracle_clip_boundaries) is not bool:
@@ -74,6 +78,14 @@ class InputPolicy:
             sources[fact] = tuple(sorted(values))
         if len(sources["events"]) != 1:
             raise ValueError("Select one contact stream source for each generation")
+        if self.outcome_gt is not None:
+            if self.mode == "auto":
+                raise ValueError("Auto input policy rejects outcome GT")
+            for source in self.outcome_gt.sources:
+                if not any(source in sources[fact] for fact in _OUTCOME_GT_FACTS):
+                    raise ValueError(
+                        f"{self.mode} input policy rejects outcome GT source {source!r}"
+                    )
         object.__setattr__(self, "sources", MappingProxyType(sources))
 
     @classmethod
@@ -84,12 +96,23 @@ class InputPolicy:
         event_source: str = "annotation",
         oracle: bool = True,
         sources: Mapping[str, tuple[str, ...]] | None = None,
+        outcome_gt: OutcomeGtPolicy | None = None,
     ) -> InputPolicy:
         if sources is None:
             if mode == "hybrid":
                 raise ValueError("Hybrid requires an explicit input policy")
-            sources = _GT if mode == "gt" else {**_AUTO, "events": (event_source,)}
-        return cls(mode, sources, oracle)
+            if mode == "gt":
+                selected = outcome_gt.sources if outcome_gt is not None else ()
+                sources = {
+                    fact: tuple(
+                        source for source in allowed
+                        if source not in GT_SOURCE_KINDS or source in selected
+                    )
+                    for fact, allowed in _GT.items()
+                }
+            else:
+                sources = {**_AUTO, "events": (event_source,)}
+        return cls(mode, sources, oracle, outcome_gt)
 
     def require(self, fact: str, source: object) -> None:
         if source not in self.sources[fact]:
@@ -102,11 +125,15 @@ class InputPolicy:
             "mode": self.mode,
             "sources": {fact: list(sources) for fact, sources in self.sources.items()},
             "oracle_clip_boundaries": self.oracle_clip_boundaries,
+            "outcome_gt": self.outcome_gt.to_json() if self.outcome_gt else None,
         }
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> InputPolicy:
-        return cls(record["mode"], record["sources"], record["oracle_clip_boundaries"])
+        return cls(
+            record["mode"], record["sources"], record["oracle_clip_boundaries"],
+            OutcomeGtPolicy.from_json(record["outcome_gt"]),
+        )
 
 
 def snapshot_policy(filters: Mapping[str, Any]) -> InputPolicy:
@@ -233,8 +260,3 @@ def validate_inputs(
                     policy.require("score", "projects_json")
     for attempt in tables["serve_attempts"]:
         policy.require("serve_attempt", attempt["source_kind"])
-    if any(
-        tables[name]
-        for name in ("flight_arcs", "shot_geometry_features", "net_plane_crossings")
-    ):
-        policy.require("line_call", "geometry")

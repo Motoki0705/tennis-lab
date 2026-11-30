@@ -41,7 +41,7 @@ class Notification:
             if self.sender_parent is None
             else f"{self.sender_name} ({self.sender_repo}#{self.sender_parent})"
         )
-        return f"[board:{self.post_id}] {sender} {self.kind}: board read {self.post_id}"
+        return f"[board:{self.post_id}] {sender} {self.kind}: parent board read {self.post_id}"
 
 
 @dataclass(frozen=True)
