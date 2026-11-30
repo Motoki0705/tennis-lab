@@ -58,6 +58,105 @@ v5 baseline and the exported rotation where `export_mesh_valid` is true.
 The replay rotation and correction have their own masks. Each archive records its
 format version, clip ID, FPS, benchmark manifest hash, scene hash and replay commit.
 
+## Face-signed heading reference
+
+`StageRecorder.finish` adds the columns below. `heading_reference_columns` in
+[`heading.py`](heading.py) derives the same reference columns from v1 archives
+and their aligned cameras. The v1 geometry columns remain available for replay
+parity. For new evaluations use `reference_heading_rad` and `heading_score_mask`.
+
+Heading is the azimuth of the physical front on the court XY plane, measured
+from court +X toward +Y about +Z, in radians in `[−π, π)`. Neutral SMPL front is
+[+Z](../../visualization/player_view/README.md#configuration-and-orientation). For a body-to-court
+rotation, `physical_heading_rad` takes the azimuth of `R @ [0, 0, 1]` and requires
+a horizontal norm of at least 0.10. `final_heading_rad` uses
+`final_root_body_to_court` with `root_valid`. For the published v5 mesh baseline,
+use the decoded renderer rotation on mesh-valid rows. `published_yaw_rad`
+is the azimuth of the SMPL left axis.
+
+Use measured COCO17 joints on the same frame. A hip pair (11, 12) or shoulder
+pair (5, 6) needs both joints and at least 0.12 m of horizontal width. Each pair
+defines a horizontal normal by crossing court +Z with right minus left. When
+both pairs are usable, require their undirected axes within 35° and align the
+hip normal to the shoulder normal before taking their normalized sum. A single
+usable pair defines the combined axis when the other pair is unavailable.
+
+The primary face cue is the horizontal vector from the midpoint of both ears
+(3, 4) to the nose (0). Require all three points measured with at least two
+common inlier cameras. Its absolute projection onto the normal must be at least
+0.035 m and at least 65% of the horizontal cue length. The projection's sign
+orients the normal. Apply the same test separately to the hip and shoulder
+normals so either can remain available when the combined angle is undefined.
+Every row is evaluated from that frame's measurements.
+
+For the D0 sensitivity analysis, request `FaceRule.NOSE_EARS_OR_EYES` with
+`heading_reference_columns`. Apply the same rule to the nose and the midpoint
+of both eyes (1, 2) with a 0.020 m projection minimum. Prefer ears when both cues
+agree, use the eyes when only they qualify, and abstain when their signs
+conflict. Report D0 support alongside the primary rule.
+
+| Columns | Units and validity |
+| --- | --- |
+| `reference_heading_rad`, `reference_hip_heading_rad`, `reference_shoulder_heading_rad` | Face-signed combined, hip and shoulder angles. NaN when undefined. |
+| `{reference,reference_hip,reference_shoulder}_heading_reason` | First failure code for each angle, in the order specified below. |
+| `{reference,reference_hip,reference_shoulder}_heading_face_keypoints`, `{reference,reference_hip,reference_shoulder}_heading_face_confidence` | Three COCO17 indices (nose, left, right) and their respective mean confidence across triangulation inliers. Undefined angles use −1 indices and NaN scores. |
+| `{reference,reference_hip,reference_shoulder}_heading_support_views` | Minimum of the chosen face triple's common inlier camera count and the inlier counts of the torso joints used for that angle. 0 for an undefined angle. |
+| `reference_joint_support_views` | Inlier camera count per measured COCO17 joint, 0 if unavailable. |
+| `reference_hip_width_m`, `reference_shoulder_width_m` | Horizontal pair lengths before the width gate. NaN when either joint is missing. |
+| `reference_torso_axis_valid`, `reference_torso_label_conflict`, `reference_heading_strong` | Combined unsigned axis support, opposite labelled normals when both pairs are usable, and strong signed combined support. |
+| `reference_lr_swap_tested`, `reference_lr_swap_suspect`, `reference_lr_swap_suspected` | Tested and suspect masks `(P,T,V,4)` in camera and pair order `(5,6), (11,12), (1,2), (3,4)`. The last column reduces over camera and pair. |
+| `heading_score_mask` | Fixed player-frame scoring eligibility, defined below. |
+| `final_heading_rad` | Physical fitted front after the root gate. NaN on invalid or projection-degenerate rows. |
+
+Reason precedence is 1 `TORSO_MISSING`, 2 `TORSO_TOO_NARROW`, 3
+`TORSO_DISAGREEMENT`, 4 `FACE_MISSING`, 5 `FACE_INSUFFICIENT_SHARED_VIEWS`,
+6 `FACE_INDETERMINATE`, 7 `FACE_CONFLICT`. With two face cues, use the deepest
+available evidence when neither passes. Code 0 means a finite angle. The single
+pair angles have no torso disagreement gate.
+
+The swap check projects each measured pair into a camera that was an inlier
+for neither joint. Each joint needs at least two other inlier cameras. Both
+observations must pass visibility and have confidence ≥0.50, and both projections
+must be in front of the test camera and at least 4 native pixels apart. Flag a
+suspect pair when exchanging the two 2D positions reduces the mean of the two
+pixel distances by at least 6 native pixels and by more than 35%. A false suspect
+bit with a false tested bit represents unavailable evidence. The test diagnoses
+the reference inputs and leaves all 2D labels and angles as measured. Association
+and calibration still come from the original multiview run.
+
+### Shared scoring mask
+
+Use the primary nose-and-ears rule for B/R placement comparisons and downstream
+motion evaluation. A strong row has a finite combined reference, both usable
+torso pairs with consistent label signs, and neither frame nor ID ambiguity.
+Each of the four torso joints and each of the three face points must have at
+least two inlier cameras, mean inlier confidence ≥0.50, and inlier reprojection
+RMS ≤8 native pixels. In the D0 analysis, either agreeing face cue may supply
+the strong face support. Add the requirement that no tested camera/pair has a
+swap flag to obtain `heading_score_mask`. Fix this mask from the observation
+trace before running predictions. Keep these eligible rows in the denominator
+even if a method misses a body segment or has no valid heading.
+
+Report scored coverage per method as the intersection of the fixed mask and
+finite physical headings. Use the intersection across all compared methods
+for paired angular differences and report its size as well. Count recovered
+and newly missing headings against the same fixed mask. Use the absolute
+principal circular difference for reference agreement. Use adjacent valid
+frames with a common nonnegative body segment for temporal comparisons.
+Principal circular and SO(3) differences preserve small changes across ±π
+and identical rotations under quaternion sign changes. Reference agreement
+and swap flags provide observation diagnostics for an unannotated evaluation.
+
+### Joining headings to rotations
+
+`player_frame_keys(trace)` forms a `(P,T)` structured array from the v1 axes,
+with fields `frame`, `time_s`, `raw_player_id` and `body_segment_id`. Index the
+heading columns and `final_root_body_to_court` with the same keys. `frame` is
+the original zero-based frame within the clip, `time_s` is the original
+clip-relative time in seconds, `raw_player_id` comes from `player_ids`, and
+segment −1 denotes no body input. Retain these fields when slicing or flattening
+rows. Join within one clip or prepend the archive's `clip_id` across clips.
+
 ## Shared measures
 
 Coverage records all-player and per-player-frame counts, with the common

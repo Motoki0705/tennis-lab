@@ -63,17 +63,27 @@ dispatcherは先に既存CLIの `enable` を実行する。初回だけ [dispatc
 ## 旧コードの検出
 
 `legacy`（[legacy.py](legacy.py)）は、`tl` への切替の後も `tl` の外で ops のコードを動かしているものを `/proc` と worktree の設定から一覧する。
-[初回移行](../native/README.md#初回移行)は、これが空になって完了する。対象を取らず、systemd には触れない。
+[初回移行](../native/README.md#初回移行)では `processes` と `sessions` を確認する。対象を取らない読取専用の操作。
 
 | キー | 対象 |
 |---|---|
 | `processes` | 同じユーザーの Python で、`TL_RUNTIME_ROOT` が無く（`tl` も `tl --dev` も通っていない）、世代の外の ops を動かすもの。`.agents/ops/` 配下のファイルのパス起動と、cwd か `PYTHONPATH` の `.agents/ops` から ops の package を `-m` で起動したもの。training queue がパスで起動する `lib/d_capacity.py` は除く |
-| `sessions` | 旧 hook を持ちうる Claude Code（`claude`）の session。cwd の worktree の `.claude/settings.json` に `"$HOME/.local/bin/tl" ` で始まらない hook がある（`old_hooks`）か、session がその設定の最後の変更より前に始まった（`started_before_settings`。hook は session の開始時に読まれる）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
-| `stale_worktrees` | 設定に旧 hook が残る worktree。いま何も動いていなくても、そこで始めた session は旧 hook を使う |
-| `unreadable_processes` | 読めずに判定しなかったプロセス |
+| `sessions` | 現行の設定に旧 hook がある Claude Code（`old_hooks`）、または設定・実行先を確認できない Claude Code（下記の理由コード）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
+| `stale_worktrees` | 旧 hook の設定が残る、現在は Claude Code から利用されていない worktree の警告 |
+| `hook_warnings` | 未使用の worktree で設定が読取不能（`settings_unreadable`）か不正（`settings_invalid`）、または command hook が解決不能（`hook_command_unverified`）。稼働中の session では、切替前の両 hook が現在の実行先で拒否される場合の `refused_by_target`（PID、確認した `targets` 付き） |
+| `unreadable_processes` | 判定に必要な情報を読めなかったプロセスの警告 |
 
 `processes` と `sessions` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
-`stale_worktrees` は判定に含めない。所有者が main を merge するか、worktree の期限削除で消える。
+
+worktree の `.claude/settings.json` の command hook を `shlex` で分け、`CLAUDE_PROJECT_DIR` と `HOME` の既知の値を使って実行先を調べる。
+`.agents/ops/` 内の Python ファイルへの起動と、cwd や `PYTHONPATH` から同ディレクトリの package を選ぶ `-m` 起動が旧 hook に当たる。
+`cd … &&` と `env PYTHONPATH=…` を解釈する。未知の変数、解析対象外のシェル構文やコマンドは、旧入口を起動しうるため稼働中の session を `hook_command_unverified` で終了1にする。設定自体の読取や解析に失敗した場合も、稼働中なら `sessions` に理由を出す。
+
+初回移行で観察した `UserPromptSubmit` は設定変更後に新しい hook を実行した。`ConfigChange` が変更の適用を拒否する場合もあり、実行中の session が以前の `SessionStart` を保持しうる。
+設定の最終更新より後に開始した session は現在の設定で判定する。それより前に開始し、旧設定を保持しうる場合は `session_start_reload_unverified` で終了1にする。
+切替前に配布した board と Herdr の両 hook の実行先を該当 worktree で読み、直接起動を副作用の前に終了78で拒否する C5 のガードを確認できた場合は `refused_by_target` を警告に出す。
+起動時のディレクトリ情報と現在の cwd が異なる worktree を示す場合は、実行先を確定できないため `hook_project_unverified` で終了1にする。
+[Claude Code の ConfigChange](https://code.claude.com/docs/en/hooks#configchange-decision-control)
 
 ## 導入と接続エラー
 

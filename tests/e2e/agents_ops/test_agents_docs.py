@@ -69,6 +69,8 @@ DOCS = [
     ROOT / ".agents/ops/dispatcher/parent_bootstrap.md",
     *sorted((ROOT / ".agents/skills/parent-session/references").glob("*.md")),
     ROOT / ".agents/ops/board/README.md",
+    ROOT / ".agents/ops/native/README.md",
+    ROOT / ".agents/ops/ops_control/README.md",
     ROOT / ".agents/ops/herdr_labels/README.md",
     PARENT_SKILL,
     ROOT / ".agents/skills/explain-html/SKILL.md",

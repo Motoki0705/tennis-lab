@@ -655,6 +655,72 @@ def test_all_freezes_only_active_others_and_response_waiting(
     assert w.board.messages.inbox(w.env(4)) == {"posts": []}
 
 
+@pytest.mark.parametrize(
+    ("version", "updates", "accepted"),
+    [
+        pytest.param(
+            1,
+            {2: {"display_summary": "更新後の要約"}, 4: {"generation": 2}},
+            True,
+            id="metadata-v1",
+        ),
+        pytest.param(
+            2,
+            {2: {"display_summary": "更新後の要約"}, 4: {"generation": 2}},
+            True,
+            id="metadata-v2",
+        ),
+        pytest.param(1, {2: {"session": "codex:replacement-owner"}}, False, id="owner"),
+        pytest.param(1, {2: {"generation": 2}}, False, id="generation"),
+        pytest.param(1, {2: {"status": "released"}}, False, id="release"),
+        pytest.param(1, {4: {"status": "active"}}, False, id="activation"),
+    ],
+)
+def test_broadcast_rechecks_active_owners_after_herdr_lookup(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    version: int,
+    updates: dict[int, dict[str, Any]],
+    accepted: bool,
+) -> None:
+    w = world
+    store = importlib.import_module("parent.state").Store(w.labels.registry.parent)
+    if version == 2:
+        with store.locked() as owners:
+            owners.migrate()
+    before = w.message_rows()
+    runtime_states = w.board.messages._runtime_states
+
+    def update_registry() -> None:
+        with store.locked() as owners:
+            for parent, values in updates.items():
+                owners.parents[f"o/r#{parent}"].update(values)
+            owners.save()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def lookup(env: dict[str, str], identities: list[str]) -> dict[str, str]:
+            states = cast(dict[str, str], runtime_states(env, identities))
+            # Finish the concurrent write after capturing Herdr state, before
+            # the posting transaction starts. The writer takes the real lock.
+            pool.submit(update_registry).result(timeout=5)
+            return states
+
+        monkeypatch.setattr(w.board.messages, "_runtime_states", lookup)
+        if accepted:
+            post = w.post(to=["all"])
+            assert post["broadcast"] is True
+            w.assert_delivered(post, [2, 3])
+        else:
+            with pytest.raises(
+                w.board.errors.BoardError,
+                match="parent registry changed during recipient lookup; retry",
+            ):
+                w.post(to=["all"])
+            assert w.message_rows() == before
+            assert w.fake.calls == []
+
+
 def test_all_rejects_unassigned_active_parent_atomically(world: World) -> None:
     w = world
     data = json.loads(w.labels.registry.read_text())["parents"]

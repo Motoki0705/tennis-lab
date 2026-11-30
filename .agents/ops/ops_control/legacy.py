@@ -1,7 +1,7 @@
 """Find what still runs ops code outside ``tl``: processes and Claude sessions.
 
-The switch to ``tl`` is complete only when this finds nothing (native README,
-初回移行). Ops code started before the switch keeps running from its
+The migration check fails for running legacy processes and sessions (native
+README, 初回移行). Ops code started before the switch keeps running from its
 checkout's files, and the old checkout guard does not refuse it in a linked
 worktree:
 
@@ -11,23 +11,20 @@ worktree:
   ``tl --dev`` started them). ``lib/d_capacity.py`` is launched by path on
   purpose (training queue). Tests and other commands that only import ops
   code are not entries and are not listed.
-* ``sessions``: Claude Code processes (``claude``) whose hooks may still start
-  old files. Claude Code reads its hooks when the session starts, so a session
-  qualifies when its worktree's ``.claude/settings.json`` has a hook that does
-  not start the installed launcher, or when it started before that file last
-  changed. Also Codex sessions whose ``CODEX_TUI_SESSION_CLEAR_COMMAND`` names
-  an ops ``.py`` file (the old callback; the current one is the executable
-  ``herdr_labels/codex-terminal-clear``, which starts ``tl``).
-* ``stale_worktrees``: worktrees whose settings still have such hooks. A
-  session started there later runs them; nothing runs there now.
-
-Processes that cannot be read are listed apart: they are not judged.
+* ``sessions``: Claude Code processes with old or unverified project hooks,
+  and Codex sessions with an old ops ``.py`` clear callback.
+* ``stale_worktrees``: old hook settings with no matching Claude process.
+* ``hook_warnings``: unverified hook settings or SessionStart reloads.
+* ``unreadable_processes``: processes missing the information for a verdict.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
+import shlex
 import subprocess
 import time
 from collections.abc import Iterable, Mapping
@@ -35,12 +32,34 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-LAUNCHER = '"$HOME/.local/bin/tl" '
 CLEAR_CALLBACK = "CODEX_TUI_SESSION_CLEAR_COMMAND"
 OPS = ".agents/ops"
 PATH_LAUNCHED = (f"{OPS}/lib/d_capacity.py",)
 # Interpreter options whose value follows (python --help).
 VALUED = {"-W", "-X", "--check-hash-based-pycs"}
+_PYTHON = re.compile(r"python(?:[23](?:\.[0-9]+)*)?")
+_VARIABLE = re.compile(
+    r"\$(?:\{(?P<braced>[a-zA-Z_]\w*)\}|(?P<plain>[a-zA-Z_]\w*))?", re.ASCII
+)
+_FRAGMENT = re.compile(r"""'[^']*'|"[^"]*"|""" + _VARIABLE.pattern + r"|[*?\[\]{}~#]")
+_OPERATOR = re.compile(r"[();<>|&]+")
+_OLD_SESSION_START_FILES = (
+    f"{OPS}/board/claude_hook.py",
+    f"{OPS}/herdr_labels/claude_hook.py",
+)
+_FILE_LAUNCH_GUARD = ast.dump(
+    ast.parse(
+        r"""
+if __spec__ is None:
+    import sys
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+"""
+    ).body[0]
+)
 
 
 @dataclass(frozen=True)
@@ -196,49 +215,254 @@ def worktrees(repo: Path) -> list[Path]:
     ]
 
 
-def old_hooks(settings: Path) -> list[str]:
-    data = json.loads(settings.read_bytes())
-    return [
-        hook["command"]
-        for groups in data.get("hooks", {}).values()
-        for group in groups
-        for hook in group["hooks"]
-        if hook.get("type") == "command" and not hook["command"].startswith(LAUNCHER)
-    ]
+def _command_hooks(settings: Path) -> tuple[list[str | None], float]:
+    with settings.open("rb") as source:
+        data = json.load(source)
+        stat = os.fstat(source.fileno())
+    commands: list[str | None] = []
+    for groups in data.get("hooks", {}).values():
+        for group in groups:
+            for hook in group["hooks"]:
+                if hook.get("type") == "command":
+                    command = hook["command"]
+                    if not isinstance(command, str):
+                        raise ValueError("hook command must be text")
+                    # Opaque invocation formats cannot prove a safe target.
+                    if "args" in hook or hook.get("shell", "bash") != "bash":
+                        command = None
+                    commands.append(command)
+    # ctime also changes when a settings file is replaced with preserved mtime.
+    return list(dict.fromkeys(commands)), max(stat.st_mtime, stat.st_ctime)
+
+
+def _hook_words(command: str, variables: Mapping[str, str]) -> list[str]:
+    """Expand the C5 hook paths within a limited shell grammar."""
+    if any(char in command for char in "\r\n\0\\`"):
+        raise ValueError("unsupported hook shell syntax")
+
+    def expand_variable(match: re.Match[str]) -> str:
+        name = match["braced"] or match["plain"]
+        if name not in variables:
+            raise ValueError("unknown hook shell variable")
+        return variables[name]
+
+    def expand_fragment(match: re.Match[str]) -> str:
+        fragment = match[0]
+        if fragment.startswith("'"):
+            return fragment
+        if fragment.startswith('"'):
+            return shlex.quote(_VARIABLE.sub(expand_variable, fragment[1:-1]))
+        if fragment.startswith("$"):
+            value = expand_variable(match)
+            if not value or any(char.isspace() or char in "*?[" for char in value):
+                raise ValueError("unquoted hook variable needs shell word expansion")
+            return shlex.quote(value)
+        raise ValueError("unsupported hook shell syntax")
+
+    expanded = _FRAGMENT.sub(expand_fragment, command)
+    lexer = shlex.shlex(expanded, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return list(lexer)
+
+
+def _legacy_hook(
+    command: str | None,
+    cwd: Path,
+    project: Path,
+    home: Path,
+    pythonpath: str,
+    generations: Path,
+    packages: set[str],
+) -> bool | None:
+    """True for an old target, False for a safe target, or None if unresolved."""
+    if command is None:
+        return None
+    try:
+        argv = _hook_words(
+            command, {"CLAUDE_PROJECT_DIR": str(project), "HOME": str(home)}
+        )
+        if len(argv) >= 4 and argv[0] == "cd" and argv[2] == "&&":
+            cwd, argv = (cwd / argv[1]).resolve(), argv[3:]
+        if not argv or any(_OPERATOR.fullmatch(word) for word in argv):
+            return None
+        if argv[0] in {"echo", "printf", ":", "true", "false"}:
+            return False
+        if argv[0] in {"env", "/usr/bin/env", "/bin/env"}:
+            argv = argv[1:]
+            if not argv or not argv[0].startswith("PYTHONPATH="):
+                return None
+        if argv[0].startswith("PYTHONPATH="):
+            pythonpath = argv[0].partition("=")[2]
+            argv = argv[1:]
+        if not argv:
+            return None
+
+        program = cwd / argv[0]
+        if (
+            program.name == "tl"
+            and "/" in argv[0]
+            and program.resolve() == (home / ".local/bin/tl").resolve()
+        ):
+            return False
+        if not _PYTHON.fullmatch(program.name):
+            if "/" in argv[0] and program.suffix == ".py":
+                return _old_file(program.resolve(), generations)
+            return None
+        main = python_main(argv)
+        if main is None:
+            return None
+        kind, value = main
+        if kind == "script":
+            path = (cwd / value).resolve()
+            return _old_file(path, generations) if path.suffix == ".py" else None
+        # Use the same ops package and import-root criteria as the proc scan.
+        roots = {
+            cwd,
+            *((cwd / path).resolve() for path in pythonpath.split(os.pathsep)),
+        }
+        ops_roots = {root for root in roots if root.parts[-2:] == (".agents", "ops")}
+        if value.split(".")[0] not in packages or not ops_roots:
+            return None
+        return any(not root.is_relative_to(generations) for root in ops_roots)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _configured_hook_problem(
+    commands: list[str | None],
+    tree: Path,
+    process: Process | None,
+    generations: Path,
+    packages: set[str],
+) -> str | None:
+    env = process.environ if process is not None else {}
+    cwd = process.cwd if process is not None else tree
+    home = Path(env["HOME"]) if env.get("HOME") else Path.home()
+    pythonpath = env.get("PYTHONPATH", "")
+    checks = {
+        _legacy_hook(command, cwd, tree, home, pythonpath, generations, packages)
+        for command in commands
+    }
+    if True in checks:
+        return "old_hooks"
+    if None in checks:
+        return "hook_command_unverified"
+    return None
+
+
+def _refuses_file_launch(target: Path) -> bool:
+    """Recognize the C5 guard before any checkout imports or side effects."""
+    try:
+        source = ast.parse(target.read_bytes(), filename=str(target))
+    except (OSError, SyntaxError, ValueError):
+        return False
+    body = source.body[1:] if ast.get_docstring(source) is not None else source.body
+    first = next(
+        (
+            node
+            for node in body
+            if not (isinstance(node, ast.ImportFrom) and node.module == "__future__")
+        ),
+        None,
+    )
+    return first is not None and ast.dump(first) == _FILE_LAUNCH_GUARD
+
+
+def _hook_snapshot(tree: Path) -> tuple[list[str | None], float | None, str | None]:
+    try:
+        commands, changed = _command_hooks(tree / ".claude/settings.json")
+    except FileNotFoundError:
+        return [], None, None
+    except OSError:
+        return [], None, "settings_unreadable"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return [], None, "settings_invalid"
+    return commands, changed, None
+
+
+def _worktree_at(path: Path, trees: list[Path]) -> Path | None:
+    return next((tree for tree in trees if path.is_relative_to(tree)), None)
 
 
 def claude_sessions(
-    found: Iterable[Process], trees: list[Path]
-) -> tuple[list[dict[str, Any]], list[str]]:
-    """Sessions that may hold old hooks, and worktrees whose settings have them."""
+    found: Iterable[Process], trees: list[Path], generations: Path, packages: set[str]
+) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
+    """Check current hooks and any cached C5 SessionStart targets."""
     # The innermost worktree wins: linked worktrees live under the main one.
     trees = sorted(trees, key=lambda tree: len(tree.parts), reverse=True)
-    settings: dict[Path, tuple[bool, float] | None] = {}
-    for tree in trees:
-        path = tree / ".claude/settings.json"
-        settings[tree] = (
-            (bool(old_hooks(path)), path.stat().st_mtime) if path.is_file() else None
-        )
-    sessions = []
+    by_tree: dict[Path, list[Process]] = {}
+    ambiguous_projects: set[int] = set()
     for process in found:
         if process.name != "claude":
             continue
-        tree = next((t for t in trees if process.cwd.is_relative_to(t)), None)
-        state = None if tree is None else settings[tree]
-        if tree is None or state is None:
-            continue
-        stale, changed = state
-        if stale or process.started < changed:
-            sessions.append(
-                {
-                    "pid": process.pid,
-                    "cwd": str(process.cwd),
-                    "worktree": str(tree),
-                    "reason": "old_hooks" if stale else "started_before_settings",
-                }
+        cwd_tree = _worktree_at(process.cwd, trees)
+        # The hook's project root can stay at the launch directory after a
+        # worktree change. A conflicting launch hint cannot prove refusal.
+        project_dir = process.environ.get("CLAUDE_PROJECT_DIR")
+        start_dir = Path(project_dir or process.environ.get("PWD", ""))
+        start_tree = _worktree_at(start_dir, trees)
+        tree = cwd_tree or start_tree
+        if tree is not None:
+            by_tree.setdefault(tree, []).append(process)
+            if (start_tree is not None or project_dir) and start_tree != tree:
+                ambiguous_projects.add(process.pid)
+
+    sessions: list[dict[str, Any]] = []
+    stale: list[str] = []
+    warnings: list[dict[str, Any]] = []
+    for tree in trees:
+        commands, changed, error = _hook_snapshot(tree)
+        live = by_tree.get(tree, [])
+        if not live:
+            reason = error or _configured_hook_problem(
+                commands, tree, None, generations, packages
             )
-    stale_trees = sorted(str(t) for t, state in settings.items() if state and state[0])
-    return sessions, stale_trees
+            if reason == "old_hooks":
+                stale.append(str(tree))
+            elif reason:
+                warnings.append({"worktree": str(tree), "reason": reason})
+            continue
+        targets = [tree / path for path in _OLD_SESSION_START_FILES]
+        guarded = None
+        for process in live:
+            if process.pid in ambiguous_projects:
+                reason = "hook_project_unverified"
+            else:
+                reason = error or _configured_hook_problem(
+                    commands, tree, process, generations, packages
+                )
+            # ConfigChange can reject an edit (including removal of SessionStart).
+            # With absent settings, shipped hook targets can still remain on disk.
+            reload_unverified = (
+                process.started <= changed
+                if changed is not None
+                else any(target.is_file() for target in targets)
+            )
+            if reason is None and reload_unverified:
+                if guarded is None:
+                    guarded = all(_refuses_file_launch(target) for target in targets)
+                if guarded:
+                    warnings.append(
+                        {
+                            "pid": process.pid,
+                            "worktree": str(tree),
+                            "reason": "refused_by_target",
+                            "targets": list(map(str, targets)),
+                        }
+                    )
+                else:
+                    reason = "session_start_reload_unverified"
+            if reason is not None:
+                sessions.append(
+                    {
+                        "pid": process.pid,
+                        "cwd": str(process.cwd),
+                        "worktree": str(tree),
+                        "reason": reason,
+                    }
+                )
+    return sessions, sorted(stale), warnings
 
 
 def clear_callbacks(
@@ -276,11 +500,14 @@ def report(repo: Path, runtime_home: Path, modules: Iterable[str]) -> dict[str, 
     found = [process for process in found if process.pid != own]
     packages = {module.split(".")[0] for module in modules}
     generations = runtime_home / "generations"
-    sessions, stale = claude_sessions(found, worktrees(repo))
+    sessions, stale, hook_warnings = claude_sessions(
+        found, worktrees(repo), generations, packages
+    )
     result = {
         "processes": legacy_processes(found, generations, packages),
         "sessions": [*sessions, *clear_callbacks(found, generations)],
         "stale_worktrees": stale,
+        "hook_warnings": hook_warnings,
         "unreadable_processes": unreadable,
     }
     clean = not result["processes"] and not result["sessions"]
