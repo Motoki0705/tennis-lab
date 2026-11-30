@@ -1,0 +1,186 @@
+"""Align detector-supported and estimated 3D ball samples to a reference clock."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from math import isfinite
+
+import numpy as np
+from numpy.typing import NDArray
+
+
+@dataclass(frozen=True, slots=True)
+class BallSamples:
+    positions: NDArray[np.float32]
+    observed: NDArray[np.bool_]
+    available: NDArray[np.bool_]
+
+    def __post_init__(self) -> None:
+        frames = self.available.size
+        if (
+            self.positions.shape != (frames, 3)
+            or self.positions.dtype != np.float32
+            or self.observed.shape != (frames,)
+            or self.available.shape != (frames,)
+            or self.observed.dtype != np.bool_
+            or self.available.dtype != np.bool_
+        ):
+            raise ValueError(
+                "Ball samples require float32 XYZ and aligned boolean masks"
+            )
+        if (
+            np.any(self.observed & ~self.available)
+            or not np.isfinite(self.positions[self.available]).all()
+        ):
+            raise ValueError(
+                "Observed samples must be available with finite coordinates"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class TimedBall:
+    start_sec: float
+    end_sec: float
+    fps: float
+    samples: BallSamples
+
+    def __post_init__(self) -> None:
+        if (
+            not all(isfinite(x) for x in (self.start_sec, self.end_sec, self.fps))
+            or self.start_sec >= self.end_sec
+            or self.fps <= 0
+            or not len(self.samples.available)
+            or abs(
+                (self.end_sec - self.start_sec) * self.fps - len(self.samples.available)
+            )
+            >= 1
+        ):
+            raise ValueError(
+                "Ball samples must follow the declared half-open interval and FPS"
+            )
+
+
+def sample_ball(
+    sources: Sequence[TimedBall], times: NDArray[np.float64]
+) -> BallSamples:
+    """Find the nearest sample within half a frame and the donor's own interval."""
+    if times.ndim != 1 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
+        raise ValueError("Target times must be finite and strictly increasing")
+    donors = sorted(sources, key=lambda source: source.start_sec)
+    if any(
+        a.end_sec > b.start_sec for a, b in zip(donors[:-1], donors[1:], strict=True)
+    ):
+        raise ValueError("Ball donor intervals overlap")
+    positions: NDArray[np.float32] = np.zeros((len(times), 3), np.float32)
+    observed: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
+    available: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
+    for source in donors:
+        first = int(np.searchsorted(times, source.start_sec))
+        last = int(np.searchsorted(times, source.end_sec))
+        relative = (times[first:last] - source.start_sec) * source.fps
+        samples = source.samples
+        donor_frames = (
+            np.rint(relative).astype(np.intp).clip(0, len(samples.available) - 1)
+        )
+        close = np.abs(relative - donor_frames) <= 0.5 + 1e-9
+        target_frames = np.flatnonzero(close) + first
+        donor_frames = donor_frames[close]
+        available[target_frames] = samples.available[donor_frames]
+        observed[target_frames] = samples.observed[donor_frames]
+        valid = samples.available[donor_frames]
+        positions[target_frames[valid]] = samples.positions[donor_frames[valid]]
+    return BallSamples(positions, observed, available)
+
+
+@dataclass(frozen=True, slots=True)
+class BallCoverage:
+    frames: int
+    reference_frames: int
+    observed_frames: int
+    available_frames: int
+    observed_errors_m: NDArray[np.float64]
+    available_errors_m: NDArray[np.float64]
+
+
+def compare_ball(samples: BallSamples, reference: BallSamples) -> BallCoverage:
+    if samples.positions.shape != reference.positions.shape:
+        raise ValueError("Ball samples and reference must share a frame axis")
+    overlap = samples.available & reference.available
+    delta = samples.positions[overlap].astype(np.float64) - reference.positions[overlap]
+    errors = np.linalg.norm(delta, axis=1)
+    return BallCoverage(
+        len(overlap),
+        int(reference.available.sum()),
+        int(samples.observed.sum()),
+        int(samples.available.sum()),
+        errors[samples.observed[overlap]],
+        errors,
+    )
+
+
+def summarize_ball_coverage(rows: Sequence[BallCoverage]) -> dict[str, object]:
+    reference = sum(row.reference_frames for row in rows)
+
+    def result(parts: Sequence[NDArray[np.float64]], frames: int) -> dict[str, object]:
+        errors = np.concatenate(parts) if parts else np.empty(0, np.float64)
+        return {
+            "frames": frames,
+            "recalled_frames": len(errors),
+            "recall": len(errors) / reference if reference else None,
+            "position_error_median_m": float(np.median(errors))
+            if len(errors)
+            else None,
+            "position_error_p90_m": float(np.quantile(errors, 0.90))
+            if len(errors)
+            else None,
+        }
+
+    return {
+        "frames": sum(row.frames for row in rows),
+        "reference_frames": reference,
+        "observed": result(
+            [row.observed_errors_m for row in rows],
+            sum(row.observed_frames for row in rows),
+        ),
+        "available": result(
+            [row.available_errors_m for row in rows],
+            sum(row.available_frames for row in rows),
+        ),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class SpanCoverage:
+    frames: int
+    observed: int
+    longest_gap: int
+
+
+def span_coverage(mask: NDArray[np.bool_], start: int, end: int) -> SpanCoverage:
+    """Count observed frames and the longest missing run in a half-open span."""
+    if mask.ndim != 1 or mask.dtype != np.bool_ or not 0 <= start < end <= len(mask):
+        raise ValueError(
+            "Continuity requires a nonempty frame span within the observation mask"
+        )
+    selected = mask[start:end]
+    edges = np.flatnonzero(np.diff(~selected, prepend=False, append=False))
+    gaps = edges[1::2] - edges[::2]
+    return SpanCoverage(end - start, int(selected.sum()), int(gaps.max(initial=0)))
+
+
+def summarize_span_coverage(
+    rows: Sequence[SpanCoverage],
+) -> dict[str, int | float | None]:
+    frames = sum(row.frames for row in rows)
+    observed = sum(row.observed for row in rows)
+    complete = sum(row.longest_gap == 0 for row in rows)
+    return {
+        "spans": len(rows),
+        "frames": frames,
+        "observed_frames": observed,
+        "observed_rate": observed / frames if frames else None,
+        "continuous_spans": complete,
+        "continuous_rate": complete / len(rows) if rows else None,
+        "longest_gap_frames": max((row.longest_gap for row in rows), default=None),
+    }
