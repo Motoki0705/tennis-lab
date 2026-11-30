@@ -7,7 +7,8 @@ repo=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 if [[ $# -lt 4 ]]; then
     printf '%s\n' 'Usage: repro.sh {pin|validation|recovery} BENCHMARKS BODY_MODELS OUTPUT' \
         '       repro.sh {pilot|phase1} BENCHMARKS BODY_MODELS OUTPUT CPU_SECONDS [WORKERS]' \
-        '       repro.sh test BENCHMARKS BODY_MODELS OUTPUT DECISION_COMMIT [WORKERS]' >&2
+        '       repro.sh test BENCHMARKS BODY_MODELS OUTPUT DECISION_COMMIT [WORKERS]' \
+        '       repro.sh finalize-test BENCHMARKS BODY_MODELS OUTPUT DECISION_COMMIT' >&2
     exit 2
 fi
 mode=$1
@@ -34,6 +35,9 @@ if [[ $mode == recovery && $# == 4 ]]; then
 fi
 if [[ $mode == test && ( $# == 5 || $# == 6 ) ]]; then
     exec "$python" "$SCRIPT_DIR/replay_holdout.py" "$benchmark" "$models" "$out/test" "$5" --workers "${6:-2}"
+fi
+if [[ $mode == finalize-test && $# == 5 ]]; then
+    exec "$python" "$SCRIPT_DIR/replay_holdout.py" "$benchmark" "$models" "$out/test" "$5" --finalize-existing
 fi
 if [[ ( $mode != phase1 && $mode != pilot ) || $# -lt 5 || $# -gt 6 ]]; then
     printf '%s\n' 'Unexpected mode or number of arguments.' >&2

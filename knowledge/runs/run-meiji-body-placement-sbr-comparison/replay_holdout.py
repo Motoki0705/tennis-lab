@@ -10,6 +10,7 @@ import platform
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
@@ -17,7 +18,11 @@ import numpy as np
 import scipy
 import torch
 from fixed_inputs import PROTOCOL, head, read_json, write_json
-from record_s1_orientation import minimum_coverage_delta, non_heading_gates
+from record_s1_orientation import (
+    minimum_coverage_delta,
+    non_heading_gates,
+    revision_bytes,
+)
 from replay_comparison import environment, run_clip
 from score_heading import BASELINES, HEADING_CODE, MASK_DOC, score_cohort
 from summarize import validation_table
@@ -153,39 +158,46 @@ def collect_metrics(
                         "residual_values", 0
                     ),
                     "replay_cpu_seconds": row["replay_cpu_seconds"],
-                    "failed_intervals_end_frame_exclusive": [
-                        {
-                            "player": int(player),
-                            **{
-                                field: interval[field]
-                                for field in (
-                                    "start_frame",
-                                    "end_frame",
-                                    "body_segment",
-                                    "status",
-                                    "nfev",
-                                )
-                            },
-                            "attempts": [
-                                {
-                                    field: attempt["final_solve"][field]
-                                    for field in ("status", "message", "nfev")
-                                }
-                                for attempt in interval["solver"]["attempts"]
-                            ],
-                        }
-                        for player, info in reports[name]["cases"][label][
-                            "diagnostics"
-                        ]["players"].items()
-                        for interval in info["intervals"]
-                        if interval["status"] != "ok"
-                    ],
+                    "failures": failure_records(reports[name]["cases"][label]),
                 }
                 for name, row in case["clip_results"].items()
                 for case_base in (stats[reference]["clip_results"][name],)
             },
         }
     return result
+
+
+def failure_records(case: dict[str, Any]) -> list[dict[str, Any]]:
+    failures = []
+    for player, info in case["diagnostics"]["players"].items():
+        for row in info["intervals"]:
+            if row["status"] == "ok":
+                continue
+            failure = {
+                "player": int(player),
+                "reason": row["reason"],
+                "message": row["message"],
+            }
+            if "start_frame" in row:
+                failure.update(
+                    {
+                        "start_frame": row["start_frame"],
+                        "end_frame_exclusive": row["end_frame"],
+                        "body_segment": row["body_segment"],
+                    }
+                )
+            if "solver" in row:
+                failure["attempts"] = [
+                    {
+                        field: attempt["final_solve"][field]
+                        for field in ("status", "message", "nfev", "max_nfev")
+                    }
+                    for attempt in row["solver"]["attempts"]
+                ]
+            if row["reason"] == "SOLVER_FAILED" and not failure.get("attempts"):
+                raise ValueError(f"Missing solver diagnostics for player {player}")
+            failures.append(failure)
+    return failures
 
 
 def compact_json(path: Path, value: dict[str, Any]) -> None:
@@ -196,6 +208,128 @@ def compact_json(path: Path, value: dict[str, Any]) -> None:
         file.write("\n")
 
 
+def finalize(
+    output: Path,
+    benchmark: Path,
+    plan: dict[str, Any],
+    pinned: dict[str, Any],
+    decision: dict[str, Any],
+    decision_commit: str,
+) -> None:
+    start = perf_counter()
+    target = output / "summary"
+    if target.exists():
+        raise FileExistsError(target)
+    names, cases = plan["test"], test_cases(plan)
+    opened_path = output / "opened.json"
+    opened = read_json(opened_path)
+    identity, execution = opened["identity"], opened["code_commit"]
+    subprocess.run(
+        ["git", "merge-base", "--is-ancestor", decision_commit, execution], check=True
+    )
+    subprocess.run(
+        ["git", "merge-base", "--is-ancestor", execution, "HEAD"], check=True
+    )
+    if (
+        opened["clips"] != names
+        or opened["cases"] != {case: list(value) for case, value in cases.items()}
+        or identity["decision_commit"] != decision_commit
+        or identity["decision_sha256"] != dual_sha256(DECISION)
+        or identity["protocol_sha256"] != dual_sha256(PROTOCOL)
+        or identity["input_receipt_sha256"]
+        != dual_sha256(PROTOCOL.with_name("input-receipt.json"))
+        or identity["benchmark_manifest_sha256"] != plan["manifest_sha256"]
+        or identity["src_tree"]
+        != subprocess.check_output(
+            ["git", "rev-parse", f"{execution}:src"], text=True
+        ).strip()
+        or {p.name for p in output.glob("clip_*")} != set(names)
+    ):
+        raise ValueError(
+            "The replay artifacts do not match the original fixed test opening"
+        )
+    for script, digest in identity["scripts_sha256"].items():
+        if (
+            hashlib.sha256(
+                revision_bytes(execution, PROTOCOL.with_name(script))
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError(
+                f"The test execution script differs from its receipt: {script}"
+            )
+
+    digests = {name: dual_sha256(output / name / "report.json") for name in names}
+    reports = {
+        name: read_json(output / name / "report.json", sha)
+        for name, sha in digests.items()
+    }
+    expected = {
+        f"{case}/{artifact}"
+        for case in cases
+        for artifact in ("angular-samples.npz", "boundary-samples.npz", "stages.npz")
+    }
+    for name, report in reports.items():
+        if (
+            report["identity"] != identity
+            or report["code_commit"] != execution
+            or list(report["cases"]) != list(cases)
+            or set(report["files_sha256"]) != expected
+        ):
+            raise ValueError(
+                f"The held-out report does not cover the frozen cases for {name}"
+            )
+        for relative, sha in report["files_sha256"].items():
+            # The scoring reader verifies the stage archives as they are decoded.
+            if (
+                not relative.endswith("/stages.npz")
+                and dual_sha256(output / name / relative) != sha
+            ):
+                raise ValueError(f"The saved samples changed in {name}/{relative}")
+
+    heading = score_cohort(
+        names,
+        {label: (output, label) for label in cases},
+        {output: digests},
+        pinned,
+        benchmark,
+    )
+    metrics = collect_metrics(output, reports, list(cases), plan, heading)
+    with TemporaryDirectory(prefix=".summary-", dir=output) as temp:
+        stage = Path(temp) / "bundle"
+        stage.mkdir()
+        heading_path, table_path = (
+            stage / "test-heading.json",
+            stage / "test-metrics.json",
+        )
+        compact_json(heading_path, heading)
+        compact_json(table_path, metrics)
+        write_json(
+            stage / "test-replay.json",
+            {
+                "code_commit": execution,
+                "reporting_commit": head(),
+                "identity": identity,
+                "opened_sha256": dual_sha256(opened_path),
+                "selected_before_test": decision["selected"],
+                "clips": names,
+                "conditions": cases,
+                "clip_reports_sha256": digests,
+                "metrics_sha256": {
+                    file.name: dual_sha256(file) for file in (heading_path, table_path)
+                },
+                "worker_cpu_seconds": sum(
+                    report["cpu_seconds"] for report in reports.values()
+                ),
+                "aggregation_wall_seconds": perf_counter() - start,
+            },
+        )
+        stage.rename(target)
+    print(
+        f"Verified and aggregated {len(names)} test clips × {len(cases)} conditions from the single opening"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark", type=Path)
@@ -203,10 +337,11 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("decision_commit")
     parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=2)
-    parser.add_argument("--check-inputs", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-inputs", action="store_true")
+    mode.add_argument("--finalize-existing", action="store_true")
     args = parser.parse_args()
 
-    wall = perf_counter()
     plan = read_json(PROTOCOL)
     decision = frozen_decision(args.decision_commit, plan)
     commit = head()
@@ -228,11 +363,6 @@ def main() -> None:
         or not set(names) <= pinned["clips"].keys()
     ):
         raise ValueError("Unexpected fixed test membership")
-    if {
-        key: dual_sha256(path)
-        for key, path in geometry_asset_paths(args.body_models).items()
-    } != pinned["body_assets_sha256"]:
-        raise ValueError("Geometry assets changed since the input audit")
     blas = {
         key: os.environ.get(key)
         for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
@@ -241,10 +371,18 @@ def main() -> None:
         raise ValueError("Use the frozen CPU-only replay environment")
     output = args.output.resolve()
     benchmark = args.benchmark.resolve()
-    if benchmark in (output, *output.parents) or output.exists():
-        raise ValueError(
-            "Fixed test needs a new output directory outside the benchmark"
-        )
+    if benchmark in (output, *output.parents):
+        raise ValueError("Fixed test output must be outside the benchmark")
+    if args.finalize_existing:
+        finalize(output, benchmark, plan, pinned, decision, args.decision_commit)
+        return
+    if output.exists():
+        raise FileExistsError(output)
+    if {
+        key: dual_sha256(path)
+        for key, path in geometry_asset_paths(args.body_models).items()
+    } != pinned["body_assets_sha256"]:
+        raise ValueError("Geometry assets changed since the input audit")
     if args.check_inputs:
         print(
             f"Fixed decision, environment, split and geometry assets verified for {len(names)} unopened test clips"
@@ -293,50 +431,9 @@ def main() -> None:
             )
             for name in names
         ]
-        cpu_seconds = sum(job.result()["cpu_seconds"] for job in jobs)
-
-    digests = {name: dual_sha256(output / name / "report.json") for name in names}
-    reports = {
-        name: read_json(output / name / "report.json", sha)
-        for name, sha in digests.items()
-    }
-    for name, report in reports.items():
-        if report["identity"] != identity or list(report["cases"]) != list(cases):
-            raise ValueError(
-                f"The held-out report does not cover the frozen cases for {name}"
-            )
-    heading = score_cohort(
-        names,
-        {label: (output, label) for label in cases},
-        {output: digests},
-        pinned,
-        benchmark,
-    )
-    metrics = collect_metrics(output, reports, list(cases), plan, heading)
-    heading_path = output / "test-heading.json"
-    table_path = output / "test-metrics.json"
-    compact_json(heading_path, heading)
-    compact_json(table_path, metrics)
-    write_json(
-        output / "test-replay.json",
-        {
-            "code_commit": commit,
-            "identity": identity,
-            "selected_before_test": decision["selected"],
-            "clips": names,
-            "conditions": cases,
-            "clip_reports_sha256": digests,
-            "metrics_sha256": {
-                file.name: dual_sha256(file) for file in (heading_path, table_path)
-            },
-            "workers": args.workers,
-            "worker_cpu_seconds": cpu_seconds,
-            "wall_seconds": perf_counter() - wall,
-        },
-    )
-    print(
-        f"Completed fixed test: {len(names)} clips × {len(cases)} conditions with pre-test decision {args.decision_commit}"
-    )
+        for job in jobs:
+            job.result()
+    finalize(output, benchmark, plan, pinned, decision, args.decision_commit)
 
 
 if __name__ == "__main__":

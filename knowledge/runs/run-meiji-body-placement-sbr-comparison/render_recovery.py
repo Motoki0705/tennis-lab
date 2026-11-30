@@ -15,6 +15,7 @@ from fixed_inputs import PROTOCOL, head, read_json, write_json
 from measure import Trace, input_signature
 from render_comparison import window_video
 from replay_comparison import _write_shot, environment
+from replay_s1_orientation import untimed
 
 from src.tennis_scene.evaluation.body_placement.metrics import (
     coverage,
@@ -169,14 +170,20 @@ def main() -> None:
                 stored = prior["cases"][label]
                 if label == "S0":
                     base = placed
-                if (
-                    input_signature(trace) != stored["input_arrays_sha256"]
-                    or asdict(clip.resolved_config(config)) != stored["resolved_config"]
-                    or coverage(placed, support, baseline=base) != stored["coverage"]
-                    or solver_effort(placed) != stored["solver_effort"]
-                ):
+                actual = {
+                    "input_arrays_sha256": input_signature(trace),
+                    "resolved_config": asdict(clip.resolved_config(config)),
+                    "coverage": coverage(placed, support, baseline=base),
+                    "solver_effort": solver_effort(placed),
+                }
+                changed = [
+                    key
+                    for key, value in actual.items()
+                    if untimed(value) != untimed(stored[key])
+                ]
+                if changed:
                     raise ValueError(
-                        f"The recovery replay changed from phase 1 in {name} {label}"
+                        f"The recovery replay changed from phase 1 in {name} {label}: {changed}"
                     )
                 folder = target / label
                 folder.mkdir(parents=True)
