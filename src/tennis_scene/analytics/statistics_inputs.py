@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MatchPointId
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
@@ -22,6 +23,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     GT_LABEL_MISSING,
     OUTCOME_GT_CAUSE_SOURCE,
+    SOURCE_NOT_SELECTED,
     GtRef,
     OutcomeGtPolicy,
     PointOutcomeGt,
@@ -58,6 +60,7 @@ class Contact:
     bin_reasons: dict[str, str] = field(default_factory=dict)
     landing_call: str | None = None
     landing_route: ConfirmationRoute | None = None
+    geometry_line_call_allowed: bool = True
 
     @property
     def id(self) -> int:
@@ -90,6 +93,10 @@ class Contact:
         """GT labels that established a preceding legal serve for this return."""
         refs = {view.role_outcome_gt for view in self.views if view.role_outcome_gt}
         return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def predicted(self) -> bool:
+        return bool(self.views[0].event.get("event_source", "annotation") != "annotation")
 
     @property
     def role(self) -> str | None:
@@ -213,6 +220,11 @@ class CanonicalPoint:
     def outcome_gt(self) -> tuple[GtRef, ...]:
         """GT labels the run's policy admitted for this point."""
         refs = {point.outcome_gt for point in self.local if point.outcome_gt}
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def serve_outcome_gt(self) -> tuple[GtRef, ...]:
+        refs = {ref for attempt in self.attempts if (ref := attempt_gt_ref(attempt))}
         return tuple(sorted(refs, key=lambda ref: ref.label_id))
 
     @property
@@ -345,6 +357,7 @@ def _contact(
     geometry: dict[int, Row],
     point_id: int | None,
     reason: str | None,
+    line_sources: tuple[str, ...] | None,
 ) -> Contact:
     group.sort(
         key=lambda shot: (
@@ -383,7 +396,10 @@ def _contact(
     )
     calls: list[tuple[str, ConfirmationRoute]] = []
     for shot in group:
-        if shot.excluded is not None or shot.context_hold is not None:
+        if (
+            shot.excluded is not None or shot.context_hold is not None
+            or (line_sources is not None and shot.immediate_source not in line_sources)
+        ):
             continue
         if shot.immediate in OUT_CAUSES:
             assert shot.immediate is not None and shot.immediate_route is not None
@@ -430,6 +446,7 @@ def _contact(
         reasons,
         landing_call,
         landing_route,
+        line_sources is None or "geometry" in line_sources,
     )
 
 
@@ -462,6 +479,7 @@ def _canonical(
     key: MatchPointId | None,
     clips: dict[int, Row],
     geometry: dict[int, Row],
+    line_sources: tuple[str, ...] | None,
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
@@ -475,7 +493,7 @@ def _canonical(
     contacts = tuple(
         sorted(
             (
-                _contact(group, clips, geometry, root.id, reason)
+                _contact(group, clips, geometry, root.id, reason, line_sources)
                 for group in _physical_contacts(
                     (shot for point in local for shot in point.shots), clips
                 )
@@ -537,17 +555,32 @@ def _canonical(
     )
 
 
+def _gt_for_fact(
+    labels: dict[int, PointOutcomeGt], allowed: tuple[str, ...]
+) -> dict[int, PointOutcomeGt]:
+    return {
+        point_id: label if label.label["label_source_kind"] in allowed
+        else replace(label, hold=SOURCE_NOT_SELECTED)
+        for point_id, label in labels.items()
+    }
+
+
 def statistics_input(
-    tables: Tables, *, outcome_gt: OutcomeGtPolicy | None
+    tables: Tables, *, input_policy: InputPolicy | None = None
 ) -> StatisticsInput:
-    """Bind points and contacts. ``outcome_gt=None`` means no GT, not a default."""
+    """Bind points and contacts to the selected observations and outcome GT."""
     clips = {row["id"]: row for row in tables["clips"]}
     reader = AttributionReader(tables)
     geometry = _geometry(tables)
     events = group_rows(tables["ball_events"], "clip_id")
-    gt_points: dict[int, PointOutcomeGt] = select_outcome_gt(tables, outcome_gt)
+    outcome_gt = input_policy.outcome_gt if input_policy is not None else None
+    line_sources = input_policy.sources["line_call"] if input_policy is not None else None
+    diagnostic_geometry = geometry if line_sources is None or "geometry" in line_sources else {}
+    gt_points = select_outcome_gt(tables, outcome_gt)
+    terminal_gt = _gt_for_fact(gt_points, input_policy.sources["terminal_cause"]) if input_policy else {}
+    serve_gt = _gt_for_fact(gt_points, input_policy.sources["serve_attempt"]) if input_policy else {}
     overlaid, gt_diagnostics = overlay_serve_attempts(
-        tables["serve_attempts"], gt_points
+        tables["serve_attempts"], serve_gt
     )
     attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
     points = group_rows(tables["points"], "clip_id")
@@ -567,8 +600,8 @@ def statistics_input(
                 attempts.get(point["id"], ()),
                 attempts_by_event,
                 reader,
-                geometry,
-                gt_points.get(point["id"]),
+                diagnostic_geometry,
+                terminal_gt.get(point["id"]),
             )
             if (
                 outcome_gt is not None
@@ -597,11 +630,15 @@ def statistics_input(
             status = (clip["metadata_json"].get("clip_studio_score") or {}).get(
                 "status"
             )
-            reason = f"score_{status}" if status else "score_missing"
+            reason = (
+                "point_inference_unavailable"
+                if "scene_assembly" in clip["metadata_json"]
+                else f"score_{status}" if status else "score_missing"
+            )
             placeholders.append(CanonicalPoint((), None, clip["id"], reason))
     canonical = [
         _canonical(
-            local, key if isinstance(key, MatchPointId) else None, clips, geometry
+            local, key if isinstance(key, MatchPointId) else None, clips, geometry, line_sources
         )
         for key, local in groups.items()
     ]
@@ -625,7 +662,10 @@ def statistics_input(
                 clips,
                 geometry,
                 None,
-                "point_assignment_unknown",
+                "point_inference_unavailable"
+                if event.get("event_source", "annotation") != "annotation"
+                else "point_assignment_unknown",
+                line_sources,
             )
             contacts.append(contact)
             orphans.setdefault(event["clip_id"], []).append(contact)

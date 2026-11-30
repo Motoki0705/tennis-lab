@@ -368,15 +368,10 @@ def _camera_lineage(
             )
 
 
-def _read_clip(
-    files: _BenchmarkFiles,
-    row: dict[str, Any],
-    split: str,
-    dataset_id: str,
-    *,
-    verify_scene_exports: bool,
-    scene_schema_version: int,
-) -> V4Clip:
+def _clip_timeline(
+    files: _BenchmarkFiles, row: dict[str, Any], dataset_id: str
+) -> tuple[ClipManifest, float, float, Path, dict[str, Any]]:
+    """Read the pinned clip timeline and camera origins shared by both paths."""
     video_id, clip_name = split_clip_id(row["clip_id"])
     directory = Path("videos") / video_id / "clips" / clip_name
     clip_path = files.reference(row["clip_json"])
@@ -415,6 +410,20 @@ def _read_clip(
         raise ValueError("Scene index disagrees with the benchmark manifest")
     _camera_lineage(files, row, index, directory, clip)
 
+    return clip, float(start), float(end), index_path, index
+
+
+def _read_clip(
+    files: _BenchmarkFiles,
+    row: dict[str, Any],
+    split: str,
+    dataset_id: str,
+    *,
+    verify_scene_exports: bool,
+    scene_schema_version: int,
+) -> V4Clip:
+    clip, start, end, index_path, index = _clip_timeline(files, row, dataset_id)
+    scene_reference = row["scene"]
     annotation = row["ball_events"]
     export = index["exports"]["scene"]
     component_ref = annotation["component"]

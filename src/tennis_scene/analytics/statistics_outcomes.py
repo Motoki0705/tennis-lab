@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
     ErrorAssessment,
@@ -49,6 +50,7 @@ class ShotFacts:
     attempt: Row | None = None
     context_hold: str | None = None
     immediate_route: ConfirmationRoute | None = None
+    immediate_source: str | None = None
     outcome_gt: GtRef | None = None
     role_outcome_gt: GtRef | None = None
 
@@ -107,7 +109,7 @@ def _bounds(event: Row) -> tuple[int, int]:
 
 def _certain(event: Row) -> bool:
     return bool(
-        event["adopted_in_v4"] and event["in_point"] and event["status"] == "certain"
+        statistically_eligible(event) and event["in_point"] and event["status"] == "certain"
     )
 
 
@@ -177,7 +179,7 @@ def _point_contact_coverage(point: Row, clip: Row, events: Sequence[Row]) -> str
     if not _clear_coverage(clip, start, end):
         return "point_contact_coverage_gap"
     if any(
-        event["adopted_in_v4"]
+        statistically_eligible(event)
         and event["in_point"]
         and (event["kind"] == "unknown" or event["status"] != "certain")
         for event in events
@@ -206,7 +208,10 @@ def _initial_shot(
         if event["adopted_in_v4"] is False
         else event["provenance_json"].get("outside_point_reason") or "outside_point"
     )
-    if not event["adopted_in_v4"] or not event["in_point"]:
+    predicted = event.get("event_source", "annotation") != "annotation"
+    if not statistically_eligible(event) or (not event["in_point"] and not predicted):
+        if predicted:
+            exclusion = event["excluded_reason"] or "event_not_statistically_eligible"
         return ShotFacts(event, attribution, excluded=exclusion)
     if attempt is not None:
         if (hold := serve_context_hold(attempt)) is not None:
@@ -218,11 +223,15 @@ def _initial_shot(
                 event, attribution, role, "let", "service_let", attempt=attempt
             )
     result = attempt["result"] if attempt and attempt["result"] != "unknown" else None
+    gt_ref = attempt_gt_ref(attempt) if attempt is not None else None
     return ShotFacts(
         event,
         attribution,
         role,
         immediate=result,
+        immediate_source=(
+            gt_ref.source_kind if gt_ref else attempt["source_kind"]
+        ) if attempt is not None and result is not None else None,
         attempt=attempt,
         immediate_route=serve_outcome_route(attempt)
         if attempt and result in ("in", "fault")
@@ -284,6 +293,7 @@ def _sequence_shots(
                         previous,
                         immediate="legal",
                         immediate_route=ConfirmationRoute.CONTINUED_PLAY,
+                        immediate_source="derived_v4_score",
                         evidence_event_ids=tuple(event["id"] for event in path[1:]),
                     )
                     links.append((previous.id, shot.id))
@@ -722,6 +732,8 @@ def bind_point(
                 shot,
                 immediate="legal" if cause == "unreturned" else cause,
                 immediate_route=cause_route,
+                immediate_source=(outcome_gt.ref.source_kind if outcome_gt is not None
+                                  and cause_source == OUTCOME_GT_CAUSE_SOURCE else cause_source),
                 outcome_gt=outcome_gt.ref
                 if outcome_gt is not None and cause_source == OUTCOME_GT_CAUSE_SOURCE
                 else None,

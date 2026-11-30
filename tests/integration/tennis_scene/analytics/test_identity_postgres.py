@@ -69,6 +69,7 @@ def _seed_hitters(engine: Engine) -> None:
         ).mappings():
             index, track_id = track[row["source_event_id"]]
             evidence = {
+                "source": "rule",
                 "event_component_sha256": row["metadata_json"]["event_detection"][
                     "sha256"
                 ],
@@ -464,9 +465,17 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     for row in (arc, feature):
         assert {key: row["quality_json"][key] for key in source} == source
 
+    policy_path = tmp_path / "hybrid-policy.json"
+    policy_path.write_text(json.dumps({
+        "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
+        "score": ["projects_json"], "terminal_cause": ["manual_confirmed", "derived_v4_score"],
+        "line_call": ["manual_confirmed", "derived_v4_score"],
+        "serve_attempt": ["manual_confirmed", "derived_v4_score"],
+    }))
     generate = [
         "metrics",
         "generate",
+        "--mode", "hybrid", "--input-policy", str(policy_path),
         "--match-context",
         str(run["match_context_id"]),
         "--owner-team",
@@ -477,6 +486,21 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
         pin,
     ]
     result = json.loads(_call(capsys, generate))
+    assert result["mode"] == "hybrid"
+    assert result["input_policy"]["sources"]["player_id"] == ["auto_link"]
+    assert "geometry" not in result["input_policy"]["sources"]["line_call"]
+    assert any(
+        row["metric_id"] == "conditional.point_win_rate"
+        and "contact_height" in row["filters"]["bins"]
+        and row["denominator"] > 0
+        for row in result["metric_snapshots"]
+    )
+    line_cells = [
+        row for row in result["metric_snapshots"]
+        if row["metric_id"] == "conditional.landing_geometry_out_rate"
+    ]
+    assert line_cells and all(row["estimate_kind"] == "unavailable" for row in line_cells)
+    assert all(not row["geometry_line_call_allowed"] for row in result["shot_results"])
     cell = next(
         row
         for row in result["metric_snapshots"]
@@ -599,3 +623,56 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
         stale["global_player_id"] is None
         and stale["identity_missing_reason"] == "hitter_scene_lineage_mismatch"
     )
+
+
+def test_hybrid_pins_detached_auto_links_for_native_annotated_release(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, ["db", "upgrade"])
+    owner = _setup_owner(postgres_db)
+    inputs = make_ingest_fixture(tmp_path)
+    release = make_identity_fixture(inputs, rebuilt=True)
+    pin = digest(release / "manifest.json")
+    detached = tmp_path / "detached"
+    detached.mkdir()
+    registry = release / "identity_registry.json"
+    (detached / registry.name).write_bytes(registry.read_bytes())
+    doc = json.loads((release / "player_identity_links.json").read_bytes())
+    doc["base_manifest_sha256"] = pin
+    # Production auto_link emits an accepted or unresolved decision for each P row.
+    for row in doc["links"]:
+        if row["status"] not in ("accepted", "unresolved"):
+            row.update(status="unresolved", global_player_id=None, purity="unknown", frame_intervals=[], reason="held")
+    detached_links = detached / "player_identity_links.json"
+    detached_links.write_text(json.dumps(doc))
+    link_options = ["--auto-identity-dir", str(detached), "--identity-links-sha256", digest(detached_links)]
+    gt_options = [
+        "ingest", "--release-root", str(release), "--manifest-sha256", pin,
+        "--projects", str(inputs.projects), "--data-root", str(inputs.data_root),
+        "--owner-team", owner,
+    ]
+    gt = json.loads(_call(capsys, gt_options))
+    hybrid = json.loads(_call(capsys, [*gt_options, "--mode", "hybrid", *link_options]))
+    assert hybrid["match_context_id"] != gt["match_context_id"]
+    scope = ["--ingest-run", str(hybrid["ingest_run_id"]), "--owner-team", owner]
+    pinned = ["--benchmark", str(release), "--manifest-sha256", pin, *scope]
+    _call(capsys, ["hitter", *pinned])
+    assert "sidecars selected" in _call(capsys, ["identity", *pinned], expected=1)
+    identity = json.loads(_call(capsys, ["identity", *pinned, *link_options]))
+    assert identity["links_sha256"] == digest(detached_links)
+    assert any(row["serve_attempts"] for row in identity["clips"])
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({
+        "events": ["annotation"], "hitter": ["rule"], "player_id": ["auto_link"],
+        "score": ["projects_json"], "terminal_cause": ["manual_confirmed", "derived_v4_score"],
+        "line_call": ["geometry", "manual_confirmed", "derived_v4_score"],
+        "serve_attempt": ["manual_confirmed", "derived_v4_score"],
+    }))
+    report = json.loads(_call(capsys, [
+        "metrics", "generate", "--mode", "hybrid", "--input-policy", str(policy),
+        "--manifest-sha256", pin, "--identity-manifest-sha256", pin,
+        "--owner-team", owner, "--match-context", str(hybrid["match_context_id"]),
+    ]))
+    assert report["input_policy"]["mode"] == "hybrid"
+    assert report["estimate_kind_counts"]["reference"] > 0
+    assert report["availability"]["points.winner_team"]["available"] > 0

@@ -51,7 +51,8 @@ def _cell(
                 "generation",
                 "serve_number_evidence",
                 "confirmation_evidence",
-                "outcome_gt_policy",
+                "mode",
+                "input_policy",
             )
         }
         == filters
@@ -299,7 +300,7 @@ def test_each_run_applies_its_own_policy_and_marks_draft_units(name: str) -> Non
     fixture, rows = _scenario(policy)
     data, cells = fixture.aggregate()
     assert all(
-        cell.record.filters["outcome_gt_policy"]
+        cell.record.filters["input_policy"]["outcome_gt"]
         == (policy.to_json() if policy else None)
         for cell in cells
     )

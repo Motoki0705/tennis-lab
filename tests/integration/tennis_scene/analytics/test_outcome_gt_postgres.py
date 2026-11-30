@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Connection, Engine, event, func, select, update
+from sqlalchemy import Engine, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +24,7 @@ from src.tennis_scene.analytics.db.models import (
 )
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
@@ -151,27 +151,6 @@ def _counts(db: Engine) -> tuple[int, ...]:
         )
 
 
-@pytest.fixture
-def sql_statements() -> Iterator[list[str]]:
-    statements: list[str] = []
-
-    def record(
-        _connection: Connection,
-        _cursor: object,
-        statement: str,
-        _parameters: object,
-        _context: object,
-        _executemany: bool,
-    ) -> None:
-        statements.append(statement)
-
-    event.listen(Engine, "before_cursor_execute", record)
-    try:
-        yield statements
-    finally:
-        event.remove(Engine, "before_cursor_execute", record)
-
-
 def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -261,6 +240,10 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
         capsys, *stored.store_args()
     )
     assert _counts(postgres_db) == (1, clips, 2)
+    assert main(["db", "downgrade", "0004"]) == 0
+    assert _counts(postgres_db) == (1, clips, 2)
+    assert main(["db", "upgrade"]) == 0
+    assert _counts(postgres_db) == (1, clips, 2)
 
 
 @pytest.mark.parametrize(
@@ -303,6 +286,7 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
     stored: _Stored,
     capsys: pytest.CaptureFixture[str],
     sql_statements: list[str],
+    tmp_path: Path,
 ) -> None:
     _cli(capsys, *stored.store_args())
     sql_statements.clear()
@@ -310,11 +294,32 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
     assert sql_statements
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
     assert {
-        row["filters"]["outcome_gt_policy"] for row in plain["metric_snapshots"]
+        row["filters"]["input_policy"]["outcome_gt"] for row in plain["metric_snapshots"]
     } == {None}
     assert "together, or none of them" in _fails(
         capsys, *stored.generate_args(), "--terminal-gt-min-confidence", "high"
     )
+    explicit = tmp_path / "hybrid-policy.json"
+    sources = InputPolicy.for_mode("gt").to_record()["sources"]
+    write_json(explicit, sources)
+    sql_statements.clear()
+    assert "rejects outcome GT source 'ai_draft'" in _fails(
+        capsys, *stored.generate_args(), "--mode", "hybrid",
+        "--input-policy", str(explicit), *stored.policy_args("ai_draft"),
+    )
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+
+    # The same source can be allowed for a terminal cause alone.
+    sources["terminal_cause"].append("ai_draft")
+    sources["line_call"] = []
+    write_json(explicit, sources)
+    terminal_only = _cli(
+        capsys, *stored.generate_args(), "--mode", "hybrid",
+        "--input-policy", str(explicit), *stored.policy_args("ai_draft"),
+    )
+    assert _gt_snapshot(terminal_only)["value"] == 1.0
+    assert terminal_only["input_policy"]["sources"]["line_call"] == []
+    assert "ai_draft" not in terminal_only["input_policy"]["sources"]["serve_attempt"]
     sql_statements.clear()
     with_gt = _cli(capsys, *stored.generate_args(), *stored.policy_args())
     assert any("point_outcome_gt_labels" in statement for statement in sql_statements)
@@ -325,6 +330,12 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
     ]
     assert with_gt["generation"] != plain["generation"]
     snapshot = _gt_snapshot(with_gt)
+    assert snapshot["filters"]["input_policy"] == with_gt["input_policy"]
+    assert snapshot["filters"]["input_policy"]["outcome_gt"] == with_gt["outcome_gt_policy"]
+    assert snapshot["filters"]["confirmation_evidence"]["outcome_gt_labels"] == [{
+        "label_id": snapshot["source_ids"]["denominator_support_outcome_gt_label_ids"][0],
+        "source_kind": "ai_draft", "confidence": "high",
+    }]
     route = snapshot["filters"]["confirmation_evidence"]["by_route"][
         "outcome_gt_terminal_cause"
     ]
@@ -348,6 +359,7 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
         "ai_draft"
     ]
     assert labels[0]["record"]["release"]["gt_sha256"] == digest(stored.gt)
+    assert labels[0]["record"]["label"]["confidence"] == "high"
     assert [row["result"] for row in labels[0]["record"]["serve_attempts"]] == [
         "let",
         "in",

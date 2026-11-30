@@ -62,7 +62,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert main(["db", "upgrade", "0002"]) == 0
+    assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
     fixture = make_ingest_fixture(tmp_path)
     release = read_v4(fixture.root, manifest_sha256=fixture.manifest_sha256)

@@ -6,13 +6,15 @@ from collections import defaultdict
 
 from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
-from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_confirmation import (
+    NUMBER_DEPENDS_ON_RESULT,
+    ConfirmationRoute,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     OUTCOME_GT_ATTEMPT_SOURCE,
     SERVE_GT_CONFLICT,
 )
 
-NUMBER_DEPENDS_ON_RESULT = "serve_number_depends_on_own_result"
 OUTCOME_GT_NUMBERING = "outcome_gt_reviewed_sequence"
 # Reviewed attempts state their own context, so S3's context holds do not apply.
 REVIEWED_ATTEMPT_SOURCES = ("manual_confirmed", OUTCOME_GT_ATTEMPT_SOURCE)

@@ -4,23 +4,29 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITIONS,
+    EstimateKind,
     MetricDefinition,
     MetricRecord,
     SourceId,
     SubjectType,
     metric_status,
+    rate_bounds,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     GT_SERVE_ROUTE_REASONS,
+    NUMBER_DEPENDS_ON_RESULT,
     OUTCOME_DEPENDENT_CONFIRMATION,
+    OUTCOME_DEPENDENT_EXCLUSIONS,
+    PREDICTED_CONTACT_POLICIES,
     ConfirmationPolicy,
     ConfirmationRoute,
 )
@@ -32,7 +38,6 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     GtRef,
-    OutcomeGtPolicy,
     attempt_gt_ref,
 )
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
@@ -42,7 +47,6 @@ from src.tennis_scene.analytics.statistics_scoring import (
     score_populations,
 )
 from src.tennis_scene.analytics.statistics_serves import (
-    NUMBER_DEPENDS_ON_RESULT,
     serve_number_evidence,
     serve_outcome_route,
 )
@@ -215,8 +219,15 @@ def _cell(
     subject: Subject,
     samples: Iterable[Sample],
     filters: dict[str, Any],
+    *,
+    reference: bool = False,
+    predicted_contact_coverage: dict[str, Any] | None = None,
 ) -> Cell:
-    policy = CONFIRMATION_POLICIES[definition.metric_id]
+    policy = (
+        PREDICTED_CONTACT_POLICIES[definition.metric_id]
+        if predicted_contact_coverage is not None
+        else CONFIRMATION_POLICIES[definition.metric_id]
+    )
     population = tuple(_apply_confirmation(sample, policy) for sample in samples)
     resolved = [sample for sample in population if sample.numerator_ids is not None]
     numerator = sorted(
@@ -238,7 +249,7 @@ def _cell(
         sample
         for sample in population
         if sample.excluded
-        and sample.reason in (OUTCOME_DEPENDENT_CONFIRMATION, NUMBER_DEPENDS_ON_RESULT)
+        and sample.reason in OUTCOME_DEPENDENT_EXCLUSIONS
     ]
     for purpose, rows in (
         ("numerator", [sample for sample in resolved if sample.numerator_ids]),
@@ -270,6 +281,15 @@ def _cell(
         "unit": definition.unit,
         "by_route": routes,
     }
+    if labels := {ref for sample in population for ref in sample.outcome_gt}:
+        confirmation["outcome_gt_labels"] = [
+            asdict(ref) for ref in sorted(labels, key=lambda ref: ref.label_id)
+        ]
+    if predicted_contact_coverage is not None:
+        confirmation.update(
+            unit="clip_local_predicted_contact",
+            stream_coverage=predicted_contact_coverage,
+        )
     for route in (*policy.independent, *policy.outcome_dependent):
         if route.value in routes:
             routes[route.value]["outcome_dependent"] = route in policy.outcome_dependent
@@ -330,9 +350,14 @@ def _cell(
 
     n, d = len(numerator), len(denominator)
     unknown_count = sum(unknown.values())
-    value = None
-    if d:
+    value = low = high = None
+    kind: EstimateKind = "unavailable"
+    if dependent and definition.value_kind == "rate":
+        low, high = rate_bounds(n, d, len(dependent))
+        kind = "bounds"
+    elif d:
         value = n / d if definition.value_kind == "rate" else float(n)
+        kind = "reference" if reference else "exact"
     return Cell(
         MetricRecord(
             definition.metric_id,
@@ -350,6 +375,9 @@ def _cell(
             dict(sorted(excluded.items())),
             metric_status(d, unknown_count),
             source_ids,
+            kind,
+            low,
+            high,
         ),
         dict(sorted(unknown.items())),
     )
@@ -581,7 +609,7 @@ def _point_result(
                 pairs=pairs,
                 route=route,
             ),
-            point.outcome_gt,
+            (*point.outcome_gt, *point.serve_outcome_gt),
             used=any(item in _GT_ROUTES for item in underlying),
         )
     if point.winner is None:
@@ -681,7 +709,7 @@ def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
                 view.return_route for view in point.local
             ),
         ),
-        point.outcome_gt,
+        (*point.outcome_gt, *point.serve_outcome_gt),
     )
     refs = tuple(
         ref
@@ -746,8 +774,9 @@ def _shot_bins(shot: Contact) -> dict[str, str]:
 def _missing_bin(shot: Contact, axis: str) -> str:
     if axis in ("shot_role", "shot_subtype"):
         return f"{axis}_unknown"
-    if axis in shot.bin_reasons:
-        return shot.bin_reasons[axis]
+    reasons: dict[str, str] = shot.bin_reasons
+    if axis in reasons:
+        return reasons[axis]
     if shot.geometry is None:
         return "geometry_missing"
     quality = shot.geometry["quality_json"]
@@ -823,9 +852,10 @@ def _shot_population(
         return _excluded(shot.id, "other_bin")
     if actor is not None and actor != subject.id:
         return _excluded(shot.id, "other_shot_subject")
-    if (reason := shot.eligibility_reason) is not None:
+    detected_contact = shot.predicted and metric_id in ("shot.count", "shot.type_share")
+    if not detected_contact and (reason := shot.eligibility_reason) is not None:
         return _unknown(shot.id, reason)
-    if role is None and metric_id not in _ROLE_OPTIONAL_METRICS:
+    if role is None and metric_id not in _ROLE_OPTIONAL_METRICS and not detected_contact:
         return _unknown(shot.id, "shot_role_unknown")
     for axis in bins:
         if axis not in actual:
@@ -876,6 +906,8 @@ def _shot_sample(
 
 
 def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
+    if not shot.geometry_line_call_allowed:
+        return _unknown(shot.id, "geometry_line_call_source_not_selected")
     """S4's line call as a candidate. It is never a confirmed line call."""
     if shot.geometry is None:
         return _unknown(shot.id, "geometry_missing")
@@ -1087,14 +1119,14 @@ _SHOT_POINT_METRICS = {
 
 
 def aggregate_statistics(
-    tables: Tables, *, generation: str, outcome_gt: OutcomeGtPolicy | None
+    tables: Tables, *, generation: str, input_policy: InputPolicy | None = None
 ) -> tuple[StatisticsInput, list[Cell]]:
-    """Build every cell. ``outcome_gt=None`` uses no GT and never a default policy."""
-    data = statistics_input(tables, outcome_gt=outcome_gt)
-    run_filters = {
-        "generation": generation,
-        "outcome_gt_policy": outcome_gt.to_json() if outcome_gt is not None else None,
-    }
+    data = statistics_input(tables, input_policy=input_policy)
+    mode = input_policy.mode if input_policy is not None else "gt"
+    auto_identity = any(
+        row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
+    )
+    predicted_events = any(row.get("event_source", "annotation") != "annotation" for row in tables["ball_events"])
     games, opportunities = score_populations(data.points, tables["match_contexts"][0])
     points = {point.id: point for point in data.points if point.id is not None}
     subjects = (
@@ -1103,6 +1135,10 @@ def aggregate_statistics(
         *(Subject("pair", pair) for pair in data.pairs),
         *(Subject("player", player) for player in data.players),
     )
+    scope: dict[str, Any] = {"generation": generation}
+    if input_policy is not None:
+        scope.update(mode=input_policy.mode, input_policy=input_policy.to_record())
+    predicted_coverage = _predicted_coverage(tables)
     cells = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
@@ -1113,10 +1149,19 @@ def aggregate_statistics(
                         definition,
                         Subject("point", str(point_id)),
                         [_rally_sample(metric_id, point)],
-                        dict(run_filters),
+                        scope,
                     )
                 )
             continue
+        uses_attribution = (
+            definition.unit in ("shot_attempt", "serve_attempt")
+            or metric_id.startswith("conditional.")
+            or metric_id == "shot.unreturned_point_count"
+        )
+        reference_inputs = (
+            mode == "auto" or metric_id == "conditional.landing_geometry_out_rate"
+            or ((auto_identity or predicted_events) and uses_attribution)
+        )
         for filters in _filters(definition, data.contacts):
             for subject in subjects:
                 if subject.kind not in definition.subject_types:
@@ -1154,7 +1199,28 @@ def aggregate_statistics(
                         definition,
                         subject,
                         samples,
-                        {**filters, **run_filters},
+                        {**filters, **scope},
+                        reference=reference_inputs or (auto_identity and subject.kind in ("pair", "player")),
+                        predicted_contact_coverage=(
+                            predicted_coverage if metric_id in PREDICTED_CONTACT_POLICIES else None
+                        ),
                     )
                 )
     return data, cells
+
+
+def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
+    streams = [
+        row for row in tables.get("event_streams", ()) if row["source_kind"] in ("rule", "model")
+    ]
+    if not streams:
+        return None
+    return {
+        "source": streams[0]["source_kind"],
+        "event_stream_ids": sorted(row["id"] for row in streams),
+        "clips_by_status": dict(sorted(Counter(row["status"] for row in streams).items())),
+        "covered_frames": sum(
+            end - start for row in streams for start, end in row["coverage"]
+        ),
+        "total_frames": sum(clip["num_frames"] for clip in tables["clips"]),
+    }

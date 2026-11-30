@@ -46,7 +46,8 @@ def _metric(
             not in (
                 "serve_number_evidence",
                 "confirmation_evidence",
-                "outcome_gt_policy",
+                "mode",
+                "input_policy",
             )
         }
         == {"generation": "fixture", **filters}
@@ -549,6 +550,7 @@ def test_landing_rate_requires_adjudication_independent_of_receiver_contact() ->
         1,
         "unavailable",
     )
+    assert (rate.estimate_kind, rate.lower_bound, rate.upper_bound) == ("bounds", 0, 1)
     assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
     assert rate.source_ids["excluded_ball_event_ids"] == continued_ids
     coverage = rate.filters["confirmation_evidence"]
@@ -559,7 +561,10 @@ def test_landing_rate_requires_adjudication_independent_of_receiver_contact() ->
     point.update(terminal_cause="out_long", terminal_cause_source="manual_confirmed")
     _, cells = fixture.aggregate()
     rate = _metric(cells, metric, "A", bins=bins)
-    assert (rate.numerator, rate.denominator, rate.value) == (1, 1, 1.0)
+    assert (rate.numerator, rate.denominator, rate.value) == (1, 1, None)
+    assert rate.estimate_kind == "bounds"
+    assert rate.lower_bound == pytest.approx(1 / 3)
+    assert rate.upper_bound == 1.0
     assert rate.source_ids["denominator_ball_event_ids"] == [unreviewed["id"]]
 
 
@@ -932,6 +937,7 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
             kind=kind,
             point_id=None,
             adopted_in_v4=False,
+            statistical_eligible=False,
             in_point=False,
             status=None,
             excluded_reason="after_terminal_net",
@@ -943,7 +949,7 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
             event["source_event_id"] for event in (serve, returned, net)
         ],
     }
-    facts = statistics_input(fixture.tables, outcome_gt=None).local_points[1]
+    facts = statistics_input(fixture.tables).local_points[1]
     assert facts.terminal_shot_id == returned["id"]
     assert facts.rally_contact_ids == (serve["id"], returned["id"])
     assert facts.rally_completed_ids == (serve["id"],)

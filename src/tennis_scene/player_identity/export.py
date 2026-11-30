@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from src.tennis_scene.player_identity.sidecars import (
     PLAYER_IDENTITY_LINKS_SCHEMA,
     PlayerIdentitySidecars,
     load_player_identity_sidecars,
+    pipeline_identity_inputs_digest,
 )
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
@@ -82,6 +84,21 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
     digests = IdentitySidecarDigests(registry_digest, dual_sha256(links_path), gallery_digest)
     digests.open(directory)
     return digests
+
+
+def write_pipeline_identity_outputs(
+    directory: Path,
+    result: LinkingResult,
+    config: PlayerIdentityLinkingConfig,
+    *,
+    inputs: Mapping[str, tuple[str, object]],
+) -> IdentitySidecarDigests:
+    if inputs.keys() != result.links.keys():
+        raise ValueError("Identity feature inputs must cover the linked clip inventory")
+    digest = pipeline_identity_inputs_digest(
+        (clip_id, *inputs[clip_id]) for clip_id in result.links
+    )
+    return write_identity_outputs(directory, result, config, base_manifest_sha256=digest)
 
 
 def promote_scene(scene: SceneResult, sidecars: PlayerIdentitySidecars, links: tuple[PlayerLink, ...]) -> SceneResult:

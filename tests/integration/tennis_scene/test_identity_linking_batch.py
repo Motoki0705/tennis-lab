@@ -46,7 +46,11 @@ from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
 from src.tennis_scene.pipeline.storage.scene_pointers import ScenePointerUpdateError
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
-from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
+from src.tennis_scene.player_identity.sidecars import (
+    identity_feature_reference,
+    load_player_identity_sidecars,
+    pipeline_identity_inputs_digest,
+)
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_FIELDS,
     validate_scene_player_identities,
@@ -197,6 +201,17 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(
     registry, links = record["identity_registry"], record["player_identity_links"]
     sidecars = load_player_identity_sidecars(
         Path(registry["path"]), Path(links["path"]), registry_sha256=registry["sha256"], links_sha256=links["sha256"],
+    )
+    bindings = {}
+    for clip in clips:
+        directory = clip / "annotations/tennis_scene"
+        index = json.loads((directory / "scene.json").read_bytes())
+        bindings[index["source"]["clip_id"]] = (
+            _marker(clip)["clip_manifest_sha256"],
+            identity_feature_reference(directory, index),
+        )
+    assert sidecars.links["base_manifest_sha256"] == pipeline_identity_inputs_digest(
+        (clip_id, *bindings[clip_id]) for clip_id in sidecars.per_clip
     )
     for i, (before, clip) in enumerate(zip(originals, clips, strict=True)):
         published = _published(clip)

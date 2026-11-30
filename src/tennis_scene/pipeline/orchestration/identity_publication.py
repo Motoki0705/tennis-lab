@@ -35,7 +35,7 @@ from src.tennis_scene.player_identity.export import (
     LINKS_FILE,
     REGISTRY_FILE,
     promote_scene,
-    write_identity_outputs,
+    write_pipeline_identity_outputs,
 )
 from src.tennis_scene.player_identity.linking import LinkingResult
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
@@ -249,15 +249,15 @@ def publish_linked_video(
     """Publish a content-pinned sidecar generation and each validated clip."""
     directory.mkdir(parents=True, exist_ok=True)
     plan = executor.plan
-    base_digest = document_digest([
-        (clip_id, clips[clip_id].inputs.manifest_sha256, plan.references[(clip_id, IDENTITY_FEATURES_NODE)])
+    inputs = {
+        clip_id: (clips[clip_id].inputs.manifest_sha256, plan.references[(clip_id, IDENTITY_FEATURES_NODE)])
         for clip_id in linking.links
-    ])
+    }
     roots = {clip_id: plan.clips[clip_id].store.root for clip_id in clips}
     with (clip_store_lock(directory), TemporaryDirectory(prefix=".staging-", dir=directory) as temporary,
           _locked_clips(roots)):
         staged = Path(temporary) / "outputs"
-        hashes = write_identity_outputs(staged, linking, config, base_manifest_sha256=base_digest)
+        hashes = write_pipeline_identity_outputs(staged, linking, config, inputs=inputs)
         sidecars = hashes.open(staged)
         destination = directory / hashes.links_sha256
         changes = {
