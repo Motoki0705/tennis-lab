@@ -254,6 +254,19 @@ B0では上限を800にしても、①–④、支持なし急変、残差要素
 
 初回のtestジョブ `20261130T111817Z_603939a49da3_placement-sbr-fixed-test` は、32条件のreplayを保存した後、棄却区間の試行回数を集計する段階で終了値1になった。棄却区間の `nfev` は `solver.attempts[].final_solve` にあるため、試行詳細を読むよう修正した。`repro.sh finalize-test` で元の32条件のtraceと集計用配列96ファイルを照合し、計測済みの結果から集計を完成させた。replay workerの合計は1,084.60 CPU秒。初回ジョブの経過は598.744秒、復旧時の集計と照合は1.97秒。 [保存済みtestの集計コード](replay_holdout.py) · [実行証拠](final/test-replay.json)
 
+## S1で回復した区間の4視点動画
+
+固定test外65本で、S1により連続したroot欠測が解消した区間はclip_016 ID 3 f0–1005の1区間だった。player単位の回復台帳でroot・meshの区間を長い順に並べ、全root回復区間と、その中でmeshが最長で連続回復したf161–1005を選んだ。区間外の前後最大36フレームも表示する。両動画とも上段がS0、下段がS1、横に同期した4視点、再生速度は半速。 [回復台帳](phase1/coverage-changes.csv) · [動画と数値の照合](final/recovery-videos.json)
+
+| clip_016 ID 3 | S0 root・mesh有効 | S1 root・mesh有効 | 隣接SO(3)角 p95 / 最大（°） | root速度 p95 / 最大（m/s） | 動画フレーム数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| f0–1005 | 0・0 | 1,006・986 | 6.59 / 23.66 | 5.36 / 5.95 | 1,042 |
+| f161–1005 | 0・0 | 845・845 | 3.93 / 23.66 | 5.45 / 5.95 | 917 |
+
+同じbody segment内の有効な隣接pairは順に1,005組、844組。両窓とも45°以上の隣接回転と12 m/s超のroot速度は0。最大回転はf757→758、最大速度はf1004→1005だった。f141–160の20行はS1でrootが有効になり、meshは再投影gateで棄却された。目視で抽出フレームを確認し、f150でS1のroot有効・mesh欠測、f161でmesh復帰、f1006で支持不足による欠測が表示された。
+
+動画は `outputs/body-placement-sbr-comparison/recovery-review/` の `recovery_clip_016_root_f0-1005.mp4` と `recovery_clip_016_mesh_f161-1005.mp4`。最初の描画ジョブはreplayの照合に実行秒数を含めて停止した。入力SHA-256、設定、coverage、計時を除いた作業量を比較する形に修正し、実行版 `352416cc7f75e27240b38bcebd2b84cf10b82ff2` で一致を確認した。再投入したジョブ `20261130T113732Z_d9693740749e_placement-sbr-recovery-review-retry` は終了値0、経過325.474秒。比較と描画に369.66 CPU秒を使用した。4視点の元映像SHA-256・PTS、両MP4のSHA-256・フレーム数・29.970 fpsを照合した。 [動画receipt](final/recovery-videos.json)
+
 ## 後続比較の判断材料
 
 - **F1**はB0×S1を対照に、yawで動かせない水平回転成分に絞って検討する。validationではR1×S1の縦角加速度p95が39.93から12.84 rad/s²に下がり、水平は30.45から30.82 rad/s²だった。clip_064の急変も77.42°残った。
@@ -262,4 +275,6 @@ B0では上限を800にしても、①–④、支持なし急変、残差要素
 - **K**は固定body入力の不足を回復する必要がある場合に独立の比較を要する。全69本で359 player-frame、排他的に240時刻がbody入力不足として残り、S1の収束改善はこの要因を解消しなかった。
 - R1の非収束を調べる場合は、同じS1・B0対照で初期値または評価予算を1因子ずつ変更する。今回のR1/R2との比較に追加計測は混ぜていない。
 
-`record_phase1.py --verify` は、実行の全clip receipt、結果表、動画ファイル、条件差と作業量上限を再照合し、保持した証拠を再生成して照合する。`.venv/bin/python` でリポジトリ直下から実行し、`PYTHONPATH=.`、`PYTHONDONTWRITEBYTECODE=1`、OpenBLAS・MKL・OMPの1スレッドを環境に指定する。`--output` に `repro.sh` の `OUTPUT`、`--destination` にこのrunの `phase1/`、`--body-models` に入力照合済みの資産ディレクトリを渡す。保管時に条件ごとに表を分割し、CSVの改行とJSONのインデントを揃えた。実行直後の分割前ファイルのSHA-256は集計receiptにある。
+`record_phase1.py --verify` は、実行の全clip receipt、結果表、動画ファイル、条件差と作業量上限を再照合し、保持した証拠を再生成して照合する。`.venv/bin/python` でリポジトリ直下から実行し、`PYTHONPATH=.`、`PYTHONDONTWRITEBYTECODE=1`、OpenBLAS・MKL・OMPの1スレッドを環境に指定する。`--output` に `repro.sh` の `OUTPUT`、`--destination` にこのrunの `phase1/`、`--body-models` に入力照合済みの資産ディレクトリを渡す。保管時に条件ごとに表を分割し、CSVの改行を揃え、validation表をコンパクトなJSONで保存した。実行直後の分割前ファイルのSHA-256は集計receiptにある。
+
+最終段の再現は同じ `BENCHMARKS BODY_MODELS OUTPUT` を受け取る `repro.sh validation`、`repro.sh test ... DECISION_COMMIT [WORKERS]`、`repro.sh recovery` が入口。固定testをすでにreplayした出力の集計を復旧する場合は `repro.sh finalize-test ... DECISION_COMMIT` を使う。確定版の出力を確認する場合は `repro.sh verify-final BENCHMARKS BODY_MODELS OUTPUT` を使う。phase 1・上限800の集計と動画を再照合し、採否のcommit、固定testの保存済み32条件、回復区間2本の動画をチェックする。

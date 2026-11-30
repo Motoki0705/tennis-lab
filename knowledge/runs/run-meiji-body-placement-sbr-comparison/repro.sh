@@ -5,7 +5,7 @@ SCRIPT_DIR=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 
 if [[ $# -lt 4 ]]; then
-    printf '%s\n' 'Usage: repro.sh {pin|validation|recovery} BENCHMARKS BODY_MODELS OUTPUT' \
+    printf '%s\n' 'Usage: repro.sh {pin|validation|recovery|verify-final} BENCHMARKS BODY_MODELS OUTPUT' \
         '       repro.sh {pilot|phase1} BENCHMARKS BODY_MODELS OUTPUT CPU_SECONDS [WORKERS]' \
         '       repro.sh test BENCHMARKS BODY_MODELS OUTPUT DECISION_COMMIT [WORKERS]' \
         '       repro.sh finalize-test BENCHMARKS BODY_MODELS OUTPUT DECISION_COMMIT' >&2
@@ -38,6 +38,12 @@ if [[ $mode == test && ( $# == 5 || $# == 6 ) ]]; then
 fi
 if [[ $mode == finalize-test && $# == 5 ]]; then
     exec "$python" "$SCRIPT_DIR/replay_holdout.py" "$benchmark" "$models" "$out/test" "$5" --finalize-existing
+fi
+if [[ $mode == verify-final && $# == 4 ]]; then
+    "$python" "$SCRIPT_DIR/record_phase1.py" --output "$out" --destination "$SCRIPT_DIR/phase1" --body-models "$models" --verify
+    "$python" "$SCRIPT_DIR/record_s1_orientation.py" --output "$out" --destination "$SCRIPT_DIR/s1-orientation" \
+        --renderer-commit 183fe8706b08d996cce55dfdf117184c81cd5317 --verify
+    exec "$python" "$SCRIPT_DIR/verify_final.py" "$benchmark" "$out"
 fi
 if [[ ( $mode != phase1 && $mode != pilot ) || $# -lt 5 || $# -gt 6 ]]; then
     printf '%s\n' 'Unexpected mode or number of arguments.' >&2
