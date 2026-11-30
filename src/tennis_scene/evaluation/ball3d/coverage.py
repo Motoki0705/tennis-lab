@@ -64,38 +64,43 @@ class TimedBall:
 
 
 def sample_ball(
-    sources: Sequence[TimedBall], times: NDArray[np.floating]
+    sources: Sequence[TimedBall], times: NDArray[np.float64]
 ) -> BallSamples:
     """Sample each half-open interval, breaking ties toward the earlier frame."""
     if (
         times.ndim != 1
-        or not np.issubdtype(times.dtype, np.floating)
+        or times.dtype.type is not np.float64
         or not np.isfinite(times).all()
         or np.any(times[1:] <= times[:-1])
     ):
-        raise ValueError(
-            "Target times must be a finite, strictly increasing floating-point vector"
-        )
+        raise ValueError("Target times must be a finite, strictly increasing float64 vector")
     donors = sorted(sources, key=lambda source: source.start_sec)
     starts = np.array([source.start_sec for source in donors], dtype=np.float64)
     ends = np.array([source.end_sec for source in donors], dtype=np.float64)
     rates = np.array([source.fps for source in donors], dtype=np.float64)
     gaps = starts[1:] - ends[:-1]
     boundary_roundoff_sec = _FRAME_ROUNDOFF / np.maximum(rates[1:], rates[:-1])
-    if np.any(gaps < -boundary_roundoff_sec) or np.any(starts[1:] == starts[:-1]):
+    latest_previous_end = np.maximum.accumulate(ends)[:-1]
+    # The adjacent check applies each earlier donor's tolerance to its closest
+    # successor. The prefix maximum checks all earlier ends at the new donor's FPS.
+    if (
+        np.any(gaps < -boundary_roundoff_sec)
+        or np.any(latest_previous_end - starts[1:] > _FRAME_ROUNDOFF / rates[1:])
+        or np.any(starts[1:] == starts[:-1])
+    ):
         raise ValueError("Ball donor intervals overlap")
 
+    touching = np.flatnonzero(gaps <= boundary_roundoff_sec)
+    shared = starts[touching + 1] - boundary_roundoff_sec[touching]
+    ends[touching] = shared
+    starts[touching + 1] = shared
+    if np.any(starts >= ends) or np.any(ends[:-1] > starts[1:]):
+        raise ValueError("Ball donor boundaries must form ordered, disjoint intervals")
+
+    # A shared boundary belongs to the later donor. Searching the ordered bounds
+    # on the same reference axis keeps the resulting frame slices disjoint.
     first_frames = np.asarray(np.searchsorted(times, starts))
     end_frames = np.asarray(np.searchsorted(times, ends))
-    touching = np.flatnonzero(gaps <= boundary_roundoff_sec)
-    shared = np.asarray(
-        np.searchsorted(times, starts[touching + 1] - boundary_roundoff_sec[touching])
-    )
-    # Each shared boundary is one split on the reference grid. Its frame belongs
-    # to the later interval regardless of either donor's sample validity.
-    end_frames[touching] = shared
-    first_frames[touching + 1] = shared
-
     positions: NDArray[np.float32] = np.zeros((len(times), 3), np.float32)
     observed: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
     available: NDArray[np.bool_] = np.zeros(len(times), np.bool_)
