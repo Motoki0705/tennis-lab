@@ -14,7 +14,6 @@
 - [.gitignore の汎用パターン（lib/, runs/, *.json）が新しいディレクトリを黙って無視する](gitignore-generic-rules-hide-new-paths.md)
 - [記録専用PRの比較を更新するときは、開き直しでなくmainを取り込む](knowledge-pr-stale-test-merge.md)
 - [NHTのsubmodule checkoutが古いと学習・描画で古いコードを使うことがある](main-submodule-checkout-lags-pointer.md)
-- [手動親のmain checkoutはorigin/mainから大きく遅れることがあり、parent CLIは警告しない](manual-parent-checkout-lags-origin-main.md)
 - [pre-commit の mypy は staged ファイルだけを --follow-imports=skip で検査する](precommit-mypy-follow-imports-skip.md)
 - [spin setup-nht は、実行したtreeの third_party/nht に全体共通の nht-render を結び付ける](setup-nht-binds-global-tool-to-checkout.md)
 - [共有メモリの検証日がCIの基準日より進んでいると索引照合も失敗する](shared-memory-date-boundary-breaks-ci.md)
