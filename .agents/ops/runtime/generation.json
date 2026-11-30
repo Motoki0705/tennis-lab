@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "paths": [
+    ".agents/ops",
+    ".agents/skills",
+    ".gitattributes",
+    ".github/labels.yml",
+    ".gitignore",
+    ".gitmodules",
+    ".pre-commit-config.yaml",
+    ".python-version",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "LICENSE",
+    "LICENSES.ja.md",
+    "LICENSES.md",
+    "LICENSES.zh-CN.md",
+    "NOTICE",
+    "README.ja.md",
+    "README.md",
+    "README.zh-CN.md",
+    "alembic.ini",
+    "docker-compose.yml",
+    "pyproject.toml",
+    "setup.py",
+    "src/__init__.py",
+    "src/utils",
+    "uv.lock"
+  ]
+}

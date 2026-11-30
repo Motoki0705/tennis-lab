@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
-from lib.checkout_lock import CHECKOUT_ROOT_ENV, common_directory
+from lib.checkout_lock import common_directory, required_job_repo
+from runtime.context import git_cwd
 
 if __name__ == "__main__":
     from lib.checkout_lock import require_checkout_job
@@ -24,14 +24,14 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("scan", "cleanup"):
         command = commands.add_parser(name)
-        command.add_argument("--repo", type=Path, default=Path.cwd())
+        command.add_argument("--repo", type=Path, default=git_cwd())
         command.add_argument("--state-dir", type=Path)
         if name == "cleanup":
             command.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
         cleaner = Cleaner(args.repo, directory=args.state_dir)
-        if cleaner.common != common_directory(Path(os.environ[CHECKOUT_ROOT_ENV])):
+        if cleaner.common != common_directory(required_job_repo()):
             raise CleanupError(
                 "--repo must share the launcher repository's Git directory"
             )

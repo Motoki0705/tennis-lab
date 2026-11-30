@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / ".agents/ops/ops-report"))
+sys.path.insert(0, str(ROOT / ".agents/ops"))
 memory: Any = importlib.import_module("opsreport.memory")
 memory_pr: Any = importlib.import_module("opsreport.memory_pr")
 agent: Any = importlib.import_module("opsreport.agent")

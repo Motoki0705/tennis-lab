@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from .journal import PublicationError, atomic, locked
 from .reconciliation import (
     continue_workers,
@@ -125,6 +127,7 @@ def record_exit(
         revision = (
             subprocess.run(
                 ["git", "rev-parse", "origin/main"],
+                env=git_environment(),
                 cwd=root,
                 capture_output=True,
                 text=True,

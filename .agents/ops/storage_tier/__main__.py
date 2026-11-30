@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -13,7 +12,8 @@ if __name__ == "__main__":
 
     require_checkout_job()
 
-from lib.checkout_lock import CHECKOUT_ROOT_ENV, common_directory
+from lib.checkout_lock import common_directory, required_job_repo
+from runtime.context import git_cwd
 
 from .engine import Engine
 from .filesystem import StorageError, real_directory, write_json
@@ -23,7 +23,7 @@ from .references import ReferenceError
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--repo", type=Path, default=git_cwd())
     parser.add_argument(
         "--config", type=Path, default=Path(__file__).with_name("config.toml")
     )
@@ -54,9 +54,7 @@ def main() -> int:
     engine: Engine | None = None
     try:
         repo = main_checkout(args.repo)
-        if common_directory(repo) != common_directory(
-            Path(os.environ[CHECKOUT_ROOT_ENV])
-        ):
+        if common_directory(repo) != common_directory(required_job_repo()):
             raise StorageError("--repo must share the launcher's Git directory")
         config = Config.load(repo, args.config)
         dry_run = getattr(args, "dry_run", False)

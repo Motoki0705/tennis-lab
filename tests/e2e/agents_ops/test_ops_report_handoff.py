@@ -15,7 +15,7 @@ import pytest
 from tests.e2e.agents_ops.test_ops_report_triage import _events
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
-sys.path.insert(0, str(OPS / "ops-report"))
+sys.path.insert(0, str(OPS))
 sys.path.insert(0, str(OPS))
 ledger: Any = importlib.import_module("opsreport.ledger")
 handoff: Any = importlib.import_module("opsreport.handoff")

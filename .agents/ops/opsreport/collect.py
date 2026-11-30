@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from . import memory, proposals, shell
 from .shell import CommandError
 
@@ -48,6 +50,7 @@ def pin_base(repo_root: Path, name: str) -> BaseRef:
         branch = tracking.removeprefix(remote + "/")
         shell.run_process_group(
             ["git", "fetch", "--no-tags", remote, f"+refs/heads/{branch}:{full}"],
+            env=git_environment(),
             cwd=repo_root,
             timeout=FETCH_TIMEOUT,
         )

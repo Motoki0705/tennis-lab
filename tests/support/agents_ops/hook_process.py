@@ -62,6 +62,8 @@ def main() -> None:
         patch.object(Path, "read_bytes", fixture_read_bytes),
     ):
         if hook.startswith("-m:"):
+            if not sys.flags.safe_path:
+                sys.path[0] = os.getcwd()  # Match Python -m, rather than this script's directory.
             runpy.run_module(
                 hook.removeprefix("-m:"), run_name="__main__", alter_sys=True
             )

@@ -1,5 +1,7 @@
 # ops-report: 運用レポートと逆提案（#1057）
 
+Python package は [`.agents/ops/opsreport/`](../opsreport/) に置く。
+
 プロジェクト本体とAI制御（AGENTS.md・`.agents/`・skill・memory・GitHub運用・この自動化自体）を
 共同で改善し続けるため、3日おきに「運用レポート」issueを作り、人間が方向性を採用した提案をtriageで作業issueへ整理する。
 着手判断・親割当は半日ごとの外部ループが行う。設計原則は [../../README.md](../../README.md)、
@@ -105,13 +107,13 @@ agent失敗やSIGINT/SIGTERMではプロセス群を回収し、保存済み台�
 `--ops-memory-sha` は専用memoryの別の固定版を指定する入口で、省略時は基準SHAを使う。
 
 ```bash
-PYTHONPATH=.agents/ops/ops-report .venv/bin/python -B -m opsreport.mcp_server \
+PYTHONPATH=.agents/ops .venv/bin/python -B -m opsreport.mcp_server \
   --repo "$PWD" --base-sha "$base_sha" --repository "$repository" \
   --round-id "$round_id" --journal-dir "$journal_dir"
 ```
 
 MCPのcommandにはこのcheckoutのPython、argsには `-B -m opsreport.mcp_server` と上記引数、
-envの `PYTHONPATH` にはこのcheckoutの `.agents/ops/ops-report` の絶対パスを渡す。
+envの `PYTHONPATH` にはこのcheckoutの `.agents/ops` の絶対パスを渡す。
 Codex CLI 0.163.0の `-c mcp_servers.*` は **`exec` の後**に置く。
 `exec` より前では登録が見えてもサーバーが起動されなかった。上記のprofile接続でもこの位置を使う。
 Codexの `tools/list` は標準の `_meta` を伴うため受理する。cursorは省略または `null` のみ受理し、
@@ -164,7 +166,7 @@ proofは同じboot・UID・backendコード・Python環境に限り24時間有�
 欠落・期限切れ・不一致・検査失敗は理由付きの未完了とし、実行しない。
 
 ```bash
-PYTHONPATH=.agents/ops/ops-report .venv/bin/python -B -m opsreport.reproduction_server \
+PYTHONPATH=.agents/ops .venv/bin/python -B -m opsreport.reproduction_server \
   probe --directory tmp/reproduction-probe
 ```
 
