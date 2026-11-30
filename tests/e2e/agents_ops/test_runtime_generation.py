@@ -380,9 +380,10 @@ def test_archive_targets_configured_repo_not_the_caller(
         "generation": archived.generation,
         "source_sha": archived.source_sha,
         "pending": pending,
-        # The session's first observation records its Skill baseline.
-        "skill_notice": None,
+        # The session has no Skill state yet: it is told once to re-read.
+        "skill_notice": result["runtime"]["skill_notice"],
     }
+    assert result["runtime"]["skill_notice"]["since_generation"] is None
     store = _run("parent", "state-migrate", cwd=caller, env=env)
     assert store.returncode == 0, store.stderr
     assert json.loads(store.stdout)["version"] == 2
@@ -391,6 +392,74 @@ def test_archive_targets_configured_repo_not_the_caller(
     assert output_summary.read_text().startswith("# 共有memory SUMMARY")
     assert input_summary.read_text() == "original summary\n"
     assert not (archived.root / ".agents/memory").exists()
+
+
+def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
+    archived: Archive, parent_env: ParentEnv
+) -> None:
+    work = parent_env.root
+    first = archived.stage(work)
+    run_git(parent_env.repo, "remote", "add", "origin", "https://github.com/o/r.git")
+    skill = ".agents/skills/parent-session/SKILL.md"
+    # The session works in an older checkout whose Skill text differs, and has
+    # no Skill state: it began before this generation.
+    old = work / "old-checkout"
+    (old / skill).parent.mkdir(parents=True)
+    (old / skill).write_text("# 旧い親セッション\n")
+
+    def status(generation: Archive, **options: Any) -> subprocess.CompletedProcess[str]:
+        env = generation.environment(work, parent_env.repo, inherit=parent_env.env)
+        env["TL_RUNTIME_GENERATION"] = generation.root.name
+        return _run("parent", "--parent", "1", "status", cwd=old, env=env, **options)
+
+    def notice(result: subprocess.CompletedProcess[str]) -> Any:
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)["runtime"]["skill_notice"]
+
+    # A response that is never written out does not consume its notice.
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        lost = status(first, stdout=write)
+    finally:
+        os.close(write)
+    assert lost.returncode != 0 and "Broken pipe" in lost.stderr
+
+    started = notice(status(first))
+    assert started["generation"] == first.root.name
+    assert started["since_generation"] is None
+    assert started["changes"] == []
+    reread = [Path(path) for path in started["reread"]]
+    assert first.root / skill in reread
+    # Absolute paths in the generation: the old checkout's copy is not read.
+    for path in reread:
+        assert path.is_absolute() and path.is_relative_to(first.root), path
+        assert path.is_file()
+    assert (first.root / skill).read_text() != (old / skill).read_text()
+    assert notice(status(first)) is None
+
+    # The next generation changes one section of the Skill.
+    root = work / "runtime/generations" / ("000002-" + first.source_sha[:12])
+    shutil.copytree(first.root, root)
+    manifest_path = root / ".tl-generation.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest.update(id=root.name)
+    manifest["tree_ids"][".agents/skills"] = "0" * 40
+    manifest_path.write_text(json.dumps(manifest))
+    with (root / skill).open("a", encoding="utf-8") as file:
+        file.write("## 通知の試験\n\n追加した節。\n")
+    second = Archive(root, first.source_sha)
+    changed = notice(status(second))
+    assert changed["since_generation"] == first.root.name
+    assert changed["changes"] == [
+        {
+            "path": skill,
+            "change": "modified",
+            "sections": ["親Issueを進める > 通知の試験"],
+        }
+    ]
+    assert changed["reread"] == [str(root / skill)]
+    assert notice(status(second)) is None
 
 
 def test_generation_cleanup_apply_auto_uses_only_target_repository(

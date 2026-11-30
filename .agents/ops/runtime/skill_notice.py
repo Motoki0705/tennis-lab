@@ -5,9 +5,16 @@ from the newest active generation. A parent CLI response therefore carries
 ``runtime.skill_notice`` when the generation's Skill references differ from
 the snapshot this session last acknowledged.
 
-* The first observation of a session records a baseline and reports nothing.
-* A notice is acknowledged by delivering it: the new snapshot is saved before
-  the response is printed, so the same change is reported once per session.
+* A session without a saved snapshot (it started before notices existed, or
+  this is its first response) is told once to re-read its Skills, and the
+  snapshot of this generation becomes its baseline.
+* ``reread`` names absolute paths in the notified generation's own tree, so a
+  session whose working directory is an older checkout reads the new text.
+* :func:`observe` writes nothing. The caller acknowledges a notice with
+  :func:`acknowledge` after the response that carries it has been written out;
+  an interrupted response leaves the notice for the next one. The acknowledged
+  state only advances from the state that was observed, so a slower response
+  cannot move a session back to an older generation.
 * Only local files are read. A response from the acknowledged generation
   reads one state file. Another generation with the same ``.agents/skills``
   tree ID in its manifest also needs one manifest read. Only a changed tree is
@@ -16,11 +23,13 @@ the snapshot this session last acknowledged.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import re
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -77,7 +86,9 @@ def changes(before: Snapshot, after: Snapshot) -> list[dict[str, Any]]:
             continue
         if old is None:
             assert new is not None
-            result.append({"path": path, "change": "added", "sections": [s for s in new if s]})
+            result.append(
+                {"path": path, "change": "added", "sections": [s for s in new if s]}
+            )
         elif new is None:
             result.append({"path": path, "change": "removed", "sections": []})
         else:
@@ -160,10 +171,36 @@ def _write(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+@dataclass(frozen=True)
+class Observation:
+    """What one response reports, and the state that delivering it saves."""
+
+    notice: dict[str, Any] | None
+    path: Path
+    observed: str | None  # The saved generation this was computed from.
+    record: dict[str, Any]
+
+
+def _started(context: RuntimeContext, current_sections: Snapshot) -> dict[str, Any]:
+    assert context.generation is not None
+    skills = [path for path in current_sections if path.endswith("/SKILL.md")]
+    return {
+        "generation": context.generation,
+        "since_generation": None,
+        "summary": (
+            "Skill change notices start for this session with runtime generation "
+            f"{context.generation}; the Skills it read earlier may be older. "
+            "Re-read the Skills you use from the reread files before the next step."
+        ),
+        "changes": [],
+        "reread": [str(context.code_root / path) for path in skills],
+    }
+
+
 def observe(
     state_dir: Path, session: str, context: RuntimeContext | None = None
-) -> dict[str, Any] | None:
-    """Return the unseen Skill changes of this generation, acknowledging them."""
+) -> Observation | None:
+    """Return the unseen Skill changes of this generation, without saving."""
     context = current() if context is None else context
     if context.generation is None:
         return None  # Development launches read the Skills of their own tree.
@@ -171,6 +208,7 @@ def observe(
     saved = _read(path)
     if saved is not None and saved["generation"] == context.generation:
         return None
+    observed = None if saved is None else saved["generation"]
     tree = _skills_tree(context.code_root)
     record = {
         "schema_version": SCHEMA_VERSION,
@@ -179,19 +217,45 @@ def observe(
         "skills_tree": tree,
     }
     if saved is not None and tree is not None and saved.get("skills_tree") == tree:
-        _write(path, {**record, "sections": saved["sections"]})
-        return None
+        return Observation(
+            None, path, observed, {**record, "sections": saved["sections"]}
+        )
     current_sections = snapshot(context.code_root)
-    _write(path, {**record, "sections": current_sections})
+    record["sections"] = current_sections
     if saved is None:
-        return None
+        return Observation(_started(context, current_sections), path, None, record)
     rows = changes(saved["sections"], current_sections)
-    if not rows:
-        return None
-    return {
-        "generation": context.generation,
-        "since_generation": saved["generation"],
-        "summary": _summary(context.generation, rows),
-        "changes": rows,
-        "reread": [row["path"] for row in rows if row["change"] != "removed"],
-    }
+    notice = None
+    if rows:
+        notice = {
+            "generation": context.generation,
+            "since_generation": saved["generation"],
+            "summary": _summary(context.generation, rows),
+            "changes": rows,
+            "reread": [
+                str(context.code_root / row["path"])
+                for row in rows
+                if row["change"] != "removed"
+            ],
+        }
+    return Observation(notice, path, observed, record)
+
+
+def acknowledge(observation: Observation) -> bool:
+    """Save the observed snapshot once its response is out; report if saved.
+
+    Nothing is saved when another response of the session acknowledged a
+    different state in the meantime: that response already advanced it.
+    """
+    path = observation.path
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved = _read(path)
+        if (None if saved is None else saved["generation"]) != observation.observed:
+            return False
+        _write(path, observation.record)
+        return True
+    finally:
+        os.close(lock)

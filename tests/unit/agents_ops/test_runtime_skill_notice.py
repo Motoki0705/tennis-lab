@@ -1,4 +1,7 @@
-"""runtime.skill_notice reports each Skill change once per session, from local files."""
+"""runtime.skill_notice reports each Skill change once per session, from local files.
+
+A response observes, writes itself out, then acknowledges (``deliver``).
+"""
 
 from __future__ import annotations
 
@@ -35,9 +38,7 @@ Monitorで待つ。
 """
 
 
-def generation(
-    base: Path, seq: int, files: dict[str, str], tree: str | None
-) -> Any:
+def generation(base: Path, seq: int, files: dict[str, str], tree: str | None) -> Any:
     gid = f"{seq:06d}-{seq:012x}"
     root = base / "generations" / gid
     for name, text in files.items():
@@ -46,9 +47,7 @@ def generation(
         path.write_text(text, encoding="utf-8")
     tree_ids = {".agents/ops": "a" * 40, **({".agents/skills": tree} if tree else {})}
     (root / ".tl-generation.json").write_text(json.dumps({"tree_ids": tree_ids}))
-    return RuntimeContext(
-        "generation", root, base / "repo", base, gid, f"{seq:040x}"
-    )
+    return RuntimeContext("generation", root, base / "repo", base, gid, f"{seq:040x}")
 
 
 @pytest.fixture
@@ -56,16 +55,78 @@ def state(tmp_path: Path) -> Path:
     return tmp_path / "parent-sessions"
 
 
-def test_first_observation_records_a_baseline_without_notice(
+def deliver(state: Path, session: str, context: Any) -> dict[str, Any] | None:
+    """One response: observe, write the response out, then acknowledge."""
+    observation = skill_notice.observe(state, session, context)
+    if observation is None:
+        return None
+    assert skill_notice.acknowledge(observation)
+    notice: dict[str, Any] | None = observation.notice
+    return notice
+
+
+def test_a_session_without_state_is_told_once_to_reread_its_skills(
     tmp_path: Path, state: Path
 ) -> None:
-    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
-    assert skill_notice.observe(state, "claude:a", first) is None
-    (saved,) = (state / "skill-notices").iterdir()
+    # A session that read its Skills before notices existed has no state.
+    first = generation(
+        tmp_path,
+        1,
+        {"parent-session/SKILL.md": SKILL, "parent-session/references/a.md": "# A\n"},
+        "1" * 40,
+    )
+    observation = skill_notice.observe(state, "claude:a", first)
+    assert observation is not None
+    notice = observation.notice
+    assert notice["generation"] == first.generation
+    assert notice["since_generation"] is None
+    assert notice["changes"] == []
+    # The Skill entry points, in the notified generation's own tree.
+    assert notice["reread"] == [
+        str(first.code_root / ".agents/skills/parent-session/SKILL.md")
+    ]
+    assert "Re-read the Skills" in notice["summary"]
+    assert not state.exists()  # Observing saves nothing.
+    assert skill_notice.acknowledge(observation)
+    (saved,) = (state / "skill-notices").glob("*.json")
     data = json.loads(saved.read_text())
     assert data["generation"] == first.generation
     assert ".agents/skills/parent-session/SKILL.md" in data["sections"]
     assert saved.stat().st_mode & 0o077 == 0
+    assert deliver(state, "claude:a", first) is None
+
+
+def test_an_undelivered_notice_is_reported_again(tmp_path: Path, state: Path) -> None:
+    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    second = generation(
+        tmp_path, 2, {"parent-session/SKILL.md": SKILL + "\n## 追加\n"}, "2" * 40
+    )
+    deliver(state, "claude:a", first)
+    # The response that carried this was interrupted before it was written.
+    lost = skill_notice.observe(state, "claude:a", second)
+    assert lost is not None and lost.notice is not None
+    again = deliver(state, "claude:a", second)
+    assert again == lost.notice
+    assert deliver(state, "claude:a", second) is None
+
+
+def test_a_slower_response_does_not_move_the_session_back(
+    tmp_path: Path, state: Path
+) -> None:
+    first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
+    second = generation(
+        tmp_path, 2, {"parent-session/SKILL.md": SKILL + "\n## 二\n"}, "2" * 40
+    )
+    third = generation(
+        tmp_path, 3, {"parent-session/SKILL.md": SKILL + "\n## 三\n"}, "3" * 40
+    )
+    deliver(state, "claude:a", first)
+    slow = skill_notice.observe(state, "claude:a", second)
+    assert deliver(state, "claude:a", third) is not None
+    assert slow is not None and not skill_notice.acknowledge(slow)
+    (saved,) = (state / "skill-notices").glob("*.json")
+    assert json.loads(saved.read_text())["generation"] == third.generation
+    assert deliver(state, "claude:a", third) is None
 
 
 def test_changed_sections_are_reported_once_per_session(
@@ -82,9 +143,9 @@ def test_changed_sections_are_reported_once_per_session(
         },
         "2" * 40,
     )
-    assert skill_notice.observe(state, "claude:a", first) is None
-    assert skill_notice.observe(state, "codex:b", first) is None
-    notice = skill_notice.observe(state, "claude:a", second)
+    deliver(state, "claude:a", first)
+    deliver(state, "codex:b", first)
+    notice = deliver(state, "claude:a", second)
     assert notice is not None
     assert notice["generation"] == second.generation
     assert notice["since_generation"] == first.generation
@@ -101,14 +162,15 @@ def test_changed_sections_are_reported_once_per_session(
         },
     ]
     assert notice["reread"] == [
-        ".agents/skills/parent-session/SKILL.md",
-        ".agents/skills/parent-session/references/workers.md",
+        str(second.code_root / ".agents/skills/parent-session/SKILL.md"),
+        str(second.code_root / ".agents/skills/parent-session/references/workers.md"),
     ]
     assert "parent-session/SKILL.md: 親セッション > 待機" in notice["summary"]
     # Delivered once: the same session is not told again.
-    assert skill_notice.observe(state, "claude:a", second) is None
+    assert deliver(state, "claude:a", second) is None
     # Another session acknowledges independently.
-    assert skill_notice.observe(state, "codex:b", second)["changes"] == notice["changes"]
+    other = deliver(state, "codex:b", second)
+    assert other is not None and other["changes"] == notice["changes"]
 
 
 def test_removed_files_and_sections_are_named_but_not_reread(
@@ -126,8 +188,8 @@ def test_removed_files_and_sections_are_named_but_not_reread(
         {"parent-session/SKILL.md": SKILL.split("## 待機")[0]},
         "2" * 40,
     )
-    skill_notice.observe(state, "claude:a", first)
-    notice = skill_notice.observe(state, "claude:a", second)
+    deliver(state, "claude:a", first)
+    notice = deliver(state, "claude:a", second)
     assert notice is not None
     assert notice["changes"] == [
         {
@@ -141,7 +203,9 @@ def test_removed_files_and_sections_are_named_but_not_reread(
             "sections": ["親セッション > 待機 (removed)"],
         },
     ]
-    assert notice["reread"] == [".agents/skills/parent-session/SKILL.md"]
+    assert notice["reread"] == [
+        str(second.code_root / ".agents/skills/parent-session/SKILL.md")
+    ]
 
 
 def test_unchanged_generation_and_skills_tree_skip_hashing(
@@ -150,15 +214,15 @@ def test_unchanged_generation_and_skills_tree_skip_hashing(
     first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
     # Another generation whose manifest records the same Skills tree.
     same_tree = generation(tmp_path, 2, {"parent-session/SKILL.md": SKILL}, "1" * 40)
-    skill_notice.observe(state, "claude:a", first)
+    deliver(state, "claude:a", first)
 
     def forbidden(root: Path) -> Any:
         raise AssertionError("the fast path must not read the Skill files")
 
     monkeypatch.setattr(skill_notice, "snapshot", forbidden)
     assert skill_notice.observe(state, "claude:a", first) is None
-    assert skill_notice.observe(state, "claude:a", same_tree) is None
-    (saved,) = (state / "skill-notices").iterdir()
+    assert deliver(state, "claude:a", same_tree) is None
+    (saved,) = (state / "skill-notices").glob("*.json")
     assert json.loads(saved.read_text())["generation"] == same_tree.generation
 
 
@@ -174,8 +238,8 @@ def test_corrupt_state_is_an_explicit_error(
 ) -> None:
     first = generation(tmp_path, 1, {"parent-session/SKILL.md": SKILL}, "1" * 40)
     second = generation(tmp_path, 2, {"parent-session/SKILL.md": SKILL}, "2" * 40)
-    skill_notice.observe(state, "claude:a", first)
-    (saved,) = (state / "skill-notices").iterdir()
+    deliver(state, "claude:a", first)
+    (saved,) = (state / "skill-notices").glob("*.json")
     saved.write_text(content)
     with pytest.raises(RuntimeContextError) as error:
         skill_notice.observe(state, "claude:a", second)

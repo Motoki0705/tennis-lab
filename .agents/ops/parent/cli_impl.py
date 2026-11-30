@@ -18,9 +18,9 @@ from decision_logs.capture import CURRENT
 from lib.agent_settings import implementation_models
 from lib.agy_session import AGY_LAUNCH_ENV, CONVERSATION_ENV, AgyExcluded
 from lib.identity import session_identity
+from runtime import skill_notice
 from runtime.context import repo_root
 from runtime.context import response as runtime_response
-from runtime.skill_notice import observe as observe_skills
 from worker_logs.sources import read_original
 
 from . import forwarding, metrics
@@ -473,8 +473,12 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
-def _runtime_info(args: argparse.Namespace) -> dict[str, Any]:
+def _runtime_info(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], skill_notice.Observation | None]:
+    """The response's runtime block, and the Skill state its delivery saves."""
     info = runtime_response()
+    observation = None
     if info["mode"] == "generation":
         try:
             session = session_identity(os.environ)
@@ -482,10 +486,11 @@ def _runtime_info(args: argparse.Namespace) -> dict[str, Any]:
             # Timer jobs and humans have no agent session that read the Skills.
             info["skill_notice"] = None
         else:
-            info["skill_notice"] = observe_skills(
+            observation = skill_notice.observe(
                 args.state_dir or state_directory(), session
             )
-    return info
+            info["skill_notice"] = None if observation is None else observation.notice
+    return info, observation
 
 
 def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
@@ -493,18 +498,26 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     capture_token = None
     continuation = None
 
+    unacknowledged: skill_notice.Observation | None = None
+
     def emit(value: dict[str, Any], *, indent: int | None = None) -> None:
+        nonlocal unacknowledged
         print(
             json.dumps(
                 {**value, "runtime": runtime_info},
                 ensure_ascii=False,
                 indent=indent,
                 sort_keys=True,
-            )
+            ),
+            flush=True,
         )
+        # The notice counts as delivered only once the response is written out.
+        if unacknowledged is not None:
+            skill_notice.acknowledge(unacknowledged)
+            unacknowledged = None
 
     try:
-        runtime_info = _runtime_info(args)
+        runtime_info, unacknowledged = _runtime_info(args)
         if args.command == "run-worker":
             require_runner_environment()
         if args.command == "publish-worker-log":
@@ -710,7 +723,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             if owner.get("session") != identity and not args.dry_run:
                 raise ValueError("decision publication requires the assigned parent")
             value = Publisher(
-                repo_root(), decision_journal(gh.repo, parent, state_dir=store.directory)
+                repo_root(),
+                decision_journal(gh.repo, parent, state_dir=store.directory),
             ).publish(dry_run=args.dry_run, retry=args.retry)
             code = 2 if value["error"] or value["blocked"] else 0
             value = continuation.complete(args, value, exit_code=code)
