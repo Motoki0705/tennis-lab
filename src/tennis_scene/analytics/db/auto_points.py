@@ -14,7 +14,11 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     OUTCOME_COLUMNS,
     AutoPointInference,
 )
-from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
+from src.tennis_scene.analytics.point_outcome.rule_evidence import (
+    resolve_rule_teams,
+    serve_attempt_evidence,
+    serve_number_reasons,
+)
 
 _TABLES = Base.metadata.tables
 
@@ -35,26 +39,6 @@ def point_frames(inference: AutoPointInference) -> tuple[int, int]:
     """Return inclusive point bounds: a decided point ends at its terminal frame."""
     segment, terminal = inference.segment, inference.outcome.terminal_frame
     return segment.start, segment.end - 1 if terminal is None else terminal
-
-
-def _number_reasons(attempts: Sequence[ServeAttempt], opening: str) -> list[str]:
-    reasons = []
-    previous: ServeAttempt | None = None
-    for attempt in attempts:
-        if attempt.serve_number is None:
-            reasons.append(
-                "rule_serve_within_clip_lead_in"
-                if previous is None
-                else "serve_number_unknown"
-            )
-        elif previous is None:
-            reasons.append(f"rule_first_serve_after_{opening}")
-        elif previous.result == "fault":
-            reasons.append("rule_fault_transition")
-        else:
-            reasons.append("rule_let_replay")
-        previous = attempt
-    return reasons
 
 
 def store_rule_points(
@@ -140,7 +124,7 @@ def store_rule_attempts(
         inference = point.inference
         outcome = inference.outcome
         attempts = outcome.serve_attempts
-        reasons = _number_reasons(attempts, inference.segment.opening)
+        reasons = serve_number_reasons(attempts, inference.segment.opening)
         rows = []
         for index, (attempt, reason) in enumerate(zip(attempts, reasons, strict=True)):
             outcome_id = (
@@ -162,23 +146,9 @@ def store_rule_attempts(
                     "result": attempt.result,
                     "fault_cause": attempt.fault_cause,
                     "source_kind": POINT_RULE_SOURCE,
-                    "evidence_json": {
-                        "source": POINT_RULE_SOURCE,
-                        "prediction_id": point.prediction_id,
-                        "number_reason": reason,
-                        "result_reason": attempt.hold_reason
-                        if attempt.result == "unknown"
-                        else None,
-                        "rule_hold_reason": attempt.hold_reason,
-                        "source_event_id": attempt.source_event_id,
-                        "outcome_source_event_id": attempt.outcome_event_id,
-                        "corroborating_bounce_frame": attempt.corroborating_bounce_frame,
-                        "evidence_ball_event_ids": [
-                            event_id
-                            for event_id in (serve_id, outcome_id)
-                            if event_id is not None
-                        ],
-                    },
+                    "evidence_json": serve_attempt_evidence(
+                        attempt, point.prediction_id, reason, serve_id, outcome_id
+                    ),
                 }
             )
         if rows:
@@ -210,24 +180,6 @@ def _merge_evidence(
         .where(points.c.id == point_id)
         .values(evidence_json={**current, **values})
     )
-
-
-def _team_at(
-    pairs: Sequence[Mapping[str, Any]], side: int | None, frame: int | None
-) -> tuple[str | None, int | None, str | None]:
-    if side is None or frame is None:
-        return None, None, "court_side_undecided"
-    rows = [
-        row
-        for row in pairs
-        if row["court_side"] == side and row["start_frame"] <= frame < row["end_frame"]
-    ]
-    if len(rows) != 1:
-        return None, None, "court_pair_unresolved"
-    row = rows[0]
-    if row["scoring_team"] is None:
-        return None, row["id"], "scoring_team_unresolved"
-    return row["scoring_team"], row["id"], None
 
 
 def assign_rule_teams(connection: Connection, clip_ids: Sequence[int]) -> None:
@@ -269,34 +221,11 @@ def assign_rule_teams(connection: Connection, clip_ids: Sequence[int]) -> None:
                     predictions.c.id == row["outcome_prediction_id"]
                 )
             ).scalar_one()
-            server, server_pair, server_reason = _team_at(
-                clip_pairs, evidence["server_side"], first_serve
+            teams, team_evidence = resolve_rule_teams(
+                clip_pairs, evidence["server_side"], first_serve, evidence["winner_side"], terminal
             )
-            winner, winner_pair, winner_reason = _team_at(
-                clip_pairs, evidence["winner_side"], terminal
-            )
-            if (
-                server is not None
-                and winner is not None
-                and (server == winner)
-                != (evidence["server_side"] == evidence["winner_side"])
-            ):
-                server = winner = None
-                server_reason = winner_reason = "court_side_team_conflict"
             connection.execute(
                 update(points)
                 .where(points.c.id == row["id"])
-                .values(
-                    server_team=server,
-                    winner_team=winner,
-                    evidence_json={
-                        **evidence,
-                        "server_frame": first_serve,
-                        "server_pair_assignment_id": server_pair,
-                        "server_team_missing_reason": server_reason,
-                        "winner_frame": terminal,
-                        "winner_pair_assignment_id": winner_pair,
-                        "winner_team_missing_reason": winner_reason,
-                    },
-                )
+                .values(**teams, evidence_json={**evidence, **team_evidence})
             )

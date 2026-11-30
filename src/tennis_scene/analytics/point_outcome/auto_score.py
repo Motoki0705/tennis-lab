@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
 
+from src.tennis_scene.analytics.point_outcome.rule_evidence import resolve_rule_teams
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
     MAX_SCORE_CANDIDATES,
@@ -109,23 +110,22 @@ def _point_input(
 
 
 def _paired_observation(
-    point: Row, pairs: Sequence[Row], role: str
+    point: Row, teams: Mapping[str, str | None], binding: Row, role: str,
 ) -> tuple[Side, CourtSide, dict[str, Any]] | None:
     evidence = point["evidence_json"]
     team = _team(point, role)
-    side, frame = evidence.get(f"{role}_side"), evidence.get(f"{role}_frame")
-    if team is None or side not in (-1, 1) or frame is None:
+    assignment = binding[f"{role}_pair_assignment_id"]
+    if (
+        team is None
+        or team != teams[f"{role}_team"]
+        or assignment != evidence.get(f"{role}_pair_assignment_id")
+    ):
         return None
-    assignments = [
-        pair for pair in pairs
-        if pair["court_side"] == side and pair["start_frame"] <= frame < pair["end_frame"]
-    ]
-    if len(assignments) != 1:
-        return None
-    [pair] = assignments
-    if pair["id"] != evidence.get(f"{role}_pair_assignment_id") or pair["scoring_team"] != team:
-        return None
-    return team, side, {"team": team, "court_side": side, "frame": frame, "pair_assignment_id": pair["id"]}
+    side = evidence[f"{role}_side"]
+    return team, side, {
+        "team": team, "court_side": side, "frame": binding[f"{role}_frame"],
+        "pair_assignment_id": assignment,
+    }
 
 
 def _candidate_input(
@@ -137,11 +137,15 @@ def _candidate_input(
         return ScoreInput(
             key, status="point_missing", hold_reason=evidence["match_point_key_missing_reason"],
         ), {}
-    if evidence["server_team_missing_reason"] == "court_side_team_conflict":
+    teams, binding = resolve_rule_teams(
+        pairs, evidence.get("server_side"), evidence.get("server_frame"),
+        evidence.get("winner_side"), evidence.get("winner_frame"),
+    )
+    if binding["server_team_missing_reason"] == "court_side_team_conflict":
         return ScoreInput(key, hold_reason="court_side_team_conflict"), {}
 
-    server = _paired_observation(point, pairs, "server")
-    winner = _paired_observation(point, pairs, "winner")
+    server = _paired_observation(point, teams, binding, "server")
+    winner = _paired_observation(point, teams, binding, "winner")
     end = (server or winner) if policy == "service_and_end" else None
     a_side = side_for_team(end[0], end[1]) if end is not None else None
     return ScoreInput(

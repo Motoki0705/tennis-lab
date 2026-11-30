@@ -25,7 +25,7 @@ _RULE_POINT_0007 = (
     "AND score_before_json IS NULL AND score_after_json IS NULL) "
     "OR (score_status = 'auto' AND score_source IS NOT DISTINCT FROM 'auto_score' "
     "AND score_before_json IS NOT NULL AND score_after_json IS NOT NULL "
-    "AND server_team IS NOT NULL AND winner_team IS NOT NULL AND match_point_key IS NOT NULL)) "
+    "AND match_point_key IS NOT NULL)) "
     "AND error_assessment = 'undetermined' AND error_assessment_source IS NULL))"
 )
 

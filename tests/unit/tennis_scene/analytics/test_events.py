@@ -77,6 +77,20 @@ def test_policy_validates_all_fact_sources_and_disallows_automatic_score_fallbac
         default.require("player_id", "annotation")
 
 
+@pytest.mark.parametrize("fact", ["point_winner", "terminal_cause", "serve_attempt"])
+def test_hybrid_rejects_rule_point_facts_at_policy_selection(fact: str) -> None:
+    sources = dict(InputPolicy.for_mode("gt").sources)
+    sources[fact] = ("point_rule",)
+    with pytest.raises(ValueError, match="Hybrid.*point_rule.*annotation stream"):
+        InputPolicy.for_mode("hybrid", sources=sources)
+
+
+def test_hybrid_rejects_an_auto_score_ledger() -> None:
+    sources = {**InputPolicy.for_mode("gt").sources, "score": ("auto_score",)}
+    with pytest.raises(ValueError, match="Hybrid cannot select auto_score"):
+        InputPolicy.for_mode("hybrid", sources=sources)
+
+
 @pytest.mark.parametrize("mode", ["gt", "hybrid"])
 def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> None:
     default = InputPolicy.for_mode("gt")

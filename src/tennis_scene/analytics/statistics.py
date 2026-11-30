@@ -11,7 +11,7 @@ from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITIONS,
-    SCORE_CANDIDATE_BOUNDS,
+    POINT_RULE_SOURCE,
     SCORE_METRICS,
     EstimateKind,
     MetricDefinition,
@@ -21,7 +21,6 @@ from src.tennis_scene.analytics.metrics import (
     SubjectType,
     metric_status,
     rate_bounds,
-    score_candidate_rate_bounds,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
@@ -35,6 +34,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_CONFIRMATION,
     OUTCOME_DEPENDENT_EXCLUSIONS,
     PREDICTED_CONTACT_POLICIES,
+    SCORE_CANDIDATE_OUTCOMES,
     ConfirmationPolicy,
     ConfirmationRoute,
 )
@@ -163,10 +163,8 @@ def _candidate_sample(unit: RateUnit, *, game: bool) -> Sample:
     if unit.outcomes == {"outside"}:
         return _excluded(unit.point_id, "outside_played_games" if game else "not_a_played_opportunity")
     route = ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
-    if len(unit.outcomes) == 1:
-        return _result(unit.point_id, "won" in unit.outcomes, points=unit.point_ids, route=route)
     return Sample(
-        unit.point_id, reason="score_candidates_ambiguous", route=route,
+        unit.point_id, route=route, points=unit.point_ids,
         candidate_outcomes=tuple(sorted(unit.outcomes)),
     )
 
@@ -209,6 +207,10 @@ def _population_counts(
 
 
 def _apply_confirmation(sample: Sample, policy: ConfirmationPolicy) -> Sample:
+    if sample.candidate_outcomes:
+        if sample.route not in policy.outcome_dependent:
+            raise ValueError("Score candidate rates require an outcome-dependent confirmation route")
+        return replace(sample, excluded=True, reason=OUTCOME_DEPENDENT_CONFIRMATION)
     if sample.numerator_ids is None:
         return sample
     route = sample.route or policy.fixed_route
@@ -337,6 +339,10 @@ def _cell(
                 "route": _sample_route(sample),
                 "reason": sample.reason,
                 **(
+                    {SCORE_CANDIDATE_OUTCOMES: list(sample.candidate_outcomes)}
+                    if sample.candidate_outcomes else {}
+                ),
+                **(
                     {"numbering_basis": sample.number_basis}
                     if sample.number_basis
                     else {}
@@ -379,32 +385,14 @@ def _cell(
             source_ids["support_serve_attempt_ids"] = sorted(numbered_attempts)
 
     n, d = len(numerator), len(denominator)
-    score_units = {
-        str(sample.id): list(sample.candidate_outcomes)
-        for sample in population if sample.candidate_outcomes
-    }
     unknown_count = sum(unknown.values())
     value = low = high = None
     kind: EstimateKind = "unavailable"
-    if score_units:
-        confirmation[SCORE_CANDIDATE_BOUNDS] = score_units
-        source_ids["support_point_ids"] = sorted(
-            sample.id for sample in population if sample.candidate_outcomes and sample.id is not None
-        )
-        low, high = score_candidate_rate_bounds(n, d, score_units.values())
-        kind = "bounds"
-    elif dependent and definition.value_kind == "rate":
+    if dependent and definition.value_kind == "rate":
         low, high = rate_bounds(n, d, len(dependent))
         kind = "bounds"
     elif d:
         value = n / d if definition.value_kind == "rate" else float(n)
-        reference |= any(
-            sample.route in (
-                ConfirmationRoute.AUTO_SCORE_OPPORTUNITY,
-                ConfirmationRoute.AUTO_GAME_LEDGER,
-            )
-            for sample in resolved
-        )
         kind = "reference" if reference else "exact"
     return Cell(
         MetricRecord(
@@ -537,7 +525,10 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
         route = (
             ConfirmationRoute.SECOND_OPPORTUNITY
             if second
-            and any(attempt["serve_number"] == 2 for attempt, _, _ in accepted)
+            and any(
+                attempt["serve_number"] == 2 and attempt["source_kind"] != POINT_RULE_SOURCE
+                for attempt, _, _ in accepted
+            )
             else CONFIRMATION_POLICIES[metric_id].choose(
                 serve_outcome_route(attempt) for attempt, _, _ in accepted
             )
@@ -552,6 +543,8 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
             sample = _unknown(event_id, "winner_unknown")
         else:
             sample = _result(event_id, point.winner == side)
+            if point.inferred:
+                route = ConfirmationRoute.RULE_WINNER
     elif evidence:
         basis = _number_basis(basis for _, basis, _, _ in evidence)
         support = tuple(attempt["id"] for attempt, _, _, _ in evidence)
@@ -1134,6 +1127,7 @@ def _shot_point_sample(
             shots=tuple(
                 shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
             ),
+            route=ConfirmationRoute.RULE_WINNER if point.inferred else None,
         ),
         refs,
         used=bool(refs),

@@ -12,6 +12,8 @@ from typing import Any, Literal, Self, TypeAlias, get_args
 
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
+    SCORE_CANDIDATE_OUTCOMES,
+    ConfirmationRoute,
 )
 
 DEFINITION_VERSION = "1"
@@ -19,7 +21,6 @@ DEFINITION_VERSION = "1"
 MetricStatus = Literal["complete", "partial", "unavailable"]
 EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
 ScoreRateOutcome = Literal["lost", "outside", "won"]
-SCORE_CANDIDATE_BOUNDS = "score_candidate_bounds"
 SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
@@ -190,7 +191,7 @@ _RULES: dict[str, dict[str, Any]] = {
     "score": {
         "requires": ["scoring_rules", "eligible_score_ledger"],
         "confirmed": "Require a complete game from the confirmed ledger.",
-        "auto": "Use feasible transitions for played opportunities and fully covered regular games. Bound rates using each unit's possible membership and results within the accepted prefix.",
+        "auto": "Use feasible transitions to identify possible opportunities and fully covered regular games. Vary the outcome-dependent units between wins and losses to bound rates within the accepted prefix.",
         "eligibility": "Evaluate actual played opportunities under the recorded rules. Separate regular games from tiebreaks or final games. Repeated break points after deuce count as separate played points.",
     },
     "conditional_points": {
@@ -453,7 +454,7 @@ _DEFINITIONS = (
         "game",
         _TEAM,
         rules=("score",),
-        definition_version="3",
+        definition_version="2",
     ),
     MetricDefinition(
         "game.return_win_rate",
@@ -462,7 +463,7 @@ _DEFINITIONS = (
         "game",
         _TEAM,
         rules=("score",),
-        definition_version="3",
+        definition_version="2",
     ),
     MetricDefinition(
         "score.break_point_conversion_rate",
@@ -471,7 +472,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
-        definition_version="3",
+        definition_version="2",
     ),
     MetricDefinition(
         "score.break_point_saved_rate",
@@ -480,7 +481,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
-        definition_version="3",
+        definition_version="2",
     ),
     MetricDefinition(
         "score.game_point_conversion_rate",
@@ -489,7 +490,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
-        definition_version="3",
+        definition_version="2",
     ),
     MetricDefinition(
         "score.match_point_conversion_rate",
@@ -498,7 +499,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
-        definition_version="3",
+        definition_version="2",
     ),
     MetricDefinition(
         "point.terminal_cause_count",
@@ -622,28 +623,6 @@ def metric_status(denominator: int, unknown_count: int) -> MetricStatus:
 def rate_bounds(numerator: int, denominator: int, excluded_count: int) -> tuple[float, float]:
     candidate_denominator = denominator + excluded_count
     return numerator / candidate_denominator, (numerator + excluded_count) / candidate_denominator
-
-
-def score_candidate_rate_bounds(
-    numerator: int, denominator: int, units: Iterable[Iterable[ScoreRateOutcome]],
-) -> tuple[float, float]:
-    """Bound rates by projecting each feasible unit to loss, win or nonmembership."""
-    low_wins = high_wins = numerator
-    low_units = high_units = denominator
-    for outcomes in units:
-        options = set(outcomes)
-        if "lost" in options:
-            low_units += 1
-        elif "outside" not in options:
-            low_units += 1
-            low_wins += 1
-        if "won" in options:
-            high_units += 1
-            high_wins += 1
-        elif "outside" not in options:
-            high_units += 1
-    # If only optional wins (losses) are possible, every defined rate is 1 (0).
-    return low_wins / low_units if low_units else 1.0, high_wins / high_units if high_units else 0.0
 
 
 @dataclass(frozen=True)
@@ -777,9 +756,6 @@ class MetricRecord:
 
     def _validate_bounds(self, definition: MetricDefinition, low: float, high: float) -> None:
         confirmation = self.filters.get("confirmation_evidence")
-        if isinstance(confirmation, dict) and SCORE_CANDIDATE_BOUNDS in confirmation:
-            self._validate_score_candidate_bounds(definition, low, high, confirmation[SCORE_CANDIDATE_BOUNDS])
-            return
         excluded_counts = {
             reason: count for reason, count in self.excluded_by_reason.items()
             if reason in OUTCOME_DEPENDENT_EXCLUSIONS and count
@@ -799,32 +775,30 @@ class MetricRecord:
             or Counter(str(unit.get("reason")) for unit in units.values()) != excluded_counts
         ):
             raise ValueError("Bounds excluded units must agree with their evidence and reason counts")
+        for unit in units.values():
+            if SCORE_CANDIDATE_OUTCOMES in unit:
+                self._validate_score_candidate_outcomes(definition, unit)
         expected_low, expected_high = rate_bounds(self.numerator, self.denominator, excluded_count)
         if not (isclose(low, expected_low, rel_tol=1e-12) and isclose(high, expected_high, rel_tol=1e-12)):
             raise ValueError("Bounds endpoints disagree with the independent counts and excluded units")
 
-    def _validate_score_candidate_bounds(
-        self, definition: MetricDefinition, low: float, high: float, units: object,
+    def _validate_score_candidate_outcomes(
+        self, definition: MetricDefinition, unit: Mapping[str, Any],
     ) -> None:
-        support = self.source_ids.get("support_point_ids", [])
+        options = unit[SCORE_CANDIDATE_OUTCOMES]
+        route = (
+            ConfirmationRoute.AUTO_GAME_LEDGER if definition.unit == "game"
+            else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+        )
         if (
             self.metric_id not in SCORE_METRICS
-            or not isinstance(units, dict)
-            or not 0 < len(units) <= self.unknown_count
-            or set(units) != {str(item) for item in support}
-            or set(support).intersection(self.source_ids.get(definition.evidence_keys["denominator"], ()))
-            or any(
-                not isinstance(options, list)
-                or any(option not in get_args(ScoreRateOutcome) for option in options)
-                or options != sorted(set(options))
-                or len(options) < 2
-                for options in units.values()
-            )
+            or unit.get("route") != route.value
+            or not isinstance(options, list)
+            or any(option not in get_args(ScoreRateOutcome) for option in options)
+            or options != sorted(set(options))
+            or not {"won", "lost"}.intersection(options)
         ):
-            raise ValueError("Score candidate bounds require matching uncertain units and evidence")
-        expected = score_candidate_rate_bounds(self.numerator, self.denominator, units.values())
-        if not (isclose(low, expected[0], rel_tol=1e-12) and isclose(high, expected[1], rel_tol=1e-12)):
-            raise ValueError("Score candidate bounds disagree with the feasible unit outcomes")
+            raise ValueError("Score bound evidence requires a feasible outcome on the score route")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
         expected = (
