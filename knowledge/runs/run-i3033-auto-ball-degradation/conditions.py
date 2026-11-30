@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import product
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from src.tennis_scene.evaluation.ball3d.degradation import (
+    GapSide,
     eligible_gap_anchors,
     event_gap,
     event_windows,
@@ -125,8 +126,9 @@ def gap_ball(
         anchors = (anchor,)
     if where not in ("before", "after"):
         raise ValueError(f"Unsupported gap placement: {where}")
+    side = cast(GapSide, where)
     removed = span_mask(
-        len(valid), (event_gap(frame, length, where) for frame in anchors)
+        len(valid), (event_gap(frame, length, side) for frame in anchors)
     )
     return retain_annotations(clip.annotation, ~removed), len(anchors)
 

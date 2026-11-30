@@ -1,0 +1,52 @@
+{
+  "schema": "auto_ball_degradation_execution.v1",
+  "point_rule": "analytics.point_rule.v3",
+  "registration_head": "e95c9d11b55178887d127346faf9b24e0bbef3aa",
+  "implementation_head": "67255fc64d57c91f9b53caa1a09aaf9ad7f36c82",
+  "record_head": "6990b4f6f68ad39c4e2200893b9c647e83fd9fa3",
+  "versions": {
+    "numpy": "2.3.5",
+    "python": "3.11.15"
+  },
+  "clip_counts": {
+    "train": 47,
+    "val": 11
+  },
+  "input_sha256": {
+    "c10_summary_sha256": "e37650b97ee7c14eac6b3446906c98db7c3abc177265fd696c2c09b734fc2e9c",
+    "c3_oracle_export": "9442ffc9646aff282b5e7d4d464472226c616f4f608af2a3ef5bed9ce1768918",
+    "c7_evaluate_sha256": "9100e99aeef5407eb40000add108d4fb54910f0b6d31b91a21b8a3f11c006f2d",
+    "c7_replay_inputs": "1156649cbabffe3b7f48d1e37e2cdf955c3e1d6f0b3986f013e284284f3e36f0",
+    "c7_summary_sha256": "913874cdb0439893e340366afb3f6b88217de625a8d95925c9f62ffd8483a2a5",
+    "c9_summary_sha256": "aa686e55068518ef2e65d78e10c0c5cc679ab253f609a8293686c3ac56e8a370",
+    "evaluation_conditions": "7f56f50bc9bf9062279dcb82fcdfc158de807d4919567660b7ec7a10a0eac1a4",
+    "match_settings": "9e0ffdabf7bd9e112ee0f3c6526a46a5c1309e96e4c2394696ab6e9c9e369607",
+    "reference_timeline": "72edbb7d12e4dd248447f16d2970a5c97ca0c3acc0e5f8f4cc10af2d21cfec06",
+    "serve_observations": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "terminal_gt": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "tracks": {
+      "baseline": "36250eef4dc806f12a4768fb8b1d9e934b7de0bc32f24a97ed80af6d2646a5a1",
+      "pair-020-temporal": "cc02b9eace424ac957ef4af19d40180d5423a2cdebcfa661460d0cf8c0c03fee",
+      "score-020": "b126d99612a227a9c272edff0536bee5dab86b7676d1fd3c8b477c832bbea2f2"
+    },
+    "v5_manifest": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "v5_sha256sums": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b"
+  },
+  "gpu_seconds": 0,
+  "output_dir": "outputs/i3033-auto-ball-degradation-v2",
+  "exit_code": 0,
+  "wall_seconds": 44.115,
+  "cpu_wall_seconds_through_report": 41.108833525999216,
+  "conditions": 116,
+  "clip_replays": 6728,
+  "condition_split_rows": 348,
+  "coverage_rows": 3132,
+  "output_sha256": {
+    "condition-results.csv": "7aaeca6549cb92c865ba26dddf4598f61766f422d32850472685d7d05e252176",
+    "coverage-train.csv": "a2017517c12583aac6d108641f37cdbf08aae6fbea3874b4f7f2d6ed93d01024",
+    "coverage-val.csv": "f0e3fdcf9354060d08b0e7fbea1558b0b2236c623f38807fb5061c68dc6f7460",
+    "coverage-train_val.csv": "6ae9f5999cdc371f78705f47cacb2b5c30e789d04c3a1adab7820fa506579a4a",
+    "per-clip.json": "2a6e287dbfe9fe3de543b7b98a15b1ea5fe08dadcddaa466e5caa2a3e6ad348a",
+    "report.json": "f42ae7bb205014885e0e16b783c7411ef952dd4802cbf81fc46b5d7277f59d1b"
+  }
+}
