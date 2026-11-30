@@ -92,7 +92,7 @@ def main() -> int:
             reason = str(exc)
             message = (
                 f"Herdrの担当表示の同期に失敗しました: {reason}。"
-                ".agents/skills/herdr-session-label/SKILL.md の修復手順を確認してください。"
+                ".agents/skills/parent-session/references/display.md の修復手順を確認してください。"
             )
             # SessionStart only delivers stdout JSON to Claude on exit zero.
             # This acknowledges delivery, while the payload reports sync failure.
