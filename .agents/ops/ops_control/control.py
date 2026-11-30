@@ -15,6 +15,8 @@ from lib.checkout_lock import (
     common_directory,
     state_root,
 )
+from lib.git_environment import git_environment
+from runtime.context import child_command, launcher_active, ops_root
 
 from .systemd import ControlError, ManagerUnavailable, Systemd
 from .targets import Step, Target, failure_notify_instance
@@ -40,9 +42,12 @@ class Controller:
             )
         environment = dict(os.environ)
         environment.update(inherited.pop("env", {}))
-        environment["PYTHONPATH"] = str(self.repo_root / ".agents/ops")
-        result = subprocess.run(
-            [sys.executable, "-m", "dispatcher", command],
+        if not launcher_active():
+            environment["PYTHONPATH"] = str(self.repo_root / ".agents/ops")
+        launch = child_command(
+            "dispatcher", command, checkout=[sys.executable, "-m", "dispatcher"]
+        )
+        result = launch.run(
             cwd=self.repo_root,
             env=environment,
             capture_output=True,
@@ -239,14 +244,16 @@ class Controller:
         return report
 
     def install(self, targets: tuple[Target, ...], *, dry_run: bool) -> int:
-        command = ["bash", str(self.repo_root / ".agents/ops/install_units.sh")]
+        command = ["bash", str(ops_root() / "install_units.sh"), "--repo", str(self.repo_root)]
         if dry_run:
             command.append("--dry-run")
         for unit in dict.fromkeys(
             unit for target in targets for unit in target.install_units
         ):
             command.extend(("--unit", unit))
-        return subprocess.run(command, cwd=self.repo_root, check=False).returncode
+        return subprocess.run(
+            command, cwd=self.repo_root, env=git_environment(), check=False
+        ).returncode
 
     def logs(self, targets: tuple[Target, ...], *, lines: int, follow: bool) -> int:
         command = ["journalctl", "--user", "--lines", str(lines)]

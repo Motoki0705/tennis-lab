@@ -9,6 +9,8 @@ import sys
 import time
 import uuid
 from pathlib import Path
+
+from runtime.context import ops_root, runner_command
 from typing import Any
 
 from lib.review_settings import choose, load_policy
@@ -28,12 +30,12 @@ from .catalog import (
 )
 from .restrictions import inspect_cli
 
-OPS = Path(__file__).resolve().parents[2]
+OPS = ops_root()
 
 
 def code_digest() -> str:
     files = [
-        *Path(__file__).parent.glob("*.py"),
+        *(OPS / "review/evaluation").glob("*.py"),
         *(
             path
             for path in (OPS / "lib").rglob("*")
@@ -349,9 +351,6 @@ def reserve(
 
 def observe(directory: Path, slot: dict[str, Any]) -> dict[str, Any]:
     identifier = slot["id"]
-    for path in (OPS / "lib", OPS / "review"):
-        if str(path) not in sys.path:
-            sys.path.insert(0, str(path))
     from lib.ops_review.parent_review_policy import parse_output
 
     runtime = read(directory / "agent-runtime/result.json")
@@ -637,37 +636,38 @@ def execute(
     from lib.opsproc import run_process_group
 
     try:
+        command = runner_command(
+            OPS / "lib/agent_exec.sh",
+            "--agent",
+            "codex",
+            "--profile",
+            "review",
+            "--mode",
+            "read-only",
+            "--config-file",
+            str(config.resolve()),
+            "--review-selection-file",
+            str((directory / "review-selection.json").resolve()),
+            "--cwd",
+            str((directory / "reviewer").resolve()),
+            "--prompt-file",
+            str((directory / "prompt.md").resolve()),
+            "--out",
+            str((directory / "agent_output.md").resolve()),
+            "--run-dir",
+            str((directory / "agent-runtime").resolve()),
+            "--mcp-config",
+            str((directory / "mcp-config.json").resolve()),
+            "--json-schema",
+            str(OPS / "review/result_schema.json"),
+            "--timeout",
+            "1800",
+        )
         run_process_group(
-            [
-                str(OPS / "lib/agent_exec.sh"),
-                "--agent",
-                "codex",
-                "--profile",
-                "review",
-                "--mode",
-                "read-only",
-                "--config-file",
-                str(config.resolve()),
-                "--review-selection-file",
-                str((directory / "review-selection.json").resolve()),
-                "--cwd",
-                str((directory / "reviewer").resolve()),
-                "--prompt-file",
-                str((directory / "prompt.md").resolve()),
-                "--out",
-                str((directory / "agent_output.md").resolve()),
-                "--run-dir",
-                str((directory / "agent-runtime").resolve()),
-                "--mcp-config",
-                str((directory / "mcp-config.json").resolve()),
-                "--json-schema",
-                str(OPS / "review/result_schema.json"),
-                "--timeout",
-                "1800",
-            ],
+            command.argv,
             cwd=directory / "reviewer",
             timeout=1860,
-            env=environment,
+            **command.subprocess_options(env=environment),
         )
     finally:
         # Missing runtime or unconfirmed cleanup remains reserved and blocks

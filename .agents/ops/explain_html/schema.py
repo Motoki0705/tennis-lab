@@ -25,6 +25,7 @@ Candidate and an incomplete ValidationResult that correctly cannot be committed.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from typing import Annotated, Any, Literal, TypeVar
@@ -636,4 +637,5 @@ def contract_schema() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description="Emit the Explain HTML JSON schema.").parse_args()
     print(json.dumps(contract_schema(), ensure_ascii=False, indent=2))

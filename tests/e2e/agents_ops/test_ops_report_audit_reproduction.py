@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / ".agents/ops/ops-report"))
+sys.path.insert(0, str(ROOT / ".agents/ops"))
 repro_tests: Any = importlib.import_module(
     "tests.e2e.agents_ops.test_ops_report_reproduction"
 )

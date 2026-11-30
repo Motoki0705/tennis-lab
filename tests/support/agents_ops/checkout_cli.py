@@ -53,7 +53,7 @@ ENTRIES = (
         "review-evaluation",
         "review/evaluation/__main__.py",
         "review/evaluation/cli_impl.py",
-        "review.evaluation",
+        "lib.ops_review.evaluation",
     ),
     Entry(
         "issue-supplement",
@@ -93,14 +93,14 @@ ENTRIES = (
     ),
     Entry(
         "report-server",
-        "ops-report/opsreport/mcp_server.py",
-        "ops-report/opsreport/mcp_server_impl.py",
+        "opsreport/mcp_server.py",
+        "opsreport/mcp_server_impl.py",
         "opsreport.mcp_server",
     ),
     Entry(
         "reproduction-server",
-        "ops-report/opsreport/reproduction_server.py",
-        "ops-report/opsreport/reproduction_server_impl.py",
+        "opsreport/reproduction_server.py",
+        "opsreport/reproduction_server_impl.py",
         "opsreport.reproduction_server",
     ),
     Entry("dispatch-worker", "dispatcher/worker.py", "dispatcher/worker_impl.py"),
@@ -112,11 +112,17 @@ PROJECT_WAIT = "import sys\nprint('project-import', flush=True)\nsys.stdin.read(
 def install_cli(repo: Path, entry: Entry = PARENT, project: str = PROJECT_WAIT) -> None:
     """Copy the actual bootstrap and its package initializers, not a second CLI."""
     ops = repo / ".agents/ops"
-    sources = ["lib/checkout_lock.py", entry.source]
-    if entry.dependency.startswith("review/"):
-        sources.append("lib/ops_review/__init__.py")
+    sources = [
+        "lib/checkout_lock.py",
+        "lib/git_environment.py",
+        "runtime/context.py",
+        entry.source,
+    ]
     if entry.source.endswith(".sh"):
         sources.append("lib/agent_runtime.py")
+    if entry.dependency.startswith("review/"):
+        (ops / "lib").mkdir(parents=True, exist_ok=True)
+        (ops / "lib/ops_review").symlink_to((OPS / "lib/ops_review").readlink())
     for relative in [*sources, entry.dependency]:
         target = ops / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -142,9 +148,7 @@ def environment(repo: Path) -> dict[str, str]:
             for key, value in os.environ.items()
             if not key.startswith("TENNIS_LAB_CHECKOUT_")
         },
-        "PYTHONPATH": os.pathsep.join(
-            str(repo / path) for path in (".agents/ops", ".agents/ops/ops-report")
-        ),
+        "PYTHONPATH": str(repo / ".agents/ops"),
         "PYTHONDONTWRITEBYTECODE": "1",
     }
 

@@ -274,6 +274,11 @@ def open_state_lock(
     return _open_file(path, "a", directory)
 
 
+def read_state_lock(path: Path) -> AbstractContextManager[TextIO]:
+    """Open an existing lock for a shared hold without creating or chmodding it."""
+    return _open_file(path, "r", None)
+
+
 def _same_inode(directory: int, name: str, created: os.stat_result) -> bool:
     try:
         info = os.stat(name, dir_fd=directory, follow_symlinks=False)

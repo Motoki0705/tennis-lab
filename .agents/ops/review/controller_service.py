@@ -10,11 +10,20 @@ from pathlib import Path
 
 from lib.checkout_lock import common_directory
 from lib.d_capacity import CONFIG_ENV
+from lib.git_environment import GIT_REPOSITORY_ENV
 from lib.worktree_service import OPS_SOURCE_PATHS, worktree_properties
 from parent.local_jobs import LOCAL_JOB_ENV_VAR
 from parent.snapshot import git
+from runtime.context import (
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    child_command,
+    code_root,
+    current,
+    detached_environment,
+    launcher_active,
+)
 
-SOURCE = Path(__file__).resolve().parents[3]
 FORWARDED_ENV = (
     "AGENT_AUTO_MERGE",
     "PATH",
@@ -33,7 +42,6 @@ FORWARDED_ENV = (
     "GIT_SSH_COMMAND",
     CONFIG_ENV,
 )
-GIT_CHECKOUT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
 def _checkout(state_path: Path, launch_id: str) -> Path:
@@ -42,14 +50,11 @@ def _checkout(state_path: Path, launch_id: str) -> Path:
     return state_path.parents[2] / "merge-gate-checkouts" / launch_id
 
 
-def launch(state_path: Path, repository: Path) -> None:
-    launch_id = uuid.uuid4().hex
-    checkout = _checkout(state_path, launch_id)
-    common = common_directory(SOURCE)
-    if not repository.is_absolute() or common_directory(repository) != common:
-        raise ValueError("merge controller state belongs to another Git repository")
-    git_env = {k: v for k, v in os.environ.items() if k not in GIT_CHECKOUT_ENV}
-    head = git("rev-parse", "--verify", "HEAD^{commit}", cwd=SOURCE, env=git_env)
+def _checkout_command(
+    checkout: Path, common: Path, args: list[str]
+) -> tuple[list[str], list[str]]:
+    source = code_root()
+    head = git("rev-parse", "--verify", "HEAD^{commit}", cwd=source)
     if git(
         "--no-optional-locks",
         "status",
@@ -57,13 +62,12 @@ def launch(state_path: Path, repository: Path) -> None:
         "--untracked-files=normal",
         "--",
         *OPS_SOURCE_PATHS,
-        cwd=SOURCE,
-        env=git_env,
+        cwd=source,
     ).strip():
         raise ValueError(
             "commit the merge controller source before starting progression"
         )
-    venv = (SOURCE / ".venv").resolve()
+    venv = (source / ".venv").resolve()
     python = venv / "bin/python"
     if not python.is_file() or not os.access(python, os.X_OK):
         raise ValueError(f"merge controller requires an executable Python in {venv}")
@@ -71,6 +75,24 @@ def launch(state_path: Path, repository: Path) -> None:
         checkout, common=common, head=head.decode().strip(), venv=venv
     )
     ops = checkout / ".agents/ops"
+    return (
+        [f"--setenv=PYTHONPATH={ops}{os.pathsep}{checkout}", *setup],
+        [str(python), str(ops / "review/merge_gate.py"), *args],
+    )
+
+
+def launch(state_path: Path, repository: Path) -> None:
+    launch_id = uuid.uuid4().hex
+    context = current()
+    common = common_directory(context.repo_root)
+    if not repository.is_absolute() or common_directory(repository) != common:
+        raise ValueError("merge controller state belongs to another Git repository")
+    args = ["--state", str(state_path), "--launch-id", launch_id]
+    if launcher_active():
+        setup = [f"--setenv={HOME_ENV}={context.runtime_home}"]
+        command = child_command("merge-gate", *args).argv
+    else:
+        setup, command = _checkout_command(_checkout(state_path, launch_id), common, args)
     log = state_path.with_name("controller.log")
     unit = f"tennis-lab-merge-gate-{launch_id}"
     forward = [f"--setenv={name}" for name in FORWARDED_ENV if name in os.environ]
@@ -78,8 +100,9 @@ def launch(state_path: Path, repository: Path) -> None:
     # whose caller left it unset. Checkout lock descriptors are process-local.
     unset = [
         *(name for name in FORWARDED_ENV if name not in os.environ),
-        *GIT_CHECKOUT_ENV,
+        *sorted(GIT_REPOSITORY_ENV),
         "PYTHONHOME",
+        GENERATION_FD_ENV,
         "TENNIS_LAB_CHECKOUT_ROOT",
         "TENNIS_LAB_CHECKOUT_FD",
         "TENNIS_LAB_CHECKOUT_PARENT_FD",
@@ -107,21 +130,16 @@ def launch(state_path: Path, repository: Path) -> None:
             f"--property=StandardOutput=append:{log}",
             f"--property=StandardError=append:{log}",
             f"--property=UnsetEnvironment={' '.join(unset)}",
-            f"--setenv=PYTHONPATH={ops}{os.pathsep}{checkout}",
             *setup,
             *forward,
             "--",
-            str(python),
-            str(ops / "review/merge_gate.py"),
-            "--state",
-            str(state_path),
-            "--launch-id",
-            launch_id,
+            *command,
         ],
         capture_output=True,
         text=True,
         timeout=40,
         check=False,
+        env=detached_environment(),
     )
     if result.returncode:
         raise ValueError(
@@ -131,22 +149,26 @@ def launch(state_path: Path, repository: Path) -> None:
 
 
 def require_checkout(state_path: Path, launch_id: str, repository: Path) -> None:
-    if _checkout(state_path, launch_id) != SOURCE:
-        raise ValueError("start the merge controller service from its pinned worktree")
-    git_dir, common, branch = git(
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-dir",
-        "--git-common-dir",
-        "--abbrev-ref",
-        "HEAD",
-        cwd=SOURCE,
-    ).splitlines()
-    if git_dir == common or branch != b"HEAD":
-        raise ValueError("merge controller checkout must be a detached worktree")
-    if Path.cwd() != repository.resolve() or common != os.fsencode(
-        common_directory(repository)
-    ):
+    context = current()
+    checkout = _checkout(state_path, launch_id)
+    if launcher_active():
+        common = common_directory(context.repo_root)
+    else:
+        if checkout != context.code_root:
+            raise ValueError("start the merge controller service from its pinned worktree")
+        git_dir, raw_common, branch = git(
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+            "--abbrev-ref",
+            "HEAD",
+            cwd=context.code_root,
+        ).splitlines()
+        if git_dir == raw_common or branch != b"HEAD":
+            raise ValueError("merge controller checkout must be a detached worktree")
+        common = Path(os.fsdecode(raw_common))
+    if Path.cwd() != repository.resolve() or common != common_directory(repository):
         raise ValueError("merge controller repository differs from its saved checkout")
     if not os.environ.get("NOTIFY_SOCKET"):
         raise ValueError("merge controller service needs a systemd notification socket")

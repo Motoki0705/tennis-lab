@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -105,6 +106,11 @@ def evaluate(raw: str, *, workspace: Path | None = None) -> dict[str, Any]:
 
 
 def main() -> None:
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argparse.ArgumentParser(
+            description=__doc__, usage="%(prog)s WORKSPACE AUDIT_FILE"
+        ).print_help()
+        return
     entry = evaluate(sys.stdin.read(), workspace=Path(sys.argv[1]))
     try:
         # The controller creates this private file exclusively before starting agy.

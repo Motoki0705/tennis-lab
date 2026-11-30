@@ -223,6 +223,7 @@ def test_expiry_preserves_peer_registry_updates_during_get(
         "pending": [10],
         "errors": [],
         "dry_run": dry_run,
+        "runtime": {"mode": "checkout"},
     }
     assert private_payloads(directory) == json.loads(expected.read_text())
     assert module.Store(directory).read_data()["parents"]["o/r#2"]["generation"] == 2

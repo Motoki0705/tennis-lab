@@ -737,7 +737,7 @@ class ParentEnv:
 @pytest.fixture
 def parent_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ParentEnv:
     monkeypatch.syspath_prepend(str(OPS))
-    monkeypatch.syspath_prepend(str(OPS / "ops-report"))
+    monkeypatch.syspath_prepend(str(OPS))
     formats = importlib.import_module("issues")
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -921,6 +921,7 @@ def test_wait_supplement_watches_latest_exact_title_and_refreshes_labels(
         "parent": 1,
         "supplement_state": final.removeprefix("supplement:"),
         "run_id": 102,
+        "runtime": {"mode": "checkout"},
     }
     assert [c for c in p.calls() if c[:2] == ["run", "watch"]] == [
         ["run", "watch", "102", "--repo", "o/r"]
@@ -1004,6 +1005,7 @@ def test_wait_supplement_pages_runs_once_and_skips_wait_for_final_state(
         "parent": 1,
         "supplement_state": "done",
         "run_id": None,
+        "runtime": {"mode": "checkout"},
     }
     assert not any(c[:2] == ["run", "watch"] for c in p.calls()[offset:])
 
@@ -2467,6 +2469,5 @@ def independent_pair_review_env(
 
 
 def review_policy_module(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.syspath_prepend(str(OPS / "review"))
     monkeypatch.syspath_prepend(str(OPS))
     return importlib.import_module("lib.ops_review.parent_review_policy")
