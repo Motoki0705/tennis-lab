@@ -7,7 +7,7 @@
     "score_reconstruction": {
       "anchor_policy": "P0",
       "candidate_limit": 1024,
-      "estimator_version": "analytics.auto_score.v3",
+      "estimator_version": "analytics.auto_score.v4",
       "first_server": "A",
       "observation_policy": "service",
       "rules": {
@@ -18,116 +18,121 @@
     },
     "video": "video_000"
   },
+  "boundaries": "oracle_clip",
   "by_split": {
     "test": {
       "after": {
         "candidate_count_histogram": {
-          "0": 11
+          "1": 4,
+          "2": 3,
+          "3": 1,
+          "4": 1,
+          "5": 1,
+          "6": 1
         },
-        "candidate_count_sum": 0,
-        "contains_games": 0,
-        "contains_score": 0,
-        "correct_singleton_games": 0,
-        "correct_singleton_scores": 0,
-        "singleton_game_counts": 0,
-        "singleton_scores": 0
+        "candidate_count_sum": 28,
+        "contains_games": 11,
+        "contains_score": 11,
+        "correct_singleton_games": 9,
+        "correct_singleton_scores": 4,
+        "singleton_game_counts": 9,
+        "singleton_scores": 4
       },
       "before": {
         "candidate_count_histogram": {
-          "0": 11
+          "1": 4,
+          "2": 3,
+          "3": 2,
+          "6": 2
         },
-        "candidate_count_sum": 0,
-        "contains_games": 0,
-        "contains_score": 0,
-        "correct_singleton_games": 0,
-        "correct_singleton_scores": 0,
-        "singleton_game_counts": 0,
-        "singleton_scores": 0
+        "candidate_count_sum": 28,
+        "contains_games": 11,
+        "contains_score": 11,
+        "correct_singleton_games": 8,
+        "correct_singleton_scores": 4,
+        "singleton_game_counts": 8,
+        "singleton_scores": 4
       },
       "clips": 11,
-      "contains_before_state": 0,
-      "holds": {
-        "contact_side_unknown": 1,
-        "score_chain_interrupted": 10
-      },
-      "interrupted_points": 10,
-      "stop_rows": [
-        {
-          "clip_id": "video_000/clip_004",
-          "reason": "contact_side_unknown"
-        }
-      ]
+      "contains_before_state": 11,
+      "holds": {},
+      "interrupted_points": 0,
+      "stop_rows": []
     },
     "train": {
       "after": {
         "candidate_count_histogram": {
-          "0": 44,
-          "1": 1,
-          "2": 2
+          "1": 17,
+          "2": 17,
+          "3": 7,
+          "4": 3,
+          "6": 3
         },
-        "candidate_count_sum": 5,
-        "contains_games": 3,
-        "contains_score": 3,
-        "correct_singleton_games": 3,
-        "correct_singleton_scores": 1,
-        "singleton_game_counts": 3,
-        "singleton_scores": 1
+        "candidate_count_sum": 102,
+        "contains_games": 47,
+        "contains_score": 47,
+        "correct_singleton_games": 37,
+        "correct_singleton_scores": 17,
+        "singleton_game_counts": 37,
+        "singleton_scores": 17
       },
       "before": {
         "candidate_count_histogram": {
-          "0": 44,
-          "1": 2,
-          "2": 1
+          "1": 18,
+          "2": 18,
+          "3": 5,
+          "4": 3,
+          "5": 1,
+          "6": 2
         },
-        "candidate_count_sum": 4,
-        "contains_games": 3,
-        "contains_score": 3,
-        "correct_singleton_games": 3,
-        "correct_singleton_scores": 2,
-        "singleton_game_counts": 3,
-        "singleton_scores": 2
+        "candidate_count_sum": 98,
+        "contains_games": 47,
+        "contains_score": 47,
+        "correct_singleton_games": 39,
+        "correct_singleton_scores": 18,
+        "singleton_game_counts": 39,
+        "singleton_scores": 18
       },
       "clips": 47,
-      "contains_before_state": 3,
-      "holds": {
-        "score_chain_interrupted": 44
-      },
-      "interrupted_points": 44,
+      "contains_before_state": 47,
+      "holds": {},
+      "interrupted_points": 0,
       "stop_rows": []
     },
     "val": {
       "after": {
         "candidate_count_histogram": {
-          "0": 10,
-          "2": 1
+          "1": 5,
+          "2": 4,
+          "3": 2
         },
-        "candidate_count_sum": 2,
-        "contains_games": 1,
-        "contains_score": 1,
-        "correct_singleton_games": 1,
-        "correct_singleton_scores": 0,
-        "singleton_game_counts": 1,
-        "singleton_scores": 0
+        "candidate_count_sum": 19,
+        "contains_games": 11,
+        "contains_score": 11,
+        "correct_singleton_games": 9,
+        "correct_singleton_scores": 5,
+        "singleton_game_counts": 9,
+        "singleton_scores": 5
       },
       "before": {
         "candidate_count_histogram": {
-          "0": 10,
-          "2": 1
+          "1": 5,
+          "2": 3,
+          "3": 2,
+          "4": 1
         },
-        "candidate_count_sum": 2,
-        "contains_games": 1,
-        "contains_score": 1,
-        "correct_singleton_games": 1,
-        "correct_singleton_scores": 0,
-        "singleton_game_counts": 1,
-        "singleton_scores": 0
+        "candidate_count_sum": 21,
+        "contains_games": 11,
+        "contains_score": 11,
+        "correct_singleton_games": 9,
+        "correct_singleton_scores": 5,
+        "singleton_game_counts": 9,
+        "singleton_scores": 5
       },
       "clips": 11,
-      "contains_before_state": 1,
-      "holds": {
-        "score_chain_interrupted": 10
-      },
-      "interrupted_points": 10,
+      "contains_before_state": 11,
+      "holds": {},
+      "interrupted_points": 0,
       "stop_rows": []
     }
   },
@@ -155,9 +160,9 @@
     "candidates": {
       "cells": 1686,
       "estimate_kind": {
-        "bounds": 54,
+        "bounds": 72,
         "reference": 56,
-        "unavailable": 1576
+        "unavailable": 1558
       },
       "played_count": {
         "A": 69.0,
@@ -170,11 +175,19 @@
       }
     },
     "changes": {
-      "changed_shared_by_metric": {},
+      "changed_shared_by_metric": {
+        "game.return_win_rate": 2,
+        "game.service_win_rate": 2,
+        "score.break_point_conversion_rate": 4,
+        "score.break_point_saved_rate": 4,
+        "score.game_point_conversion_rate": 4,
+        "score.match_point_conversion_rate": 2
+      },
       "estimate_transitions": {
         "bounds->bounds": 54,
         "reference->reference": 56,
-        "unavailable->unavailable": 1576
+        "unavailable->bounds": 18,
+        "unavailable->unavailable": 1558
       },
       "only_after": 0,
       "only_before": 0,
@@ -188,26 +201,130 @@
     "score_cells": [
       {
         "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 5,
+          "outside_played_games": 5
+        },
+        "lower_bound": 0.0,
+        "metric_id": "game.service_win_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 5
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outside_played_games": 5
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1
+            }
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "A",
+        "subject_type": "team",
+        "unknown_by_reason": {
+          "game_boundaries_unresolved": 1
+        },
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 4,
+          "outside_played_games": 6
+        },
+        "lower_bound": 0.0,
+        "metric_id": "game.service_win_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 4,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 4
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 6,
+            "excluded_by_reason": {
+              "outside_played_games": 6
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {},
+            "unknown_by_reason": {
+              "game_boundaries_unresolved": 1
+            }
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "B",
+        "subject_type": "team",
+        "unknown_by_reason": {
+          "game_boundaries_unresolved": 1
+        },
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
         "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.service_win_rate",
         "numerator": 0,
         "scoring_route": {
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
             "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
             }
           }
         },
         "status": "unavailable",
-        "subject_id": "A",
-        "subject_type": "team",
+        "subject_id": "[\"player_01\",\"player_03\"]",
+        "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1
+          "game_boundaries_unresolved": 1,
+          "game_subject_unknown": 9
         },
         "upper_bound": null,
         "value": null
@@ -215,69 +332,28 @@
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.service_win_rate",
         "numerator": 0,
         "scoring_route": {
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
             "candidates": 1,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1
-            }
-          }
-        },
-        "status": "unavailable",
-        "subject_id": "B",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1
-        },
-        "upper_bound": null,
-        "value": null
-      },
-      {
-        "denominator": 0,
-        "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
-        "lower_bound": null,
-        "metric_id": "game.service_win_rate",
-        "numerator": 0,
-        "scoring_route": {
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 1,
+            "candidates": 10,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1
-            }
-          }
-        },
-        "status": "unavailable",
-        "subject_id": "[\"player_01\",\"player_03\"]",
-        "subject_type": "pair",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1
-        },
-        "upper_bound": null,
-        "value": null
-      },
-      {
-        "denominator": 0,
-        "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
-        "lower_bound": null,
-        "metric_id": "game.service_win_rate",
-        "numerator": 0,
-        "scoring_route": {
-          "unconfirmed": {
-            "adopted": 0,
-            "candidates": 1,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
             }
           }
         },
@@ -285,25 +361,46 @@
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1
+          "game_boundaries_unresolved": 1,
+          "game_subject_unknown": 9
         },
         "upper_bound": null,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
-        "lower_bound": null,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 4,
+          "outside_played_games": 6
+        },
+        "lower_bound": 0.0,
         "metric_id": "game.return_win_rate",
         "numerator": 0,
         "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 4,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 4
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 6,
+            "excluded_by_reason": {
+              "outside_played_games": 6
+            },
+            "unknown_by_reason": {}
+          },
           "unconfirmed": {
             "adopted": 0,
             "candidates": 1,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1
+              "game_boundaries_unresolved": 1
             }
           }
         },
@@ -311,25 +408,45 @@
         "subject_id": "A",
         "subject_type": "team",
         "unknown_by_reason": {
-          "contact_side_unknown": 1
+          "game_boundaries_unresolved": 1
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
-        "lower_bound": null,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 5,
+          "outside_played_games": 5
+        },
+        "lower_bound": 0.0,
         "metric_id": "game.return_win_rate",
         "numerator": 0,
         "scoring_route": {
+          "auto_game_ledger": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 5
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 5,
+            "excluded_by_reason": {
+              "outside_played_games": 5
+            },
+            "unknown_by_reason": {}
+          },
           "unconfirmed": {
             "adopted": 0,
             "candidates": 1,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1
+              "game_boundaries_unresolved": 1
             }
           }
         },
@@ -337,25 +454,36 @@
         "subject_id": "B",
         "subject_type": "team",
         "unknown_by_reason": {
-          "contact_side_unknown": 1
+          "game_boundaries_unresolved": 1
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.return_win_rate",
         "numerator": 0,
         "scoring_route": {
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
             "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
             }
           }
         },
@@ -363,7 +491,8 @@
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1
+          "game_boundaries_unresolved": 1,
+          "game_subject_unknown": 9
         },
         "upper_bound": null,
         "value": null
@@ -371,17 +500,28 @@
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outside_played_games": 1
+        },
         "lower_bound": null,
         "metric_id": "game.return_win_rate",
         "numerator": 0,
         "scoring_route": {
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
             "candidates": 1,
+            "excluded_by_reason": {
+              "outside_played_games": 1
+            },
+            "unknown_by_reason": {}
+          },
+          "unconfirmed": {
+            "adopted": 0,
+            "candidates": 10,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1
+              "game_boundaries_unresolved": 1,
+              "game_subject_unknown": 9
             }
           }
         },
@@ -389,113 +529,118 @@
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1
+          "game_boundaries_unresolved": 1,
+          "game_subject_unknown": 9
         },
         "upper_bound": null,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 57,
+          "outcome_dependent_confirmation": 12
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
-            "candidates": 4,
+            "candidates": 12,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "outcome_dependent_confirmation": 12
             },
+            "outcome_dependent": true,
             "unknown_by_reason": {}
           },
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
-            "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
+            "candidates": 57,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 57
+            },
+            "unknown_by_reason": {}
           }
         },
         "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 65,
+          "outcome_dependent_confirmation": 4
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
             "candidates": 4,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "outcome_dependent_confirmation": 4
             },
+            "outcome_dependent": true,
             "unknown_by_reason": {}
           },
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
             "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 65
+            },
+            "unknown_by_reason": {}
           }
         },
         "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
           "outside_population": {
             "adopted": 0,
-            "candidates": 2,
+            "candidates": 23,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "not_a_played_opportunity": 23
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -503,39 +648,45 @@
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
           "outside_population": {
             "adopted": 0,
-            "candidates": 2,
+            "candidates": 23,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "not_a_played_opportunity": 23
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -543,115 +694,117 @@
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 65,
+          "outcome_dependent_confirmation": 4
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_saved_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
             "candidates": 4,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "outcome_dependent_confirmation": 4
             },
+            "outcome_dependent": true,
             "unknown_by_reason": {}
           },
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
             "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 65
+            },
+            "unknown_by_reason": {}
           }
         },
         "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 57,
+          "outcome_dependent_confirmation": 12
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_saved_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
-            "candidates": 4,
+            "candidates": 12,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "outcome_dependent_confirmation": 12
             },
+            "outcome_dependent": true,
             "unknown_by_reason": {}
           },
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
-            "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
+            "candidates": 57,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 57
+            },
+            "unknown_by_reason": {}
           }
         },
         "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_saved_rate",
         "numerator": 0,
         "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
           "outside_population": {
             "adopted": 0,
-            "candidates": 2,
+            "candidates": 23,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "not_a_played_opportunity": 23
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -659,39 +812,45 @@
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 23,
+          "outcome_dependent_confirmation": 1
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.break_point_saved_rate",
         "numerator": 0,
         "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 1,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 1
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
           "outside_population": {
             "adopted": 0,
-            "candidates": 2,
+            "candidates": 23,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "not_a_played_opportunity": 23
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -699,115 +858,117 @@
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 52,
+          "outcome_dependent_confirmation": 17
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.game_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
-            "candidates": 4,
+            "candidates": 17,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "outcome_dependent_confirmation": 17
             },
+            "outcome_dependent": true,
             "unknown_by_reason": {}
           },
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
-            "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
+            "candidates": 52,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 52
+            },
+            "unknown_by_reason": {}
           }
         },
         "status": "unavailable",
         "subject_id": "A",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 48,
+          "outcome_dependent_confirmation": 21
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.game_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
-            "candidates": 4,
+            "candidates": 21,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "outcome_dependent_confirmation": 21
             },
+            "outcome_dependent": true,
             "unknown_by_reason": {}
           },
-          "unconfirmed": {
+          "outside_population": {
             "adopted": 0,
-            "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
+            "candidates": 48,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 48
+            },
+            "unknown_by_reason": {}
           }
         },
         "status": "unavailable",
         "subject_id": "B",
         "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 22,
+          "outcome_dependent_confirmation": 2
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.game_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
             "candidates": 2,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "outcome_dependent_confirmation": 2
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 22,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 22
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -815,39 +976,45 @@
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
-        "estimate_kind": "unavailable",
+        "estimate_kind": "bounds",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 22,
+          "outcome_dependent_confirmation": 2
         },
-        "lower_bound": null,
+        "lower_bound": 0.0,
         "metric_id": "score.game_point_conversion_rate",
         "numerator": 0,
         "scoring_route": {
-          "outside_population": {
+          "auto_pre_point_score": {
             "adopted": 0,
             "candidates": 2,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "outcome_dependent_confirmation": 2
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 22,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 22
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -855,18 +1022,88 @@
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
-        "upper_bound": null,
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 67,
+          "outcome_dependent_confirmation": 2
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.match_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 2,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 2
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 67,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 67
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "A",
+        "subject_type": "team",
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
+        "value": null
+      },
+      {
+        "denominator": 0,
+        "estimate_kind": "bounds",
+        "excluded_by_reason": {
+          "not_a_played_opportunity": 66,
+          "outcome_dependent_confirmation": 3
+        },
+        "lower_bound": 0.0,
+        "metric_id": "score.match_point_conversion_rate",
+        "numerator": 0,
+        "scoring_route": {
+          "auto_pre_point_score": {
+            "adopted": 0,
+            "candidates": 3,
+            "excluded_by_reason": {
+              "outcome_dependent_confirmation": 3
+            },
+            "outcome_dependent": true,
+            "unknown_by_reason": {}
+          },
+          "outside_population": {
+            "adopted": 0,
+            "candidates": 66,
+            "excluded_by_reason": {
+              "not_a_played_opportunity": 66
+            },
+            "unknown_by_reason": {}
+          }
+        },
+        "status": "unavailable",
+        "subject_id": "B",
+        "subject_type": "team",
+        "unknown_by_reason": {},
+        "upper_bound": 1.0,
         "value": null
       },
       {
         "denominator": 0,
         "estimate_kind": "unavailable",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 4
+          "not_a_played_opportunity": 24
         },
         "lower_bound": null,
         "metric_id": "score.match_point_conversion_rate",
@@ -874,96 +1111,18 @@
         "scoring_route": {
           "outside_population": {
             "adopted": 0,
-            "candidates": 4,
+            "candidates": 24,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 4
+              "not_a_played_opportunity": 24
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 65,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
-          }
-        },
-        "status": "unavailable",
-        "subject_id": "A",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
-        "value": null
-      },
-      {
-        "denominator": 0,
-        "estimate_kind": "unavailable",
-        "excluded_by_reason": {
-          "not_a_played_opportunity": 4
-        },
-        "lower_bound": null,
-        "metric_id": "score.match_point_conversion_rate",
-        "numerator": 0,
-        "scoring_route": {
-          "outside_population": {
-            "adopted": 0,
-            "candidates": 4,
-            "excluded_by_reason": {
-              "not_a_played_opportunity": 4
-            },
-            "unknown_by_reason": {}
-          },
-          "unconfirmed": {
-            "adopted": 0,
-            "candidates": 65,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 64
-            }
-          }
-        },
-        "status": "unavailable",
-        "subject_id": "B",
-        "subject_type": "team",
-        "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 64
-        },
-        "upper_bound": null,
-        "value": null
-      },
-      {
-        "denominator": 0,
-        "estimate_kind": "unavailable",
-        "excluded_by_reason": {
-          "not_a_played_opportunity": 2
-        },
-        "lower_bound": null,
-        "metric_id": "score.match_point_conversion_rate",
-        "numerator": 0,
-        "scoring_route": {
-          "outside_population": {
-            "adopted": 0,
-            "candidates": 2,
-            "excluded_by_reason": {
-              "not_a_played_opportunity": 2
-            },
-            "unknown_by_reason": {}
-          },
-          "unconfirmed": {
-            "adopted": 0,
-            "candidates": 67,
-            "excluded_by_reason": {},
-            "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -971,9 +1130,7 @@
         "subject_id": "[\"player_01\",\"player_03\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
         "upper_bound": null,
         "value": null
@@ -982,7 +1139,7 @@
         "denominator": 0,
         "estimate_kind": "unavailable",
         "excluded_by_reason": {
-          "not_a_played_opportunity": 2
+          "not_a_played_opportunity": 24
         },
         "lower_bound": null,
         "metric_id": "score.match_point_conversion_rate",
@@ -990,20 +1147,18 @@
         "scoring_route": {
           "outside_population": {
             "adopted": 0,
-            "candidates": 2,
+            "candidates": 24,
             "excluded_by_reason": {
-              "not_a_played_opportunity": 2
+              "not_a_played_opportunity": 24
             },
             "unknown_by_reason": {}
           },
           "unconfirmed": {
             "adopted": 0,
-            "candidates": 67,
+            "candidates": 45,
             "excluded_by_reason": {},
             "unknown_by_reason": {
-              "contact_side_unknown": 1,
-              "pair_participation_unknown": 2,
-              "score_chain_interrupted": 64
+              "pair_participation_unknown": 45
             }
           }
         },
@@ -1011,263 +1166,263 @@
         "subject_id": "[\"player_02\",\"player_04\"]",
         "subject_type": "pair",
         "unknown_by_reason": {
-          "contact_side_unknown": 1,
-          "pair_participation_unknown": 2,
-          "score_chain_interrupted": 64
+          "pair_participation_unknown": 45
         },
         "upper_bound": null,
         "value": null
       }
     ]
   },
-  "code_commit": "c0f4cc0b65e33a75515b741785ca601ff64d80a3",
+  "code_commit": "8952f4e5b270d7bede82a4b59b8ff4823ea6d8f9",
   "development": {
     "policies": {
       "service": {
         "after": {
           "candidate_count_histogram": {
-            "0": 51,
-            "1": 5,
-            "2": 2
+            "1": 22,
+            "2": 20,
+            "3": 9,
+            "4": 3,
+            "5": 1,
+            "6": 1,
+            "8": 2
           },
-          "candidate_count_sum": 9,
-          "contains_games": 7,
-          "contains_score": 7,
-          "correct_singleton_games": 7,
-          "correct_singleton_scores": 5,
-          "singleton_game_counts": 7,
-          "singleton_scores": 5
+          "candidate_count_sum": 128,
+          "contains_games": 58,
+          "contains_score": 58,
+          "correct_singleton_games": 43,
+          "correct_singleton_scores": 22,
+          "singleton_game_counts": 43,
+          "singleton_scores": 22
         },
         "before": {
           "candidate_count_histogram": {
-            "0": 51,
-            "1": 6,
-            "2": 1
+            "1": 23,
+            "2": 19,
+            "3": 9,
+            "4": 3,
+            "6": 2,
+            "7": 1,
+            "8": 1
           },
-          "candidate_count_sum": 8,
-          "contains_games": 7,
-          "contains_score": 7,
-          "correct_singleton_games": 7,
-          "correct_singleton_scores": 6,
-          "singleton_game_counts": 7,
-          "singleton_scores": 6
+          "candidate_count_sum": 127,
+          "contains_games": 58,
+          "contains_score": 58,
+          "correct_singleton_games": 45,
+          "correct_singleton_scores": 23,
+          "singleton_game_counts": 45,
+          "singleton_scores": 23
         },
         "by_split": {
           "train": {
             "after": {
               "candidate_count_histogram": {
-                "0": 41,
-                "1": 4,
-                "2": 2
+                "1": 17,
+                "2": 16,
+                "3": 7,
+                "4": 3,
+                "5": 1,
+                "6": 1,
+                "8": 2
               },
-              "candidate_count_sum": 8,
-              "contains_games": 6,
-              "contains_score": 6,
-              "correct_singleton_games": 6,
-              "correct_singleton_scores": 4,
-              "singleton_game_counts": 6,
-              "singleton_scores": 4
+              "candidate_count_sum": 109,
+              "contains_games": 47,
+              "contains_score": 47,
+              "correct_singleton_games": 34,
+              "correct_singleton_scores": 17,
+              "singleton_game_counts": 34,
+              "singleton_scores": 17
             },
             "before": {
               "candidate_count_histogram": {
-                "0": 41,
-                "1": 5,
-                "2": 1
+                "1": 18,
+                "2": 16,
+                "3": 7,
+                "4": 2,
+                "6": 2,
+                "7": 1,
+                "8": 1
               },
-              "candidate_count_sum": 7,
-              "contains_games": 6,
-              "contains_score": 6,
-              "correct_singleton_games": 6,
-              "correct_singleton_scores": 5,
-              "singleton_game_counts": 6,
-              "singleton_scores": 5
+              "candidate_count_sum": 106,
+              "contains_games": 47,
+              "contains_score": 47,
+              "correct_singleton_games": 36,
+              "correct_singleton_scores": 18,
+              "singleton_game_counts": 36,
+              "singleton_scores": 18
             },
             "clips": 47,
-            "contains_before_state": 6,
-            "holds": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 40
-            },
-            "interrupted_points": 40,
-            "stop_rows": [
-              {
-                "clip_id": "video_000/clip_008",
-                "reason": "contact_side_unknown"
-              }
-            ]
+            "contains_before_state": 47,
+            "holds": {},
+            "interrupted_points": 0,
+            "stop_rows": []
           },
           "val": {
             "after": {
               "candidate_count_histogram": {
-                "0": 10,
-                "1": 1
+                "1": 5,
+                "2": 4,
+                "3": 2
               },
-              "candidate_count_sum": 1,
-              "contains_games": 1,
-              "contains_score": 1,
-              "correct_singleton_games": 1,
-              "correct_singleton_scores": 1,
-              "singleton_game_counts": 1,
-              "singleton_scores": 1
+              "candidate_count_sum": 19,
+              "contains_games": 11,
+              "contains_score": 11,
+              "correct_singleton_games": 9,
+              "correct_singleton_scores": 5,
+              "singleton_game_counts": 9,
+              "singleton_scores": 5
             },
             "before": {
               "candidate_count_histogram": {
-                "0": 10,
-                "1": 1
+                "1": 5,
+                "2": 3,
+                "3": 2,
+                "4": 1
               },
-              "candidate_count_sum": 1,
-              "contains_games": 1,
-              "contains_score": 1,
-              "correct_singleton_games": 1,
-              "correct_singleton_scores": 1,
-              "singleton_game_counts": 1,
-              "singleton_scores": 1
+              "candidate_count_sum": 21,
+              "contains_games": 11,
+              "contains_score": 11,
+              "correct_singleton_games": 9,
+              "correct_singleton_scores": 5,
+              "singleton_game_counts": 9,
+              "singleton_scores": 5
             },
             "clips": 11,
-            "contains_before_state": 1,
-            "holds": {
-              "score_chain_interrupted": 10
-            },
-            "interrupted_points": 10,
+            "contains_before_state": 11,
+            "holds": {},
+            "interrupted_points": 0,
             "stop_rows": []
           }
         },
         "clips": 58,
-        "contains_before_state": 7,
-        "holds": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 50
-        },
-        "interrupted_points": 50,
-        "stop_rows": [
-          {
-            "clip_id": "video_000/clip_008",
-            "reason": "contact_side_unknown"
-          }
-        ]
+        "contains_before_state": 58,
+        "holds": {},
+        "interrupted_points": 0,
+        "stop_rows": []
       },
       "service_and_end": {
         "after": {
           "candidate_count_histogram": {
-            "0": 51,
-            "1": 5,
-            "2": 2
+            "1": 22,
+            "2": 20,
+            "3": 9,
+            "4": 3,
+            "5": 1,
+            "6": 1,
+            "8": 2
           },
-          "candidate_count_sum": 9,
-          "contains_games": 7,
-          "contains_score": 7,
-          "correct_singleton_games": 7,
-          "correct_singleton_scores": 5,
-          "singleton_game_counts": 7,
-          "singleton_scores": 5
+          "candidate_count_sum": 128,
+          "contains_games": 58,
+          "contains_score": 58,
+          "correct_singleton_games": 43,
+          "correct_singleton_scores": 22,
+          "singleton_game_counts": 43,
+          "singleton_scores": 22
         },
         "before": {
           "candidate_count_histogram": {
-            "0": 51,
-            "1": 6,
-            "2": 1
+            "1": 23,
+            "2": 19,
+            "3": 9,
+            "4": 3,
+            "6": 2,
+            "7": 1,
+            "8": 1
           },
-          "candidate_count_sum": 8,
-          "contains_games": 7,
-          "contains_score": 7,
-          "correct_singleton_games": 7,
-          "correct_singleton_scores": 6,
-          "singleton_game_counts": 7,
-          "singleton_scores": 6
+          "candidate_count_sum": 127,
+          "contains_games": 58,
+          "contains_score": 58,
+          "correct_singleton_games": 45,
+          "correct_singleton_scores": 23,
+          "singleton_game_counts": 45,
+          "singleton_scores": 23
         },
         "by_split": {
           "train": {
             "after": {
               "candidate_count_histogram": {
-                "0": 41,
-                "1": 4,
-                "2": 2
+                "1": 17,
+                "2": 16,
+                "3": 7,
+                "4": 3,
+                "5": 1,
+                "6": 1,
+                "8": 2
               },
-              "candidate_count_sum": 8,
-              "contains_games": 6,
-              "contains_score": 6,
-              "correct_singleton_games": 6,
-              "correct_singleton_scores": 4,
-              "singleton_game_counts": 6,
-              "singleton_scores": 4
+              "candidate_count_sum": 109,
+              "contains_games": 47,
+              "contains_score": 47,
+              "correct_singleton_games": 34,
+              "correct_singleton_scores": 17,
+              "singleton_game_counts": 34,
+              "singleton_scores": 17
             },
             "before": {
               "candidate_count_histogram": {
-                "0": 41,
-                "1": 5,
-                "2": 1
+                "1": 18,
+                "2": 16,
+                "3": 7,
+                "4": 2,
+                "6": 2,
+                "7": 1,
+                "8": 1
               },
-              "candidate_count_sum": 7,
-              "contains_games": 6,
-              "contains_score": 6,
-              "correct_singleton_games": 6,
-              "correct_singleton_scores": 5,
-              "singleton_game_counts": 6,
-              "singleton_scores": 5
+              "candidate_count_sum": 106,
+              "contains_games": 47,
+              "contains_score": 47,
+              "correct_singleton_games": 36,
+              "correct_singleton_scores": 18,
+              "singleton_game_counts": 36,
+              "singleton_scores": 18
             },
             "clips": 47,
-            "contains_before_state": 6,
-            "holds": {
-              "contact_side_unknown": 1,
-              "score_chain_interrupted": 40
-            },
-            "interrupted_points": 40,
-            "stop_rows": [
-              {
-                "clip_id": "video_000/clip_008",
-                "reason": "contact_side_unknown"
-              }
-            ]
+            "contains_before_state": 47,
+            "holds": {},
+            "interrupted_points": 0,
+            "stop_rows": []
           },
           "val": {
             "after": {
               "candidate_count_histogram": {
-                "0": 10,
-                "1": 1
+                "1": 5,
+                "2": 4,
+                "3": 2
               },
-              "candidate_count_sum": 1,
-              "contains_games": 1,
-              "contains_score": 1,
-              "correct_singleton_games": 1,
-              "correct_singleton_scores": 1,
-              "singleton_game_counts": 1,
-              "singleton_scores": 1
+              "candidate_count_sum": 19,
+              "contains_games": 11,
+              "contains_score": 11,
+              "correct_singleton_games": 9,
+              "correct_singleton_scores": 5,
+              "singleton_game_counts": 9,
+              "singleton_scores": 5
             },
             "before": {
               "candidate_count_histogram": {
-                "0": 10,
-                "1": 1
+                "1": 5,
+                "2": 3,
+                "3": 2,
+                "4": 1
               },
-              "candidate_count_sum": 1,
-              "contains_games": 1,
-              "contains_score": 1,
-              "correct_singleton_games": 1,
-              "correct_singleton_scores": 1,
-              "singleton_game_counts": 1,
-              "singleton_scores": 1
+              "candidate_count_sum": 21,
+              "contains_games": 11,
+              "contains_score": 11,
+              "correct_singleton_games": 9,
+              "correct_singleton_scores": 5,
+              "singleton_game_counts": 9,
+              "singleton_scores": 5
             },
             "clips": 11,
-            "contains_before_state": 1,
-            "holds": {
-              "score_chain_interrupted": 10
-            },
-            "interrupted_points": 10,
+            "contains_before_state": 11,
+            "holds": {},
+            "interrupted_points": 0,
             "stop_rows": []
           }
         },
         "clips": 58,
-        "contains_before_state": 7,
-        "holds": {
-          "contact_side_unknown": 1,
-          "score_chain_interrupted": 50
-        },
-        "interrupted_points": 50,
-        "stop_rows": [
-          {
-            "clip_id": "video_000/clip_008",
-            "reason": "contact_side_unknown"
-          }
-        ]
+        "contains_before_state": 58,
+        "holds": {},
+        "interrupted_points": 0,
+        "stop_rows": []
       }
     },
     "rules": [
@@ -1295,45 +1450,43 @@
   "overall": {
     "after": {
       "candidate_count_histogram": {
-        "0": 65,
-        "1": 1,
-        "2": 3
+        "1": 26,
+        "2": 24,
+        "3": 10,
+        "4": 4,
+        "5": 1,
+        "6": 4
       },
-      "candidate_count_sum": 7,
-      "contains_games": 4,
-      "contains_score": 4,
-      "correct_singleton_games": 4,
-      "correct_singleton_scores": 1,
-      "singleton_game_counts": 4,
-      "singleton_scores": 1
+      "candidate_count_sum": 149,
+      "contains_games": 69,
+      "contains_score": 69,
+      "correct_singleton_games": 55,
+      "correct_singleton_scores": 26,
+      "singleton_game_counts": 55,
+      "singleton_scores": 26
     },
     "before": {
       "candidate_count_histogram": {
-        "0": 65,
-        "1": 2,
-        "2": 2
+        "1": 27,
+        "2": 24,
+        "3": 9,
+        "4": 4,
+        "5": 1,
+        "6": 4
       },
-      "candidate_count_sum": 6,
-      "contains_games": 4,
-      "contains_score": 4,
-      "correct_singleton_games": 4,
-      "correct_singleton_scores": 2,
-      "singleton_game_counts": 4,
-      "singleton_scores": 2
+      "candidate_count_sum": 147,
+      "contains_games": 69,
+      "contains_score": 69,
+      "correct_singleton_games": 56,
+      "correct_singleton_scores": 27,
+      "singleton_game_counts": 56,
+      "singleton_scores": 27
     },
     "clips": 69,
-    "contains_before_state": 4,
-    "holds": {
-      "contact_side_unknown": 1,
-      "score_chain_interrupted": 64
-    },
-    "interrupted_points": 64,
-    "stop_rows": [
-      {
-        "clip_id": "video_000/clip_004",
-        "reason": "contact_side_unknown"
-      }
-    ]
+    "contains_before_state": 69,
+    "holds": {},
+    "interrupted_points": 0,
+    "stop_rows": []
   },
   "reference": {
     "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
@@ -1398,10 +1551,10 @@
     },
     {
       "after": {
-        "candidate_count": 2,
+        "candidate_count": 1,
         "contains_games": true,
         "contains_score": true,
-        "different_counts": 2,
+        "different_counts": 1,
         "different_game_counts": 1,
         "game_count_estimate": {
           "estimate_kind": "reference",
@@ -1411,7 +1564,7 @@
           ]
         },
         "singleton_games_correct": true,
-        "singleton_score_correct": false
+        "singleton_score_correct": true
       },
       "before": {
         "candidate_count": 1,
@@ -1445,14 +1598,14 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 2
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 2,
+        "candidate_count": 1,
         "contains_games": true,
         "contains_score": true,
-        "different_counts": 2,
+        "different_counts": 1,
         "different_game_counts": 1,
         "game_count_estimate": {
           "estimate_kind": "reference",
@@ -1462,13 +1615,13 @@
           ]
         },
         "singleton_games_correct": true,
-        "singleton_score_correct": false
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 2,
+        "candidate_count": 1,
         "contains_games": true,
         "contains_score": true,
-        "different_counts": 2,
+        "different_counts": 1,
         "different_game_counts": 1,
         "game_count_estimate": {
           "estimate_kind": "reference",
@@ -1478,7 +1631,7 @@
           ]
         },
         "singleton_games_correct": true,
-        "singleton_score_correct": false
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_002",
       "contains_before_state": true,
@@ -1501,14 +1654,14 @@
         }
       },
       "split": "val",
-      "transition_count": 2
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 2,
+        "candidate_count": 1,
         "contains_games": true,
         "contains_score": true,
-        "different_counts": 2,
+        "different_counts": 1,
         "different_game_counts": 1,
         "game_count_estimate": {
           "estimate_kind": "reference",
@@ -1518,13 +1671,13 @@
           ]
         },
         "singleton_games_correct": true,
-        "singleton_score_correct": false
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 2,
+        "candidate_count": 1,
         "contains_games": true,
         "contains_score": true,
-        "different_counts": 2,
+        "different_counts": 1,
         "different_game_counts": 1,
         "game_count_estimate": {
           "estimate_kind": "reference",
@@ -1534,7 +1687,7 @@
           ]
         },
         "singleton_games_correct": true,
-        "singleton_score_correct": false
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_003",
       "contains_before_state": true,
@@ -1557,72 +1710,91 @@
         }
       },
       "split": "train",
-      "transition_count": 2
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            0
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_004",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "contact_side_unknown",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": null,
+        "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_005",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -1640,37 +1812,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_006",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "no_decisive_contact",
@@ -1683,37 +1863,45 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_007",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -1731,107 +1919,147 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_008",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": 1,
+          "frame": 64,
+          "pair_assignment_id": 52,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 3
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_009",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "same_side_or_unresolved_consecutive_contacts"
+        "end": null,
+        "point_inference_hold": "same_side_or_unresolved_consecutive_contacts",
+        "service": {
+          "court_side": 1,
+          "frame": 83,
+          "pair_assignment_id": 63,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_010",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -1849,37 +2077,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_011",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -1897,107 +2133,147 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            0,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_012",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "terminal_landing_followed_by_contact"
+        "end": null,
+        "point_inference_hold": "terminal_landing_followed_by_contact",
+        "service": {
+          "court_side": 1,
+          "frame": 109,
+          "pair_assignment_id": 93,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_013",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 184,
+          "pair_assignment_id": 104,
+          "team": "A"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_014",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2010,37 +2286,45 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_015",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -2053,72 +2337,91 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_016",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 5,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": null,
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_017",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2136,37 +2439,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            1
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_018",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2184,177 +2495,244 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_019",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 141,
+          "pair_assignment_id": 135,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_020",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "same_side_or_unresolved_consecutive_contacts"
+        "end": null,
+        "point_inference_hold": "same_side_or_unresolved_consecutive_contacts",
+        "service": {
+          "court_side": -1,
+          "frame": 112,
+          "pair_assignment_id": 138,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_021",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 114,
+          "pair_assignment_id": 144,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 6
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_022",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 5,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": null,
+        "winner": null
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 6
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_023",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -2367,72 +2745,96 @@
         "winner": null
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_024",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 237,
+          "pair_assignment_id": 166,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_025",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2450,37 +2852,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_026",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -2493,37 +2903,45 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_027",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2541,72 +2959,96 @@
         }
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_028",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "terminal_landing_followed_by_contact"
+        "end": null,
+        "point_inference_hold": "terminal_landing_followed_by_contact",
+        "service": {
+          "court_side": -1,
+          "frame": 156,
+          "pair_assignment_id": 186,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_029",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2619,72 +3061,96 @@
         "winner": null
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_030",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 151,
+          "pair_assignment_id": 197,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_031",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2702,37 +3168,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_032",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2750,72 +3224,96 @@
         }
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_033",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "same_side_or_unresolved_consecutive_contacts"
+        "end": null,
+        "point_inference_hold": "same_side_or_unresolved_consecutive_contacts",
+        "service": {
+          "court_side": -1,
+          "frame": 107,
+          "pair_assignment_id": 204,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            1,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_034",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2833,72 +3331,92 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_035",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "multiple_points_or_server_conflict"
+        "end": null,
+        "point_inference_hold": "multiple_points_or_server_conflict",
+        "service": null,
+        "service_observation_hold": "multiple_points_or_server_conflict",
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_036",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2916,37 +3434,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_037",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -2964,37 +3490,49 @@
         }
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            2
+          ],
+          "upper_bound": [
+            2,
+            3
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            2
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_038",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3012,107 +3550,146 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            2
+          ],
+          "upper_bound": [
+            2,
+            3
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_039",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "serve_not_observed"
+        "end": null,
+        "point_inference_hold": "serve_not_observed",
+        "service": null,
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 3
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 5,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 5,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_040",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 5,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": 1,
+          "frame": 87,
+          "pair_assignment_id": 244,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 6
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 5,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 5,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_041",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 7,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "no_decisive_contact",
@@ -3125,37 +3702,45 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 9
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_042",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 7,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3173,37 +3758,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 6
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_043",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 7,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -3216,72 +3809,108 @@
         "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 7
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            2,
+            3
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_044",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 5,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "terminal_landing_followed_by_contact"
+        "end": null,
+        "point_inference_hold": "terminal_landing_followed_by_contact",
+        "service": {
+          "court_side": 1,
+          "frame": 76,
+          "pair_assignment_id": 258,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_045",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3299,37 +3928,53 @@
         }
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_046",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3347,37 +3992,53 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_047",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3395,37 +4056,53 @@
         }
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_048",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -3438,72 +4115,108 @@
         "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_049",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 8,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "serve_restart_tracking_gap"
+        "end": null,
+        "point_inference_hold": "serve_restart_tracking_gap",
+        "service": null,
+        "service_observation_hold": "serve_restart_tracking_gap",
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            2,
+            3
+          ],
+          "upper_bound": [
+            3,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_050",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3521,72 +4234,112 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_051",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 65,
+          "pair_assignment_id": 284,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_052",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 6,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "self_court_bounce",
@@ -3599,37 +4352,53 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 8
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_053",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 8,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "no_decisive_contact",
@@ -3642,72 +4411,112 @@
         "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 10
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 6,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 6,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_054",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 9,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 112,
+          "pair_assignment_id": 291,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 8
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 4,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 4,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_055",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 7,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -3720,37 +4529,49 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 2,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            3,
+            3
+          ],
+          "upper_bound": [
+            4,
+            4
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_056",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 7,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": "intercepted_before_bounce",
@@ -3758,37 +4579,45 @@
         "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_057",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3806,37 +4635,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_058",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 1,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3854,72 +4691,96 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 1
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 1,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 1,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
-        "singleton_score_correct": false
+        "singleton_games_correct": true,
+        "singleton_score_correct": true
       },
       "clip_id": "video_000/clip_059",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "terminal_landing_followed_by_contact"
+        "end": null,
+        "point_inference_hold": "terminal_landing_followed_by_contact",
+        "service": {
+          "court_side": 1,
+          "frame": 33,
+          "pair_assignment_id": 313,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_060",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3937,37 +4798,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_061",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 2,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -3985,37 +4854,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 2
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_062",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -4028,37 +4905,45 @@
         "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_063",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -4076,72 +4961,96 @@
         }
       },
       "split": "val",
-      "transition_count": 0
+      "transition_count": 3
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_064",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": -1,
+          "frame": 150,
+          "pair_assignment_id": 326,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "test",
-      "transition_count": 0
+      "transition_count": 5
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_065",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -4159,37 +5068,45 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 3
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_066",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
         "end": null,
         "point_inference_hold": null,
@@ -4207,77 +5124,113 @@
         }
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 3
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_067",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 4,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "service_fault_followed_by_return"
+        "end": null,
+        "point_inference_hold": "service_fault_followed_by_return",
+        "service": {
+          "court_side": 1,
+          "frame": 87,
+          "pair_assignment_id": 384,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     },
     {
       "after": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 3,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 3,
+        "different_game_counts": 3,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "bounds",
+          "lower_bound": [
+            4,
+            4
+          ],
+          "upper_bound": [
+            5,
+            5
+          ]
         },
         "singleton_games_correct": false,
         "singleton_score_correct": false
       },
       "before": {
-        "candidate_count": 0,
-        "contains_games": false,
-        "contains_score": false,
-        "different_counts": 0,
-        "different_game_counts": 0,
+        "candidate_count": 2,
+        "contains_games": true,
+        "contains_score": true,
+        "different_counts": 2,
+        "different_game_counts": 1,
         "game_count_estimate": {
-          "estimate_kind": "unavailable"
+          "estimate_kind": "reference",
+          "value": [
+            4,
+            4
+          ]
         },
-        "singleton_games_correct": false,
+        "singleton_games_correct": true,
         "singleton_score_correct": false
       },
       "clip_id": "video_000/clip_068",
-      "contains_before_state": false,
-      "forward_candidate_count": 0,
-      "hold_reason": "score_chain_interrupted",
+      "contains_before_state": true,
+      "forward_candidate_count": 3,
+      "hold_reason": null,
       "observations": {
-        "point_inference_hold": "contact_side_unknown"
+        "end": null,
+        "point_inference_hold": "contact_side_unknown",
+        "service": {
+          "court_side": 1,
+          "frame": 26,
+          "pair_assignment_id": 387,
+          "team": "B"
+        },
+        "winner": null
       },
       "split": "train",
-      "transition_count": 0
+      "transition_count": 4
     }
   ],
   "single_chain": {

@@ -1,49 +1,87 @@
 # Meiji v5 の Auto スコア復元（#2938）
 
-## 候補による復元
+## 境界ごとの評価
 
-正式レビューで指摘された停止条件を修正し、Meiji v5 の69クリップを同じ初期設定と oracle クリップ境界で再実行した。ポイント数やサーブの矛盾、プレー区間の不確かさを示す C3 の保留理由はスコア列を停止させる。成立した点で勝者が未確定なら A/B の両方に分岐し、カウント・セットの初回サーバー・A 側エンド・タイブレークの進行状態が等しい候補をまとめる。候補の上限は1点あたり1,024状態。 [実装と保留理由の分類](https://github.com/Motoki0705/tennis-lab/blob/c0f4cc0b65e33a75515b741785ca601ff64d80a3/src/tennis_scene/analytics/README.md#restore-scores-in-auto)
+Meiji v5 の同じ69クリップを oracle と observed の境界で取り込み、C3 が推定した全点を時系列で採点した。明示した初期スコアと試合設定を固定し、確認済みカウントは評価の照合に使った。oracle は入力で1クリップ1点と定めるため、C3 の保留点は A/B 両方に分岐して保留理由を保存した。observed は C3 が各クリップ内の点区間を検出し、区間の成立やサーブの連続性を判断できない保留で停止する。この条件は未分割映像に近い。評価対象はいずれも同じ切り出し済みクリップ。 [実装と保留理由の分類](https://github.com/Motoki0705/tennis-lab/blob/8952f4e5b270d7bede82a4b59b8ff4823ea6d8f9/src/tennis_scene/analytics/README.md#restore-scores-in-auto)
 
-開発比較は、`projects.json` と照合して保存した参照の train 47・val 11 で行った。test のクリップを順序のために残し、勝者・サーブ・エンドと C3 の保留理由を伏せた。 [保存した参照](metrics.json)
+候補はカウント・セットの初回サーバー・A 側エンド・タイブレーク状態が等しければ統合し、1点1,024状態を上限とした。サーブチームは一意な S3 割り当てを使った。サーバーの矛盾を示す C3 または S3 の観測は絞り込みから外し、理由を残した。
 
-開発時の基準は、真の得点後スコアを含む点数、単一の得点後候補が正解した点数、得点後の候補の総数の順。同点ならエンドの観測を追加しない規則を選ぶと決めた。
+### 開発比較
 
-| 絞り込み | 真の得点後スコアを含む train / val | 単一候補で一致 train / val | 候補の総数 | 停止 |
+train 47・val 11 で、サーブチームのみとエンド併用を比べた。test のクリップは順序のために残し、勝者・サーブ・エンド・C3 の保留理由を伏せた。選択基準は、得点後の包含、単一候補の一致、候補の総数の順。同点ならサーブチームのみを選ぶ。
+
+| 境界 | 絞り込み | 得点後包含 | 単一候補で一致 | 候補総数 | 停止 / 中断 |
+|---|---|---:|---:|---:|---:|
+| oracle | サーブチームのみ | 58/58 | 22/58 | 128 | 0 / 0 |
+| oracle | サーブチームとエンド | 58/58 | 22/58 | 128 | 0 / 0 |
+| observed | サーブチームのみ | 7/58 | 5/58 | 9 | 1 / 50 |
+| observed | サーブチームとエンド | 7/58 | 5/58 | 9 | 1 / 50 |
+
+両境界とも同点規則で `service` を選んだ。observed の開発比較は train の `clip_008` で `contact_side_unknown` により停止した。
+
+### oracle の結果
+
+| split | 単一カウント一致 前 / 後 | 真の状態 前 / 得点後スコアを含む | ゲーム数が1通りで一致 前 / 後 | 停止 / 中断 |
 |---|---:|---:|---:|---:|
-| S3 の一意なサーブチーム | 6/47 / 1/11 | 4/47 / 1/11 | 9 | 1 |
-| 同上とサーブのコート側・エンド | 6/47 / 1/11 | 4/47 / 1/11 | 9 | 1 |
+| train | 18/47 / 17/47 | 47/47 / 47/47 | 39/47 / 37/47 | 0 / 0 |
+| val | 5/11 / 5/11 | 11/11 / 11/11 | 9/11 / 9/11 | 0 / 0 |
+| test | 4/11 / 4/11 | 11/11 / 11/11 | 8/11 / 9/11 | 0 / 0 |
+| 全体 | 27/69 / 26/69 | 69/69 / 69/69 | 56/69 / 55/69 | 0 / 0 |
 
-両方式とも train の `clip_008` で `contact_side_unknown` により停止し、後続の開発用50点を中断した。事前の同点規則で `service` を選び、全69点に適用した。 [候補評価の集計と点別結果](score-candidates.json)
+停止は0回。`clip_004` の `contact_side_unknown` は点別の根拠に残った。`clip_035` でも `multiple_points_or_server_conflict` を記録し、サーブ観測による絞り込みを外した。得点後の候補数1〜6の分布は26・24・10・4・1・4点で、前向き探索は最大9状態。得点後ゲーム数は55点が参考推定、14点が上下限だった。 [oracle の集計と点別結果](score-candidates.json)
 
-| split | 旧方式の前・後一致 | 単一スコア一致 前 / 後 | 真の状態を含む 前 / 得点後スコア | ゲーム数が1通りで一致 前 / 後 | 停止 / 停止後の中断 |
-|---|---:|---:|---:|---:|---:|
-| train | 1/47 | 2/47 / 1/47 | 3/47 / 3/47 | 3/47 / 3/47 | 0 / 44 |
-| val | 0/11 | 0/11 / 0/11 | 1/11 / 1/11 | 1/11 / 1/11 | 0 / 10 |
-| test | 0/11 | 0/11 / 0/11 | 0/11 / 0/11 | 0/11 / 0/11 | 1 / 10 |
-| 全体 | 1/69 | 2/69 / 1/69 | 4/69 / 4/69 | 4/69 / 4/69 | 1 / 64 |
+### observed の結果
 
-最初の停止は test の `video_000/clip_004`。C3 の `contact_side_unknown` でサーブ側が確立せず、後続64点は `score_chain_interrupted` になった。レビューの再現例 `clip_035` は中断区間にあり、C3 の `multiple_points_or_server_conflict` が点別の根拠に残った。 [点別結果](score-candidates.json)
-
-停止前に遷移を得た4点は、すべて参照を候補に含んだ。点前はカウント・サーブチーム・参照があるエンドを、点後はカウントを照合した。得点後は候補1つが1点、2つが3点、候補を出せなかったのは65点。前向き探索は最大2状態だった。ゲーム数の得点後参考推定は4点、算出不可は65点。セット比較対象は0件。試験版では包含69/69、単一スコア前27/69・後26/69、ゲーム数の単一一致前56/69・後55/69、停止0だった。 [試験版の評価](https://github.com/Motoki0705/tennis-lab/blob/7530dcfc91eebc422fa134c96a2a1efc40fe9614/knowledge/runs/run-i2938-auto-score-ledger/score-candidates.json)
-
-| 統計 | 確定値 | 参考推定 | 上下限 | 算出不可 |
+| split | 単一カウント一致 前 / 後 | 真の状態 前 / 得点後スコアを含む | ゲーム数が1通りで一致 前 / 後 | 停止 / 中断 |
 |---|---:|---:|---:|---:|
-| 正式レビュー後の C3 Auto v9 | 0 | 56 | 54 | 1,576 |
-| C4 Auto v10（試験版） | 0 | 56 | 72 | 1,558 |
-| C4 Auto v10（停止条件修正後） | 0 | 56 | 54 | 1,576 |
+| train | 2/47 / 1/47 | 3/47 / 3/47 | 3/47 / 3/47 | 0 / 44 |
+| val | 0/11 / 0/11 | 1/11 / 1/11 | 1/11 / 1/11 | 0 / 10 |
+| test | 0/11 / 0/11 | 0/11 / 0/11 | 0/11 / 0/11 | 1 / 10 |
+| 全体 | 2/69 / 1/69 | 4/69 / 4/69 | 4/69 / 4/69 | 1 / 64 |
 
-停止前の4点では、ゲームが終わった遷移やスコア指標の機会がなかった。ゲーム・スコア系の24セルは算出不可で、試験版で `[0, 1]` だった18セルも算出不可になった。1,686の共通セルは、C3 v9 と値・端点・状態が一致した。C4 は停止理由と中断点数をスコア指標の根拠に保持した。 [C3 v9 の結果](../run-i2937-auto-point-rule-stream/README.md#auto-の集計セル)
+test の `video_000/clip_004` で `contact_side_unknown` により停止し、後続64点が `score_chain_interrupted` になった。C3 は観測区間から全69クリップに1点ずつ保存した。スコアの遷移を得た4点はすべて参照を包含した。得点後の候補は1つが1点、2つが3点で、前向き探索は最大2状態。得点後ゲーム数は4点が参考推定、65点が算出不可だった。 [observed の集計と点別結果](score-candidates-observed.json)
 
-### 候補方式の再現
+点前はカウント・サーブチーム・参照があるエンドを、点後はカウントを照合した。ソフトテニスのセット比較対象は0件。旧方式の単一列は前後各1/69が一致した。観測境界の停止条件を oracle にも適用した前回は包含4/69・停止1回だった。 [前回の oracle 評価](https://github.com/Motoki0705/tennis-lab/blob/1b98f23b55854181e67807a4560be4f07f203f40/knowledge/runs/run-i2938-auto-score-ledger/score-candidates.json)
 
-上記の実装コミットの checkout から実行する。セル照合には正式レビュー後の C3 の再現で生成した `auto-oracle/metrics.json`（`analytics_statistics.v9`）を指定する。単一列の一致率には同梱の `metrics.json` を使う。比較関数は記録 checkout にある隣の C3 記録の `compare.py` から読み込む。点別結果には DB の S3 行 ID が含まれるため、バイト比較は新規 DB の最初の ingest 同士で行う。
+## 統計セル
+
+主比較は oracle ingest の C3 v9 と C4 v10 の共通1,686セル。observed は同じ境界で生成した C3 v9 と照合した。
+
+| 境界・集計 | 確定値 | 参考推定 | 上下限 | 算出不可 |
+|---|---:|---:|---:|---:|
+| oracle C3 v9 | 0 | 56 | 54 | 1,576 |
+| oracle C4 v10 | 0 | 56 | 72 | 1,558 |
+| observed C3 v9 | 0 | 56 | 54 | 1,576 |
+| observed C4 v10 | 0 | 56 | 54 | 1,576 |
+
+| C4 のゲーム・スコア系24セル | 確定値 | 参考推定 | 上下限 | 算出不可 |
+|---|---:|---:|---:|---:|
+| oracle | 0 | 0 | 18 | 6 |
+| observed | 0 | 0 | 0 | 24 |
+
+oracle ではゲーム・スコア系の18セルが C3 の算出不可から `[0, 1]` に移った。候補から対象機会を特定し、結果依存経路を独立分母から外したため。observed では停止前の4点にゲーム終了や対象機会がなく、C3 v9 と値・端点・状態が一致した。
+
+## 候補方式の再現
+
+上記の実装コミットから実行する。`$c3_oracle` と `$c3_observed` は C3 正式レビュー時の各境界の `metrics.json`（v9）。比較関数は記録 checkout の隣の C3 記録から読み込む。バイト比較はモードごとに、新規 DB の最初の ingest 同士で行う。両 DB に owner team を用意する。
 
 ```bash
-OWNER="$owner" LINKS="$links" C3_AUTO_REPORT="$c3_report" OUT=outputs/2938-candidates-replay \
+DATABASE_URL="$oracle_db" OWNER="$oracle_owner" LINKS="$links" BOUNDARIES=oracle \
+  C3_AUTO_REPORT="$c3_oracle" OUT=outputs/2938-oracle \
   bash "$record_checkout/knowledge/runs/run-i2938-auto-score-ledger/repro-candidates.sh"
+DATABASE_URL="$observed_db" OWNER="$observed_owner" LINKS="$links" BOUNDARIES=observed \
+  C3_AUTO_REPORT="$c3_observed" OUT=outputs/2938-observed \
+  bash "$record_checkout/knowledge/runs/run-i2938-auto-score-ledger/repro-candidates.sh"
+cmp outputs/2938-oracle/score-candidates.json "$record_checkout/knowledge/runs/run-i2938-auto-score-ledger/score-candidates.json"
+cmp outputs/2938-observed/score-candidates.json "$record_checkout/knowledge/runs/run-i2938-auto-score-ledger/score-candidates-observed.json"
 ```
 
-終了値は0、全体は70.87秒。内訳は ingest 43.46秒、開発比較2.27秒、統計生成10.58秒、最終評価2.50秒。PostgreSQL 17.12 の `db check` で Alembic 0007 とモデルの差分0件を確認した。C3 v9 の統計入力の SHA-256 は `a247d4db0508f12a26ad7868a950ebc0843a102335962b5c5c46c59ecb718e5f`。 [出力と測定条件](score-candidates.json)
+| 境界 | 全体 | ingest | 開発比較 | 統計生成 | 評価 | C3 統計入力 SHA-256 |
+|---|---:|---:|---:|---:|---:|---|
+| oracle | 57.08秒 | 21.10秒 | 2.86秒 | 15.72秒 | 3.36秒 | `a247d4db0508f12a26ad7868a950ebc0843a102335962b5c5c46c59ecb718e5f` |
+| observed | 57.29秒 | 21.07秒 | 2.95秒 | 16.05秒 | 3.21秒 | `e96e268aed551cbbf58cf9f9865d6101c71732af85c4e1c5c03517a3f1da95f3` |
+
+両方式とも終了値0。PostgreSQL 17.12 の `db check` で Alembic 0007 とモデルの差分0件を確認した。
 
 ## 旧方式の基準値
 

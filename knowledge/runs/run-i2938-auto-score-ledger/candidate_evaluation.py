@@ -144,7 +144,7 @@ def _rows(
 ) -> list[Row]:
     by_clip = {point["clip_id"]: point for point in points}
     if len(by_clip) != len(points) or set(by_clip) != {clip["id"] for clip in clips}:
-        raise ValueError("The frozen oracle evaluation requires one point in each clip")
+        raise ValueError("The fixed Meiji comparison requires one inferred point in every clip")
     return [
         _point_comparison(
             clip, baseline[clip["clip_id"]], evidence[by_clip[clip["id"]]["id"]]
@@ -166,6 +166,7 @@ def _selection_key(report: Row) -> tuple[int, int, int]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("development", "final"))
+    parser.add_argument("--boundaries", required=True, choices=("oracle", "observed"))
     parser.add_argument("--inputs", required=True, type=Path)
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--selection", type=Path)
@@ -181,6 +182,8 @@ def main() -> None:
     points, pairs = tables["points"], tables["team_pair_assignments"]
     [run] = tables["ingest_runs"]
     summary = run["summary_json"]
+    oracle = args.boundaries == "oracle"
+    boundary_kind = "oracle_clip" if oracle else "observed"
     baseline = {row["clip_id"]: row for row in earlier["rows"]}
     if (
         run["v4_manifest_sha256"] != earlier["auto_scope"]["manifest_sha256"]
@@ -188,7 +191,8 @@ def main() -> None:
         != earlier["auto_scope"]["identity_links_sha256"]
         or summary["match_settings_sha256"]
         != earlier["auto_scope"]["match_settings_sha256"]
-        or not summary["oracle_clip_boundaries"]
+        or summary["oracle_clip_boundaries"] is not oracle
+        or summary["point_inference"]["boundaries"] != boundary_kind
         or summary["input_mode"] != "auto"
         or run["projects_json_sha256"] is not None
         or {clip["clip_id"] for clip in clips} != baseline.keys()
@@ -202,7 +206,7 @@ def main() -> None:
         )
     ):
         raise ValueError(
-            "Candidate evaluation requires matching pinned Meiji oracle inputs"
+            "Candidate evaluation requires matching pinned Meiji inputs and declared boundaries"
         )
 
     if args.stage == "development":
@@ -269,12 +273,12 @@ def main() -> None:
             or any(
                 report["mode"] != "auto"
                 or report["projects_json_sha256"] is not None
-                or not report["input_policy"]["oracle_clip_boundaries"]
+                or report["input_policy"]["oracle_clip_boundaries"] is not oracle
                 for report in (final_stats, c3_stats)
             )
         ):
             raise ValueError(
-                "The cell comparison requires the same Auto manifest and oracle split"
+                "The cell comparison requires the same Auto manifest, splits and boundaries"
             )
         before, after = compare["_cells"](c3_stats), compare["_cells"](final_stats)
         with args.baseline_statistics.open("rb") as handle:
@@ -288,7 +292,8 @@ def main() -> None:
         )
         output = {
             "code_commit": source_commit(),
-            "oracle_clip_boundaries": True,
+            "boundaries": boundary_kind,
+            "oracle_clip_boundaries": oracle,
             "auto_scope": {
                 **earlier["auto_scope"],
                 "score_reconstruction": summary[SCORE_EVIDENCE],
