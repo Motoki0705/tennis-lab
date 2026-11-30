@@ -21,6 +21,19 @@ from src.tennis_scene.pipeline.components.body.reconstruction import (
 from src.utils.geometry.matrices import SMPL_Y_UP_TO_COURT_Z_UP
 from src.utils.geometry.triangulation import PointRejection
 
+from .heading import (
+    TorsoDirection as TorsoDirection,
+)
+from .heading import (
+    face_signed_heading as face_signed_heading,
+)
+from .heading import (
+    heading_reference_columns,
+    physical_heading_rad,
+)
+from .heading import (
+    torso_direction as torso_direction,
+)
 from .metrics import InputSupport, distribution
 from .replay import PlacementClip
 
@@ -73,71 +86,6 @@ def angular_motion(
     return AngularMotion(
         np.linalg.norm(velocity, axis=-1) / fps, velocity, acceleration
     )
-
-
-def _front_from_pair(
-    joints: NDArray[np.floating],
-    valid: NDArray[np.bool_],
-    left: int,
-    right: int,
-) -> NDArray[np.float64]:
-    # Right minus left points rightward anatomically. +Z cross that vector faces forward.
-    axis = np.asarray(joints[..., right, :2] - joints[..., left, :2], dtype=np.float64)
-    normal = axis[..., [1, 0]] * (-1.0, 1.0)
-    width = np.linalg.norm(axis, axis=-1)
-    supported = valid[..., left] & valid[..., right] & (width >= 0.08)
-    return np.divide(
-        normal,
-        width[..., None],
-        out=np.full_like(normal, np.nan),
-        where=supported[..., None],
-    )
-
-
-@dataclass(frozen=True)
-class TorsoDirection:
-    pelvis_xy: NDArray[np.float64]
-    chest_xy: NDArray[np.float64]
-    labels_consistent: NDArray[np.bool_]
-
-
-def torso_direction(
-    joints: NDArray[np.floating], valid: NDArray[np.bool_]
-) -> TorsoDirection:
-    pelvis = _front_from_pair(joints, valid, 11, 12)
-    chest = _front_from_pair(joints, valid, 5, 6)
-    return TorsoDirection(pelvis, chest, np.sum(pelvis * chest, axis=-1) >= 0.5)
-
-
-def face_signed_heading(
-    joints: NDArray[np.floating],
-    valid: NDArray[np.bool_],
-    torso: TorsoDirection,
-) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
-    """Orient the measured torso axis with nose minus ear midpoint.
-
-    Requires both hips, shoulders, ears and the nose. The ear/nose offset
-    must be at least 3 cm along the torso normal and within 60 degrees of
-    its axis. Missing or ill-conditioned evidence yields NaN.
-    """
-    axis = torso.pelvis_xy + torso.chest_xy
-    axis = np.divide(
-        axis,
-        np.linalg.norm(axis, axis=-1, keepdims=True),
-        out=np.full_like(axis, np.nan),
-        where=torso.labels_consistent[..., None],
-    )
-    nose = joints[..., 0, :2] - joints[..., 3:5, :2].mean(axis=-2)
-    projection = np.sum(nose * axis, axis=-1)
-    available = (
-        torso.labels_consistent
-        & valid[..., [0, 3, 4]].all(axis=-1)
-        & (np.abs(projection) >= 0.03)
-        & (np.abs(projection) >= 0.5 * np.linalg.norm(nose, axis=-1))
-    )
-    return np.where(
-        available[..., None], axis * np.sign(projection[..., None]), np.nan
-    ), available
 
 
 def renderer_rotation(
@@ -378,6 +326,10 @@ class StageRecorder:
             a[f"{name}_angular_acceleration_horizontal_rad_s2"] = np.linalg.norm(
                 motion.acceleration_rad_s2[..., :2], axis=-1
             )
+        a.update(heading_reference_columns(a, self.clip.cameras))
+        a["final_heading_rad"] = physical_heading_rad(
+            a["final_root_body_to_court"], a["root_valid"]
+        )
         return a
 
 
