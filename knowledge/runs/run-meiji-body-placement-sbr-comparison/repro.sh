@@ -5,8 +5,9 @@ SCRIPT_DIR=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 
 if [[ $# -lt 4 ]]; then
-    printf '%s\n' 'Usage: repro.sh pin BENCHMARKS BODY_MODELS OUTPUT' \
-        '       repro.sh {pilot|phase1} BENCHMARKS BODY_MODELS OUTPUT CPU_SECONDS [WORKERS]' >&2
+    printf '%s\n' 'Usage: repro.sh {pin|validation|recovery} BENCHMARKS BODY_MODELS OUTPUT' \
+        '       repro.sh {pilot|phase1} BENCHMARKS BODY_MODELS OUTPUT CPU_SECONDS [WORKERS]' \
+        '       repro.sh test BENCHMARKS BODY_MODELS OUTPUT DECISION_COMMIT [WORKERS]' >&2
     exit 2
 fi
 mode=$1
@@ -25,8 +26,17 @@ if [[ $mode == pin && $# == 4 ]]; then
     exec "$python" "$SCRIPT_DIR/fixed_inputs.py" --benchmark "$benchmark" \
         --v1 "$benchmarks/multiview-v1" --body-models "$models" --output "$out"
 fi
+if [[ $mode == validation && $# == 4 ]]; then
+    exec "$python" "$SCRIPT_DIR/validation_decision.py" "$out" "$benchmark" "$out/validation-decision"
+fi
+if [[ $mode == recovery && $# == 4 ]]; then
+    exec "$python" "$SCRIPT_DIR/render_recovery.py" "$benchmark" "$models" "$out/replay" "$out/recovery-review"
+fi
+if [[ $mode == test && ( $# == 5 || $# == 6 ) ]]; then
+    exec "$python" "$SCRIPT_DIR/replay_holdout.py" "$benchmark" "$models" "$out/test" "$5" --workers "${6:-2}"
+fi
 if [[ ( $mode != phase1 && $mode != pilot ) || $# -lt 5 || $# -gt 6 ]]; then
-    printf '%s\n' 'Expected pin, pilot, or phase1 and its required arguments.' >&2
+    printf '%s\n' 'Unexpected mode or number of arguments.' >&2
     exit 2
 fi
 
