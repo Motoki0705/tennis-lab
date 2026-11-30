@@ -1,0 +1,78 @@
+{
+  "job_id": "20261130T081327Z_f413ee5e8c81_registry-c5-optimized",
+  "duration_seconds": 2675.247,
+  "snapshots": [
+    {
+      "revision_label": "baseline",
+      "phase": "start",
+      "time": "2026-11-30T17:14:24+09:00",
+      "cpu_psi": [
+        "some avg10=7.57 avg60=9.72 avg300=8.07 total=14640686602",
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+      ],
+      "io_psi": [
+        "some avg10=0.21 avg60=0.22 avg300=2.43 total=6703984359",
+        "full avg10=0.08 avg60=0.08 avg300=2.09 total=4617133053"
+      ],
+      "loadavg": [
+        7.68,
+        7.28,
+        8.83
+      ]
+    },
+    {
+      "revision_label": "baseline",
+      "phase": "end",
+      "time": "2026-11-30T17:23:53+09:00",
+      "cpu_psi": [
+        "some avg10=5.50 avg60=5.85 avg300=6.13 total=14675667650",
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+      ],
+      "io_psi": [
+        "some avg10=0.40 avg60=0.60 avg300=0.84 total=6709799182",
+        "full avg10=0.23 avg60=0.39 avg300=0.64 total=4621684194"
+      ],
+      "loadavg": [
+        6.7,
+        6.99,
+        7.97
+      ]
+    },
+    {
+      "revision_label": "candidate",
+      "phase": "start",
+      "time": "2026-11-30T17:23:53+09:00",
+      "cpu_psi": [
+        "some avg10=5.50 avg60=5.85 avg300=6.13 total=14675667650",
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+      ],
+      "io_psi": [
+        "some avg10=0.40 avg60=0.60 avg300=0.84 total=6709799182",
+        "full avg10=0.23 avg60=0.39 avg300=0.64 total=4621684194"
+      ],
+      "loadavg": [
+        6.7,
+        6.99,
+        7.97
+      ]
+    },
+    {
+      "revision_label": "candidate",
+      "phase": "end",
+      "time": "2026-11-30T17:25:59+09:00",
+      "cpu_psi": [
+        "some avg10=6.75 avg60=6.37 avg300=6.19 total=14684120744",
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+      ],
+      "io_psi": [
+        "some avg10=0.97 avg60=0.67 avg300=0.78 total=6711501985",
+        "full avg10=0.61 avg60=0.43 avg300=0.56 total=4622963684"
+      ],
+      "loadavg": [
+        8.7,
+        7.44,
+        8.0
+      ]
+    }
+  ]
+}
