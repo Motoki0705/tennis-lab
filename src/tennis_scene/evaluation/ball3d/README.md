@@ -191,6 +191,16 @@ consensus and LOESS. It also identifies the first stage where a frame loses
 two-view support. The caller supplies the stage masks on the same camera and
 time axes.
 
+[degradation.py](degradation.py) prepares annotated ball inputs for sensitivity
+evaluations. Intersect a detector's observed mask with the annotated samples using
+`retain_annotations`. Combine the mask with `event_windows` to restore annotation
+around selected reference events. `eligible_gap_anchors` and `event_gap` define
+gaps of equal length before and after an event and retain the event frame.
+`uniform_missing` samples a rounded fraction of observed frames without
+replacement. `gaussian_error` and `outlier_error` change the observed XYZ
+coordinates in meters and preserve the validity masks. Pass a seeded NumPy
+generator for repeatable comparisons.
+
 To evaluate fixed-camera candidate selection, use
 [selection/multiview.py](../../pipeline/components/ball/selection/multiview.py).
 It ranks two-camera DLT hypotheses by their view support, reprojection residual
