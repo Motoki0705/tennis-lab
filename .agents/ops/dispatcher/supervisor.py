@@ -7,6 +7,7 @@ import hashlib
 import os
 import signal
 import subprocess
+import sys
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
@@ -281,6 +282,8 @@ class Supervisor:
             )
         require_client(gh, store)
         self.gh, self.store, self.schedule = gh, store, schedule
+        # Reservations whose last launch ended unstarted, reported once each.
+        self.launch_failures: set[str] = set()
 
     def _session(
         self, key: str, row: dict[str, Any], worker: str = "primary"
@@ -1736,13 +1739,24 @@ class Supervisor:
             # The worker itself rechecks enable/configuration, capacity, owner
             # and delegation at claim and again at final Popen admission.
             require_capacity()
-            Runtime(Path(job["runner"])).spawn(
+            status = Runtime(Path(job["runner"])).spawn(
                 self.store.directory.resolve(),
                 key,
                 job["id"],
                 Path(job["directory"]),
                 schedule_dir=self.schedule.directory,
             )
+            if not status:
+                self.launch_failures.discard(job["id"])
+            elif job["id"] not in self.launch_failures:
+                # Still reserved: the next cycle launches it again. A refused
+                # duplicate unit means another launch holds the reservation.
+                self.launch_failures.add(job["id"])
+                print(
+                    f"dispatcher: worker launch {job['id']} exited with status "
+                    f"{status} before it was seen in its scope; see its worker.log",
+                    file=sys.stderr,
+                )
 
     def status(self, now: datetime) -> dict[str, Any]:
         with self.store.locked():

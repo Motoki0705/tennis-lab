@@ -10,13 +10,21 @@ from typing import Any
 
 from lib.agent_events import runtime_errors_failed
 from parent.policy import object_value
-
-from .records import read_json
 from runtime.context import ChildCommand, repo_root, runner_command
 
+from .records import read_json
 from .runtime import Runtime, load
 
-RUNNER = repo_root() / ".agents/ops/lib/agent_exec.sh"
+
+def standard_runner() -> Path:
+    """The configured repository's common runner; runner_command starts it via tl.
+
+    It names the repository, not a generation, so saved schedules stay valid
+    after their generation is collected.
+    """
+    return repo_root() / ".agents/ops/lib/agent_exec.sh"
+
+
 OUTPUT_SCHEMA = Path(__file__).with_name("judgement.schema.json").resolve()
 
 
@@ -67,10 +75,11 @@ def judge(
     root: Path,
     run_dir: Path,
     timeout: float,
-    runner: Path = RUNNER,
+    runner: Path | None = None,
     *,
     stop: StopRequest | None = None,
 ) -> Any:
+    runner = standard_runner() if runner is None else runner
     if stop is not None:
         stop.check()
     input_dir = (run_dir / "agent-input").resolve()

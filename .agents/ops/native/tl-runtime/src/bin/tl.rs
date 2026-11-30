@@ -167,9 +167,15 @@ fn launch(started_ns: u64) -> Result<(), LaunchError> {
         .as_ref()
         .map(|m| (m.id.as_str(), m.source_sha.as_str()));
     let fd = generation_guard.as_ref().map(AsRawFd::as_raw_fd);
-    let environment =
-        PythonEnvironment::new(&layout, &config, &root, generation, fd, Some(started_ns))
-            .map_err(|e| failure("exec_failed", e))?;
+    let environment = PythonEnvironment::new(
+        &layout,
+        &config,
+        &root,
+        generation,
+        fd,
+        Some((started_ns, std::process::id())),
+    )
+    .map_err(|e| failure("exec_failed", e))?;
     if let Some(guard) = &generation_guard {
         // Linux closes gc.lock before the new environment is readable in /proc.
         // Keep the selected directory locked across that boundary.

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -19,6 +17,7 @@ from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, progression_path
 from tests.e2e.agents_ops.test_wait_worker import connected, listening
 from tests.support.agents_ops.native_registry import place_registry
+from tests.support.agents_ops.runtime_dev import dev_command, dev_source
 
 ROOT = OPS.parents[1]
 OPS_PATHS = [
@@ -101,7 +100,6 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
     p = parent_env
     p.env.pop("AGENTS_TEST_DIRECT_MERGE_GATE")
     p.env.update(
-        PYTHONPATH=str(p.repo / ".agents/ops"),
         CODEX_HOME=str(p.root / "codex-home"),
         GH_CONFIG_DIR=str(p.root / "gh-config"),
         XDG_CONFIG_HOME=str(p.root / "xdg-config"),
@@ -117,17 +115,30 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
         symlinks=True,
         ignore=shutil.ignore_patterns("__pycache__", "target"),
     )
-    place_registry(p.repo)
     for source in OPS_PATHS[1:]:
         target = p.repo / source
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / source, target)
-    (p.repo / ".venv").symlink_to(Path(sys.prefix).resolve(), target_is_directory=True)
     impl = p.repo / ".agents/ops/review/merge_gate_impl.py"
     with impl.open("a") as stream:
         stream.write(POLL_PROBES)
     run_git(p.repo, "add", "-f", "--", *OPS_PATHS)
     run_git(p.repo, "commit", "-m", "install controller and poll probes")
+    # Like a generation, the CLI and the controller run a frozen source tree
+    # apart from the configured checkout, which git-sync may move.
+    frozen = p.root / "frozen"
+    for source in OPS_PATHS:
+        target = frozen / source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source == ".agents/ops":
+            shutil.copytree(
+                p.repo / source, target, ignore=shutil.ignore_patterns("__pycache__")
+            )
+        else:
+            shutil.copyfile(p.repo / source, target)
+    place_registry(frozen)
+    p.env["PYTHONPATH"] = str(frozen / ".agents/ops")
+    p.env.update(dev_source(frozen, repo=p.repo))
     executable(
         p.root / "bin/systemd-run",
         Path(__file__).with_name("fake_merge_gate_service.py").read_text(),
@@ -170,7 +181,7 @@ def review_args(p: ParentEnv, runner: Path) -> tuple[str, ...]:
     )
 
 
-def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
+def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
     primary: ParentEnv,
 ) -> None:
     p = primary
@@ -179,7 +190,7 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
     pending = p.state()
     pending["prs"][0]["statusCheckRollup"][0].update(status="QUEUED", conclusion="")
     p.save(pending)
-    old = run_git(p.repo, "rev-parse", "HEAD")
+    frozen = Path(p.env["TL_RUNTIME_ROOT"])
     origin, producer = p.root / "origin.git", p.root / "producer"
     run_git(p.repo, "clone", "--bare", ".", str(origin))
     run_git(p.repo, "remote", "add", "origin", str(origin))
@@ -202,14 +213,8 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
     run_git(producer, "push", "origin", "main")
 
     with tempfile.TemporaryDirectory(prefix="merge-gate-test-") as short:
-        review, poll, waiter, stopped = (
-            Path(short) / name
-            for name in (
-                "review",
-                "poll",
-                "waiter",
-                "stopped",
-            )
+        review, poll, stopped = (
+            Path(short) / name for name in ("review", "poll", "stopped")
         )
         p.env.update(
             MERGE_GATE_TEST_REVIEW=str(review),
@@ -219,43 +224,30 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
         with (
             listening(review) as reviewing,
             listening(poll) as polling,
-            listening(waiter) as waiting,
             listening(stopped) as done,
         ):
-            # Reuse a saved reference to main's standard runner. Its process
-            # must still load the pinned agent_runtime.py during the review.
+            # A saved reference to the checkout's runner starts the
+            # agent-runtime entry of the controller's own launch.
             result = json.loads(
                 p.cli(*review_args(p, p.repo / ".agents/ops/lib/agent_exec.sh")).stdout
             )
             path = progression_path(p, result)
             (launch,) = launches(p)
-            checkout = Path(launch["checkout"])
-            assert checkout.parent == path.parents[2] / "merge-gate-checkouts"
-            assert run_git(checkout, "rev-parse", "HEAD") == old
-            assert run_git(checkout, "branch", "--show-current") == ""
-            assert (checkout / ".venv").resolve() == Path(sys.prefix).resolve()
-            assert (checkout / "src/utils/training_queue.py").is_file()
-            assert not (checkout / "input.txt").exists()
+            assert launch["command"][1:4] == ["--dev", str(frozen), "merge-gate"]
+            assert Path(launch["cwd"]) == p.repo
             assert json.loads(path.read_text())["checkout"] == str(p.repo)
-            assert launch["env"]["PYTHONPATH"].split(os.pathsep) == [
-                str(checkout / ".agents/ops"),
-                str(checkout),
-            ]
             for env, value in launch["env"].items():
-                if env != "PYTHONPATH":
-                    assert value == p.env[env]
+                assert value == p.env.get(env), env
             with connected(reviewing) as channel:
                 assert channel.recv(64) == b"reviewing"
-                with (p.repo / ".git/ops-code.lock").open("a") as updater:
-                    fcntl.flock(updater, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 channel.sendall(b"C")
-            with (
-                connected(polling) as controller,
-                subprocess.Popen(
+            with connected(polling) as controller:
+                assert controller.recv(64) == b"waiting"
+                events = json.loads(path.read_text())["events"]
+                after = max((event["id"] for event in events), default=0)
+                with subprocess.Popen(
                     [
-                        sys.executable,
-                        "-m",
-                        "parent",
+                        *dev_command("parent", source=frozen),
                         "--repo",
                         "o/r",
                         "--parent",
@@ -263,27 +255,22 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
                         "wait-merge",
                         "--run-id",
                         result["review_run_id"],
+                        "--after",
+                        str(after),
                         "--timeout",
                         "12",
                     ],
                     cwd=p.repo,
-                    env={**p.env, "MERGE_GATE_TEST_WAITER": str(waiter)},
+                    env=p.env,
                     text=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                ) as process,
-            ):
-                try:
-                    assert controller.recv(64) == b"waiting"
-                    with connected(waiting) as channel:
-                        assert channel.recv(64) == b"waiting"
+                ) as waiter:
+                    try:
                         synced = subprocess.run(
-                            [
-                                sys.executable,
-                                str(p.repo / ".agents/ops/git_sync/sync.py"),
-                                "--repo",
-                                str(p.repo),
-                            ],
+                            dev_command(
+                                "git-sync", "--repo", str(p.repo), source=frozen
+                            ),
                             cwd=p.repo,
                             env=p.env,
                             text=True,
@@ -293,28 +280,19 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
                         )
                         assert synced.returncode == 0, synced.stdout + synced.stderr
                         assert json.loads(synced.stdout)["head_after"] == new
-                        channel.sendall(b"C")
-                    stdout, stderr = process.communicate(timeout=8)
-                    assert process.returncode == 75, stdout + stderr
-                    assert "checkout HEAD changed during wait" in stderr
-                    assert run_git(checkout, "rev-parse", "HEAD") == old
-                    assert (checkout / prompt).read_bytes() != (
-                        p.repo / prompt
-                    ).read_bytes()
-                    with (
-                        pytest.raises(BlockingIOError),
-                        path.with_suffix(".lock").open("a") as lock,
-                    ):
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    ci = p.state()
-                    ci["prs"][0]["statusCheckRollup"][0].update(
-                        status="COMPLETED", conclusion="SUCCESS"
-                    )
-                    p.save(ci)
-                    controller.sendall(b"C")
-                finally:
-                    if process.poll() is None:
-                        process.kill()
+                        assert waiter.poll() is None
+                        ci = p.state()
+                        ci["prs"][0]["statusCheckRollup"][0].update(
+                            status="COMPLETED", conclusion="SUCCESS"
+                        )
+                        p.save(ci)
+                        controller.sendall(b"C")
+                        stdout, stderr = waiter.communicate(timeout=12)
+                    finally:
+                        if waiter.poll() is None:
+                            waiter.kill()
+            assert waiter.returncode == 0, stdout + stderr
+            assert json.loads(stdout)["events"][-1]["id"] > after
             joined = json.loads(
                 p.cli(
                     "wait-merge", "--run-id", result["review_run_id"], "--timeout", "10"
@@ -323,47 +301,27 @@ def test_git_sync_during_merge_wait_preserves_controller_and_waiter_can_rejoin(
             assert joined["status"] == "completed", joined
             assert joined["review_usage"]["confirmed_launches"] == 1
             assert len([call for call in p.calls() if call[:2] == ["pr", "merge"]]) == 1
-            assert "checkout_interrupted" not in path.read_text()
             with connected(done) as notice:
                 assert notice.recv(64) == b"0"
-            assert not checkout.exists()
-            assert str(checkout) not in run_git(
-                p.repo, "worktree", "list", "--porcelain"
-            )
+    assert len(launches(p)) == 1
+    assert "New controller source" not in (frozen / prompt).read_text()
 
 
-@pytest.mark.parametrize("failure", ["dirty", "restore"])
-def test_start_failure_is_visible_and_continue_launches_a_fresh_checkout(
-    primary: ParentEnv, failure: str
+def test_start_failure_is_visible_and_continue_launches_a_fresh_unit(
+    primary: ParentEnv,
 ) -> None:
     p = primary
     _, fake, calls = prepared(p)
-    dirty = p.repo / "src/utils/training_queue.py"
-    if failure == "dirty":
-        dirty.write_text("# uncommitted source\n")
-    else:
-        p.env["MERGE_GATE_TEST_FAIL_SETUP"] = "1"
+    p.env["MERGE_GATE_TEST_FAIL_START"] = "1"
     result = p.cli(*review_args(p, fake), ok=False)
     assert result.returncode == 2
-    assert (
-        "commit the merge controller source"
-        if failure == "dirty"
-        else "injected restore failure"
-    ) in result.stderr
+    assert "injected start failure" in result.stderr
     paused = json.loads(p.cli("wait-merge", "--timeout", "2").stdout)
     assert paused["status"] == "parent_wait"
     assert paused["events"][-1]["reason"] == "controller_start_failed"
     assert not calls.read_text()
-    first = launches(p)
-    if failure == "dirty":
-        assert first == []
-        run_git(p.repo, "restore", "--", str(dirty))
-    else:
-        assert len(first) == 1 and not Path(first[0]["checkout"]).exists()
-        assert first[0]["checkout"] not in run_git(
-            p.repo, "worktree", "list", "--porcelain"
-        )
-        del p.env["MERGE_GATE_TEST_FAIL_SETUP"]
+    (first,) = launches(p)
+    del p.env["MERGE_GATE_TEST_FAIL_START"]
 
     continued = json.loads(
         p.cli(
@@ -379,9 +337,8 @@ def test_start_failure_is_visible_and_continue_launches_a_fresh_checkout(
     assert continued["review_run_id"] == paused["review_run_id"]
     assert len(calls.read_text().splitlines()) == 1
     resumed = launches(p)[-1]
-    assert all(
-        resumed[key] != row[key] for row in first for key in ("checkout", "unit")
-    )
+    assert resumed["unit"] != first["unit"]
+    assert resumed["command"][:4] == first["command"][:4]
 
 
 def test_service_requires_auto_merge_opt_in_from_its_caller(

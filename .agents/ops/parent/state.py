@@ -376,10 +376,12 @@ class Store:
 
     @contextmanager
     def ownership(self) -> Iterator[None]:
-        """Fence owner changes and one board send, outside any transaction."""
-        from lib.checkout_lock import registry_checkout_lock
+        """Fence owner changes and one board send, outside any transaction.
 
-        with registry_checkout_lock(), self._ownership():
+        All worktrees use this one host-state lock. Ordinary registry updates
+        do not participate. Never wait for it while holding registry.lock.
+        """
+        with self._ownership():
             yield
 
     @contextmanager
@@ -441,14 +443,9 @@ class Store:
 
     @contextmanager
     def consistent_snapshot(self) -> Iterator[Store]:
-        """Pin the index and record inodes during a shared lock."""
-        from lib.checkout_lock import registry_checkout_lock
-
+        """Pin the index and records under a shared registry lock."""
         with self._transaction_guard, ExitStack() as stack:
-            with (
-                registry_checkout_lock(),
-                self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock,
-            ):
+            with self._hold_lock("registry.lock", fcntl.LOCK_SH) as lock:
                 try:
                     rows = self._open_rows(stack)
                 finally:
@@ -458,9 +455,8 @@ class Store:
 
     @contextmanager
     def locked(self) -> Iterator[Store]:
-        from lib.checkout_lock import registry_checkout_lock
-
-        with registry_checkout_lock(), self._transaction_guard:
+        # Keep other threads out of this Store while its flock is released for I/O.
+        with self._transaction_guard:
             if self._lock is not None:
                 raise ValueError("registry transaction is already active")
             with (

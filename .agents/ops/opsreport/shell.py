@@ -11,13 +11,11 @@ import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-
-from lib.git_environment import git_environment
-
-from runtime.context import ops_root
 from typing import Any
 
 from issues.evidence import is_evidence_issue, is_proposal_issue
+from lib.git_environment import git_environment
+from runtime.context import ops_root
 
 sys.path.insert(0, str(ops_root() / "lib"))
 

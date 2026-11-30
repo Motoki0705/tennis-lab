@@ -91,6 +91,7 @@ def _make_clip_rows(
         ).to_record()
         estimate["evidence_json"].update(
             {
+                "source": "rule",
                 "clip_id": clip.clip_id,
                 "source_event_id": shot.source_event_id,
                 "v4_manifest_sha256": manifest_sha256,
@@ -155,6 +156,8 @@ def store_hitters(
         raise ValueError(
             f"Ingest run {ingest_run_id} was not found for team {owner_team_id}"
         )
+    if run["summary_json"].get("input_mode") == "auto":
+        raise ValueError("Auto hitters are derived from the pinned observation stream at ingest")
     ingest_pin = run["v4_manifest_sha256"]
     if manifest_sha256 is not None and manifest_sha256 != ingest_pin:
         raise ValueError("The hitter manifest SHA-256 must match the ingest run")

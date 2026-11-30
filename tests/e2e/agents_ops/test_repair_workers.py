@@ -24,6 +24,7 @@ from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_wait_worker import command, connected, listening, message
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.unit.agents_ops.test_repair_turn import report
 
 
@@ -43,7 +44,7 @@ def test_same_repair_reservation_before_during_and_after_launch(
     first = creating_worker(p)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     api = importlib.import_module("parent.manual_workers")
     marker = importlib.import_module("lib.repair_turn").request("ci-attempt-1", 42)
     registry = store(p)
@@ -203,7 +204,7 @@ def test_rejected_caller_cannot_reset_a_competing_repair_launch(
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("MANUAL_STATE_DIR", str(state_dir(p)))
     monkeypatch.setenv("MANUAL_RUNNER_CALLS", str(p.root / "runner-calls.jsonl"))
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     api = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
@@ -300,7 +301,7 @@ def test_uncertain_popen_keeps_the_claim_and_never_resends(
     creating_worker(p)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     api = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     runner = p.root / "fake-runner"
@@ -345,7 +346,7 @@ def test_manual_repair_rechecks_needs_human_immediately_before_popen(
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("MANUAL_STATE_DIR", str(state_dir(p)))
     monkeypatch.setenv("MANUAL_RUNNER_CALLS", str(p.root / "runner-calls.jsonl"))
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     api = importlib.import_module("parent.manual_workers")
     admission = importlib.import_module("parent.improvement_runtime")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")

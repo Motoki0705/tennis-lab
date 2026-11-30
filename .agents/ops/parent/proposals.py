@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING, Any
 
 from issues import ProposalSource
 
-from .policy import digest, number, object_value
-
 # Reports keep their CLI package beside the hyphenated ops-report directory.
 from opsreport.proposals import ParsedProposal, parse_report  # noqa: E402
+
+from .policy import digest, number, object_value
 
 if TYPE_CHECKING:
     from .github import GitHub

@@ -136,7 +136,11 @@ _PYTHON_MODULES = frozenset(
         "storage_tier",
     }
 )
-_PYTHON_SCRIPTS = frozenset({"checkout_job.py", "merge_gate.py"})
+_PYTHON_SCRIPTS = frozenset({"merge_gate.py"})
+# ``tl`` launches by entry name; the names come from the entry table of the
+# launched code root (runtime/entries.json), read once on the first ``tl`` child.
+_TL_VALUE_OPTIONS = frozenset({"--generation", "--dev"})
+_tl_entries: frozenset[str] | None = None
 # State-file suffixes and lock names by category; others are "other".
 _FILE_SUFFIXES = frozenset(
     {".job", ".json", ".jsonl", ".lock", ".log", ".md", ".state", ".toml", ".txt"}
@@ -145,7 +149,6 @@ _LOCK_NAMES = frozenset(
     {
         "controller",
         "operation",
-        "ops-code",
         "ops-control",
         "ownership",
         "pr-lease",
@@ -266,7 +269,7 @@ class _Process:
         self.subprocesses: dict[str, dict[str, Any]] = {}
         self.files: dict[str, dict[str, Any]] = {}
         self.next_token = 0
-        self.unattached = {"lib.checkout_lock", "lib.state_files"}
+        self.unattached = {"lib.state_files"}
 
     def add(self, name: str, wall: float, cpu: float, count: int = 1) -> None:
         entry = self.components.get(name)
@@ -416,7 +419,7 @@ def endpoint_template(method: str, url: str, api_url: str) -> str:
 
 
 def program_name(args: Any) -> str:
-    """A child's fixed program category (git subcommand, python module/script)."""
+    """A child's fixed program category (git subcommand, python module/script, tl entry)."""
     if isinstance(args, (str, bytes, os.PathLike)):
         argv = [os.fsdecode(args)]
     else:
@@ -443,7 +446,24 @@ def program_name(args: Any) -> str:
                 script = Path(argument).name
                 return f"python {script if script in _PYTHON_SCRIPTS else 'other'}"
         return "python"
+    if name == "tl":
+        for argument in rest:
+            if argument in _TL_VALUE_OPTIONS:
+                next(rest, None)
+            elif not argument.startswith("-"):
+                return f"tl {argument if argument in _launcher_entries() else 'other'}"
+        return "tl"
     return name if name in _PROGRAMS else "other"
+
+
+def _launcher_entries() -> frozenset[str]:
+    global _tl_entries
+    if _tl_entries is None:
+        from runtime.context import code_root
+        from runtime.entries import read
+
+        _tl_entries = frozenset(read(code_root()))
+    return _tl_entries
 
 
 def lock_kind(name: str) -> str:
@@ -615,15 +635,10 @@ def _enable(process: _Process) -> None:
 def _attach(process: _Process) -> None:
     """Hook lib modules once the command loads them; never import them early.
 
-    The checkout fixtures of the entry tests carry only the bootstrap modules.
+    The copied trees of the entry tests carry only the bootstrap modules.
     """
     if not process.unattached:
         return
-    checkout = sys.modules.get("lib.checkout_lock")
-    if "lib.checkout_lock" in process.unattached and checkout is not None:
-        # The entry's run_cli already records its guard lock; keep that.
-        checkout.record_locks(True)
-        process.unattached.discard("lib.checkout_lock")
     files = sys.modules.get("lib.state_files")
     if "lib.state_files" in process.unattached and files is not None:
         files.observe_reads(_observe_read)
@@ -632,8 +647,6 @@ def _attach(process: _Process) -> None:
 
 def _disable() -> None:
     global _process
-    if (checkout := sys.modules.get("lib.checkout_lock")) is not None:
-        checkout.record_locks(False)
     if (files := sys.modules.get("lib.state_files")) is not None:
         files.observe_reads(None)
     subprocess.Popen = _original_popen  # type: ignore[misc]
@@ -649,12 +662,12 @@ def enabled() -> bool:
 def begin(
     started: tuple[int, float], marks: tuple[tuple[str, int, float], ...]
 ) -> None:
-    """Start measuring from an entry's first statement; called by ``run_cli``.
+    """Start measuring from an entry's first statement; called by ``runtime.entry.run``.
 
     ``started`` is (CLOCK_MONOTONIC ns, main-thread CPU seconds) read before
     the entry imported anything but ``time``. Each mark is (phase, ns, CPU)
-    at that phase's end, in order. ``run_cli`` imports this module and calls
-    this only once its guard holds the checkout lock, and only when
+    at that phase's end, in order. ``runtime.entry.run`` imports this module
+    and calls this only once the launch is validated, and only when
     ``PARENT_METRICS_FILE`` is set; disabled metrics never reach this module.
     """
     if not os.environ.get("PARENT_METRICS_FILE"):
@@ -686,7 +699,7 @@ def run_on_own_stack(function: Callable[..., Any], *args: Any) -> Any:
     frame declares a 512 KiB value stack that it never uses, so CPython gives
     it a new 1 MiB chunk; the command's frames fill the other half and cross
     no boundary short of that depth. Pages the command never reaches are not
-    faulted in. ``run_cli`` uses this only when metrics are enabled.
+    faulted in. ``runtime.entry.run`` uses this only when metrics are enabled.
     """
     return function(*args)
 
@@ -832,30 +845,9 @@ def closed(file: Any) -> None:
             process.released(token)
 
 
-def _checkout_locks(process: _Process) -> None:
-    """Fold the checkout lock records of lib.checkout_lock into ``locks``."""
-    checkout = sys.modules.get("lib.checkout_lock")
-    if checkout is None:
-        return
-    now = time.monotonic()
-    for record in checkout.lock_records():
-        kind = f"{lock_kind(record.name)}:{'ex' if record.exclusive else 'sh'}"
-        entry = process.lock_entry(kind)
-        hold = (
-            record.released if record.released is not None else now
-        ) - record.acquired
-        entry["acquisitions"] += 1
-        entry["wait_seconds"] += record.wait
-        entry["max_wait_seconds"] = max(entry["max_wait_seconds"], record.wait)
-        entry["hold_seconds"] += hold
-        entry["max_hold_seconds"] = max(entry["max_hold_seconds"], hold)
-        entry["held_at_exit"] += record.released is None
-
-
 def _process_fields(process: _Process, command_cpu: float) -> dict[str, Any]:
     for token in list(process.open_holds):
         process.released(token, at_exit=True)
-    _checkout_locks(process)
     now_ns = time.monotonic_ns()
     python_elapsed = (now_ns - process.started_ns) / 1e9
     own = _usage(resource.RUSAGE_SELF)

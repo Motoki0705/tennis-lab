@@ -40,11 +40,11 @@ from src.tennis_scene.player_identity.descriptors import (
     crop_quality,
 )
 from src.tennis_scene.player_identity.linking_config import CLIP_CACHED
+from src.tennis_scene.player_identity.sidecars import IDENTITY_FEATURES_NODE
 from src.tennis_scene.schema import SceneResult
 from src.utils.geometry.bbox import pairwise_iou
 from src.utils.geometry.keypoints import normalize_keypoints
 
-IDENTITY_FEATURES_NODE = "player_identity_features"
 CLIP_IDENTITY_SAMPLING = "detection_box_spaced4_visibility_v2"
 SAMPLES_PER_CAMERA = 4
 BORDER_PX = 4.0
@@ -202,39 +202,68 @@ def join_detection_rows(
     return result
 
 
+@dataclass(frozen=True)
+class CachedIdentityCamera:
+    video: SourceVideo
+    detections: PersonDetectionOutput
+    features: PersonAppearanceFeaturesOutput
+    source_rows: NDArray[np.int64]
+
+
+def cached_clip_appearance(
+    ids: NDArray[np.int32],
+    visibility: NDArray[np.float32],
+    cameras: tuple[CachedIdentityCamera, ...],
+    *,
+    sampling: str = CLIP_IDENTITY_SAMPLING,
+) -> ClipAppearance:
+    """Sample verified detector rows and aggregate their cached crop features."""
+    shape = (len(ids), len(cameras), SAMPLES_PER_CAMERA)
+    vectors = np.zeros((*shape, 1, CLIP_DIMENSION), np.float32)
+    valid: NDArray[np.bool_] = np.zeros((*shape, 1), bool)
+    weights: NDArray[np.float32] = np.zeros(shape, np.float32)
+    identities = set()
+    for v, camera in enumerate(cameras):
+        features, detections = camera.features, camera.detections
+        identities.add((features.encoder, features.encoder_identity, features.preprocessing_identity))
+        for p, player in enumerate(camera.source_rows):
+            frames = np.flatnonzero((player >= 0) & np.any(visibility[p, v] > 0, axis=-1))
+            frames = equally_spaced(frames[features.appearance_valid[player[frames]]])
+            for k, frame in enumerate(frames):
+                offset = player[frame]
+                start, stop = detections.frame_offsets[frame:frame + 2]
+                other = np.arange(start, stop) != offset
+                weights[p, v, k] = box_weights(
+                    detections.boxes_xyxy[offset], detections.boxes_xyxy[start:stop][other],
+                    camera.video, float((visibility[p, v, frame] > 0).mean()),
+                )
+                vectors[p, v, k, 0] = features.embeddings[offset]
+                valid[p, v, k, 0] = True
+    if len(identities) != 1:
+        raise ValueError("Stored CLIP encoder and preprocessing identities must agree across cameras")
+    identity = document_digest({"appearance": identities.pop(), "sampling": sampling})
+    return aggregate_samples(
+        ids, tuple(camera.video.camera_id for camera in cameras), CLIP_CACHED,
+        identity, vectors, valid, weights,
+    )
+
+
 class CachedClipIdentityFeatures:
     def __init__(self, camera_ids: tuple[str, ...], scene_version: int) -> None:
         self.io = identity_features_io(camera_ids, scene_version, cached_clip=True)
 
     def process(self, inputs: IdentityFeaturesInput) -> ClipAppearance:
         ids = scene_track_ids(inputs)
-        shape = (len(ids), len(inputs.cameras), SAMPLES_PER_CAMERA)
-        vectors = np.zeros((*shape, 1, CLIP_DIMENSION), np.float32)
-        valid: NDArray[np.bool_] = np.zeros((*shape, 1), bool)
-        weights: NDArray[np.float32] = np.zeros(shape, np.float32)
-        identities = set()
-        scene_conf = inputs.scene.human_kp_vis
-        assert scene_conf is not None
+        cameras = []
         for v, camera in enumerate(inputs.cameras):
-            features, detections = camera.appearance, camera.detections
-            if features is None:
+            if camera.appearance is None:
                 raise ValueError(f"{camera.video.camera_id}: clip_reid_cached requires person_appearance_features")
-            identities.add((features.encoder, features.encoder_identity, features.preprocessing_identity))
-            offsets = join_detection_rows(inputs, v, ids)
-            for p, player in enumerate(offsets):
-                frames = np.flatnonzero(player >= 0)
-                frames = equally_spaced(frames[features.appearance_valid[player[frames]]])
-                for k, frame in enumerate(frames):
-                    offset = player[frame]
-                    start, stop = detections.frame_offsets[frame:frame + 2]
-                    other = np.arange(start, stop) != offset
-                    weights[p, v, k] = box_weights(
-                        detections.boxes_xyxy[offset], detections.boxes_xyxy[start:stop][other],
-                        camera.video, float((scene_conf[p, v, frame] > 0).mean()),
-                    )
-                    vectors[p, v, k, 0] = features.embeddings[offset]
-                    valid[p, v, k, 0] = True
-        if len(identities) != 1:
-            raise ValueError("Stored CLIP encoder and preprocessing identities must agree across cameras")
-        identity = document_digest({"appearance": identities.pop(), "sampling": CLIP_IDENTITY_SAMPLING})
-        return aggregate_samples(ids, inputs.source.camera_ids, CLIP_CACHED, identity, vectors, valid, weights)
+            cameras.append(
+                CachedIdentityCamera(
+                    camera.video, camera.detections, camera.appearance,
+                    join_detection_rows(inputs, v, ids),
+                )
+            )
+        visibility = inputs.scene.human_kp_vis
+        assert visibility is not None
+        return cached_clip_appearance(ids, visibility, tuple(cameras))

@@ -9,6 +9,7 @@ from typing import Any
 from src.tennis_scene.analytics.export import OUTCOME_GT_TABLES
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
@@ -147,6 +148,8 @@ class MatchFixture:
                 else None,
                 "score_before_json": None,
                 "score_after_json": None,
+                "outcome_prediction_id": None,
+                "evidence_json": {},
                 **overrides,
             },
         )
@@ -174,6 +177,7 @@ class MatchFixture:
                 "court_side": side,
                 "status": "certain",
                 "adopted_in_v4": True,
+                "statistical_eligible": True,
                 "in_point": True,
                 "excluded_reason": None,
                 "source_event_id": f"e{len(self.tables['ball_events']) + 1}",
@@ -346,6 +350,7 @@ class MatchFixture:
 
     def aggregate(self) -> tuple[StatisticsInput, list[Cell]]:
         data: tuple[StatisticsInput, list[Cell]] = aggregate_statistics(
-            self.tables, generation="fixture", outcome_gt=self.outcome_gt
+            self.tables, generation="fixture",
+            input_policy=InputPolicy.for_mode("gt", outcome_gt=self.outcome_gt),
         )
         return data

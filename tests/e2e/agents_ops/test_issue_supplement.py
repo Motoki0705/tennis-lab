@@ -25,6 +25,7 @@ import pytest
 import yaml
 
 from tests.support.agents_ops.directory_seed import DirectorySeed
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.unsplit_checklists import (
     WITH_CANDIDATES,
     WITH_DESCRIPTION,
@@ -315,7 +316,9 @@ def supplement_env(
     context = importlib.import_module("runtime.context")
     workspace = importlib.import_module("issue_supplement.workspace")
     monkeypatch.setattr(
-        workspace, "current", lambda: context.RuntimeContext("dev", repo, repo, tmp_path / "runtime")
+        workspace,
+        "current",
+        lambda: context.RuntimeContext("dev", repo, repo, tmp_path / "runtime"),
     )
     monkeypatch.setattr(pipeline, "PACKAGE", package)
     monkeypatch.setattr(cli, "PACKAGE", package)
@@ -431,7 +434,7 @@ def test_workspace_changes_are_discarded_between_turns_and_do_not_affect_results
 ) -> None:
     env = supplement_env
     if relative_paths:
-        monkeypatch.chdir(env.root)
+        use_repository(monkeypatch, env.root)
         env.root = Path(".")
     (env.root / "attacks.json").write_text(
         json.dumps([{"target": "workspace", "turn": 0}])

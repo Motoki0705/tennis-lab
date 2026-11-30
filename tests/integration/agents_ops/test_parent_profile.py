@@ -148,8 +148,9 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
     for row in by_command.values():
         metric = row["metrics"]
         assert metric["schema_version"] == 2 and metric["entry"] is True
-        # The clone is not a linked worktree, so the real checkout lock is taken.
-        assert metric["locks"]["ops-code:sh"]["acquisitions"] >= 1
+        # The clone runs as a development launch: the launch check, no checkout lock.
+        assert "runtime_validate" in metric["phases"]
+        assert not any(kind.startswith("ops-code") for kind in metric["locks"])
     assert by_command["register"]["metrics"]["locks"]["registry:ex"]["acquisitions"]
     # merge-status reads the progression that review-request left.
     assert by_command["merge-status"]["metrics"]["files"]["progression_state"]["count"]

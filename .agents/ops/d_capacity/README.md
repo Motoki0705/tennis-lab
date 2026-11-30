@@ -60,8 +60,8 @@ Use these commands to verify the local verdict and the cached verdict the CI
 queue reads.
 
 ```bash
-python3 -B .agents/ops/lib/d_capacity.py
-python3 -B .agents/ops/lib/d_capacity.py --state-file /run/tennis-lab-d-capacity/status.json
+tl d-capacity
+tl d-capacity --state-file /run/tennis-lab-d-capacity/status.json
 ```
 
 A refusal prints its reason and exits with status 75.

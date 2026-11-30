@@ -18,5 +18,6 @@ class ExpiryStore(Store):
 
     @contextmanager
     def locked(self) -> Iterator[Store]:
+        # Journal recovery can write owner rows. Serialize it with board sends.
         with self.ownership(), super().locked():
             yield self

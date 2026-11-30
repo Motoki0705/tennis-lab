@@ -17,6 +17,7 @@ from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_repair_workers import creating_worker
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def live_adapter(p: ParentEnv, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
@@ -34,7 +35,7 @@ def live_adapter(p: ParentEnv, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     before = json.loads((first / "result.json").read_text())
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
     api = importlib.import_module("parent.manual_workers")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
@@ -109,7 +110,8 @@ def test_live_adapter_resumes_creating_session_and_consumes_strict_report(
         monkeypatch.setattr(api, "MANUAL_REPAIR_TIMEOUT", 0.6)
         monkeypatch.setattr(runtime, "REPAIR_LAUNCHER_OVERHEAD", 0.4)
         monkeypatch.setattr(runtime, "REPAIR_TERMINATE_GRACE", 0.2)
-        lock = p.repo / ".git/ops-code.lock"
+        # The runner holds this lock until it is killed: SIGTERM is ignored.
+        lock = p.root / "repair-runner.lock"
         ready = p.root / "held-repair-lock"
         original = api.RUNNER.with_name("ordinary-runner")
         api.RUNNER.rename(original)

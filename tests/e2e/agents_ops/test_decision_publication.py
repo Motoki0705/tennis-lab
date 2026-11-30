@@ -25,6 +25,7 @@ from tests.support.agents_ops.decision_publication import (
     navigation,
     publication,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_logs import git
 from tests.support.agents_ops.worker_logs import journal as worker_journal
 from tests.support.agents_ops.worker_logs import schema as worker_schema
@@ -88,7 +89,7 @@ def unassigned_cli(
     )
     monkeypatch.setattr(cli, "session_identity", lambda _: "codex:recovery")
     monkeypatch.setattr(publication, "GitHub", lambda _: env.github)
-    monkeypatch.chdir(env.root)
+    use_repository(monkeypatch, env.root)
     return [
         "--repo",
         "o/r",
@@ -1467,7 +1468,7 @@ def test_parent_cli_checks_owner_and_never_captures_its_own_publication(
 ) -> None:
     cli: Any = importlib.import_module("parent.cli_impl")
     log = env.capture()
-    monkeypatch.chdir(env.root)
+    use_repository(monkeypatch, env.root)
     monkeypatch.setattr(cli, "session_identity", lambda _: "codex:current-owner")
     worker_journal.atomic(
         env.state / "registry.json",

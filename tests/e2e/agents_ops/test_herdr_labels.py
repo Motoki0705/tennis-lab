@@ -153,7 +153,7 @@ class Labels:
         self, event: str, identity: str = "test-owner", **fields: str
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             input=json.dumps(
                 {"hook_event_name": event, "session_id": identity, **fields}
             ),
@@ -1250,7 +1250,7 @@ def test_duplicate_claude_session_cannot_turn_helper_into_parent(
         assert "another live pane" in result.stderr
     else:
         result = subprocess.run(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             input=json.dumps(
                 {"hook_event_name": "SessionStart", "session_id": "test-owner"}
             ),
@@ -1376,7 +1376,7 @@ def test_claude_start_replaces_stale_predecessor_in_current_pane(
         labels.set_registry({})
     before = labels.registry.read_bytes()
     result = subprocess.run(
-        hook_command(OPS / "herdr_labels/claude_hook.py"),
+        hook_command("-m:herdr_labels.claude_hook"),
         input=json.dumps(
             {"hook_event_name": "SessionStart", "session_id": "test-owner"}
         ),
@@ -1403,7 +1403,7 @@ def test_claude_hooks_use_real_payload_and_never_release_registry(
     env["CLAUDE_ENV_FILE"] = str(export)
     for event in ("SessionStart", "SessionEnd"):
         result = subprocess.run(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             input=json.dumps({"hook_event_name": event, "session_id": "test-owner"}),
             text=True,
             capture_output=True,
@@ -1595,7 +1595,7 @@ raise SystemExit(r.returncode)
             sys.executable,
             "-c",
             script,
-            *hook_command(OPS / "herdr_labels/claude_hook.py"),
+            *hook_command("-m:herdr_labels.claude_hook"),
         ],
         env=labels.env,
         text=True,
@@ -1648,7 +1648,7 @@ def test_session_start_is_serialized_after_inflight_old_sync(labels: Labels) -> 
     try:
         wait_file(entered)
         new = subprocess.Popen(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             env={**labels.env, "LABEL_WAITING_MARKER": str(waiting)},
             text=True,
             stdin=subprocess.PIPE,
@@ -1722,7 +1722,7 @@ def test_parent_success_and_display_failure_are_distinguished(
     assert response["assignment"] == "active"
     assert response["parent_action_applied"] is True
     assert response["display_sync"]["status"] == "error"
-    assert "-m parent display sync" in response["display_sync"]["repair"]
+    assert "tl parent display sync" in response["display_sync"]["repair"]
     assert json.loads(parent_env.cli("status").stdout)["assignment"] == "active"
     state = labels.read()
     del state[failure]

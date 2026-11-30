@@ -32,6 +32,14 @@ def observe_reads(observer: ReadObserver | None) -> None:
     _read_observer = observer
 
 
+def state_root() -> Path:
+    """Root of the local agent state, ``$XDG_STATE_HOME/tennis-lab-agents``."""
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not base.is_absolute():
+        raise ValueError("XDG_STATE_HOME must be absolute")
+    return base / "tennis-lab-agents"
+
+
 class StateFileError(OSError):
     def __init__(
         self,

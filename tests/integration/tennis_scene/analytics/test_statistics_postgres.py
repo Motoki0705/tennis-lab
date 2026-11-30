@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Connection, Engine, select, update
+from sqlalchemy import Connection, Engine, MetaData, Table, select, update
 from sqlalchemy.orm import Session
 
 from src.tennis_scene.analytics.__main__ import main
@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.db import statistics as statistics_db
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
+    Base,
     Clip,
     FlightArc,
     MetricSnapshot,
@@ -32,12 +33,16 @@ from src.tennis_scene.analytics.db.models import (
     Team,
     TeamPairAssignment,
 )
+from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
 
@@ -77,6 +82,7 @@ def _hitter(
         local_player_index=0,
         local_player_id=local_id,
         selected_landmark="left_wrist",
+        evidence_json={"source": "rule"},
     )
     session.add(hitter)
     session.flush()
@@ -101,6 +107,7 @@ def _held_serve_attribution(
         global_player_id=player,
         mapping_version="fixture",
         resolution_status="resolved",
+        evidence_json={"source": "annotation"},
     )
     session.add(mapping)
     session.flush()
@@ -116,6 +123,7 @@ def _held_serve_attribution(
             global_player_id="A1",
             mapping_version="fixture",
             resolution_status="resolved",
+            evidence_json={"source": "annotation"},
         )
         session.add(partner)
         session.flush()
@@ -130,6 +138,7 @@ def _held_serve_attribution(
             second_identity_map_id=mapping.id,
             assignment_version="fixture",
             resolution_status="unresolved",
+            evidence_json={"source": "annotation"},
         )
         session.add(pair)
         session.flush()
@@ -242,6 +251,7 @@ def _persist_fixture_attribution(
                         global_player_id=f"{team}{index}",
                         mapping_version="fixture",
                         resolution_status="resolved",
+                        evidence_json={"source": "annotation"},
                     )
                     for index in (1, 2)
                 ]
@@ -259,6 +269,7 @@ def _persist_fixture_attribution(
                     second_identity_map_id=mappings[1].id,
                     assignment_version="fixture",
                     resolution_status="resolved",
+                    evidence_json={"source": "annotation"},
                 )
                 session.add(pair)
                 session.flush()
@@ -348,11 +359,7 @@ def _find(
         for row in report["metric_snapshots"]
         if row["metric_id"] == metric_id
         and (row["subject_type"], row["subject_id"]) == subject
-        and {
-            k: v
-            for k, v in row["filters"].items()
-            if k not in ("confirmation_evidence", "outcome_gt_policy")
-        }
+        and {k: v for k, v in row["filters"].items() if k not in ("confirmation_evidence", "mode", "input_policy")}
         == {"generation": report["generation"], **filters}
     )
 
@@ -382,6 +389,8 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         "--manifest-sha256",
         inputs.manifest_sha256,
     ]
+    assert main([*args, "--mode", "auto"]) == 1
+    assert "Auto requires a GT-free ingest scope" in capsys.readouterr().err
     assert main(args) == 1
     assert "require S3 shot_attributions" in capsys.readouterr().err
 
@@ -453,7 +462,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         == 1
     )
     receiver = _find(data, "return.in_play_rate", ("player", "B2"))
-    assert receiver["value"] is None
+    assert (receiver["value"], receiver["estimate_kind"], receiver["lower_bound"], receiver["upper_bound"]) == (None, "bounds", 0.0, 1.0)
     assert receiver["excluded_by_reason"]["outcome_dependent_confirmation"] == 1
     rate = _find(
         data,
@@ -582,8 +591,9 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     _cli(capsys, "db", "check")
 
 
-def test_legacy_terminal_cause_snapshot_is_rejected_and_can_be_regenerated(
-    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
@@ -601,40 +611,158 @@ def test_legacy_terminal_cause_snapshot_is_rejected_and_can_be_regenerated(
         "--manifest-sha256",
         inputs.manifest_sha256,
     ]
-    data = json.loads(_cli(capsys, *generate))
-    cause = _find(
-        data, "point.terminal_cause_count", ("team", "B"), terminal_cause="net_error"
-    )
+    # Downgrade a representable GT ingest and populate the actual pre-stream tables.
     with postgres_db.begin() as conn:
+        point_ids = conn.scalars(
+            select(Point.id).where(Point.match_context_id == ids["match_context_id"]).order_by(Point.id)
+        ).all()
+        exact_id = insert_metric_snapshot(
+            conn,
+            owner_team_id=owner,
+            match_context_id=ids["match_context_id"],
+            record=MetricRecord(
+                metric_id="serve.double_fault_count", definition_version="1",
+                subject_type="team", subject_id="A",
+                filters={
+                    "mode": "gt",
+                    "input_policy": InputPolicy.for_mode(
+                        "gt", outcome_gt=DEFAULT_OUTCOME_GT_POLICY
+                    ).to_record(),
+                },
+                bin_version=None, numerator=3, denominator=3, value=3.0,
+                candidate_count=3, resolved_count=3, unknown_count=0,
+                excluded_by_reason={}, status="complete", estimate_kind="exact",
+                source_ids={"numerator_point_ids": list(point_ids), "denominator_point_ids": list(point_ids)},
+            ),
+        )
+    _cli(capsys, "db", "downgrade", "0005")
+    with postgres_db.connect() as conn:
+        snapshots = Base.metadata.tables["metric_snapshots"]
+        c2_row = conn.execute(select(snapshots).where(snapshots.c.id == exact_id)).mappings().one()
+    assert not c2_row["archived"]
+    assert "point_winner" not in c2_row["filters"]["input_policy"]["sources"]
+    _cli(capsys, "db", "upgrade")
+    archived = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(exact_id)))[0]
+    assert archived["archived"]
+    assert archived["filters"] == {**c2_row["filters"], "archived_by_revision": "0006"}
+    _cli(capsys, "db", "downgrade", "0004")
+    with postgres_db.begin() as conn:
+        metadata = MetaData()
+        events, clips, hitters, snapshots, runs = (
+            Table(name, metadata, autoload_with=conn)
+            for name in ("ball_events", "clips", "shot_hitter_estimates", "metric_snapshots", "ingest_runs")
+        )
+        conn.execute(update(runs).values(definition_version="5"))
+        legacy_filters = conn.scalar(select(snapshots.c.filters).where(snapshots.c.id == exact_id))
+        assert legacy_filters == {"outcome_gt_policy": DEFAULT_OUTCOME_GT_POLICY.to_json()}
+        shot = conn.execute(select(events).where(events.c.source_event_id == "e004")).mappings().one()
+        clip = conn.execute(select(clips).where(clips.c.id == shot["clip_id"])).mappings().one()
+        # The frozen V4 ledger can establish a particular contact in an
+        # interval where the full set of contacts cannot be annotated.
         conn.execute(
-            update(MetricSnapshot).values(
-                filters=MetricSnapshot.filters.op("||")({"generation": "legacy"})
+            update(clips).where(clips.c.id == shot["clip_id"]).values(
+                metadata_json={
+                    **clip["metadata_json"],
+                    "unlabelable_intervals": [
+                        {"start": 15, "end": 16, "reason": "incomplete contact inventory"},
+                        *clip["metadata_json"]["unlabelable_intervals"],
+                    ],
+                },
             )
         )
-        conn.execute(
-            update(MetricSnapshot)
-            .where(MetricSnapshot.id == cause["id"])
-            .values(definition_version="1")
+        old_hitter = conn.execute(
+            hitters.insert().values(
+                owner_team_id=owner, ball_event_id=shot["id"],
+                rule_version=DEFAULT_THRESHOLDS.rule_version, resolution_status="unresolved",
+                evidence_json={
+                    "clip_id": clip["clip_id"], "source_event_id": "e004",
+                    "v4_manifest_sha256": inputs.manifest_sha256,
+                    "scene_npz_sha256": clip["scene_npz_sha256"],
+                    "event_component_sha256": shot["provenance_json"]["event_component_sha256"],
+                },
+            ).returning(hitters.c.id)
+        ).scalar_one()
+        old_snapshot_ids = conn.execute(
+            snapshots.insert().returning(snapshots.c.id),
+            [
+                {
+                    "owner_team_id": owner, "match_context_id": ids["match_context_id"],
+                    "metric_id": "shot.count", "definition_version": "1",
+                    "subject_type": "team", "subject_id": subject,
+                    "filters": {}, "numerator": count, "denominator": count,
+                    "value": float(count) if count else None,
+                    "candidate_count": count, "resolved_count": count, "unknown_count": 0,
+                    "excluded_by_reason": {}, "status": "complete" if count else "unavailable",
+                    "source_ids": {
+                        "numerator_ball_event_ids": [shot["id"]],
+                        "denominator_ball_event_ids": [shot["id"]],
+                    } if count else {},
+                }
+                for subject, count in (("A", 1), ("B", 0))
+            ],
+        ).scalars().all()
+
+    _cli(capsys, "db", "upgrade")
+    _cli(capsys, "db", "check")
+    where = ["--match-context", str(ids["match_context_id"]), "--owner-team", str(owner)]
+    migrated = json.loads(_cli(capsys, "export", *where))
+    assert len(migrated["event_streams"]) == 3
+    stream = next(row for row in migrated["event_streams"] if row["clip_id"] == clip["id"])
+    assert stream["input_sha256"] == shot["provenance_json"]["event_component_sha256"]
+    assert stream["status"] == "partial"
+    assert stream["coverage"] == [[0, 15], [17, 33], [35, 36]]
+    events_by_id = {row["source_event_id"]: row for row in migrated["ball_events"]}
+    assert events_by_id["e004"]["event_stream_id"] == stream["id"]
+    assert events_by_id["e004"]["statistical_eligible"] is True
+    assert events_by_id["e008"]["statistical_eligible"] is False
+    hitter = json.loads(_cli(capsys, "query", "shot_hitter_estimates", "--id", str(old_hitter)))[0]
+    assert hitter["evidence_json"]["source"] == "rule"
+    old_ids = {exact_id: "exact", **dict(zip(old_snapshot_ids, ("exact", "unavailable"), strict=True))}
+    for old_id, kind in old_ids.items():
+        row = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(old_id)))[0]
+        assert row["archived"] and row["estimate_kind"] == kind
+        assert row["definition_version"] == "1"
+        assert row["filters"] == (legacy_filters if old_id == exact_id else {})
+        assert main(["metrics", "evidence", "--id", str(old_id), "--owner-team", str(owner)]) == 1
+        assert "Archived metric evidence" in capsys.readouterr().err
+
+    data = json.loads(_cli(capsys, *generate))
+    current_ids = {row["id"] for row in data["metric_snapshots"]}
+    assert not current_ids.intersection(old_ids)
+    exported = json.loads(_cli(capsys, "export", *where))["metric_snapshots"]
+    assert {row["id"] for row in exported if row["archived"]} == old_ids.keys()
+    assert {row["id"] for row in exported if not row["archived"]} == current_ids
+    monkeypatch.chdir(tmp_path)
+    _cli(capsys, "export", *where, "--format", "csv", "--output-dir", "replay-export")
+    with (tmp_path / "replay-export" / "metric_snapshots.csv").open() as stream_csv:
+        assert {int(row["id"]) for row in csv.DictReader(stream_csv)} == (
+            current_ids | old_ids.keys()
         )
 
-    for command in (["query", "metric_snapshots"], ["metrics", "evidence"]):
-        status = main([*command, "--id", str(cause["id"]), "--owner-team", str(owner)])
-        assert status == 1
-        assert "Regenerate" in capsys.readouterr().err
-    regenerated = json.loads(_cli(capsys, *generate))
-    current = _find(
-        regenerated,
-        "point.terminal_cause_count",
-        ("team", "B"),
-        terminal_cause="net_error",
-    )
-    assert current["definition_version"] == "3" and current["id"] != cause["id"]
-    _cli(
-        capsys,
-        "metrics",
-        "evidence",
-        "--id",
-        str(current["id"]),
-        "--owner-team",
-        str(owner),
-    )
+
+def test_unprovable_legacy_events_require_a_new_ingest(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _cli(capsys, "db", "upgrade")
+    owner, _ = _owners(postgres_db)
+    inputs = make_ingest_fixture(tmp_path)
+    ingest = ["ingest", *inputs.cli_args(), "--owner-team", str(owner)]
+    old = json.loads(_cli(capsys, *ingest))
+    _cli(capsys, "db", "downgrade", "0004")
+    with postgres_db.begin() as conn:
+        events, runs = (
+            Table(table, MetaData(), autoload_with=conn)
+            for table in ("ball_events", "ingest_runs")
+        )
+        conn.execute(update(runs).values(definition_version="5"))
+        conn.execute(update(events).where(events.c.source_event_id == "e004").values(provenance_json={}))
+    _cli(capsys, "db", "upgrade")
+    generate = [
+        "metrics", "generate", "--owner-team", str(owner),
+        "--manifest-sha256", inputs.manifest_sha256, "--match-context",
+    ]
+    assert main([*generate, str(old["match_context_id"])]) == 1
+    assert "no versioned stream provenance. Reingest" in capsys.readouterr().err
+    new = json.loads(_cli(capsys, *ingest))
+    assert new["ingest_run_id"] != old["ingest_run_id"]
+    _cli(capsys, *generate, str(new["match_context_id"]))

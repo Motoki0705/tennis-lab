@@ -495,9 +495,10 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
         ):
             raise ValueError("player_identity_linking requires v3 rule/refiner events or v4 detailed annotation events")
         cached = cfg.player_identity_linking.encoder == CLIP_CACHED
+        observation_version = next(node.io.version for node in nodes if node.name == _SCENE_ASSEMBLY)
         identity_features: Any
         if cached:
-            identity_features = CachedClipIdentityFeatures(ids, scene_version)
+            identity_features = CachedClipIdentityFeatures(ids, observation_version)
             sampling = CLIP_IDENTITY_SAMPLING
         else:
             from src.tennis_scene.pipeline.components.people.kpr_identity_features import (
@@ -506,11 +507,11 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
                 KprIdentityFeatures,
             )
 
-            identity_features = KprIdentityFeatures(ids, scene_version,
+            identity_features = KprIdentityFeatures(ids, observation_version,
                 checkpoint=cfg.resolver.resolve(PathRole.CHECKPOINT, KPR_CHECKPOINT), device=cfg.device,
                 feature_config=cfg.tracking.features)
             sampling = KPR_IDENTITY_SAMPLING
-        feature_bindings = {"scene": scene_node, "identities": PLAYER_ASSOCIATION, **tracks}
+        feature_bindings = {"scene": _SCENE_ASSEMBLY, "identities": PLAYER_ASSOCIATION, **tracks}
         for camera in ids:
             feature_bindings[f"detections_{camera}"] = f"person_detection/{camera}"
             feature_bindings[f"poses_{camera}"] = f"person_pose_features/{camera}"

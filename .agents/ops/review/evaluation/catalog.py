@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 from lib.git_environment import git_environment
-
 from lib.review_tools.retrieval import path_arg, strict_json
 from runtime.context import ops_root
 from worker_logs.journal import atomic, private_directory

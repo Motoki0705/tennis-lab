@@ -201,9 +201,13 @@ def main() -> None:
 
     config = servers["ops_report"]
     environment = {**os.environ, **config["env"]}
-    # The fixture MCP server launches real scout runners with its own Python path.
+    # The fixture MCP server launches real scout runners. The test launcher
+    # keeps this tests/support probe on each launched entry's Python path.
     environment["PYTHONPATH"] = os.pathsep.join(
-        (os.environ["FAKE_SCOUT_CAPACITY_PROBE"], environment["PYTHONPATH"])
+        filter(
+            None,
+            (os.environ["FAKE_SCOUT_CAPACITY_PROBE"], environment.get("PYTHONPATH")),
+        )
     )
     with subprocess.Popen(
         [config["command"], *config["args"]],

@@ -252,20 +252,20 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
     log = p.root / "metrics.jsonl"
     p.cli(
         "register",
-        # A checkout start has no launcher environment (runtime.context
-        # rejects a partial one), so T0 comes from /proc/self/stat; the
-        # launcher's TL_RUNTIME_LAUNCH_NS is covered by the metrics unit tests.
+        # The test passes its development launch environment on without tl,
+        # so T0 comes from /proc/self/stat; tl's TL_RUNTIME_LAUNCH_NS is
+        # covered by test_parent_metrics_entry and the metrics unit tests.
         extra={"PARENT_METRICS_FILE": str(log)},
     )
     text = log.read_text()
     row = json.loads(text)
     assert row["schema_version"] == 2 and row["entry"] is True
-    # T0-T3: launcher to entry, the checkout guard, imports, parse, command.
+    # T0-T3: launcher to entry, the launch check, imports, parse, command.
     assert row["launch_source"] == "proc_stat" and row["launch_seconds"] >= 0
-    # The metrics module itself is imported only after the guard.
+    # The metrics module itself is imported only after the launch check.
     assert set(row["phases"]) == {
         "entry_import",
-        "checkout_guard",
+        "runtime_validate",
         "metrics_import",
         "implementation_import",
         "parser_build",
@@ -287,7 +287,7 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
         assert verb in {"GET", "POST", "PATCH", "PUT", "DELETE"} and route in routes
     assert row["subprocesses"]
     for name in row["subprocesses"]:
-        assert re.fullmatch(r"git [a-z-]+|python -m [a-z_.]+|[a-z-]+", name)
+        assert re.fullmatch(r"(git|tl) [a-z-]+|python -m [a-z_.]+|[a-z-]+", name)
         assert "other" not in name
     assert (
         sum(e["requests"] for e in row["github_endpoints"].values())

@@ -12,23 +12,15 @@ import signal
 import socket
 import subprocess
 import sys
-import time
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
-from threading import Timer
 from typing import Any
 
-from lib.checkout_lock import interactive_checkout_is_pinned
 from lib.opsproc import pidfd_open, pidfd_send_signal, process_identity
-from runtime.context import child_command
+from runtime.context import caller_environment, caller_pythonpath, child_command
 
 from .paths import SafeDirectory
 from .schema import ContractError, ErrorResponse, Identifier, Model, parse
 from .store import RevisionStore
-
-MAIN_SERVE_SECONDS = 3600
-MAIN_SERVE_SHUTDOWN_GRACE = 15
 
 
 class _Session(Model):
@@ -57,6 +49,11 @@ def _load(specification: str) -> Any:
     module, separator, name = specification.partition(":")
     if not separator or not module or not name or "." in name:
         raise ContractError("invalid_request")
+    # Adapters are the caller's trusted code: they resolve on the caller's
+    # import path, after the launched source so ops modules never come from it.
+    for entry in (caller_pythonpath() or "").split(os.pathsep):
+        if entry and entry not in sys.path:
+            sys.path.append(entry)
     function = getattr(importlib.import_module(module), name)
     if not callable(function):
         raise ContractError("invalid_request")
@@ -76,23 +73,7 @@ def _live(session: _Session | None) -> bool:
     return session is not None and process_identity(session.pid) == session.identity
 
 
-@contextmanager
-def _serve_lifetime() -> Iterator[float | None]:
-    if not interactive_checkout_is_pinned():
-        yield None
-        return
-    deadline = time.monotonic() + MAIN_SERVE_SECONDS
-    previous = signal.signal(signal.SIGALRM, signal.SIG_DFL)
-    # Bound the checkout lock even if a trusted adapter or shutdown blocks.
-    signal.setitimer(signal.ITIMER_REAL, MAIN_SERVE_SECONDS + MAIN_SERVE_SHUTDOWN_GRACE)
-    try:
-        yield deadline
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-
-
-def _serve(arguments: argparse.Namespace, *, deadline: float | None) -> None:
+def _serve(arguments: argparse.Namespace) -> None:
     import secrets
 
     import uvicorn
@@ -171,20 +152,7 @@ def _serve(arguments: argparse.Namespace, *, deadline: float | None) -> None:
                         print(announcement, flush=True)
 
             server = Server(uvicorn.Config(app, log_config=None, access_log=False))
-            with ExitStack() as lifetime:
-                if deadline is not None:
-
-                    def expire() -> None:
-                        server.should_exit = True
-                        logging.getLogger(__name__).warning(
-                            "Main checkout service lifetime expired; reopen with start"
-                        )
-
-                    timer = Timer(max(0, deadline - time.monotonic()), expire)
-                    timer.daemon = True
-                    lifetime.callback(timer.cancel)
-                    timer.start()
-                server.run(sockets=[sock])
+            server.run(sockets=[sock])
     except Exception:
         logging.getLogger(__name__).exception("Private startup failure")
         if ready is not None:
@@ -226,9 +194,9 @@ def _start(arguments: argparse.Namespace) -> None:
                         "--ready-fd",
                         str(write_fd),
                         *options,
-                        checkout=[sys.executable, "-m", "explain_html"],
                     )
                     child = command.popen(
+                        env=caller_environment(),
                         stdin=subprocess.DEVNULL,
                         stdout=log,
                         stderr=log,
@@ -323,24 +291,18 @@ def main() -> int:
     arguments.root = arguments.root.absolute()
     try:
         if arguments.command in {"serve", "start"}:
-            lifetime = (
-                _serve_lifetime() if arguments.command == "serve" else nullcontext()
-            )
-            with lifetime as deadline:
-                # Do not send raw adapter errors or prompts to a terminal or HTTP.
-                with SafeDirectory(arguments.root, create=True) as filesystem:
-                    filesystem.mkdir("private")
-                    with filesystem.open_file(
-                        "private/service.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND
-                    ) as descriptor:
-                        handler = logging.StreamHandler(
-                            os.fdopen(os.dup(descriptor), "a")
-                        )
-                        logging.getLogger().addHandler(handler)
-                if arguments.command == "serve":
-                    _serve(arguments, deadline=deadline)
-                else:
-                    _start(arguments)
+            # Do not send raw adapter errors or prompts to a terminal or HTTP.
+            with SafeDirectory(arguments.root, create=True) as filesystem:
+                filesystem.mkdir("private")
+                with filesystem.open_file(
+                    "private/service.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND
+                ) as descriptor:
+                    handler = logging.StreamHandler(os.fdopen(os.dup(descriptor), "a"))
+                    logging.getLogger().addHandler(handler)
+            if arguments.command == "serve":
+                _serve(arguments)
+            else:
+                _start(arguments)
         elif arguments.command == "stop":
             _stop(arguments.root)
         elif arguments.command == "status":

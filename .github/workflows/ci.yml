@@ -70,11 +70,19 @@ jobs:
         id: paths
         env:
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
         run: python3 -m shared_memory.ci_scope
       - name: Check for a knowledge records-only PR
         id: knowledge
         env:
           PYTHONPATH: .agents/ops
+          # Explicit development launch of this checkout (no tl on the runner).
+          TL_RUNTIME_ROOT: ${{ github.workspace }}
+          TL_REPO_ROOT: ${{ github.workspace }}
+          TL_RUNTIME_HOME: ${{ runner.temp }}/tl-runtime
         run: python3 -m lib.knowledge_ci scope
 
   plan:

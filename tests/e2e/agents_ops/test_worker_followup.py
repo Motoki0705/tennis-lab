@@ -9,7 +9,6 @@ fixed sleeps in the tests. Measure setup and cases with --durations=0.
 
 from __future__ import annotations
 
-import fcntl
 import importlib
 import json
 import os
@@ -37,6 +36,7 @@ from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_wait_worker import WAIT_SLEEP_PROBE, connected, listening
 from tests.e2e.agents_ops.test_wait_worker import command as wait_command
 from tests.support.agents_ops.native_registry import place_registry
+from tests.support.agents_ops.runtime_dev import dev_command, dev_source
 
 HEAD = "a" * 40
 DONE = 'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
@@ -47,13 +47,17 @@ from pathlib import Path
 args = sys.argv[1:]
 assert all(flag in args for flag in ("--user", "--collect", "--service-type=notify"))
 command = args[args.index("--") + 1:]
-is_monitor = command[1:3] == ["-m", "parent.worker_monitor"]
-is_local = command[1:4] == ["-m", "parent.local_jobs", "_run"]
+# Both services are tl launches: tl --dev <source> <entry> <arguments>.
+assert command[1] == "--dev", command
+source = Path(command[2])
+is_monitor = command[3] == "parent-worker-monitor"
+is_local = command[3:5] == ["parent-local-jobs", "_run"]
 assert is_monitor or is_local, command
-if is_monitor and os.environ.get("FAKE_REQUIRE_PINNED_MONITOR"):
+if is_monitor and os.environ.get("FAKE_REQUIRE_SERVICE_MONITOR"):
+    # Outside its service the monitor refuses before claiming the follow-up.
     rejected = subprocess.run(command, capture_output=True, text=True, timeout=5)
     assert rejected.returncode == 75, rejected.stderr
-    assert "start the follow-up service from its pinned worktree" in rejected.stderr
+    assert "requires its configured repository and service socket" in rejected.stderr
 root = Path(os.environ["FAKE_SERVICE_ROOT"])
 env = dict(os.environ)
 working = Path.cwd()
@@ -77,11 +81,15 @@ for flag in args:
 for argv in pre:
     subprocess.run(argv, cwd=working if working.exists() else None, check=True)
 if is_monitor:
-    env["PYTHONPATH"] += os.pathsep + os.environ["FAKE_SERVICE_HTTP_BOOTSTRAP"]
+    # Start the instrumented entry with the environment tl --dev would set.
+    env["PYTHONPATH"] = os.pathsep.join(
+        (str(source / ".agents/ops"), str(source), os.environ["FAKE_SERVICE_HTTP_BOOTSTRAP"])
+    )
+    env["TL_RUNTIME_ROOT"] = str(source)
     env["FAKE_SERVICE_CLEANUP"] = json.dumps(post)
     with (root / "service-starts.jsonl").open("a") as f:
-        f.write(json.dumps({"command": command, "cwd": str(working), "pythonpath": env["PYTHONPATH"]}) + "\n")
-    launch_argv = [command[0], str(root / "fake-service-entry.py"), *command[3:]]
+        f.write(json.dumps({"command": command, "cwd": str(working)}) + "\n")
+    launch_argv = [sys.executable, "-P", str(root / "fake-service-entry.py"), *command[4:]]
     log_name = "controller.log"
 else:
     with (root / "local-service-starts.jsonl").open("a") as f:
@@ -196,6 +204,7 @@ def service(reserved: ParentEnv) -> ParentEnv:
     run_git(p.repo, "add", ".agents/ops", "src")
     run_git(p.repo, "commit", "-m", "install operational code on fixture main")
     p.env["PYTHONPATH"] = os.pathsep.join(map(str, (p.repo / ".agents/ops", p.repo)))
+    p.env.update(dev_source(p.repo))
     path = p.root / "bin/systemd-run"
     path.write_text(f"#!{sys.executable}\n" + FAKE_SERVICE)
     path.chmod(0o755)
@@ -484,10 +493,12 @@ def test_queue_waits_for_every_job_and_duplicate_controller_cannot_resume(
                 assert gate.recv(1024).decode() == second
                 assert len(runner_calls(p)) == 1
                 started = service_start(p)
+                # A duplicate service finds the follow-up claimed before it
+                # would signal readiness on this socket.
                 subprocess.run(
                     started["command"],
                     cwd=started["cwd"],
-                    env={**p.env, "PYTHONPATH": started["pythonpath"]},
+                    env={**p.env, "NOTIFY_SOCKET": str(Path(short) / "unused")},
                     check=True,
                     timeout=5,
                 )
@@ -734,10 +745,20 @@ def test_auto_resume_records_admission_refusal_for_parent(
     assert_same_worker(p, 1)
 
 
-def test_queue_monitor_pins_main_code_without_holding_checkout_lock(
+def test_queue_monitor_runs_its_launch_source_while_main_moves(
     service: ParentEnv,
 ) -> None:
     p = service
+    # Like a generation, the launch source is a frozen tree apart from the
+    # configured checkout; the service never reloads code from the checkout.
+    frozen = p.root / "frozen"
+    for name in (".agents/ops", "src"):
+        shutil.copytree(
+            p.repo / name, frozen / name, ignore=shutil.ignore_patterns("__pycache__")
+        )
+    place_registry(frozen)
+    p.env["PYTHONPATH"] = os.pathsep.join(map(str, (frozen / ".agents/ops", frozen)))
+    p.env.update(dev_source(frozen, repo=p.repo))
     job = "100_1_pin.job"
     set_job(p, job, "running")
     head = run_git(p.repo, "rev-parse", "HEAD")
@@ -748,25 +769,24 @@ def test_queue_monitor_pins_main_code_without_holding_checkout_lock(
         p.env.update(
             FAKE_QUEUE_PENDING=str(pending),
             FAKE_SERVICE_STOPPED=str(stopped),
-            FAKE_REQUIRE_PINNED_MONITOR="1",
+            FAKE_REQUIRE_SERVICE_MONITOR="1",
         )
         with listening(pending) as server, listening(stopped) as cleanup:
             launch(p, waiting("queue", job_ids=[job]), DONE)
             with connected(server) as gate:
                 assert gate.recv(1024).decode() == job
-                checkout = Path(service_start(p)["cwd"])
-                assert run_git(checkout, "rev-parse", "HEAD") == head
-                assert (checkout / relative).read_bytes() == (
-                    p.repo / relative
-                ).read_bytes()
-                with (p.repo / ".git/ops-code.lock").open("a") as updater:
-                    fcntl.flock(updater, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    with (p.repo / relative).open("a", encoding="utf-8") as source:
-                        source.write(f"\n{marker}\n")
-                    run_git(p.repo, "add", relative)
-                    run_git(p.repo, "commit", "-m", "update monitor source on main")
+                started = service_start(p)
+                assert started["command"][1:4] == [
+                    "--dev",
+                    str(frozen),
+                    "parent-worker-monitor",
+                ]
+                assert Path(started["cwd"]) == p.repo
+                with (p.repo / relative).open("a", encoding="utf-8") as source:
+                    source.write(f"\n{marker}\n")
+                run_git(p.repo, "add", relative)
+                run_git(p.repo, "commit", "-m", "update monitor source on main")
                 assert run_git(p.repo, "rev-parse", "HEAD") != head
-                assert run_git(checkout, "rev-parse", "HEAD") == head
                 set_job(p, job, "done")
                 gate.sendall(b"C")
             assert joined(p)["followup"]["state"] == "done"
@@ -774,10 +794,6 @@ def test_queue_monitor_pins_main_code_without_holding_checkout_lock(
             assert marker not in (latest(p) / "prompt.md").read_text()
             with connected(cleanup) as notice:
                 assert notice.recv(1024) == b"removed"
-            assert not checkout.exists()
-            assert str(checkout) not in run_git(
-                p.repo, "worktree", "list", "--porcelain"
-            )
 
 
 def test_git_sync_runs_during_native_wait_worker_and_queue_completion_is_received(
@@ -845,12 +861,9 @@ def test_git_sync_runs_during_native_wait_worker_and_queue_completion_is_receive
                     with connected(polling) as delay:
                         assert delay.recv(1024) == b"pending\n"
                         result = subprocess.run(
-                            [
-                                sys.executable,
-                                str(ops / "git_sync/sync.py"),
-                                "--repo",
-                                str(p.repo),
-                            ],
+                            dev_command(
+                                "git-sync", "--repo", str(p.repo), source=p.repo
+                            ),
                             cwd=p.repo,
                             env=p.env,
                             capture_output=True,

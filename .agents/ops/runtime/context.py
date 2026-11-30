@@ -7,8 +7,7 @@ import os
 import re
 import stat
 import subprocess
-import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -20,12 +19,11 @@ REPO_ENV = "TL_REPO_ROOT"
 SHA_ENV = "TL_RUNTIME_SOURCE_SHA"
 HOME_ENV = "TL_RUNTIME_HOME"
 CALLER_PYTHONPATH_ENV = "TL_RUNTIME_CALLER_PYTHONPATH"
+LAUNCH_PID_ENV = "TL_RUNTIME_LAUNCH_PID"
 GENERATION_ID = re.compile(r"[0-9]{6}-[0-9a-f]{12}")
 SOURCE_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
-# The launcher supplies both roots. This is the only source-relative fallback,
-# for direct checkout execution during the migration.
-_CHECKOUT_ROOT = Path(__file__).resolve().parents[3]
+# The launcher supplies both roots; a launch without it is refused.
 _SOURCE_FILE = Path(__file__).with_name("__init__.py").resolve()
 
 
@@ -37,7 +35,7 @@ class RuntimeContextError(ValueError):
 
 @dataclass(frozen=True)
 class RuntimeContext:
-    mode: Literal["generation", "dev", "checkout"]
+    mode: Literal["generation", "dev"]
     code_root: Path
     repo_root: Path
     runtime_home: Path
@@ -59,15 +57,15 @@ class ChildCommand:
     ) -> dict[str, Any]:
         context = current()
         parent_env = os.environ if env is None else env
-        uses_launcher = (
-            context.mode != "checkout"
-            and self.argv[0] == str(context.runtime_home / "bin/tl")
-        )
+        uses_launcher = self.argv[0] == str(context.runtime_home / "bin/tl")
         if uses_launcher or GENERATION_FD_ENV in parent_env:
             child_env = detached_environment(parent_env)
             if uses_launcher:
                 child_env[HOME_ENV] = str(context.runtime_home)
-                if context.generation and self.argv[1:3] == ["--generation", context.generation]:
+                if context.generation and self.argv[1:3] == [
+                    "--generation",
+                    context.generation,
+                ]:
                     fd = _generation_fd(context.code_root)
                     if fd is not None:
                         child_env[GENERATION_FD_ENV] = str(fd)
@@ -77,14 +75,22 @@ class ChildCommand:
         return {"env": env, "pass_fds": pass_fds}
 
     def run(
-        self, *, env: Mapping[str, str] | None = None, pass_fds: tuple[int, ...] = (), **kwargs: Any
+        self,
+        *,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
+        **kwargs: Any,
     ) -> subprocess.CompletedProcess[Any]:
         return subprocess.run(
             self.argv, **self.subprocess_options(env=env, pass_fds=pass_fds), **kwargs
         )
 
     def popen(
-        self, *, env: Mapping[str, str] | None = None, pass_fds: tuple[int, ...] = (), **kwargs: Any
+        self,
+        *,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
+        **kwargs: Any,
     ) -> subprocess.Popen[Any]:
         return subprocess.Popen(
             self.argv, **self.subprocess_options(env=env, pass_fds=pass_fds), **kwargs
@@ -138,9 +144,10 @@ def launcher_active(env: Mapping[str, str] | None = None) -> bool:
 def current(env: Mapping[str, str] | None = None) -> RuntimeContext:
     env = os.environ if env is None else env
     if not launcher_active(env):
-        home = Path.home() / ".local/state/tennis-lab-agents/runtime"
-        return RuntimeContext("checkout", _CHECKOUT_ROOT, _CHECKOUT_ROOT, home)
-
+        raise RuntimeContextError(
+            "runtime_launcher_required",
+            "start with tl <entry>, or tl --dev <source_root> <entry> for development",
+        )
     code = _absolute(env.get(ROOT_ENV), ROOT_ENV)
     repo = _absolute(env.get(REPO_ENV), REPO_ENV)
     home = _absolute(env.get(HOME_ENV), HOME_ENV)
@@ -166,17 +173,58 @@ def current(env: Mapping[str, str] | None = None) -> RuntimeContext:
     return RuntimeContext("generation", code, repo, home, generation, sha)
 
 
+def require_own_launch(context: RuntimeContext) -> None:
+    """Refuse an environment that a launcher prepared for another process.
+
+    ``tl`` execs the entry in place, so the process it prepared keeps the PID
+    it records. A child that inherited the variables has another PID, and the
+    generation descriptor that ``tl`` holds for a generation launch is either
+    missing there or no longer the selected directory.
+    """
+    pid = os.environ.get(LAUNCH_PID_ENV)
+    if pid is not None and pid != str(os.getpid()):
+        raise RuntimeContextError(
+            "runtime_environment_inherited",
+            f"{LAUNCH_PID_ENV} names another process; start with tl <entry>",
+        )
+    if context.generation is not None and _generation_fd(context.code_root) is None:
+        raise RuntimeContextError(
+            "runtime_environment_invalid",
+            f"{GENERATION_FD_ENV} is missing; start with tl <entry>",
+        )
+
+
+def caller_pythonpath(env: Mapping[str, str] | None = None) -> str | None:
+    """The ``PYTHONPATH`` of the process that ran ``tl``, if it had its own."""
+    env = os.environ if env is None else env
+    pythonpath = env.get(CALLER_PYTHONPATH_ENV)
+    # A nested Launcher may have recorded its parent's generated import path.
+    # Such a path is not the caller's and cannot be passed on.
+    root = _absolute(env.get(ROOT_ENV), ROOT_ENV)
+    generated = os.pathsep.join(map(str, (root / ".agents/ops", root)))
+    if pythonpath is None or pythonpath in {env.get("PYTHONPATH"), generated}:
+        return None
+    return pythonpath
+
+
+def caller_environment(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Keep the launch, but give a nested ``tl`` the caller's import path."""
+    result = dict(os.environ if env is None else env)
+    pythonpath = caller_pythonpath(result)
+    if pythonpath is None:
+        result.pop("PYTHONPATH", None)
+    else:
+        result["PYTHONPATH"] = pythonpath
+    return result
+
+
 def checkout_environment(env: Mapping[str, str]) -> dict[str, str]:
     """Restore the caller's import environment for non-runtime commands."""
     if not launcher_active(env):
         return dict(env)
     result = {key: value for key, value in env.items() if not _launcher_key(key)}
-    pythonpath = env.get(CALLER_PYTHONPATH_ENV)
-    # A nested Launcher may have recorded its parent's generated import path.
-    # Such a path cannot be passed to a worker executing its own checkout.
-    root = _absolute(env.get(ROOT_ENV), ROOT_ENV)
-    generated = os.pathsep.join(map(str, (root / ".agents/ops", root)))
-    if pythonpath is None or pythonpath in {env.get("PYTHONPATH"), generated}:
+    pythonpath = caller_pythonpath(env)
+    if pythonpath is None:
         result.pop("PYTHONPATH", None)
     else:
         result["PYTHONPATH"] = pythonpath
@@ -195,12 +243,6 @@ def repo_root() -> Path:
     return current().repo_root
 
 
-def git_cwd() -> Path:
-    """Default for Git operations that used the invoking checkout before tl."""
-    context = current()
-    return Path.cwd() if context.mode == "checkout" else context.repo_root
-
-
 def native_binary(name: str) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
         raise RuntimeContextError("native_name_invalid", name)
@@ -215,23 +257,19 @@ def native_binary(name: str) -> Path:
     return binary
 
 
-def child_command(
-    entry: str, *args: str, checkout: Sequence[str] | None = None
-) -> ChildCommand:
-    """Assemble an ops command pinned to the current code when launched by tl."""
+def child_command(entry: str, *args: str) -> ChildCommand:
+    """Assemble an ops command pinned to the code that launched the caller."""
     from .entries import read
 
     context = current()
-    if context.mode == "checkout" and checkout is not None:
-        return ChildCommand([*checkout, *args])
     entries = read(context.code_root)
     if entry not in entries:
         raise RuntimeContextError("runtime_entry_missing", entry)
-    if context.mode == "checkout":
-        return ChildCommand([sys.executable, "-m", entries[entry], *args])
     launcher = str(context.runtime_home / "bin/tl")
     if context.generation is not None:
-        return ChildCommand([launcher, "--generation", context.generation, entry, *args])
+        return ChildCommand(
+            [launcher, "--generation", context.generation, entry, *args]
+        )
     return ChildCommand([launcher, "--dev", str(context.code_root), entry, *args])
 
 
@@ -239,7 +277,7 @@ def runner_command(runner: Path, *args: str, bash: bool = False) -> ChildCommand
     """Use the selected generation for the repository's common agent runner."""
     context = current()
     relative = Path(".agents/ops/lib/agent_exec.sh")
-    if context.mode != "checkout" and runner.resolve() in {
+    if runner.resolve() in {
         (context.repo_root / relative).resolve(),
         (context.code_root / relative).resolve(),
     }:
