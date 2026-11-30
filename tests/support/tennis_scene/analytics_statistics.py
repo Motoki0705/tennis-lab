@@ -148,6 +148,8 @@ class MatchFixture:
                 else None,
                 "score_before_json": None,
                 "score_after_json": None,
+                "outcome_prediction_id": None,
+                "evidence_json": {},
                 **overrides,
             },
         )

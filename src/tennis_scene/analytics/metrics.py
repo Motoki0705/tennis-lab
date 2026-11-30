@@ -31,7 +31,11 @@ TerminalCause = Literal[
     "other",
     "unknown",
 ]
-TerminalCauseSource = Literal["manual_confirmed", "derived_v4_score", "unknown"]
+TerminalCauseSource = Literal[
+    "manual_confirmed", "derived_v4_score", "point_rule", "unknown"
+]
+# Source of facts decided by the automatic point state machine.
+POINT_RULE_SOURCE = "point_rule"
 ErrorAssessment = Literal["forced", "unforced", "undetermined"]
 SourceId: TypeAlias = int | str
 
@@ -42,6 +46,10 @@ TERMINAL_CAUSES_BY_SOURCE: Mapping[TerminalCauseSource, tuple[TerminalCause, ...
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
             ),
             "derived_v4_score": ("net_error", "double_fault"),
+            # The automatic point state machine can decide every terminal category.
+            "point_rule": tuple(
+                cause for cause in get_args(TerminalCause) if cause != "unknown"
+            ),
             "unknown": ("unknown",),
         }
     )
@@ -266,11 +274,12 @@ _DEFINITIONS = (
     MetricDefinition(
         "point.played_count",
         "Valid points played by the team.",
-        "Points with confirmed valid point eligibility.",
+        "Points with valid eligibility from scores or rule segmentation.",
         "point",
         _TEAM,
         count_relation="exact_count",
         rules=("point",),
+        definition_version="2",
     ),
     MetricDefinition(
         "point.win_rate",
@@ -279,6 +288,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point",),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.point_win_rate",
@@ -287,6 +297,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.first_in_rate",
@@ -295,7 +306,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "serve.first_point_win_rate",
@@ -304,7 +315,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "serve.second_point_win_rate",
@@ -313,7 +324,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "serve.double_fault_count",
@@ -331,7 +342,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "serve.ace_count",
@@ -349,7 +360,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "ace"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "return.point_win_rate",
@@ -358,6 +369,7 @@ _DEFINITIONS = (
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "return.in_play_rate",
@@ -366,7 +378,7 @@ _DEFINITIONS = (
         "serve_attempt",
         _PLAYER_TEAM,
         rules=("serve_attempts", "ace"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "shot.count",
@@ -395,7 +407,7 @@ _DEFINITIONS = (
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("shot_attempts", "shot_error"),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "shot.unreturned_point_count",
@@ -484,14 +496,14 @@ _DEFINITIONS = (
     ),
     MetricDefinition(
         "point.terminal_cause_count",
-        "Points lost by the scoring side with the selected independently reviewed terminal cause.",
-        "Points lost by the scoring side with a reviewed terminal classification.",
+        "Points lost by the scoring side with the selected adjudicated terminal cause.",
+        "Points lost by the scoring side with a reviewed or rule terminal classification.",
         "point",
         _TEAM,
         count_relation="subset_count",
         rules=("point", "terminal_cause"),
         required_filters=("terminal_cause",),
-        definition_version="3",
+        definition_version="4",
     ),
     MetricDefinition(
         "point.forced_error_count",
@@ -520,7 +532,7 @@ _DEFINITIONS = (
         rules=("shot_attempts", "shot_error", "shot_error_role"),
         bin_axes=tuple(axis for axis in _SHOT_AXES if axis != "shot_role"),
         required_filters=("shot_role",),
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "conditional.landing_out_rate",
@@ -530,7 +542,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("observed_landing",),
         bin_axes=_LANDING_AXES,
-        definition_version="4",
+        definition_version="5",
     ),
     MetricDefinition(
         "conditional.landing_geometry_out_rate",

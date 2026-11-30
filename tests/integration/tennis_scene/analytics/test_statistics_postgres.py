@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.db import statistics as statistics_db
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
+    Base,
     Clip,
     FlightArc,
     MetricSnapshot,
@@ -620,7 +621,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
             owner_team_id=owner,
             match_context_id=ids["match_context_id"],
             record=MetricRecord(
-                metric_id="point.played_count", definition_version="1",
+                metric_id="serve.double_fault_count", definition_version="1",
                 subject_type="team", subject_id="A",
                 filters={
                     "mode": "gt",
@@ -634,6 +635,16 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
                 source_ids={"numerator_point_ids": list(point_ids), "denominator_point_ids": list(point_ids)},
             ),
         )
+    _cli(capsys, "db", "downgrade", "0005")
+    with postgres_db.connect() as conn:
+        snapshots = Base.metadata.tables["metric_snapshots"]
+        c2_row = conn.execute(select(snapshots).where(snapshots.c.id == exact_id)).mappings().one()
+    assert not c2_row["archived"]
+    assert "point_winner" not in c2_row["filters"]["input_policy"]["sources"]
+    _cli(capsys, "db", "upgrade")
+    archived = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(exact_id)))[0]
+    assert archived["archived"]
+    assert archived["filters"] == {**c2_row["filters"], "archived_by_revision": "0006"}
     _cli(capsys, "db", "downgrade", "0004")
     with postgres_db.begin() as conn:
         metadata = MetaData()
