@@ -17,6 +17,7 @@ config:
   split_counts: {train: 47, val: 11, test: 11}
   oracle_clip_boundaries: true
   score_policy: P0
+  score_estimator_version: analytics.auto_score.v3
   score_observation_policy: service
   max_states_per_point: 1024
   device: cpu
@@ -25,14 +26,17 @@ metrics:
   single_chain_after: {exact: 1, reference: 69}
   single_chain_stops: 1
   single_chain_held_after_stop: 67
-  candidates_before: {exact_singleton: 27, truth_in_candidates: 69, reference: 69}
-  candidates_after: {exact_singleton: 26, truth_in_candidates: 69, reference: 69}
-  candidate_games_before: {singleton: 56, correct_singletons: 56, reference: 69}
-  candidate_games_after: {singleton: 55, correct_singletons: 55, reference: 69}
-  candidate_stops: 0
-  score_rate_cells: {exact: 0, reference: 0, bounds: 18, unavailable: 6}
+  candidates_before: {exact_singleton: 2, truth_in_candidates: 4, reference: 69}
+  candidates_after: {exact_singleton: 1, truth_in_candidates: 4, reference: 69}
+  candidate_games_before: {singleton: 4, correct_singletons: 4, reference: 69}
+  candidate_games_after: {singleton: 4, correct_singletons: 4, reference: 69}
+  candidate_stops: 1
+  score_chain_interrupted: 64
+  stop_clip: video_000/clip_004
+  stop_reason: contact_side_unknown
+  score_rate_cells: {exact: 0, reference: 0, bounds: 0, unavailable: 24}
   c3_reviewed_statistics: {exact: 0, reference: 56, bounds: 54, unavailable: 1576}
-  c4_statistics: {exact: 0, reference: 56, bounds: 72, unavailable: 1558}
+  c4_statistics: {exact: 0, reference: 56, bounds: 54, unavailable: 1576}
   shared_cells: 1686
 artifacts:
   run_dir: knowledge/runs/run-i2938-auto-score-ledger
@@ -40,7 +44,7 @@ artifacts:
   metrics: knowledge/runs/run-i2938-auto-score-ledger/score-candidates.json
   single_chain_metrics: knowledge/runs/run-i2938-auto-score-ledger/metrics.json
 repro:
-  commit: fc952d77ac672e3f9c6b487a7e4b1c9edf71371c
+  commit: c0f4cc0b65e33a75515b741785ca601ff64d80a3
   branch: codex/parent-2748-issue-2938-primary
   command: 'OWNER="$owner" LINKS="$links" C3_AUTO_REPORT="$c3_report" OUT="$out" bash "$RUN_DIR/repro-candidates.sh"'
 parents:
@@ -53,6 +57,6 @@ tags: [meiji_4cam, analytics, score]
 
 ## 考察 / Findings
 
-最初の未確定勝者で止まる方式では前後カウントとも1/69が一致した。候補を持ち越し、S3 で一意なサーブチームと照合すると、全69点で真のカウントを候補に保持した。得点後が1通りだった26点と、得点後のゲーム数が1通りだった55点はすべて一致した。test 観測を伏せた train/val では、エンドの観測を足しても包含率や候補数に差がなかった。 [入力、split 別結果と比較](../../runs/run-i2938-auto-score-ledger/README.md)
+ポイントの成立やサーブを確立できない区間で停止する規則を追加した。最初の停止は test の `clip_004` の `contact_side_unknown` で、後続64点を中断した。確認済みスコアは停止前の4点すべてで候補に残った。1通りで一致したスコアは前2点・後1点、ゲーム数は前後各4点だった。test の観測を伏せた train/val の比較では、サーブチームのみとエンド併用が得点後包含7/58、単一一致5/58で同点だった。 [入力、split 別結果と比較](../../runs/run-i2938-auto-score-ledger/README.md)
 
-C3 正式レビュー後の集計と比べ、結果依存の機会を独立分母から外し、ゲーム・スコア系の18セルを算出不可から `[0, 1]` に更新した。今回の実測は oracle 分割された1試合で、識別やイベント推定の採用構成に関する判断を維持する。誤った観測による候補消失の頻度は未計測。
+試験版で上下限が付いた18セルを含め、ゲーム・スコア系24セルはすべて算出不可だった。停止前に指標を成立させる機会が観測できなかったため。今回の実測は oracle 分割された1試合であり、識別やイベント推定の採用構成に関する判断を維持する。

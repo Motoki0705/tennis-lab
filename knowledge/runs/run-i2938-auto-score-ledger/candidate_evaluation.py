@@ -8,6 +8,7 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+from runpy import run_path
 from typing import Any
 
 from src.tennis_scene.analytics.point_outcome.auto_score import (
@@ -102,6 +103,7 @@ def _summary(rows: list[Row]) -> Row:
             if row["hold_reason"] not in (None, HOLD_AFTER_STOP)
         ],
         "holds": dict(holds),
+        "interrupted_points": holds[HOLD_AFTER_STOP],
         **{
             when: {
                 "contains_score": sum(row[when]["contains_score"] for row in rows),
@@ -169,6 +171,7 @@ def main() -> None:
     parser.add_argument("--selection", type=Path)
     parser.add_argument("--statistics", type=Path)
     parser.add_argument("--baseline-statistics", type=Path)
+    parser.add_argument("--compare-script", type=Path)
     args = parser.parse_args()
 
     tables, earlier = _read(args.inputs), _read(args.baseline)
@@ -242,7 +245,9 @@ def main() -> None:
             "policies": reports,
         }
     else:
-        from compare import _cells, _changes, _counts
+        if args.compare_script is None:
+            parser.error("--compare-script is required for the final stage")
+        compare = run_path(str(args.compare_script))
 
         selection = _read(args.selection)
         if summary[SCORE_EVIDENCE]["observation_policy"] != selection["selection"]:
@@ -271,7 +276,7 @@ def main() -> None:
             raise ValueError(
                 "The cell comparison requires the same Auto manifest and oracle split"
             )
-        before, after = _cells(c3_stats), _cells(final_stats)
+        before, after = compare["_cells"](c3_stats), compare["_cells"](final_stats)
         with args.baseline_statistics.open("rb") as handle:
             c3_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
         rows = _rows(
@@ -310,10 +315,10 @@ def main() -> None:
                     "code_commit": C3_HEAD,
                     "statistics_version": c3_stats["statistics_version"],
                     "report_sha256": c3_sha256,
-                    **_counts(before),
+                    **compare["_counts"](before),
                 },
-                "candidates": _counts(after),
-                "changes": _changes(before, after),
+                "candidates": compare["_counts"](after),
+                "changes": compare["_changes"](before, after),
                 "score_cells": [
                     {
                         key: row[key]

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run from the candidate implementation checkout with an existing owner team.
 set -euo pipefail
-record_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+evaluation_script="$SCRIPT_DIR/candidate_evaluation.py"
+compare_script="$SCRIPT_DIR/../run-i2937-auto-point-rule-stream/compare.py"
 owner=${OWNER:?owner team id}
 links=${LINKS:?directory containing the pinned auto_link sidecars}
 out=${OUT:?output directory}
@@ -25,14 +27,15 @@ git rev-parse HEAD > "$out/implementation-head.txt"
   --ingest-run "$(jq -er .ingest_run_id "$out/ingest.json")" > "$out/inputs.json"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 /usr/bin/time -f '%e' -o "$out/development-seconds.txt" \
-  "$py" "$record_dir/candidate_evaluation.py" development --inputs "$out/inputs.json" \
-    --baseline "$record_dir/metrics.json" > "$out/selection.json"
+  "$py" "$evaluation_script" development --inputs "$out/inputs.json" \
+    --baseline "$SCRIPT_DIR/metrics.json" > "$out/selection.json"
 test "$(jq -er .selection "$out/selection.json")" = "$(jq -er .score_reconstruction.observation_policy "$out/ingest.json")"
 /usr/bin/time -f '%e' -o "$out/statistics-seconds.txt" \
   "$py" -m src.tennis_scene.analytics metrics generate --mode auto --owner-team "$owner" \
     --match-context "$(jq -er .match_context_id "$out/ingest.json")" --manifest-sha256 "$pin" \
     --identity-manifest-sha256 "$pin" > "$out/statistics.json"
 /usr/bin/time -f '%e' -o "$out/evaluation-seconds.txt" \
-  "$py" "$record_dir/candidate_evaluation.py" final --inputs "$out/inputs.json" \
-    --baseline "$record_dir/metrics.json" --selection "$out/selection.json" \
+  "$py" "$evaluation_script" final --inputs "$out/inputs.json" \
+    --baseline "$SCRIPT_DIR/metrics.json" --selection "$out/selection.json" \
+    --compare-script "$compare_script" \
     --statistics "$out/statistics.json" --baseline-statistics "$c3_report" > "$out/score-candidates.json"

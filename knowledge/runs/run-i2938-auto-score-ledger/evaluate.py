@@ -8,9 +8,9 @@ import sys
 from collections import Counter, defaultdict
 from hashlib import sha256
 from pathlib import Path
+from runpy import run_path
 from typing import Any
 
-from compare import _cells, _changes, _counts
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
@@ -275,6 +275,7 @@ def main() -> None:
     parser.add_argument("--ingest-run", type=int, required=True)
     parser.add_argument("--c3-metrics", required=True, type=Path)
     parser.add_argument("--metrics", required=True, type=Path)
+    parser.add_argument("--compare-script", required=True, type=Path)
     args = parser.parse_args()
 
     auto = json.loads(args.metrics.read_bytes())
@@ -345,7 +346,8 @@ def main() -> None:
     by_split = {
         split: [row for row in rows if row["split"] == split] for split in SPLITS
     }
-    before, after = _cells(baseline), _cells(auto)
+    compare = run_path(str(args.compare_script))
+    before, after = compare["_cells"](baseline), compare["_cells"](auto)
     write_json(
         sys.stdout,
         {
@@ -371,9 +373,9 @@ def main() -> None:
                     auto["statistics_version"],
                 ],
                 "baseline_report_sha256": sha256(baseline_raw).hexdigest(),
-                "c3": _counts(before),
-                "c4": _counts(after),
-                "c3_to_c4": _changes(before, after),
+                "c3": compare["_counts"](before),
+                "c4": compare["_counts"](after),
+                "c3_to_c4": compare["_changes"](before, after),
             },
             "rows": rows,
         },

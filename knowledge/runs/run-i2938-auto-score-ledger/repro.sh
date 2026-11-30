@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Run from a checkout with the C4 implementation and the merged C3 record (PR #2971),
-# with DATABASE_URL and an existing owner team.
+# Run from the pinned single-score implementation checkout with an existing owner team.
 set -euo pipefail
-record_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+evaluation_script="$SCRIPT_DIR/evaluate.py"
+compare_script="$SCRIPT_DIR/../run-i2937-auto-point-rule-stream/compare.py"
 owner=${OWNER:?owner team id}
 links=${LINKS:?directory containing the pinned auto_link sidecars}
 out=${OUT:?output directory}
@@ -31,9 +32,10 @@ match=$(jq -er .match_context_id "$out/ingest.json")
   "$py" -m src.tennis_scene.analytics metrics generate --mode auto --owner-team "$owner" \
   --match-context "$match" --manifest-sha256 "$v5_pin" --identity-manifest-sha256 "$v5_pin" \
   > "$out/c4-metrics.json"
-export PYTHONPATH="$PWD:$PWD/knowledge/runs/run-i2937-auto-point-rule-stream${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 /usr/bin/time -f '%e' -o "$out/evaluation-seconds.txt" \
-  "$py" "$record_dir/evaluate.py" --benchmark "$meiji/benchmarks/multiview-v4" \
+  "$py" "$evaluation_script" --benchmark "$meiji/benchmarks/multiview-v4" \
   --benchmark-sha256 "$v4_pin" --projects "$meiji/projects.json" --projects-sha256 "$projects_pin" \
+  --compare-script "$compare_script" \
   --owner-team "$owner" --ingest-run "$run" --c3-metrics "$c3" --metrics "$out/c4-metrics.json" \
   > "$out/metrics.json"
