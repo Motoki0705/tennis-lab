@@ -28,7 +28,6 @@ from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
-from src.tennis_scene.generate_dataset.manifest import AUTO_WINDOW_RELEASE_SCHEMA
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
 from src.tennis_scene.player_identity.export import write_pipeline_identity_outputs
@@ -52,6 +51,7 @@ from tests.support.tennis_scene.auto_scene import (
     SERVE,
     ace_arrays,
 )
+from tests.support.tennis_scene.window_release import detector_window_release
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 _TABLES = Base.metadata.tables
@@ -177,39 +177,28 @@ def _observation_clip(
 
 
 def _observations(
-    tmp_path: Path, *, overlapping: bool = False, windowed: bool = False,
+    tmp_path: Path, *, overlapping: bool = False,
     include_held: bool = False, held_opening: bool = False,
 ) -> tuple[Path, str, dict[str, str], Path, str, Path]:
     root = tmp_path / "release"
     names = ["clip_000", "clip_001"] if overlapping else ["clip_000"]
-    if windowed:
-        names = [name.replace("clip_", "window_") for name in names]
     clips = [_observation_clip(root, name, held=held_opening) for name in names]
     if include_held:
         clips.append(_observation_clip(root, "clip_001", start=20.0, held=True))
     ids = [record["clip_id"] for record, _, _, _ in clips]
     manifest = root / "manifest.json"
-    if windowed:
-        write_json(manifest, {
-            "schema": AUTO_WINDOW_RELEASE_SCHEMA,
-            "benchmark_id": "meiji_4cam/auto-windows-v1",
-            "scene_schema_version": 2,
-            "clips": [row for row, _, _, _ in clips],
-            "totals": {"clips": len(ids)},
-        })
-    else:
-        write_json(manifest, {
-            "schema": "tennis_multiview_benchmark_v1",
-            "benchmark_id": "meiji_4cam/multiview-v5",
-            "scene_schema_version": 5,
-            "clips": [row for row, _, _, _ in clips],
-            "totals": {"clips": len(ids)},
-            "splits": {
-                "train": {"clips": len(ids), "clip_ids": ids},
-                "val": {"clips": 0, "clip_ids": []},
-                "test": {"clips": 0, "clip_ids": []},
-            },
-        })
+    write_json(manifest, {
+        "schema": "tennis_multiview_benchmark_v1",
+        "benchmark_id": "meiji_4cam/multiview-v5",
+        "scene_schema_version": 5,
+        "clips": [row for row, _, _, _ in clips],
+        "totals": {"clips": len(ids)},
+        "splits": {
+            "train": {"clips": len(ids), "clip_ids": ids},
+            "val": {"clips": 0, "clip_ids": []},
+            "test": {"clips": 0, "clip_ids": []},
+        },
+    })
     write_sums(root)
     pin = digest(manifest)
     settings = tmp_path / "settings.json"
@@ -245,7 +234,7 @@ def test_detector_window_release_uses_observed_boundaries_and_scene_v2(
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, _, links, links_pin, settings = _observations(tmp_path, windowed=True)
+    root, pin, _, links, links_pin, settings = detector_window_release(tmp_path)
     ingest = [
         "ingest", "--mode", "auto", "--owner-team", owner,
         "--release-root", str(root), "--manifest-sha256", pin,

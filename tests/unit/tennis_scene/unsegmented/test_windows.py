@@ -61,6 +61,13 @@ def test_edges_trim_weak_flight_but_the_internal_gap_stays_in_a_window() -> None
     assert cut_windows(flights, 0, 28, config) == [Window(6.5, 21)]
 
 
+def test_tail_padding_can_include_a_flight_that_cannot_seed_a_window() -> None:
+    strong, weak = Flight(10, 11, True), Flight(12, 13, False)
+    config = WindowConfig(lead_s=0, tail_s=3, anchor_speed_mps=12)
+    assert cut_windows([weak], 0, 20, config) == []
+    assert cut_windows([strong, weak], 0, 20, config) == [Window(10, 14)]
+
+
 def test_padding_overlap_is_assigned_at_the_gap_and_limit_is_hard() -> None:
     flights = [Flight(1, 50, True), Flight(52, 55, True)]
     config = WindowConfig(merge_gap_s=1.0, lead_s=2, tail_s=2, max_window_s=30)

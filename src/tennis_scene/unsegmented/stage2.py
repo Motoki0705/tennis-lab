@@ -59,8 +59,22 @@ from src.tennis_scene.pipeline.video_court.store import (
 )
 from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
 from src.tennis_scene.pipeline.video_court_side.prepare import build_video_court_side
-from src.tennis_scene.unsegmented.ball import load_component, triangulate_clip
-from src.tennis_scene.unsegmented.components import execute_components, runtime_config
+from src.tennis_scene.unsegmented.ball import (
+    load_component,
+    load_detector_points,
+    triangulate_clip,
+)
+from src.tennis_scene.unsegmented.components import (
+    BALL_STAGES,
+    execute_components,
+    runtime_config,
+)
+from src.tennis_scene.unsegmented.media import (
+    MEDIA_BINDING,
+    media_frame_span,
+    media_inputs_digest,
+    read_media_binding,
+)
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
@@ -75,6 +89,13 @@ _OBSERVATION_STAGES = frozenset(
         "person_appearance_features",
     }
 )
+STAGE2_LOCK = ".unsegmented-stage2.lock"
+_UPSTREAM_PHASE = {
+    "observations": "court",
+    "tracks": "observations",
+    "body": "tracks",
+    "release": "body",
+}
 
 
 @dataclass(frozen=True)
@@ -84,6 +105,7 @@ class WindowInputs:
     root: Path
     dataset_id: str
     dataset_sha256: str
+    binding_sha256: str
     clips: tuple[PreparedDatasetClip, ...]
 
     @classmethod
@@ -96,15 +118,19 @@ class WindowInputs:
         index = dataset / "dataset.json"
         pin = dual_sha256(index)
         dataset_id, clips = prepare_video_inputs(dataset, video_id)
-        previous_end = 0.0
-        for clip in clips:
-            raw = load_json(clip.inputs.clip_dir / "clip.json")
-            start, end = raw["global_start_sec"], raw["global_end_sec"]
+        binding, binding_pin = read_media_binding(
+            dataset, dataset_id, video_id, "window"
+        )
+        previous_end = 0
+        ordered = sorted(
+            ((load_json(clip.inputs.manifest_path), clip) for clip in clips),
+            key=lambda entry: entry[0]["global_start_sec"],
+        )
+        for manifest, clip in ordered:
+            start, end = media_frame_span(manifest, binding)
             if (
                 not clip.inputs.record.clip_name.startswith("window_")
-                or not previous_end <= start < end
-                or round((end - start) * clip.media.source.fps)
-                != clip.media.source.num_frames
+                or previous_end > start
             ):
                 raise ValueError(
                     "Window dataset must contain ordered, disjoint detector windows"
@@ -112,23 +138,49 @@ class WindowInputs:
             previous_end = end
         if dual_sha256(index) != pin:
             raise ValueError("Window dataset inventory changed")
-        return cls(dataset, video_id, output, dataset_id, pin, clips)
+        return cls(
+            dataset,
+            video_id,
+            output,
+            dataset_id,
+            pin,
+            binding_pin,
+            tuple(clip for _, clip in ordered),
+        )
 
-    def receipt(self, phase: str) -> dict[str, Any]:
-        record: dict[str, Any] = load_json(self.root / f"{phase}.json")
+    @property
+    def inputs_sha256(self) -> str:
+        return media_inputs_digest(self.dataset_sha256, self.binding_sha256, self.clips)
+
+    def receipt(self, phase: str) -> tuple[dict[str, Any], str]:
+        path = self.root / f"{phase}.json"
+        if not path.is_file():
+            raise ValueError(f"Missing {phase} receipt; complete that phase first")
+        pin = dual_sha256(path)
+        record: dict[str, Any] = load_json(path)
         if (
-            record["status"] != "complete"
-            or record["dataset_sha256"] != self.dataset_sha256
+            record.get("status") != "complete"
+            or record.get("inputs_sha256") != self.inputs_sha256
+            or dual_sha256(path) != pin
         ):
             raise ValueError(
                 f"{phase} must complete on this version of the window dataset"
             )
-        return record
+        if (upstream := _UPSTREAM_PHASE.get(phase)) is not None:
+            _, upstream_pin = self.receipt(upstream)
+            if record.get("upstream_sha256") != upstream_pin:
+                raise ValueError(
+                    f"{phase} refers to a superseded {upstream} receipt; rerun {phase}"
+                )
+        return record, pin
 
     def assert_unchanged(self) -> None:
         for clip in self.clips:
             clip.inputs.snapshot.assert_unchanged()
-        if dual_sha256(self.dataset / "dataset.json") != self.dataset_sha256:
+        if (
+            dual_sha256(self.dataset / "dataset.json") != self.dataset_sha256
+            or dual_sha256(self.dataset / MEDIA_BINDING) != self.binding_sha256
+        ):
             raise ValueError("Window dataset changed during reconstruction")
 
     def complete(self, phase: str, began: float, **values: Any) -> None:
@@ -138,6 +190,7 @@ class WindowInputs:
             {
                 "status": "complete",
                 "dataset_sha256": self.dataset_sha256,
+                "inputs_sha256": self.inputs_sha256,
                 "git_head": source_commit(),
                 "wall_seconds": perf_counter() - began,
                 **values,
@@ -180,10 +233,9 @@ def prepare_court(inputs: WindowInputs, base: Path, pin: str, workers: int) -> N
     )
 
 
-def _window_court(inputs: WindowInputs) -> VideoCourtArtifact:
-    return VideoCourtStore(inputs.root / "court").load(
-        inputs.receipt("court")["artifact_digest"]
-    )
+def window_court(inputs: WindowInputs) -> tuple[VideoCourtArtifact, str]:
+    receipt, pin = inputs.receipt("court")
+    return VideoCourtStore(inputs.root / "court").load(receipt["artifact_digest"]), pin
 
 
 def observe(
@@ -192,7 +244,7 @@ def observe(
     device: str,
     overrides: list[str],
 ) -> None:
-    court = _window_court(inputs)
+    court, court_pin = window_court(inputs)
     prefix_options = [*overrides, "gvhmr.enabled=false"]
     base = runtime_config(checkpoint_root, device, prefix_options)
     directory = base.resolver.relative(PathRole.ARTIFACT, court.root).as_posix()
@@ -218,9 +270,11 @@ def observe(
         or not cfg.enabled["person_observations"]
         or not cfg.enabled["ball_detection"]
         or cfg.player_identity_linking is not None
+        or cfg.cache_source != "execute"
+        or any(cfg.component_sources[stage] != "execute" for stage in BALL_STAGES)
     ):
         raise ValueError(
-            "Window observations require the standard raw-row people and ball detector recipe"
+            "Window observations require the standard raw-row people and ball detector recipe; ball annotation and load overrides are unsupported"
         )
     sizes = BatchSizes(
         dino=cfg.people.detector_runtime.batch_size,
@@ -235,6 +289,7 @@ def observe(
         cfg,
         _OBSERVATION_STAGES,
         court=court,
+        upstream_sha256=court_pin,
         batching=BatchConfig(
             enabled=True,
             sizes=sizes,
@@ -270,6 +325,7 @@ def _assemble_tracked_clip(
     inputs: WindowInputs,
     clip: PreparedDatasetClip,
     observations: StoreReader,
+    points: dict[str, BallPointsOutput],
     side: PinnedCourtSide,
     cfg: PipelineRuntimeConfig,
     players_per_side: int,
@@ -328,18 +384,6 @@ def _assemble_tracked_clip(
     ball_refs = {
         cam: observations.references[f"ball_points/{cam}"] for cam in source.camera_ids
     }
-    points = {
-        cam: load_component(
-            observations.root,
-            f"ball_points/{cam}",
-            source,
-            ref,
-            BallPointsOutput,
-            "ball_points",
-            5,
-        )
-        for cam, ref in ball_refs.items()
-    }
     ball = triangulate_clip(
         source,
         points,
@@ -377,8 +421,8 @@ def prepare_tracks(
     players_per_side: int,
 ) -> None:
     began = perf_counter()
-    court = _window_court(inputs)
-    receipt = inputs.receipt("observations")
+    court, _ = window_court(inputs)
+    receipt, observations_pin = inputs.receipt("observations")
     if receipt["clips"].keys() != inputs.clip_ids or cfg.court_side_evidence != "ball":
         raise ValueError(
             "Stage 2 tracking requires a complete observation receipt and ball-based court side"
@@ -391,6 +435,14 @@ def prepare_tracks(
             raise ValueError(
                 f"{key}: active observations changed since the detector run"
             )
+    points = {
+        clip.media.source.clip_id: load_detector_points(
+            readers[clip.media.source.clip_id].root,
+            clip.media.source,
+            readers[clip.media.source.clip_id].references,
+        )
+        for clip in inputs.clips
+    }
     side_root = inputs.root / "side"
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
     side = build_video_court_side(
@@ -408,7 +460,7 @@ def prepare_tracks(
         key = clip.inputs.record.clip_id
         reader = readers[key]
         frozen = _assemble_tracked_clip(
-            inputs, clip, reader, pinned, cfg, players_per_side
+            inputs, clip, reader, points[key], pinned, cfg, players_per_side
         )
         prepared = prepare_store(
             inputs.root / "scenes" / key,
@@ -428,13 +480,19 @@ def prepare_tracks(
             f"{key}: {len(prepared.sides)} selected players; {records[key]['ball_valid_frames']} valid ball frames",
             flush=True,
         )
-    inputs.complete("tracks", began, clips=records, court_side_digest=side.digest)
+    inputs.complete(
+        "tracks",
+        began,
+        clips=records,
+        court_side_digest=side.digest,
+        upstream_sha256=observations_pin,
+    )
 
 
 def recover_bodies(inputs: WindowInputs, cfg: PipelineRuntimeConfig) -> None:
     began = perf_counter()
     body_cfg = _body_config(cfg)
-    tracked = inputs.receipt("tracks")
+    tracked, tracks_pin = inputs.receipt("tracks")
     if tracked["clips"].keys() != inputs.clip_ids or not cfg.enabled["gvhmr"]:
         raise ValueError(
             "Body recovery requires every tracked window and GVHMR enabled"
@@ -481,7 +539,7 @@ def recover_bodies(inputs: WindowInputs, cfg: PipelineRuntimeConfig) -> None:
         "body",
         began,
         clips=clips,
-        tracks_sha256=dual_sha256(inputs.root / "tracks.json"),
+        upstream_sha256=tracks_pin,
     )
 
 
@@ -496,7 +554,8 @@ def run_phase(
     base_pin: str | None,
     workers: int,
 ) -> None:
-    with store_lock(inputs.root, ".unsegmented-stage2.lock"):
+    with store_lock(inputs.root, STAGE2_LOCK):
+        inputs.assert_unchanged()
         if phase == "court":
             if base_court is None or base_pin is None:
                 raise ValueError("Court preparation requires a pinned base court store")
