@@ -67,6 +67,11 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
             .unwrap()
             > 0
     );
+    // The launch belongs to the exec'd process: it keeps the Launcher's PID.
+    assert_eq!(
+        launched["env"]["TL_RUNTIME_LAUNCH_PID"],
+        launched["pid"].to_string()
+    );
     assert!(launched["locks"].as_array().unwrap().iter().all(|link| {
         link.as_str()
             .is_none_or(|link| !link.ends_with("/locks/gc.lock"))
@@ -100,6 +105,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     assert_eq!(dev["env"]["TL_RUNTIME_GENERATION_FD"], Value::Null);
     assert_eq!(dev["env"]["TL_RUNTIME_SOURCE_SHA"], Value::Null);
     assert_eq!(dev["env"]["TL_RUNTIME_CALLER_PYTHONPATH"], Value::Null);
+    assert_eq!(dev["env"]["TL_RUNTIME_LAUNCH_PID"], dev["pid"].to_string());
     assert_eq!(dev["cwd"], text(&fixture.caller));
     assert_eq!(dev["argv"], json!(["--arg"]));
 }
@@ -258,11 +264,12 @@ fn supervisor_rejects_verifier_absent_from_selected_tree() {
     commit(&fixture.publisher);
 
     // Model a shared Python installation with an additional installed search path.
+    // The bytecode precompile also runs this Python; only verifier starts count.
     let wrapper = fixture.base().join("python-wrapper");
     write_executable(
         &wrapper,
         &format!(
-            "#!/bin/sh\nprintf 'started\\n' >> \"$TL_RUNTIME_HOME/verify-wrapper-calls\"\nexport PYTHONPATH=\"$PYTHONPATH:$TEST_EXTERNAL_PYTHON\"\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\ncase \"$*\" in *runtime.verify*) printf 'started\\n' >> \"$TL_RUNTIME_HOME/verify-wrapper-calls\";; esac\nexport PYTHONPATH=\"$PYTHONPATH:$TEST_EXTERNAL_PYTHON\"\nexec '{}' \"$@\"\n",
             fixture.python.display()
         ),
     );
@@ -572,6 +579,92 @@ fn native_artifacts_build_offline_reuse_the_workspace_tree_and_reject_bad_builds
 }
 
 #[test]
+fn generations_ship_unchecked_hash_bytecode_and_reject_uncompilable_sources() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let first = fixture.active();
+    let source = fixture.generation(&first).join(".agents/ops/demo.py");
+    // Ask the configured Python which file a level-0 import of the module reads.
+    let cached = success({
+        let mut command = Command::new(&fixture.python);
+        command.args([
+            "-I",
+            "-c",
+            "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))",
+            text(&source),
+        ]);
+        command
+    })
+    .stdout;
+    let pyc = std::path::PathBuf::from(String::from_utf8(cached).unwrap().trim());
+    let header = fs::read(&pyc).unwrap();
+    // PEP 552 flags: bit 0 hash-based, bit 1 check_source.
+    assert_eq!(u32::from_le_bytes(header[4..8].try_into().unwrap()), 0b01);
+    assert_eq!(fs::metadata(&pyc).unwrap().permissions().mode() & 0o222, 0);
+    assert_eq!(
+        fs::metadata(pyc.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o222,
+        0
+    );
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+
+    write(
+        &fixture.publisher,
+        ".agents/ops/broken.py",
+        "def broken(:\n",
+    );
+    commit(&fixture.publisher);
+    let failed = output(fixture.cmd(SUPERVISOR, &["update"]));
+    assert_eq!(failed.status.code(), Some(1));
+    let failed = parse(&failed);
+    assert_eq!(failed["outcome"], "rejected");
+    assert_eq!(failed["pending"]["reason"], "prepare_failed");
+    let detail = failed["pending"]["detail"].as_str().unwrap();
+    assert!(detail.contains("compile bytecode") && detail.contains("broken.py"));
+    assert_eq!(fixture.active(), first);
+}
+
+#[test]
+fn a_generation_from_an_older_preparation_is_prepared_again_for_the_same_source() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let first = fixture.active();
+    let manifest = fixture.manifest(&first);
+    assert_eq!(manifest["preparation"], 1);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "unchanged");
+
+    // A Supervisor without the bytecode step wrote no preparation level.
+    let path = fixture.generation(&first).join(".tl-generation.json");
+    let mut older = manifest.clone();
+    older.as_object_mut().unwrap().remove("preparation");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&path, older.to_string()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+
+    let rebuilt = fixture.runtime(&["update"]);
+    assert_eq!(rebuilt["outcome"], "activated");
+    let second = fixture.active();
+    assert_ne!(second, first);
+    let again = fixture.manifest(&second);
+    assert_eq!(again["source_sha"], manifest["source_sha"]);
+    assert_eq!(again["preparation"], 1);
+    let cached = fixture.generation(&second).join(".agents/ops/__pycache__");
+    assert!(fs::read_dir(&cached).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("demo.")
+    }));
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "unchanged");
+}
+
+#[test]
 fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
     let fixture = Fixture::new();
     assert_eq!(
@@ -734,11 +827,16 @@ fn install_switches_versioned_binaries_and_only_links_units() {
     ];
     fixture.runtime(&args);
     let bin = fixture.home.join("bin");
-    let before = bin.join("tl-before");
+    let saved = bin.join("versions/before");
+    let before = saved.join("tl");
     let inode = fs::metadata(&before).unwrap().ino();
     assert_eq!(
         fs::read_link(bin.join("tl")).unwrap(),
-        std::path::Path::new("tl-before")
+        std::path::Path::new("versions/before/tl")
+    );
+    assert_eq!(
+        fs::read_link(bin.join("tl-runtime")).unwrap(),
+        std::path::Path::new("versions/before/tl-runtime")
     );
     assert_eq!(fs::read_link(links.join("tl")).unwrap(), bin.join("tl"));
     fixture.runtime(&args);
@@ -775,6 +873,21 @@ fn install_switches_versioned_binaries_and_only_links_units() {
         b"replacement\n"
     );
     assert_eq!(fs::metadata(&before).unwrap().ino(), inode);
+    // A saved version directory is itself an install source: roll back to it.
+    let restored = fixture.runtime(&["install", "--from", text(&saved)]);
+    assert_eq!(
+        success(Command::new(links.join("tl"))).stdout,
+        b"initial-launcher\n"
+    );
+    assert_eq!(
+        success(Command::new(bin.join("tl-runtime"))).stdout,
+        b"initial-supervisor\n"
+    );
+    assert!(
+        bin.join("versions")
+            .join(restored["version"].as_str().unwrap())
+            .is_dir()
+    );
 
     write(
         &fixture.repo,

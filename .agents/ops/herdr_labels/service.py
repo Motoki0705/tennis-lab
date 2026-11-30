@@ -118,7 +118,7 @@ def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -
         number = key.rpartition("#")[2]
         raise ValueError(
             f"parent #{number} has no sidebar summary; register one with "
-            f"`python -m parent --parent {number} summary --text <summary>`"
+            f"`tl parent --parent {number} summary --text <summary>`"
         )
     return validate_summary(value)
 

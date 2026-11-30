@@ -20,6 +20,7 @@ import pytest
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.improvements import candidate_spec
+from tests.support.agents_ops.runtime_dev import dev_command, unmanaged_launch
 
 
 def record(p: ParentEnv, *, fixed_key: str = "result-access") -> dict[str, Any]:
@@ -976,21 +977,14 @@ def test_expiry_needs_neither_assignment_nor_session_identity(
 ) -> None:
     p = parent_env
     result = subprocess.run(
-        [
-            sys.executable,
-            str(Path(__file__).resolve().parents[3] / ".agents/ops/checkout_job.py"),
-            "--repo",
-            str(p.repo),
-            "--",
-            sys.executable,
-            "-m",
+        dev_command(
             "parent",
             "--repo",
             "o/r",
             "improvement-expire",
             "--now",
             "2099-01-08T00:00:00Z",
-        ],
+        ),
         cwd=p.repo,
         env={
             k: v
@@ -1095,7 +1089,7 @@ def test_removed_extraction_marker_before_first_agreement_cannot_unbind_approval
     source_finished(p)
     p.cli("register", parent="11")
     inputs = json.loads(p.cli("basis-input", parent="11").stdout)
-    assert inputs.pop("runtime") == {"mode": "checkout"}
+    assert inputs.pop("runtime") == {"mode": "dev"}
     state = p.state()
     state["issues"]["11"]["body"] = state["issues"]["11"]["body"].split("\n", 1)[1]
     p.save(state)
@@ -1165,19 +1159,18 @@ def test_reopened_proposal_does_not_restore_its_candidates(
     )
 
 
-def test_expiry_without_checkout_launcher_is_rejected_before_github(
+def test_expiry_outside_tl_is_rejected_before_github(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
-    result = subprocess.run(
-        [sys.executable, "-m", "parent", "--repo", "o/r", "improvement-expire"],
-        cwd=p.repo,
-        env=p.env,
-        capture_output=True,
-        text=True,
-        timeout=30,
+    command, env = unmanaged_launch(
+        "parent", "--repo", "o/r", "improvement-expire", env=p.env
     )
-    assert result.returncode == 75 and "checkout_job.py" in result.stderr
+    result = subprocess.run(
+        command, cwd=p.repo, env=env, capture_output=True, text=True, timeout=30
+    )
+    assert result.returncode == 78
+    assert json.loads(result.stderr)["error"] == "runtime_launch_refused"
     assert p.calls() == []
 
 
