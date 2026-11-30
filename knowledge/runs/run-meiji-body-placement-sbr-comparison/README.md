@@ -142,6 +142,56 @@ clip_065の旋回では測定胸郭が−98.12°、B0/R1/R2のmeshが−112.46/�
 
 4視点動画を7本生成した。急変2本、旋回2本、スイング2本はB0/R1/R2を同画面で比べる。欠測境界はS0–S3を並べた。いずれも元映像の半速で、4カメラの入力SHA・PTS、出力のframe数とSHAを確認した。動画は `outputs/body-placement-sbr-comparison/preview/` にあり、スイング動画の表示範囲には中央窓も含まれる。clip_008とclip_016では、測定骨格が表示されていてもsolver棄却時にmeshが無いことを画面で確認した。 [動画目録](phase1/video-receipt.json)
 
+## 固定test外65本でのSの選定
+
+028・040・048・056を除く65本、42,887時刻、171,548 player-frameを同じS0に対して集計した。新規欠測に関する列はplayer-frame数。S1とS3は全員mesh・rootの有効時刻が同数で、残差評価が2,338,843要素少ないS1が1位になった。S2はclip_030の514行を含む新規欠測で必須条件を外れた。固定validation 4本のSの表も保存している。 [固定65本と選定表](s1-orientation/solver-selection.json) · [固定validationのS1](phase1/validation/S1.json) · [S2](phase1/validation/S2.json) · [S3](phase1/validation/S3.json)
+
+| 条件 | 全員mesh有効時刻 | 全員root有効時刻 | 新規欠測 root・heading・mesh | 新規12 m/s棄却 | 残差要素評価数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| S0 | 38,887 | 39,366 | 0・0・0 | 0 | 148,458,042 |
+| S1 | 39,831 | 40,372 | 0・0・0 | 0 | 148,613,649 |
+| S2 | 39,261 | 39,858 | 514・514・601 | 0 | 257,569,914 |
+| S3 | 39,831 | 40,372 | 0・0・0 | 0 | 150,952,492 |
+
+## 上限800での向き比較
+
+実行版 `c6798e91b3a301b2a5e62bd460e028816eb42320` で同じ65本・3条件を計測した。全195組の入力SHA-256、設定、coverage、費用と収束を保存した。B0×S1は全65本でphase 1のS1と設定・入力・coverage・欠測理由・計時を除くソルバ診断が一致し、固定validationの4本ではtraceの全列が一致した。replayのworker CPUは5,556.85秒（1.54時間）、local jobの経過は49分18.426秒、終了値は0だった。 [clip別の結果](s1-orientation/clip-metrics.csv) · [設定と内訳](s1-orientation/results.json) · [実行と照合のreceipt](s1-orientation/replay.json)
+
+| 条件 | 収束 / 349区間 | 全員root有効時刻 | 全員mesh有効時刻 | B0比のmesh回復・新規欠測（player-frame） | 残差要素評価数 | replay CPU秒 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0×S1 | 349 | 40,372 | 39,831 | 0・0 | 148,613,649 | 1,559.9 |
+| R1×S1 | 348 | 39,756 | 39,274 | 123・690 | 261,945,498 | 1,786.0 |
+| R2×S1 | 346 | 38,029 | 37,558 | 117・2,659 | 435,832,383 | 2,043.0 |
+
+R1はclip_008 ID 4 f0–625、R2はclip_015 ID 2 f0–827・clip_064 ID 4 f0–1251・clip_068 ID 1 f0–460で上限800に達した。65本でのroot欠測はR1で626行、R2で2,541行増えた。新規の12 m/s棄却は全条件で0だった。 [失敗区間と最終solveの理由](s1-orientation/results.json)
+
+### 固定validationの非heading判定
+
+全条件で21区間が収束し、root・headingの有効行は同じだった。上限200で非収束だったclip_012のR1は317回、clip_023のR2は319回で収束した。R1/R2とも共通有効pair 20,886組で支持なし急変を8件から0件に減らした。例えばclip_012 ID 3 f274→275では、B0の53.56°に対しR1は4.22°だった。 [固定validationの結果](s1-orientation/validation.json) · [上限200のR1](phase1/validation/R1.json) · [上限200のR2](phase1/validation/R2.json)
+
+| 条件 | 全員mesh有効時刻 / 5,313 | clip内coverageの最大低下（ポイント） | 除外joint再投影p95の最大増加（px） | 旋回・スイング胸郭誤差の最大増加（°） | 手首速度誤差の最大増加（m/s） | 支持なし急変 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0×S1 | 4,933 | 0.000 | 0.000 | 0.00・0.00 | 0.000 | 8 |
+| R1×S1 | 4,935 | 0.393 | 0.615 | 4.68・−0.15 | 0.083 | 0 |
+| R2×S1 | 4,930 | 1.278 | 1.540 | 9.50・1.73 | 0.082 | 0 |
+
+R1×S1は①–③と支持なし急変の基準を満たした。R2×S1はclip_012の全員mesh有効時刻が992から979に減り、clip内の0.50ポイント幅を外れた。全条件で固定の旋回・スイング8窓にmesh出力があり、完全にfitから除外された視点の評価点は0だった。角加速度の縦成分p95（絶対値）はB0/R1/R2で39.93/12.84/9.93 rad/s²、水平成分は30.45/30.82/30.80 rad/s²だった。 [判定の計算結果](s1-orientation/results.json) · [共通行の再投影と角速度の分布](s1-orientation/validation.json)
+
+### 診断窓と4視点動画
+
+| 場面 | B0×S1 | R1×S1 | R2×S1 |
+| --- | ---: | ---: | ---: |
+| clip_008 ID 4 f523→524の隣接SO(3)角 | 93.16° | 非収束 | 56.49° |
+| clip_064 ID 4 f1018→1019の隣接SO(3)角 | 87.14° | 77.42° | 非収束 |
+| clip_065 ID 0の旋回、測定胸郭 −98.12° | −112.46° | −106.61° | −98.78° |
+| clip_001 ID 0の旋回、測定胸郭 −91.20° | −80.19° | −75.06° | −72.96° |
+
+clip_008ではR1の出力が欠け、clip_064ではR1が526回で収束しても隣接角が45°を超えた。clip_008のR2は618回で収束し、56.49°の急変が残った。両スイング窓の描画用meshと測定配列は3条件ともphase 1の対応データとSHA-256が一致した。中央窓での測定手首とmeshの差も残り、clip_050では測定12.80 m/sに対してB0が0.15、R1が0.14 m/sだった。 [診断窓とgeometryの来歴](s1-orientation/results.json) · [中央に揃えたスイング値](phase1/centered-swing-diagnostics.json)
+
+B0×S1とR1×S1の4視点動画を、急変・旋回・スイング各2本ずつ生成した。4台の入力SHA-256・PTSと、出力のフレーム数・fps・SHA-256を照合した。動画は `outputs/body-placement-sbr-comparison/preview-s1/<窓ID>/` にある。再現時は `render_comparison.py --s1-orientation --orientation R1 --window <窓ID>` に、追加計測の `--replay` とv5の `--benchmark`、`--input-receipt`、`--output` を渡す。 [動画目録](s1-orientation/videos.json)
+
+`record_s1_orientation.py --verify` は追加計測とphase 1の照合、固定65本の選定表、非headingの判定表、動画の再照合を行う。リポジトリ直下でreplayと同じCPU環境を指定し、`--output` に元のrun出力先、`--destination` にこのrunの `s1-orientation/`、`--renderer-commit` に動画作成版 `183fe8706b08d996cce55dfdf117184c81cd5317` を渡す。validation表のclip別設定・coverage・費用はclip別CSVと設定表から辿れる。
+
 ## 次の評価の開始条件
 
 #2871の採点maskがマージされた後に、同じvalidationから参照headingとの一致と採否を確定する。上限200のphase 1ではR1/R2が固定のcoverage条件を外れた。上限800での判定は追加計測に基づく。採否を固定した後にtestを一度評価する。body入力不足は、全S条件で同じ359 player-frame・排他的な240時刻だった。F/O/I/Kの判断は採点とtestの記録に結び付ける。
