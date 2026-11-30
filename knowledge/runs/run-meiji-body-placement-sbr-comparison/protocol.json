@@ -54,5 +54,30 @@
     {"id": "swing_clip_050", "clip": "clip_050", "player": 2, "start": 726, "stop": 733},
     {"id": "swing_clip_000", "clip": "clip_000", "player": 6, "start": 140, "stop": 147},
     {"id": "missingness_clip_016", "clip": "clip_016", "player": 3, "start": 1005, "stop": 1008}
-  ]
+  ],
+  "amendment_after_phase1": {
+    "phase1_evidence_commit": "41811708df298dbc39e1d624f233bf66de05e6ff",
+    "phase1_protocol_sha256": "b1d52a4b9419bc13848fb23bec9eb7d3dbe5becad07a6ed20134b05bec97eace",
+    "examined_results": "phase1_non_heading_metrics",
+    "reference_heading_scored": false,
+    "fixed_test_opened": false,
+    "reason": "The phase 1 R runs used the 200-evaluation cap and lost support intervals at that cap. The four validation clips lacked the solver outage that distinguishes S1 and S3 from S0."
+  },
+  "solver_selection": {
+    "cohort": "all_pinned_clips_except_test",
+    "clip_count": 65,
+    "baseline": "S0",
+    "conditions": ["S0", "S1", "S2", "S3"],
+    "max_newly_missing_player_frames_for_each_of_root_heading_mesh": 0,
+    "max_new_speed_rejected_player_frames": 0,
+    "rank": ["max_all_players_mesh_valid_times", "max_all_players_root_valid_times", "min_residual_values"]
+  },
+  "orientation_with_s1": {
+    "solver": "S1",
+    "baseline": "B0",
+    "conditions": ["B0", "R1", "R2"],
+    "cohort": "all_pinned_clips_except_test",
+    "clip_count": 65,
+    "detailed_cohorts": ["validation", "orientation_diagnostic_windows"]
+  }
 }
