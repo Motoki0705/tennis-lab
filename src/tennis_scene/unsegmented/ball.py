@@ -32,6 +32,21 @@ from src.utils.io import load_json
 _T = TypeVar("_T")
 
 
+def read_ball_receipt(
+    path: Path, *, video_id: str, dataset_sha256: str
+) -> dict[str, Any]:
+    progress: dict[str, Any] = load_json(path)
+    if (
+        progress.get("schema") != "unsegmented_components_v1"
+        or progress.get("status") != "complete"
+        or progress.get("targets") != ["ball_detection", "ball_points"]
+        or progress.get("video_id") != video_id
+        or progress.get("dataset_sha256") != dataset_sha256
+    ):
+        raise ValueError("Ball receipt must be complete and pin the chunk dataset")
+    return progress
+
+
 def load_alignment(path: Path, pin: str) -> CameraAlignmentOutput:
     if dual_sha256(path) != pin:
         raise ValueError("Fixed camera alignment SHA-256 mismatch")
@@ -121,15 +136,11 @@ def triangulate_chunks(
     min_frames: int = 5,
 ) -> tuple[BallTrack, float, float, list[dict[str, Any]]]:
     dataset = dataset.resolve()
-    progress = load_json(receipt)
-    if (
-        progress.get("schema") != "unsegmented_components_v1"
-        or progress.get("status") != "complete"
-        or progress.get("targets") != ["ball_detection", "ball_points"]
-        or progress.get("video_id") != video_id
-        or progress.get("dataset_sha256") != dual_sha256(dataset / "dataset.json")
-    ):
-        raise ValueError("Ball receipt must be complete and pin the chunk dataset")
+    progress = read_ball_receipt(
+        receipt,
+        video_id=video_id,
+        dataset_sha256=dual_sha256(dataset / "dataset.json"),
+    )
     _, prepared = prepare_video_inputs(dataset, video_id)
     if set(progress["clips"]) != {clip.inputs.record.clip_id for clip in prepared}:
         raise ValueError("Ball receipt and dataset clip inventories differ")

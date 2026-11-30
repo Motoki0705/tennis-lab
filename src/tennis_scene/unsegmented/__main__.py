@@ -91,6 +91,7 @@ def _ball(args: argparse.Namespace) -> None:
         cfg,
         BALL_STAGES,
         keep=BALL_STAGES,
+        detector_receipt=args.detector_receipt,
     )
 
 
@@ -194,6 +195,11 @@ def main() -> None:
     ball.add_argument("--output", type=Path, required=True)
     ball.add_argument("--device", default="cuda")
     ball.add_argument("--override", action="append", default=[])
+    ball.add_argument(
+        "--detector-receipt",
+        type=Path,
+        help="CPU-only replay using the pinned detector outputs from the same store",
+    )
 
     windows = sub.add_parser("windows", help="CPU triangulation and candidate windows")
     windows.set_defaults(run=_windows)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -27,6 +28,7 @@ from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
 from src.tennis_scene.pipeline.video_court_side.artifact import VideoCourtSideArtifact
+from src.tennis_scene.unsegmented.ball import read_ball_receipt
 from src.utils.checksum import dual_sha256
 from src.utils.io import json_value, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
@@ -66,6 +68,7 @@ def execute_components(
     court: VideoCourtArtifact | None = None,
     side: VideoCourtSideArtifact | None = None,
     batching: BatchConfig | None = None,
+    detector_receipt: Path | None = None,
 ) -> dict[str, Any]:
     """Complete the named node families, reusing compatible artifacts on retry."""
     began = perf_counter()
@@ -77,6 +80,22 @@ def execute_components(
     dataset_sha = dual_sha256(index)
     dataset_id, prepared = prepare_video_inputs(dataset, video_id)
     orchestrator = TennisSceneOrchestrator(cfg)
+    by_id = {clip.inputs.record.clip_id: clip for clip in prepared}
+    replay = None
+    detector_pin = None
+    if detector_receipt is not None:
+        if (
+            keep != BALL_STAGES
+            or targets != BALL_STAGES
+            or detector_receipt.resolve() == receipt.resolve()
+        ):
+            raise ValueError("Ball detector replay requires a separate result receipt")
+        detector_pin = dual_sha256(detector_receipt)
+        replay = read_ball_receipt(
+            detector_receipt, video_id=video_id, dataset_sha256=dataset_sha
+        )
+        if replay["clips"].keys() != by_id.keys():
+            raise ValueError("Detector receipt and chunk inventories differ")
     progress: dict[str, Any] = {
         "schema": "unsegmented_components_v1",
         "status": "running",
@@ -90,7 +109,8 @@ def execute_components(
         "targets": sorted(targets),
         "clips": {},
     }
-    by_id = {clip.inputs.record.clip_id: clip for clip in prepared}
+    if detector_pin is not None:
+        progress["detector_receipt_sha256"] = detector_pin
     with store_lock(output, ".unsegmented-components.lock"):
         write_json_atomic(receipt, progress)
         try:
@@ -105,6 +125,7 @@ def execute_components(
                         keep,
                         court,
                         side,
+                        replay,
                     )
                     for clip in prepared
                 ]
@@ -134,6 +155,8 @@ def execute_components(
             if (
                 dual_sha256(index) != dataset_sha
                 or progress["clips"].keys() != by_id.keys()
+                or detector_receipt is not None
+                and dual_sha256(detector_receipt) != detector_pin
             ):
                 raise ValueError(
                     "Dataset inventory changed or the plan did not complete every clip"
@@ -159,6 +182,7 @@ def _clip_execution(
     keep: frozenset[str] | None,
     court: VideoCourtArtifact | None,
     side: VideoCourtSideArtifact | None,
+    replay: dict[str, Any] | None,
 ) -> ClipExecution:
     source = clip.media.source
     nodes = standard_definition(
@@ -176,9 +200,26 @@ def _clip_execution(
         raise ValueError(
             f"{source.clip_id}: standard recipe lacks requested stages {sorted(targets)}"
         )
-    return ClipExecution(
-        source.clip_id,
-        nodes,
-        ClipStore(output / source.clip_id, json_value(source), memory_entries=0),
-        targets=names,
-    )
+    store = ClipStore(output / source.clip_id, json_value(source), memory_entries=0)
+    if replay is not None:
+        refs = replay["clips"][source.clip_id]
+        for name in names:
+            if (
+                name.startswith("ball_detection/")
+                and json_value(store.active(name)) != refs[name]["reference"]
+            ):
+                raise ValueError(
+                    f"{source.clip_id}: saved detector reference changed for {name}"
+                )
+        nodes = tuple(
+            replace(
+                node,
+                source="load",
+                implementation=replay["code_identity"],
+                component_origin_only=True,
+            )
+            if node.name.startswith("ball_detection/")
+            else node
+            for node in nodes
+        )
+    return ClipExecution(source.clip_id, nodes, store, targets=names)

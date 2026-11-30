@@ -34,6 +34,10 @@ media=(--raw "$raw" --offsets "$offsets" --dataset-id meiji_4cam --video-id vide
 
 窓の JSON 設定は [WindowConfig](windows.py) のフィールドを受け取ります。
 三角測量はピン留めした同じ収録の `aligned_cameras` で行います。
+完了済みの検出から2D点の選択だけをやり直す場合は、`ball` に
+`--detector-receipt "$out/ball.json"` を追加し、新しい `--report` を指定します。
+同じモデル設定と `--output` の store を使い、`--override ball_points.method=wasb`
+などで点の選択を指定します。この再実行は CPU で行います。
 チャンク境界や3D欠測をまたいで速度を算出することはありません。
 近い飛行をまとめ、`anchor_speed_mps` を指定するとコート付近の強い飛行を支持とし、
 両端で弱い飛行だけが続く時間を除きます。長い窓は飛行の切れ目で分けます。
