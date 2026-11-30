@@ -254,7 +254,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--identity-links-sha256",
         links_pin,
         "--clip-boundaries",
-        "oracle",
+        "observed",
     ]
     assert "rejects projects.json" in _call(
         capsys, *ingest, "--projects", "missing.json", expected=1
@@ -270,7 +270,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
 
     run = _call(capsys, *ingest)
     assert _call(capsys, *ingest) == run
-    assert run["point_inference"]["boundaries"] == "oracle_clip"
+    assert run["point_inference"]["boundaries"] == "observed"
     assert run["point_inference"]["missing_reason"] is None
     assert run["score_reconstruction"]["anchor_policy"] == "P0"
     where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
@@ -312,9 +312,9 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     )
     assert (prediction["terminal_cause"], prediction["winner_side"]) == ("unreturned", 1)
     assert prediction["terminal_frame"] == SECOND_BOUNCE
-    assert prediction["provenance_json"]["boundaries"] == "oracle_clip"
+    assert prediction["provenance_json"]["boundaries"] == "observed"
     assert point["outcome_prediction_id"] == prediction["id"]
-    assert point["match_point_key"] == "auto:video_000/clip_000:point"
+    assert point["match_point_key"] == "auto:video_000/clip_000:segment:0"
     assert (point["start_frame"], point["end_frame"]) == (0, SECOND_BOUNCE)
     assert (point["score_status"], point["score_source"]) == ("auto", "auto_score")
     assert (point["score_before_json"], point["score_after_json"]) == (before, after)
@@ -326,6 +326,14 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "point_rule",
     )
     assert (point["server_team"], point["winner_team"]) == ("A", "A")
+    assert point["evidence_json"]["segment"] == {
+        "start": 0,
+        "end": 120,
+        "opening": "clip_start",
+        "opening_frame": SERVE,
+        "opening_side": 1,
+        "merged_segments": 1,
+    }
     assert point["evidence_json"]["cause_detail"] == "serve_ace"
     assert point["evidence_json"]["deciding_contact_ball_event_id"] == shot["id"]
     assert point["evidence_json"]["winner_pair_assignment_id"] is not None
@@ -335,7 +343,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "in",
         "point_rule",
     )
-    assert attempt["evidence_json"]["number_reason"] == "rule_first_serve_after_oracle_clip"
+    assert attempt["evidence_json"]["number_reason"] == "rule_first_serve_after_clip_start"
     assert all(event["point_id"] == point["id"] for event in saved["ball_events"])
     assert shot["in_point"]
 
@@ -350,7 +358,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
             mode="auto",
         )
     persisted = read_persisted_run(records)
-    assert persisted.boundaries == "oracle_clip"
+    assert persisted.boundaries == "observed"
     [stored] = persisted.clips["video_000/clip_000"].points
     assert stored.outcome == stored_outcome(prediction)
     assert (stored.outcome.cause_detail, stored.outcome.winner_side) == ("serve_ace", 1)
@@ -358,7 +366,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         (SERVE, "in")
     ]
     assert (stored.server_team, stored.winner_team) == ("A", "A")
-    policy = InputPolicy.for_mode("auto", event_source="rule")
+    policy = InputPolicy.for_mode("auto", event_source="rule", oracle=False)
     for table, change, error in (
         ("event_streams", {"coverage": [[8, SERVE]]}, "outside stream coverage"),
         ("points", {"outcome_prediction_id": None}, "must belong to a state-machine point"),
@@ -401,7 +409,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
     sql_statements.clear()
     report = _call(capsys, *generate, "--mode", "auto")
-    assert report["input_policy"]["oracle_clip_boundaries"] is True
+    assert report["input_policy"]["oracle_clip_boundaries"] is False
     assert report["input_policy"]["outcome_gt"] is None
     sources = report["input_policy"]["sources"]
     assert sources["score"] == ["auto_score"]
@@ -493,30 +501,22 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
             for result in pool.map(lambda _: replay(), range(2))
         ] == [report, report]
 
-    # The detected serve opens a segment. A conflicting expected server holds the score.
-    observed = [*ingest[:-1], "observed"]
+    # Oracle evaluation has its own scope and also holds a conflicting server.
+    oracle = [*ingest[:-1], "oracle"]
     write_json(settings, {**operator_settings, "first_server": "B"})
-    segmented = _call(capsys, *observed)
-    assert segmented["ingest_run_id"] != run["ingest_run_id"]
-    assert segmented["point_inference"]["boundaries"] == "observed"
+    evaluation = _call(capsys, *oracle)
+    assert evaluation["ingest_run_id"] != run["ingest_run_id"]
+    assert evaluation["point_inference"]["boundaries"] == "oracle_clip"
     found = _call(
         capsys,
         "export",
         "--owner-team",
         owner,
         "--match-context",
-        str(segmented["match_context_id"]),
+        str(evaluation["match_context_id"]),
     )
     [point] = found["points"]
-    assert point["match_point_key"] == "auto:video_000/clip_000:segment:0"
-    assert point["evidence_json"]["segment"] == {
-        "start": 0,
-        "end": 120,
-        "opening": "clip_start",
-        "opening_frame": SERVE,
-        "opening_side": 1,
-        "merged_segments": 1,
-    }
+    assert point["match_point_key"] == "auto:video_000/clip_000:point"
     assert (point["terminal_cause"], point["winner_team"]) == ("unreturned", "A")
     assert point["score_status"] == "unknown" and point["score_after_json"] is None
     score = point["evidence_json"]["score_reconstruction"]
