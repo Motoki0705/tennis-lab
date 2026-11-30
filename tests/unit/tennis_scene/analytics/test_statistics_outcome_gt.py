@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.statistics import Cell
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     BELOW_MIN_CONFIDENCE,
     CAUSE_SOURCES_CONFLICT,
@@ -500,14 +501,14 @@ def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> N
     fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
     serve = rows["long_serve"]
     landing = {
-        "bins_json": {"landing_lane": "center"},
+        "bins_json": {"landing_lane": "center", "contact_height": "1.0-1.5m"},
         "landing_source_kind": "observed",
         "landing_missing_reason": None,
         "line_margin_m": 0.8,
     }
     fixture.geometry(serve, **landing, landing_result="in")
     fixture.tables["shot_geometry_features"][0].update(
-        **landing, landing_result="out_long"
+        **landing, landing_result="out_long", quality_json={"landing_region": "opponent_half"},
     )
     _, cells = fixture.aggregate()
     error = _cell(cells, "shot.terminal_error_rate", "B")
@@ -542,6 +543,99 @@ def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> N
         assert (candidate.numerator, candidate.denominator) == expected
         routes = set(_routes(candidate)) - {"outside_population", "unconfirmed"}
         assert routes == {"geometry_line_call_candidate"}
+
+    # S4 applies its own line rule to the same shot. Its two-sided route takes precedence.
+    geometry = fixture.tables["shot_geometry_features"][0]
+    geometry["landing_result"] = "in"
+    data, cells = fixture.aggregate(geometry_line_call_reference=True)
+    team_b = [
+        _cell(cells, "shot.terminal_error_rate", "B"),
+        _cell(cells, "conditional.shot_error_rate", "B", bins={"contact_height": "1.0-1.5m"}, shot_role="return"),
+        _cell(cells, "conditional.landing_out_rate", "B", bins={"landing_lane": "center"}),
+    ]
+    for cell_record in team_b:
+        assert (cell_record.value, cell_record.denominator, cell_record.estimate_kind) == (0.0, 1, "reference")
+        assert cell_record.source_ids["denominator_support_shot_geometry_ids"] == [geometry["id"]]
+        evidence = cell_record.filters["confirmation_evidence"]
+        assert evidence["geometry_line_calls"][str(rows["long_return"]["id"])]["result"] == "in"
+        assert evidence["by_route"]["geometry_line_call_candidate"]["outcome_dependent"] is False
+    clips = {clip["id"]: clip for clip in fixture.tables["clips"]}
+    report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "ai_draft"))
+    assert report["by_source"]["outcome_gt"] == dict(agreement=0, disagreement=1, in_out_disagreement=1)
+    mismatch = report["disagreements"][0]
+    assert (mismatch["reference_result"], mismatch["geometry_result"], mismatch["outcome_gt_label_id"]) == (
+        "out_long", "in", rows["long_label"]["id"],
+    )
+
+
+def test_geometric_first_serve_requires_independent_numbering_and_keeps_reviews() -> None:
+    fixture = MatchFixture()
+    cases = (
+        ("A", "A", "unknown", "derived_v4_score", "confirmed_start_and_transitions", "in"),
+        ("A", "B", "in", "derived_v4_score", "confirmed_start_and_transitions", "out_wide"),
+        ("A", "B", "in", "manual_confirmed", "manual_confirmed", "out_wide"),
+        ("B", "A", "fault", "derived_v4_score", "observed_fault_transition", "out_wide"),
+        ("B", "B", "in", "derived_v4_score", "confirmed_start_and_transitions", "uncertain"),
+    )
+    for server, winner, prior, source, basis, call in cases:
+        point = fixture.point(fixture.clip(), server=server, winner=winner)
+        shot = fixture.event(point, 8, "serve_overhead", -1)
+        fixture.attribute_to(shot, server)
+        attempt = fixture.attempt(point, shot, 1, prior, fault="out_wide" if prior == "fault" else None)
+        attempt.update(source_kind=source, evidence_json={"number_reason": basis, "result_reason": "certain_in_point_return"})
+        fixture.geometry(shot, landing_source_kind="observed", landing_result=call,
+                         landing_missing_reason=None, quality_json={"landing_region": "service_box"})
+    _, baseline = fixture.aggregate()
+    data, cells = fixture.aggregate(geometry_line_call_reference=True)
+    assert _cell(baseline, "serve.first_in_rate", "A").estimate_kind == "bounds"
+    first = _cell(cells, "serve.first_in_rate", "A")
+    assert (first.value, first.denominator, first.estimate_kind) == (2 / 3, 3, "reference")
+    assert first.source_ids["denominator_support_shot_geometry_ids"] == [1, 2]
+    won = _cell(cells, "serve.first_point_win_rate", "A")
+    assert (won.value, won.denominator, won.estimate_kind) == (0.5, 2, "reference")
+    assert won.source_ids["denominator_support_shot_geometry_ids"] == [1]
+    assert won.source_ids["excluded_support_shot_geometry_ids"] == [2]
+    error = _cell(cells, "conditional.shot_error_rate", "A", bins={"contact_height": "1.0-1.5m"}, shot_role="serve")
+    assert (error.value, error.denominator, error.estimate_kind) == (1 / 3, 3, "reference")
+    held = _cell(cells, "serve.first_in_rate", "B")
+    assert (held.estimate_kind, held.denominator, held.lower_bound, held.upper_bound) == ("bounds", 0, 0.0, 1.0)
+    assert held.excluded_by_reason["serve_number_depends_on_own_result"] == 1
+    assert "geometry_line_calls" not in held.filters["confirmation_evidence"]
+    clips = {clip["id"]: clip for clip in fixture.tables["clips"]}
+    report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "manual_confirmed"))
+    assert report["by_source"]["manual_confirmed"] == dict(agreement=0, disagreement=1, in_out_disagreement=1)
+    assert report["disagreements"][0]["shot_geometry_ids"] == [3]
+
+    fixture.tables["shot_geometry_features"][2]["landing_result"] = "uncertain"
+    fixture.tables["serve_attempts"][2].update(
+        source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"},
+    )
+    _, mixed_cells = fixture.aggregate(geometry_line_call_reference=True)
+    mixed = _cell(mixed_cells, "serve.first_in_rate", "A")
+    assert (mixed.estimate_kind, mixed.lower_bound, mixed.upper_bound) == ("bounds", 1 / 3, 2 / 3)
+    assert mixed.source_ids["denominator_support_shot_geometry_ids"] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("kind", "result", "region", "reason"),
+    [
+        ("observed", "uncertain", "opponent_half", "geometry_line_call_uncertain"),
+        ("estimated", "out_long", "opponent_half", "estimated_landing"),
+        ("observed", "out_long", "service_box", "geometry_line_call_region_unverified"),
+    ],
+)
+def test_geometry_reference_preserves_unresolved_landing_cases(kind: str, result: str, region: str, reason: str) -> None:
+    fixture = MatchFixture()
+    point = fixture.point(fixture.clip(), server="A", winner="B")
+    shot = fixture.event(point, 8, "groundstroke_forehand", 1)
+    fixture.attribute_to(shot, "B")
+    fixture.geometry(shot, bins_json={"landing_lane": "center"}, landing_source_kind=kind,
+                     landing_result=result, landing_missing_reason=None, quality_json={"landing_region": region})
+    _, cells = fixture.aggregate(geometry_line_call_reference=True)
+    record = _cell(cells, "conditional.landing_out_rate", "B", bins={"landing_lane": "center"})
+    cell = next(cell for cell in cells if cell.record is record)
+    assert (record.estimate_kind, record.denominator) == ("unavailable", 0)
+    assert reason in (record.excluded_by_reason if kind == "estimated" else cell.unknown_by_reason)
 
 
 @pytest.mark.parametrize("outside", [False, True], ids=["own_event", "other_point"])

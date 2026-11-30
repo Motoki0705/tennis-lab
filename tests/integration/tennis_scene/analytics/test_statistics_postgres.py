@@ -364,6 +364,56 @@ def _find(
     )
 
 
+def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _cli(capsys, "db", "upgrade")
+    owner, _ = _owners(postgres_db)
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
+    ids = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
+    _, attribution_rows = _persist_fixture_attribution(postgres_db, owner, inputs.manifest_sha256)
+    with Session(postgres_db) as session, session.begin():
+        geometry = list(session.scalars(select(ShotGeometryFeature).order_by(ShotGeometryFeature.id)))
+        geometry_ids = [row.id for row in geometry]
+        assert len(geometry_ids) == 2
+        for row in geometry:
+            row.quality_json = {**row.quality_json, "landing_region": "opponent_half"}
+            row.bins_json = {**row.bins_json, "landing_lane": "center"}
+            row.first_bounce_frame = row.contact_frame + 3
+            row.landing_source_kind = "observed"
+            row.landing_missing_reason = None
+            row.landing_result = "out_long"
+
+    def scoped_export(connection: Connection, **scope: Any) -> dict[str, list[dict[str, Any]]]:
+        records: dict[str, list[dict[str, Any]]] = export_records(connection, **scope)
+        records["shot_attributions"] = attribution_rows
+        return records
+
+    monkeypatch.setattr(statistics_db, "export_records", scoped_export)
+    args = (
+        "metrics", "generate", "--owner-team", str(owner), "--match-context",
+        str(ids["match_context_id"]), "--manifest-sha256", inputs.manifest_sha256,
+    )
+    baseline = _cli(capsys, *args)
+    reference = json.loads(_cli(capsys, *args, "--geometry-line-call-reference"))
+    assert reference["generation"] != json.loads(baseline)["generation"]
+    assert reference["input_policy"]["geometry_line_call_reference"] is True
+    row = _find(reference, "conditional.landing_out_rate", ("team", "B"), bins={"landing_lane": "center"})
+    assert (row["value"], row["denominator"], row["estimate_kind"]) == (1.0, 1, "reference")
+    assert row["source_ids"]["denominator_support_shot_geometry_ids"] == geometry_ids
+    evidence = json.loads(_cli(capsys, "metrics", "evidence", "--owner-team", str(owner), "--id", str(row["id"])))
+    support = [item for item in evidence["evidence"] if item["group"] == "denominator_support_shot_geometry_ids"]
+    assert [item["id"] for item in support] == geometry_ids
+    assert all(
+        item["record"]["shot_geometry"]["ball_event_id"] == item["record"]["event"]["id"]
+        for item in support
+    )
+    assert _cli(capsys, *args) == baseline
+
+
 def test_statistics_cli_replays_counts_and_retraces_source_frames(
     postgres_db: Engine,
     tmp_path: Path,

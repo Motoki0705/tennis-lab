@@ -357,6 +357,24 @@ Supply all three flags to select outcome GT. GT mode allows the selected label s
 
 `conditional.landing_geometry_out_rate` counts S4's decisive line call for each observed landing under the fixed route `geometry_line_call_candidate` and stores a reference estimate. Uncertain calls stay unknown. With `geometry` in `line_call`, GT generates these snapshots in the same scope as the adjudicated `conditional.landing_out_rate` snapshots. Read the geometry metric to display S4's candidates in a demo.
 
+### Use S4 line calls in GT rates
+
+Pass `metrics generate --mode gt --geometry-line-call-reference` with the normal match, manifest and identity arguments. The selected `line_call` sources must include `geometry`. This choice is stored as `filters.input_policy.geometry_line_call_reference` and enters the generation digest. The geometry source applies to five rates. [Confirmation policies](statistics_confirmation.py)
+
+| Rate | Eligible geometric evidence |
+|---|---|
+| `conditional.landing_out_rate` | An observed first landing with a decisive in or out subtype for the applicable service box or opponent half. Both outcomes use the same line rule. |
+| `serve.first_in_rate` | A decisive service-box call on the independently numbered first attempt. |
+| `serve.first_point_win_rate` | The same call identifies first serves that started play. The score ledger supplies the point winner. |
+| `shot.terminal_error_rate` | An observed first landing gives the in or out result of a non-serve contact. |
+| `conditional.shot_error_rate` | The applicable observed landing gives the in or out result in the selected role and bin. A serve must have an independently established attempt number. |
+
+The normal route order chooses independently reviewed decisions first, then a decisive S4 call before outcome-dependent sources. S4 requires an observed landing and evidence for the relevant landing region. Uncertain, estimated or conflicting geometric calls supply no result. An eligible scalar that uses S4 is `reference`. One-sided evidence still supplies exclusions for the existing bounds. When a cell has both S4 results and one-sided exclusions, its bounds use the S4 counts and keep the geometric results as reference evidence. Read `filters.confirmation_evidence.geometry_line_calls` for the result and S4 IDs by unit. The `*_support_shot_geometry_ids` groups link to `shot_geometry_features` in the evidence command.
+
+An ace needs receiver-contact coverage, a double fault needs the resolved sequence of both attempts, and return-in-play needs both legal serve opportunities and coverage of returns or their absence. Second-serve win rate uses the established occurrence of a second-serve opportunity. Those rates retain their existing evidence routes. S4 crossing geometry describes where the trajectory crossed the net plane. A trajectory that failed to cross can have tracking or sequence gaps, so a known net stop without a landing keeps its existing route.
+
+With the option, the generation JSON includes `geometry_line_call_comparison`. It counts exact agreement and disagreement by GT and reviewed source among eligible physical contacts with both decisive results. `in_out_disagreement` isolates changes between in and out. The disagreement list includes the clip, frame, event, S4 rows and reference provenance.
+
 `outcome-gt line-calls` (`geometry_line_call_eval.v2`) reports each reference source separately:
 
 - `gt_terminal_out`: the GT out deciding contact.

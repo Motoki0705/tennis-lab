@@ -44,6 +44,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
+from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
@@ -74,6 +75,7 @@ _SOURCE_TABLES = {
     "team_pair_assignment_ids": "team_pair_assignments",
     _GAME_IDS: "points",
     "outcome_gt_label_ids": "point_outcome_gt_labels",
+    "shot_geometry_ids": "shot_geometry_features",
 }
 
 
@@ -577,6 +579,8 @@ def read_statistics_tables(
     sources: dict[str, tuple[str, ...]] | None,
     outcome_gt: OutcomeGtPolicy | None,
     manifest_sha256: str | None = None,
+    *,
+    geometry_line_call_reference: bool = False,
 ) -> tuple[dict[str, list[Row]], InputPolicy]:
     """Read a validated generation scope under the selected input policy."""
     tables = export_records(
@@ -597,6 +601,7 @@ def read_statistics_tables(
         oracle=summary.get("oracle_clip_boundaries", True),
         sources=sources,
         outcome_gt=outcome_gt,
+        geometry_line_call_reference=geometry_line_call_reference,
     )
     validate_inputs(tables, policy)
     _validate_geometry_lineage(connection, tables)
@@ -625,13 +630,15 @@ def generate_statistics(
     identity_manifest_sha256: str | None = None,
     mode: str = "gt",
     input_sources: dict[str, tuple[str, ...]] | None = None,
+    geometry_line_call_reference: bool = False,
 ) -> Row:
     """Generate cells. ``outcome_gt=None`` uses no GT. There is no default policy."""
     pin = sha256_value(manifest_sha256, "manifest-sha256")
     with engine.connect() as connection:
         connection.execution_options(isolation_level="REPEATABLE READ")
         tables, policy = read_statistics_tables(
-            connection, match_context_id, owner_team_id, mode, input_sources, outcome_gt, pin
+            connection, match_context_id, owner_team_id, mode, input_sources, outcome_gt, pin,
+            geometry_line_call_reference=geometry_line_call_reference,
         )
     ingest = tables["ingest_runs"][0]
     identity_manifests = {
@@ -655,7 +662,11 @@ def generate_statistics(
         tables, generation=generation, input_policy=policy
     )
     snapshots = _store_cells(engine, tables, generation, cells)
+    geometry_report = {"geometry_line_call_comparison": compare_geometry_line_calls(
+        data.contacts, {row["id"]: row for row in tables["clips"]}, policy.sources["line_call"],
+    )} if policy.geometry_line_call_reference else {}
     return {
+        **geometry_report,
         "statistics_version": STATISTICS_VERSION,
         "generation": generation,
         "input_policy": policy.to_record(),
@@ -925,6 +936,9 @@ class _Evidence:
             return self.outcome_gt_label(row_id)
         if table == "ball_events":
             return self.shot(row_id)
+        if table == "shot_geometry_features":
+            geometry = self.rows[table][row_id]
+            return {"shot_geometry": geometry, **self.event(geometry["ball_event_id"])}
         if table == "team_pair_assignments":
             assignment = self.rows[table][row_id]
             clip = self.rows["clips"][assignment["clip_id"]]
@@ -962,6 +976,7 @@ def statistics_evidence(
     tables, current_policy = read_statistics_tables(
         connection, snapshot["match_context_id"], owner_team_id,
         policy.mode, dict(policy.sources), policy.outcome_gt,
+        geometry_line_call_reference=policy.geometry_line_call_reference,
     )
     if policy != current_policy or snapshot["filters"].get("generation") != _fingerprint(tables, policy):
         raise ValueError(

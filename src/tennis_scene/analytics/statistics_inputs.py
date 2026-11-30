@@ -21,6 +21,11 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_line_calls import (
+    GeometryLineCall,
+    annotated_landing_call,
+    geometry_line_evidence,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     GT_LABEL_MISSING,
     OUTCOME_GT_CAUSE_SOURCE,
@@ -33,7 +38,6 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     select_outcome_gt,
 )
 from src.tennis_scene.analytics.statistics_outcomes import (
-    OUT_CAUSES,
     PointFacts,
     ShotFacts,
     bind_point,
@@ -63,6 +67,8 @@ class Contact:
     landing_route: ConfirmationRoute | None = None
     geometry_line_call_allowed: bool = True
     landing_outcome_gt: tuple[GtRef, ...] | None = None
+    reference_line_call: GeometryLineCall | None = None
+    reference_line_hold: str | None = None
 
     @property
     def id(self) -> int:
@@ -368,6 +374,7 @@ def _contact(
     point_id: int | None,
     reason: str | None,
     line_sources: tuple[str, ...] | None,
+    geometry_reference: bool,
 ) -> Contact:
     group.sort(
         key=lambda shot: (
@@ -404,47 +411,26 @@ def _contact(
         len({shot.event["clip_id"] for shot in group}) != len(group)
         or len({shot.event["subtype"] for shot in group if shot.event["subtype"]}) > 1
     )
-    calls: list[tuple[str, ConfirmationRoute]] = []
+    calls = []
     for shot in group:
         if (
             shot.excluded is not None or shot.context_hold is not None
             or (line_sources is not None and shot.immediate_source not in line_sources)
         ):
             continue
-        if shot.immediate in OUT_CAUSES:
-            assert shot.immediate is not None and shot.immediate_route is not None
-            # A manual terminal review is a line decision. Other terminal routes,
-            # including the outcome GT, keep their own route.
-            calls.append(
-                (
-                    shot.immediate,
-                    ConfirmationRoute.REVIEWED_LINE
-                    if shot.immediate_route == ConfirmationRoute.REVIEWED_TERMINAL
-                    else shot.immediate_route,
-                )
-            )
-        elif shot.immediate == "fault" and shot.attempt is not None:
-            if shot.attempt["fault_cause"] in OUT_CAUSES:
-                assert shot.immediate_route is not None
-                route: ConfirmationRoute = (
-                    ConfirmationRoute.REVIEWED_LINE
-                    if shot.immediate_route == ConfirmationRoute.REVIEWED_SERVE
-                    else shot.immediate_route
-                )
-                calls.append((shot.attempt["fault_cause"], route))
-        elif shot.immediate in ("in", "legal"):
-            assert shot.immediate_route is not None
-            route = {
-                ConfirmationRoute.REVIEWED_SERVE: ConfirmationRoute.REVIEWED_LINE,
-                ConfirmationRoute.REVIEWED_TERMINAL: ConfirmationRoute.TERMINAL_WIN_IMPLIES_IN,
-            }.get(shot.immediate_route, shot.immediate_route)
-            calls.append(("in", route))
+        if (call := annotated_landing_call(shot)) is not None:
+            calls.append(call)
     policy = CONFIRMATION_POLICIES["conditional.landing_out_rate"]
     confirmed = [call for call, route in calls if route in policy.independent]
     landing_call = only_known(confirmed or [call for call, _ in calls])
     landing_route = policy.choose(
         route for call, route in calls if call == landing_call
     )
+    line_reference, line_hold = (
+        geometry_line_evidence(group, geometry) if geometry_reference else (None, None)
+    )
+    if geometry_reference and len(set(confirmed)) > 1:
+        line_reference, line_hold = None, "overlapping_reviewed_line_call_conflict"
     return Contact(
         tuple(group),
         point_id,
@@ -457,6 +443,8 @@ def _contact(
         landing_call,
         landing_route,
         line_sources is None or "geometry" in line_sources,
+        reference_line_call=line_reference,
+        reference_line_hold=line_hold,
     )
 
 
@@ -505,6 +493,7 @@ def _canonical(
     clips: dict[int, Row],
     geometry: dict[int, Row],
     line_sources: tuple[str, ...] | None,
+    geometry_reference: bool,
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
@@ -518,7 +507,7 @@ def _canonical(
     contacts = tuple(
         sorted(
             (
-                _contact(group, clips, geometry, root.id, reason, line_sources)
+                _contact(group, clips, geometry, root.id, reason, line_sources, geometry_reference)
                 for group in _physical_contacts(
                     (shot for point in local for shot in point.shots), clips
                 )
@@ -607,6 +596,9 @@ def statistics_input(
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if line_sources is None and input_policy is not None:
         line_sources = input_policy.sources["line_call"]
+    geometry_reference = input_policy is not None and input_policy.geometry_line_call_reference
+    if geometry_reference and line_sources is not None and "geometry" not in line_sources:
+        raise ValueError("Geometry line-call references require geometry in line_call sources")
     diagnostic_geometry = geometry if line_sources is None or "geometry" in line_sources else {}
     gt_points = select_outcome_gt(tables, outcome_gt)
     terminal_gt = _gt_for_fact(gt_points, input_policy.sources["terminal_cause"]) if input_policy else {}
@@ -676,7 +668,8 @@ def statistics_input(
             )
     canonical = [
         _canonical(
-            local, key if isinstance(key, MatchPointId) else None, clips, geometry, line_sources
+            local, key if isinstance(key, MatchPointId) else None,
+            clips, geometry, line_sources, geometry_reference,
         )
         for key, local in groups.items()
     ]
@@ -704,6 +697,7 @@ def statistics_input(
                 if event.get("event_source", "annotation") != "annotation"
                 else "point_assignment_unknown",
                 line_sources,
+                geometry_reference,
             )
             contacts.append(contact)
             orphans.setdefault(event["clip_id"], []).append(contact)

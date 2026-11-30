@@ -181,6 +181,10 @@ def _parser() -> argparse.ArgumentParser:
         "--terminal-gt-reference-below-high", action="store_true",
         help="mark scalar results using medium or low outcome GT as reference estimates",
     )
+    generate.add_argument(
+        "--geometry-line-call-reference", action="store_true",
+        help="use observed S4 line calls for supported GT rates as reference estimates",
+    )
     evidence = metric_commands.add_parser(
         "evidence", help="read a snapshot's source rows"
     )
@@ -300,6 +304,7 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     mode=args.mode,
                     input_sources=json_object(args.input_policy.read_bytes(), "input policy")
                     if args.input_policy is not None else None,
+                    geometry_line_call_reference=args.geometry_line_call_reference,
                 ),
             )
         else:
