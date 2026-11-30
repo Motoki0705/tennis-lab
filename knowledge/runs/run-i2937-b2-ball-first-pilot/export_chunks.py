@@ -73,6 +73,12 @@ def chunk_clips(start: float, end: float, seconds: float) -> list[Clip]:
     return clips
 
 
+# The exporter's own registration, captured once so that the lock below always
+# wraps it and never itself (a nested flock on a second descriptor of the same
+# file would block its own process).
+_REGISTER = export.register_exported_clip
+
+
 @contextmanager
 def _locked(path: Path) -> Iterator[None]:
     with path.open("a") as handle:
@@ -83,16 +89,19 @@ def _locked(path: Path) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def _export_one(job: dict[str, Any]) -> dict[str, Any]:
-    output = Path(job["output"])
-    register = export.register_exported_clip
+def _install_registry_lock(output: str) -> None:
+    """Serialize the dataset.json rewrite of each clip across worker processes."""
+    lock = Path(output) / ".dataset.lock"
 
-    # Chunks run in parallel processes; dataset.json is rewritten per clip.
     def locked_register(*args: Any, **kwargs: Any) -> Any:
-        with _locked(output / ".dataset.lock"):
-            return register(*args, **kwargs)
+        with _locked(lock):
+            return _REGISTER(*args, **kwargs)
 
     export.register_exported_clip = locked_register
+
+
+def _export_one(job: dict[str, Any]) -> dict[str, Any]:
+    output = Path(job["output"])
     project = ClipStudioProject(
         dataset_id=DATASET_ID,
         video_id=VIDEO,
@@ -163,7 +172,11 @@ def main() -> None:
         for clip in clips
     ]
     began = time.perf_counter()
-    with ProcessPoolExecutor(args.workers) as pool:
+    with ProcessPoolExecutor(
+        args.workers,
+        initializer=_install_registry_lock,
+        initargs=(str(args.output),),
+    ) as pool:
         chunks = list(pool.map(_export_one, jobs))
     write_json_atomic(
         args.report,
