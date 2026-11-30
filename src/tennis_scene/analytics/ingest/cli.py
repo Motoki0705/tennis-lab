@@ -111,9 +111,7 @@ def _run_auto(args: argparse.Namespace) -> None:
     if (args.model_events is None) != (args.model_events_sha256 is None):
         raise ValueError("Supply both --model-events and --model-events-sha256")
     settings = read_settings(args.match_settings)
-    identities = read_auto_identities(
-        args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256
-    )
+    identities = read_auto_identities(args.auto_identity_dir, args.identity_links_sha256)
     model = None if args.model_events is None else ModelEvents.load(
         args.model_events, args.model_events_sha256, args.manifest_sha256
     )

@@ -75,8 +75,8 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         "conditional.landing_out_rate": "4",
         "conditional.landing_point_win_rate": "3",
         "shot.terminal_error_rate": "3",
-        "shot.count": "2",
-        "shot.type_share": "2",
+        "shot.count": "3",
+        "shot.type_share": "3",
         "return.in_play_rate": "3",
         "serve.ace_rate": "3",
         "serve.double_fault_rate": "3",
@@ -258,11 +258,48 @@ def _partial_win_rate() -> MetricRecord:
         unknown_count=2,
         excluded_by_reason={"not_point": 1},
         status="partial",
+        estimate_kind="exact",
         source_ids={
             "numerator_point_ids": ["p-1"],
             "denominator_point_ids": ["p-1", "p-2", "p-3", "p-4"],
         },
     )
+
+
+def test_current_metric_requires_an_explicit_estimate_kind() -> None:
+    row = _partial_win_rate().to_record()
+    del row["estimate_kind"]
+    with pytest.raises(ValueError, match="estimate_kind"):
+        MetricRecord.from_record(row)
+
+
+def test_bounds_use_only_the_documented_outcome_dependent_exclusions() -> None:
+    row = _partial_win_rate().to_record()
+    row.update(
+        denominator=1,
+        resolved_count=1,
+        candidate_count=5,
+        value=None,
+        estimate_kind="bounds",
+        lower_bound=1 / 3,
+        upper_bound=1.0,
+        excluded_by_reason={"outcome_dependent_confirmation": 2},
+        filters={"confirmation_evidence": {"excluded_units": {
+            "p-2": {"reason": "outcome_dependent_confirmation"},
+            "p-3": {"reason": "outcome_dependent_confirmation"},
+        }}},
+        source_ids={
+            "numerator_point_ids": ["p-1"], "denominator_point_ids": ["p-1"],
+            "excluded_point_ids": ["p-2", "p-3"],
+        },
+    )
+    assert MetricRecord.from_record(row).lower_bound == pytest.approx(1 / 3)
+    with pytest.raises(ValueError, match="endpoints.*excluded"):
+        MetricRecord.from_record({**row, "lower_bound": 0.0, "upper_bound": 0.0})
+    with pytest.raises(ValueError, match="excluded units"):
+        MetricRecord.from_record({**row, "filters": {}})
+    with pytest.raises(ValueError, match="outcome-dependent exclusion"):
+        MetricRecord.from_record({**row, "excluded_by_reason": {"not_point": 2}})
 
 
 def test_saved_terminal_cause_v1_requires_regeneration() -> None:
@@ -442,6 +479,7 @@ def test_exact_count_uses_each_resolved_point_once() -> None:
             candidate_count=1,
             resolved_count=1,
             status="complete",
+            estimate_kind="exact",
             unknown_count=0,
             excluded_by_reason={},
             source_ids={},
@@ -509,6 +547,7 @@ def test_conditional_shot_error_rate_requires_a_single_role_population() -> None
             resolved_count=len(resolved),
             unknown_count=0,
             status="complete",
+            estimate_kind="exact",
             excluded_by_reason={"let": 1} if role == "serve" else {},
             source_ids={
                 "numerator_ball_event_ids": errors,

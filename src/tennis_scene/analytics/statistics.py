@@ -16,11 +16,15 @@ from src.tennis_scene.analytics.metrics import (
     SourceId,
     SubjectType,
     metric_status,
+    rate_bounds,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
+    NUMBER_DEPENDS_ON_RESULT,
     OUTCOME_DEPENDENT_CONFIRMATION,
+    OUTCOME_DEPENDENT_EXCLUSIONS,
+    PREDICTED_CONTACT_POLICIES,
     ConfirmationPolicy,
     ConfirmationRoute,
 )
@@ -37,7 +41,6 @@ from src.tennis_scene.analytics.statistics_scoring import (
     score_populations,
 )
 from src.tennis_scene.analytics.statistics_serves import (
-    NUMBER_DEPENDS_ON_RESULT,
     serve_number_evidence,
     serve_outcome_route,
 )
@@ -164,8 +167,13 @@ def _cell(
     filters: dict[str, Any],
     *,
     reference: bool = False,
+    predicted_contact_coverage: dict[str, Any] | None = None,
 ) -> Cell:
-    policy = CONFIRMATION_POLICIES[definition.metric_id]
+    policy = (
+        PREDICTED_CONTACT_POLICIES[definition.metric_id]
+        if predicted_contact_coverage is not None
+        else CONFIRMATION_POLICIES[definition.metric_id]
+    )
     population = tuple(_apply_confirmation(sample, policy) for sample in samples)
     resolved = [sample for sample in population if sample.numerator_ids is not None]
     numerator = sorted(
@@ -187,7 +195,7 @@ def _cell(
         sample
         for sample in population
         if sample.excluded
-        and sample.reason in (OUTCOME_DEPENDENT_CONFIRMATION, NUMBER_DEPENDS_ON_RESULT)
+        and sample.reason in OUTCOME_DEPENDENT_EXCLUSIONS
     ]
     for purpose, rows in (
         ("numerator", [sample for sample in resolved if sample.numerator_ids]),
@@ -215,6 +223,11 @@ def _cell(
         "unit": definition.unit,
         "by_route": routes,
     }
+    if predicted_contact_coverage is not None:
+        confirmation.update(
+            unit="clip_local_predicted_contact",
+            stream_coverage=predicted_contact_coverage,
+        )
     for route in (*policy.independent, *policy.outcome_dependent):
         if route.value in routes:
             routes[route.value]["outcome_dependent"] = route in policy.outcome_dependent
@@ -261,9 +274,7 @@ def _cell(
     value = low = high = None
     kind: EstimateKind = "unavailable"
     if dependent and definition.value_kind == "rate":
-        candidate_denominator = d + len(dependent)
-        low = n / candidate_denominator
-        high = (n + len(dependent)) / candidate_denominator
+        low, high = rate_bounds(n, d, len(dependent))
         kind = "bounds"
     elif d:
         value = n / d if definition.value_kind == "rate" else float(n)
@@ -646,8 +657,9 @@ def _shot_bins(shot: Contact) -> dict[str, str]:
 def _missing_bin(shot: Contact, axis: str) -> str:
     if axis in ("shot_role", "shot_subtype"):
         return f"{axis}_unknown"
-    if axis in shot.bin_reasons:
-        return shot.bin_reasons[axis]
+    reasons: dict[str, str] = shot.bin_reasons
+    if axis in reasons:
+        return reasons[axis]
     if shot.geometry is None:
         return "geometry_missing"
     quality = shot.geometry["quality_json"]
@@ -954,6 +966,7 @@ def aggregate_statistics(
     scope: dict[str, Any] = {"generation": generation}
     if input_policy is not None:
         scope.update(mode=input_policy["mode"], input_policy=input_policy)
+    predicted_coverage = _predicted_coverage(tables)
     cells = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
@@ -1015,6 +1028,26 @@ def aggregate_statistics(
                         samples,
                         {**filters, **scope},
                         reference=reference_inputs or (auto_identity and subject.kind in ("pair", "player")),
+                        predicted_contact_coverage=(
+                            predicted_coverage if metric_id in PREDICTED_CONTACT_POLICIES else None
+                        ),
                     )
                 )
     return data, cells
+
+
+def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
+    streams = [
+        row for row in tables.get("event_streams", ()) if row["source_kind"] in ("rule", "model")
+    ]
+    if not streams:
+        return None
+    return {
+        "source": streams[0]["source_kind"],
+        "event_stream_ids": sorted(row["id"] for row in streams),
+        "clips_by_status": dict(sorted(Counter(row["status"] for row in streams).items())),
+        "covered_frames": sum(
+            end - start for row in streams for start, end in row["coverage"]
+        ),
+        "total_frames": sum(clip["num_frames"] for clip in tables["clips"]),
+    }

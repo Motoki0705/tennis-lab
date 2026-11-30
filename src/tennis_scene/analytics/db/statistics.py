@@ -24,7 +24,11 @@ from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
-from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
+from src.tennis_scene.analytics.input_policy import (
+    InputPolicy,
+    snapshot_policy,
+    validate_inputs,
+)
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
@@ -37,7 +41,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v5"
+STATISTICS_VERSION = "analytics_statistics.v6"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -225,6 +229,7 @@ def _store_cells(
             select(snapshots).where(
                 snapshots.c.match_context_id == match_id,
                 snapshots.c.owner_team_id == owner_team_id,
+                snapshots.c.archived.is_(False),
                 snapshots.c.filters["generation"].astext == generation,
             )
         ).mappings():
@@ -338,6 +343,9 @@ def _contact_result(contact: Contact) -> Row:
         "views": [
             {
                 "ball_event_id": view.id,
+                "clip_id": view.event["clip_id"],
+                "event_stream_id": view.event["event_stream_id"],
+                "frame": view.event["frame"],
                 "point_id": view.event["point_id"],
                 "role": view.role,
                 "immediate_result": view.immediate,
@@ -775,7 +783,7 @@ class _Evidence:
             "point": self.point(contact.point_id)
             if contact.point_id is not None
             else None,
-            "annotation_evidence": [
+            ("predicted_contact_evidence" if contact.predicted else "annotation_evidence"): [
                 self.event(key) for key in sorted(event_ids - {shot_id})
             ],
             "serve_attempts": [
@@ -874,10 +882,9 @@ def statistics_evidence(
     if not rows:
         raise ValueError(f"No metric snapshot {snapshot_id} in the requested scope")
     snapshot = rows[0]
-    saved_policy = snapshot["filters"].get("input_policy")
-    if saved_policy is None:
-        raise ValueError("Metric evidence has no input policy. Regenerate with metrics generate.")
-    policy = InputPolicy.from_record(saved_policy)
+    if snapshot["archived"]:
+        raise ValueError("Archived metric evidence predates input policies. Regenerate with metrics generate.")
+    policy = snapshot_policy(snapshot["filters"])
     tables, current_policy = _statistics_tables(
         connection, snapshot["match_context_id"], owner_team_id, policy.mode, dict(policy.sources)
     )

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, fields
 from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
+
+from src.tennis_scene.analytics.statistics_confirmation import (
+    OUTCOME_DEPENDENT_EXCLUSIONS,
+)
 
 DEFINITION_VERSION = "1"
 
@@ -108,7 +113,7 @@ _RULES: dict[str, dict[str, Any]] = {
         "missing": "Determine eligibility and missing inputs per metric. A known point result can be used when shot features are missing.",
     },
     "detected_contacts": {
-        "reference": "Count eligible predicted shot contacts attributed to the subject on the clip timeline. Point membership and serve role remain unknown. Overlapping clips can count the same physical contact twice.",
+        "reference": "Count eligible predicted shot contacts attributed to the subject within the selected producer's clip coverage. Subtype shares use the contacts for which that producer supplies a subtype. Point membership and serve role remain unknown. Overlapping clips can count the same physical contact twice.",
     },
     "point": {
         "idempotency_key": _MATCH_POINT_FIELDS,
@@ -363,7 +368,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         count_relation="exact_count",
         rules=("shot_attempts", "detected_contacts"),
-        definition_version="2",
+        definition_version="3",
     ),
     MetricDefinition(
         "shot.type_share",
@@ -373,7 +378,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("shot_attempts", "detected_contacts"),
         required_filters=("shot_subtype",),
-        definition_version="2",
+        definition_version="3",
     ),
     MetricDefinition(
         "shot.terminal_error_rate",
@@ -576,6 +581,11 @@ def metric_status(denominator: int, unknown_count: int) -> MetricStatus:
     return "partial" if unknown_count else "complete"
 
 
+def rate_bounds(numerator: int, denominator: int, excluded_count: int) -> tuple[float, float]:
+    candidate_denominator = denominator + excluded_count
+    return numerator / candidate_denominator, (numerator + excluded_count) / candidate_denominator
+
+
 @dataclass(frozen=True)
 class MetricRecord:
     """An aggregate with the evidence required to interpret its coverage."""
@@ -596,19 +606,17 @@ class MetricRecord:
     status: MetricStatus
     source_ids: dict[str, list[SourceId]]
 
-    estimate_kind: EstimateKind | None = None
+    estimate_kind: EstimateKind
     lower_bound: float | None = None
     upper_bound: float | None = None
 
     def __post_init__(self) -> None:
-        if self.estimate_kind is None:
-            object.__setattr__(
-                self, "estimate_kind", "unavailable" if self.value is None else "exact"
-            )
         self.validate()
 
     @classmethod
     def from_record(cls, row: Mapping[str, Any]) -> Self:
+        if row.get("estimate_kind") is None:
+            raise ValueError("Missing required metric estimate_kind")
         return cls(**{field.name: row[field.name] for field in fields(cls) if field.name in row})
 
     def validate(self) -> None:
@@ -686,8 +694,8 @@ class MetricRecord:
             and self.numerator > self.denominator
         ):
             raise ValueError("Metric numerator exceeds denominator")
-        self._validate_estimate(definition)
         self._validate_evidence(definition)
+        self._validate_estimate(definition)
 
     def _validate_estimate(self, definition: MetricDefinition) -> None:
         low, high = self.lower_bound, self.upper_bound
@@ -695,16 +703,42 @@ class MetricRecord:
             if (
                 definition.value_kind != "rate" or self.value is not None
                 or low is None or high is None
-                or isinstance(low, bool) or isinstance(high, bool)
+                or type(low) not in (int, float) or type(high) not in (int, float)
                 or not isfinite(low) or not isfinite(high) or not 0 <= low <= high <= 1
             ):
                 raise ValueError("Bounds require a rate interval in [0, 1] and null value")
+            self._validate_bounds(definition, low, high)
         elif low is not None or high is not None:
             raise ValueError("Only bounds estimates may have interval endpoints")
         elif self.estimate_kind in ("exact", "reference") and self.denominator > 0:
             self._validate_value(definition)
         elif self.estimate_kind != "unavailable" or self.denominator != 0:
             raise ValueError("Estimate kind disagrees with the resolved observations")
+
+    def _validate_bounds(self, definition: MetricDefinition, low: float, high: float) -> None:
+        excluded_counts = {
+            reason: count for reason, count in self.excluded_by_reason.items()
+            if reason in OUTCOME_DEPENDENT_EXCLUSIONS and count
+        }
+        excluded_count = sum(excluded_counts.values())
+        if not excluded_count:
+            raise ValueError("Bounds require at least one outcome-dependent exclusion")
+        denominator = definition.evidence_keys["denominator"]
+        excluded = self.source_ids.get(f"excluded_{denominator.removeprefix('denominator_')}", [])
+        confirmation = self.filters.get("confirmation_evidence")
+        units = confirmation.get("excluded_units") if isinstance(confirmation, dict) else None
+        if (
+            len(excluded) != excluded_count
+            or set(excluded).intersection(self.source_ids.get(denominator, ()))
+            or not isinstance(units, dict)
+            or units.keys() != {str(unit) for unit in excluded}
+            or any(not isinstance(unit, dict) for unit in units.values())
+            or Counter(str(unit.get("reason")) for unit in units.values()) != excluded_counts
+        ):
+            raise ValueError("Bounds excluded units must agree with their evidence and reason counts")
+        expected_low, expected_high = rate_bounds(self.numerator, self.denominator, excluded_count)
+        if not (isclose(low, expected_low, rel_tol=1e-12) and isclose(high, expected_high, rel_tol=1e-12)):
+            raise ValueError("Bounds endpoints disagree with the independent counts and excluded units")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
         expected = (

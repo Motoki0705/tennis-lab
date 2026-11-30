@@ -19,7 +19,7 @@ from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
-from src.tennis_scene.player_identity.export import write_identity_outputs
+from src.tennis_scene.player_identity.export import write_pipeline_identity_outputs
 from src.tennis_scene.player_identity.linking import ClipDescriptors, link_players
 from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
@@ -58,10 +58,11 @@ def _owner(engine: Engine) -> str:
     return str(owner)
 
 
-def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
-    root = tmp_path / "release"
+def _observation_clip(
+    root: Path, name: str
+) -> tuple[dict[str, Any], str, ClipDescriptors, tuple[str, object]]:
     frames = 45
-    row = _create_clip(root, "clip_000", 10.0, [], [], [], num_frames=frames)
+    row = _create_clip(root, name, 10.0, [], [], [], num_frames=frames)
     clip_id = row["clip_id"]
     index = root / row["scene"]["path"]
     doc = json.loads(index.read_bytes())
@@ -117,10 +118,54 @@ def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
             "sha256": assembly_pin,
         }
     }
+    appearance = ClipAppearance(
+        ids,
+        ("cam0",),
+        CLIP_CACHED,
+        "3" * 64,
+        np.eye(2, dtype=np.float64).reshape((2, 1, 1, 2)),
+        np.ones((2, 1, 1), bool),
+        np.ones(2, np.float64),
+    )
+    feature_path = index.parent / "components/player_identity_features/one/identity.json"
+    feature_path.parent.mkdir(parents=True)
+    payload, arrays = ArtifactCodec(ClipAppearance).dump(appearance, feature_path.parent)
+    write_json(
+        feature_path,
+        {
+            "node": "player_identity_features",
+            "artifact_id": "f" * 64,
+            "source_sha256": doc["source_sha256"],
+            "output_schema": "clip_player_identity_features",
+            "output_version": 1,
+            "status": "complete",
+            "dependencies": {"scene": doc["artifacts"]["scene_assembly"]},
+            "payload": payload,
+            "arrays": arrays,
+        },
+    )
+    feature_ref = {
+        "artifact_id": "f" * 64,
+        "path": str(feature_path.relative_to(index.parent)),
+        "schema": "clip_player_identity_features",
+        "version": 1,
+        "sha256": digest(feature_path),
+    }
+    doc["artifacts"]["player_identity_features"] = feature_ref
     del doc["exports"]
     write_json(index, doc)
     row["scene"]["sha256"] = digest(index)
     del row["ball_events"], row["exports"]
+    return row, assembly_pin, ClipDescriptors(clip_id, 10.0, appearance), (row["clip_json"]["sha256"], feature_ref)
+
+
+def _observations(
+    tmp_path: Path, *, overlapping: bool = False
+) -> tuple[Path, str, dict[str, str], Path, str, Path]:
+    root = tmp_path / "release"
+    names = ["clip_000", "clip_001"] if overlapping else ["clip_000"]
+    clips = [_observation_clip(root, name) for name in names]
+    ids = [record["clip_id"] for record, _, _, _ in clips]
     manifest = root / "manifest.json"
     write_json(
         manifest,
@@ -128,10 +173,10 @@ def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
             "schema": "tennis_multiview_benchmark_v1",
             "benchmark_id": "meiji_4cam/multiview-v5",
             "scene_schema_version": 5,
-            "clips": [row],
-            "totals": {"clips": 1},
+            "clips": [row for row, _, _, _ in clips],
+            "totals": {"clips": len(ids)},
             "splits": {
-                "train": {"clips": 1, "clip_ids": [clip_id]},
+                "train": {"clips": len(ids), "clip_ids": ids},
                 "val": {"clips": 0, "clip_ids": []},
                 "test": {"clips": 0, "clip_ids": []},
             },
@@ -150,39 +195,31 @@ def _observations(tmp_path: Path) -> tuple[Path, str, str, Path, str, Path]:
             "initial_score": {"games": [0, 0], "points": [0, 0]},
         },
     )
-    appearance = ClipAppearance(
-        ids,
-        ("cam0",),
-        CLIP_CACHED,
-        "3" * 64,
-        np.eye(2, dtype=np.float64).reshape((2, 1, 1, 2)),
-        np.ones((2, 1, 1), bool),
-        np.ones(2, np.float64),
-    )
     config = PlayerIdentityLinkingConfig.preset("match_default")
     links = link_players(
-        [ClipDescriptors(clip_id, 10.0, appearance)],
+        [descriptors for _, _, descriptors, _ in clips],
         config,
         identity_scope="meiji_4cam/video_000",
     )
     directory = tmp_path / "auto_link"
-    path_pins = write_identity_outputs(
-        directory, links, config, base_manifest_sha256=pin
+    path_pins = write_pipeline_identity_outputs(
+        directory, links, config, inputs={row["clip_id"]: binding for row, _, _, binding in clips},
     )
+    assert path_pins.open(directory).links["base_manifest_sha256"] != pin
     assert not list(tmp_path.rglob("projects.json"))
     assert not list(root.rglob("event_detection.json"))
     assert not (root / "identity_registry.json").exists()
-    return root, pin, assembly_pin, directory, path_pins.links_sha256, settings
+    return root, pin, {row["clip_id"]: assembly for row, assembly, _, _ in clips}, directory, path_pins.links_sha256, settings
 
 
-def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
+def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     postgres_db: Engine,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, assembly, links, links_pin, settings = _observations(tmp_path)
+    root, pin, assemblies, links, links_pin, settings = _observations(tmp_path)
     ingest = [
         "ingest",
         "--mode",
@@ -224,7 +261,7 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
     stream = saved["event_streams"][0]
     assert (stream["source_kind"], stream["input_sha256"], stream["status"]) == (
         "rule",
-        assembly,
+        assemblies["video_000/clip_000"],
         "partial",
     )
     shot = next(event for event in saved["ball_events"] if event["kind"] == "shot")
@@ -249,7 +286,9 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
         "--identity-manifest-sha256",
         pin,
     ]
-    assert "rejects events source 'rule'" in _call(capsys, *generate, expected=1)
+    assert "gt requires an ingest with a pinned projects.json" in _call(
+        capsys, *generate, expected=1
+    )
     report = _call(capsys, *generate, "--mode", "auto")
     assert report["input_policy"]["oracle_clip_boundaries"] is True
     assert report["input_policy"]["sources"]["score"] == []
@@ -266,6 +305,11 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
         capsys, "metrics", "evidence", "--owner-team", owner, "--id", str(count["id"])
     )
     assert evidence["evidence"][0]["record"]["event_stream"]["id"] == stream["id"]
+    refusal = _call(capsys, "db", "downgrade", "0003", expected=1)
+    assert "Cannot downgrade analytics to 0003 without losing data" in refusal
+    assert "non-GT ingest runs: 1" in refusal
+    assert "bounds or reference snapshots:" in refusal
+    _call(capsys, "db", "check")
     replay = partial(
         generate_statistics,
         postgres_db,
@@ -294,6 +338,25 @@ def test_auto_cli_without_gt_preserves_stream_policy_and_s3_evidence(
         capsys, *generate, "--mode", "auto", expected=1
     )
 
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    row = manifest["clips"][0]
+    index_path = root / row["scene"]["path"]
+    index = json.loads(index_path.read_bytes())
+    assembly_ref = index["artifacts"]["scene_assembly"]
+    assembly_path = index_path.parent / assembly_ref["path"]
+    descriptor = json.loads(assembly_path.read_bytes())
+    write_json(assembly_path, {**descriptor, "fixture_revision": 2})
+    assembly_ref["sha256"] = digest(assembly_path)
+    write_json(index_path, index)
+    row["scene"]["sha256"] = digest(index_path)
+    write_json(manifest_path, manifest)
+    write_sums(root)
+    changed_release = [digest(manifest_path) if arg == pin else arg for arg in ingest]
+    assert "Identity features do not bind the active scene_assembly" in _call(
+        capsys, *changed_release, expected=1
+    )
+
 
 def test_model_stream_is_registered_in_its_own_input_scope(
     postgres_db: Engine,
@@ -302,20 +365,18 @@ def test_model_stream_is_registered_in_its_own_input_scope(
 ) -> None:
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
-    root, pin, assembly, links, links_pin, settings = _observations(tmp_path)
+    root, pin, assemblies, links, links_pin, settings = _observations(tmp_path, overlapping=True)
     model_path = tmp_path / "model.json"
-    write_json(
-        model_path,
-        {
+    document: dict[str, Any] = {
             "schema": "analytics_model_events_v1",
             "source_kind": "model",
             "producer": "test-detector",
             "producer_version": "v1",
             "manifest_sha256": pin,
             "clips": {
-                "video_000/clip_000": {
+                clip_id: {
                     "input_sha256": assembly,
-                    "coverage": [[0, 45]],
+                    "coverage": [[8, 40]],
                     "events": [
                         {
                             "source_event_id": "hit",
@@ -328,19 +389,17 @@ def test_model_stream_is_registered_in_its_own_input_scope(
                         },
                         {
                             "source_event_id": "touch",
-                            "frame": 32,
+                            "frame": 42,
                             "kind": "net",
                             "status": "uncertain",
                             "confidence": 0.2,
                             "statistical_eligible": False,
                         },
                     ],
-                }
+                } for clip_id, assembly in assemblies.items()
             },
-        },
-    )
-    run = _call(
-        capsys,
+        }
+    args = [
         "ingest",
         "--mode",
         "auto",
@@ -361,8 +420,14 @@ def test_model_stream_is_registered_in_its_own_input_scope(
         "--model-events",
         str(model_path),
         "--model-events-sha256",
-        digest(model_path),
-    )
+    ]
+    first = document["clips"]["video_000/clip_000"]
+    first["coverage"] = []
+    write_json(model_path, document)
+    assert "outside stream coverage" in _call(capsys, *args, digest(model_path), expected=1)
+    first["coverage"] = [[8, 40]]
+    write_json(model_path, document)
+    run = _call(capsys, *args, digest(model_path))
     where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
     saved = _call(capsys, "export", *where)
     stream = saved["event_streams"][0]
@@ -371,9 +436,11 @@ def test_model_stream_is_registered_in_its_own_input_scope(
         "test-detector",
         "v1",
     )
+    assert len(saved["event_streams"]) == 2
+    assert all(row["status"] == "partial" and row["coverage"] == [[8, 40]] for row in saved["event_streams"])
     assert sorted(
         (row["kind"], row["statistical_eligible"]) for row in saved["ball_events"]
-    ) == [("net", False), ("shot", True)]
+    ) == [("net", False), ("net", False), ("shot", True), ("shot", True)]
     assert any(row["status"] == "crossed" for row in saved["net_plane_crossings"])
     report = _call(
         capsys,
@@ -389,6 +456,36 @@ def test_model_stream_is_registered_in_its_own_input_scope(
     )
     assert report["input_policy"]["sources"]["events"] == ["model"]
     assert report["input_policy"]["oracle_clip_boundaries"] is False
+    cells = report["metric_snapshots"]
+    team_a = [row for row in cells if (row["subject_type"], row["subject_id"]) == ("team", "A")]
+    count = next(row for row in team_a if row["metric_id"] == "shot.count")
+    share = next(
+        row for row in team_a if row["metric_id"] == "shot.type_share"
+        and row["filters"]["shot_subtype"] == "volley_backhand"
+    )
+    assert (count["value"], share["value"]) == (2.0, 1.0)
+    for metric, route, population in (
+        (count, "predicted_contact", "covered_clip_local_predicted_contacts_with_attribution"),
+        (share, "predicted_subtype", "covered_clip_local_predicted_contacts_with_attribution_and_subtype"),
+    ):
+        assert metric["estimate_kind"] == "reference"
+        confirmation = metric["filters"]["confirmation_evidence"]
+        assert confirmation["population"] == population
+        assert confirmation["unit"] == "clip_local_predicted_contact"
+        assert confirmation["by_route"][route]["adopted"] == 2
+        assert {"annotated_subtype", "confirmed_contact"}.isdisjoint(confirmation["by_route"])
+        assert confirmation["stream_coverage"] == {
+            "source": "model", "event_stream_ids": [row["id"] for row in saved["event_streams"]],
+            "clips_by_status": {"partial": 2}, "covered_frames": 64, "total_frames": 90,
+        }
+    evidence = _call(
+        capsys, "metrics", "evidence", "--owner-team", owner, "--id", str(share["id"])
+    )
+    denominator = [item["record"] for item in evidence["evidence"] if item["group"] == "denominator_ball_event_ids"]
+    assert len(denominator) == 2
+    assert {row["clip"]["clip_id"] for row in denominator} == set(assemblies)
+    assert {row["event_stream"]["id"] for row in denominator} == {row["id"] for row in saved["event_streams"]}
+    assert {row["source"]["global_time_s"] for row in denominator} == {10.4}
     with postgres_db.connect() as conn:
         assert set(
             conn.scalars(select(_TABLES["metric_snapshots"].c.estimate_kind))

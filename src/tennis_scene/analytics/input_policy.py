@@ -7,6 +7,12 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from src.tennis_scene.analytics.events import (
+    coverage_status,
+    frame_in_coverage,
+    statistically_eligible,
+    validate_coverage,
+)
 from src.tennis_scene.analytics.metrics import TERMINAL_CAUSES_BY_SOURCE
 
 MODES = ("gt", "hybrid", "auto")
@@ -103,8 +109,18 @@ class InputPolicy:
         return cls(record["mode"], record["sources"], record["oracle_clip_boundaries"])
 
 
+def snapshot_policy(filters: Mapping[str, Any]) -> InputPolicy:
+    record = filters.get("input_policy")
+    if not isinstance(record, dict):
+        raise ValueError("Metric snapshot requires a recorded input policy")
+    policy = InputPolicy.from_record(record)
+    if filters.get("mode") != policy.mode:
+        raise ValueError("Metric snapshot mode disagrees with its input policy")
+    return policy
+
+
 def validate_input_scope(ingest: Mapping[str, Any], mode: str) -> None:
-    ingest_mode = ingest["summary_json"].get("input_mode")
+    ingest_mode = ingest["summary_json"].get("input_mode", "gt")
     if ingest_mode == "hybrid" and mode != "hybrid":
         raise ValueError("This ingest selected detached identities for Hybrid mode")
     if mode == "auto" and (
@@ -114,6 +130,10 @@ def validate_input_scope(ingest: Mapping[str, Any], mode: str) -> None:
         or ingest["manual_supplement_sha256"] is not None
     ):
         raise ValueError("Auto requires a GT-free ingest scope")
+    if mode != "auto" and (
+        ingest_mode == "auto" or ingest["projects_json_sha256"] is None
+    ):
+        raise ValueError(f"{mode} requires an ingest with a pinned projects.json")
 
 
 def validate_inputs(
@@ -131,31 +151,44 @@ def validate_inputs(
 
     for clip in tables["clips"]:
         metadata = clip["metadata_json"]
+        if (metadata.get("input_mode") == "auto") != (policy.mode == "auto"):
+            raise ValueError("Clip input mode disagrees with its ingest")
+        if policy.mode != "auto" and (
+            clip["annotation_sha256"] is None or clip["scene_npz_sha256"] is None
+        ):
+            raise ValueError(
+                f"{policy.mode} requires pinned clip annotation and scene NPZ digests"
+            )
         if clip["annotation_sha256"] is not None or "annotation_provenance" in metadata:
             policy.require("events", "annotation")
         if metadata.get("clip_studio_score") is not None:
             policy.require("score", "projects_json")
         if metadata.get("manual_point_supplement") is not None:
             policy.require("terminal_cause", "manual_confirmed")
+    clip_frames = {clip["id"]: clip["num_frames"] for clip in tables["clips"]}
     streams = {stream["id"]: stream for stream in tables["event_streams"]}
-    if run["summary_json"].get("input_mode") == "auto" and {
-        stream["clip_id"] for stream in streams.values()
-    } != {clip["id"] for clip in tables["clips"]}:
-        raise ValueError("Auto clips must have complete stream provenance")
+    if {stream["clip_id"] for stream in streams.values()} != clip_frames.keys():
+        raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
     for stream in streams.values():
         policy.require("events", stream["source_kind"])
+        frames = clip_frames[stream["clip_id"]]
+        validate_coverage(stream["coverage"], frames)
+        if stream["status"] != coverage_status(stream["coverage"], frames):
+            raise ValueError("Event stream status disagrees with its coverage")
     for event in tables["ball_events"]:
         source = (
             "model" if event["event_source"] == "refiner" else event["event_source"]
         )
         policy.require("events", source)
-        key = event["event_stream_id"]
-        if key is not None:
-            stream = streams[key]
-            if (stream["clip_id"], stream["source_kind"]) != (event["clip_id"], source):
-                raise ValueError("Event provenance disagrees with its stream")
-        elif source != "annotation":
-            raise ValueError("Predicted event has no versioned stream provenance")
+        event_stream = streams.get(event["event_stream_id"])
+        if event_stream is None:
+            raise ValueError(
+                "Event has no versioned stream provenance. Reingest the pinned release."
+            )
+        if (event_stream["clip_id"], event_stream["source_kind"]) != (event["clip_id"], source):
+            raise ValueError("Event provenance disagrees with its stream")
+        if statistically_eligible(event) and not frame_in_coverage(event["frame"], event_stream["coverage"]):
+            raise ValueError("Eligible event is outside stream coverage. Reingest the pinned release.")
     if policy.mode == "auto" and tables["points"]:
         raise ValueError(
             "Auto point ledger inputs require the state-machine integration"
@@ -168,8 +201,11 @@ def validate_inputs(
             policy.require("terminal_cause", point["error_assessment_source"])
     for estimate in tables["shot_hitter_estimates"]:
         source = estimate["evidence_json"].get("source")
-        if source is None and policy.mode != "auto":
-            source = "rule"
+        if source is None:
+            raise ValueError(
+                f"{policy.mode} input policy rejects hitter source None. "
+                "Reingest the pinned release and rerun analytics hitter."
+            )
         policy.require("hitter", source)
     identity_pin = run["summary_json"].get("identity_links_sha256")
     for table in ("player_identity_maps", "team_pair_assignments"):

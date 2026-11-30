@@ -11,7 +11,7 @@ from src.tennis_scene.analytics.events import (
     statistically_eligible,
 )
 from src.tennis_scene.analytics.geometry import GeometryEvent
-from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 
 
 def test_annotation_adoption_and_statistical_eligibility_are_independent() -> None:
@@ -24,6 +24,8 @@ def test_annotation_adoption_and_statistical_eligibility_are_independent() -> No
         {"adopted_in_v4": True, "statistical_eligible": False}
     )
     assert statistically_eligible({"adopted_in_v4": None, "statistical_eligible": True})
+    with pytest.raises(ValueError, match="eligibility"):
+        statistically_eligible({"adopted_in_v4": True, "statistical_eligible": None})
     with pytest.raises(ValueError, match="V4 adoption"):
         replace(stream, source_kind="model")
 
@@ -32,6 +34,8 @@ def test_annotation_adoption_and_statistical_eligibility_are_independent() -> No
     ("change", "error"),
     [
         ({"coverage": ((0, 8), (7, 10))}, "ordered half-open intervals"),
+        ({"coverage": ((0, 8),)}, "outside stream coverage"),
+        ({"coverage": ()}, "outside stream coverage"),
         ({"frames": 7, "coverage": ((0, 7),)}, "frame disagrees"),
         ({"confidence": float("nan")}, "confidence"),
         ({"input_sha256": "a" * 63}, "SHA-256"),
@@ -63,3 +67,43 @@ def test_policy_validates_all_fact_sources_and_disallows_automatic_score_fallbac
         InputPolicy.for_mode("hybrid")
     with pytest.raises(ValueError, match="rejects player_id"):
         default.require("player_id", "annotation")
+
+
+@pytest.mark.parametrize("mode", ["gt", "hybrid"])
+def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> None:
+    default = InputPolicy.for_mode("gt")
+    policy = InputPolicy.for_mode(mode, sources=default.sources)
+    run: dict[str, Any] = {
+        "summary_json": {},
+        "projects_json_sha256": "a" * 64,
+        "manual_supplement_sha256": None,
+    }
+    clip = {
+        "id": 1, "annotation_sha256": "b" * 64, "scene_npz_sha256": "c" * 64,
+        "metadata_json": {}, "num_frames": 2,
+    }
+    event = {
+        "clip_id": 1, "event_source": "annotation", "event_stream_id": None,
+        "statistical_eligible": True, "frame": 1,
+    }
+    tables: dict[str, Any] = {
+        "ingest_runs": [run],
+        "clips": [clip],
+        "event_streams": [
+            {"id": 2, "clip_id": 1, "source_kind": "annotation", "coverage": [[0, 2]], "status": "complete"},
+        ],
+        "ball_events": [event],
+        **{
+            name: [] for name in (
+                "points", "shot_hitter_estimates", "player_identity_maps",
+                "team_pair_assignments", "serve_attempts", "flight_arcs",
+                "shot_geometry_features", "net_plane_crossings",
+            )
+        },
+    }
+    with pytest.raises(ValueError, match="no versioned stream.*Reingest"):
+        validate_inputs(tables, policy)
+    event["event_stream_id"] = 2
+    tables["shot_hitter_estimates"] = [{"evidence_json": {}}]
+    with pytest.raises(ValueError, match="rejects hitter source None.*Reingest"):
+        validate_inputs(tables, policy)

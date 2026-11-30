@@ -57,7 +57,7 @@ def _store_auto_clip(
                 fps=clip.observed.fps,
                 num_frames=clip.observed.frames,
                 scene_schema_version=release.scene_version,
-                metadata_json=clip.provenance,
+                metadata_json={**clip.provenance, "input_mode": "auto"},
             )
             .returning(clip_table)
         )

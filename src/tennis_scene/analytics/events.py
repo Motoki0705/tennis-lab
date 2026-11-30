@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from math import isfinite
 from typing import Any
@@ -50,17 +50,7 @@ class EventStream:
         sha256_value(self.input_sha256, "event stream input")
         if type(self.frames) is not int or self.frames <= 0:
             raise ValueError("An event stream requires a positive clip length")
-        previous_end = 0
-        for start, end in self.coverage:
-            if (
-                type(start) is not int
-                or type(end) is not int
-                or not previous_end <= start < end <= self.frames
-            ):
-                raise ValueError(
-                    "Event stream coverage must be ordered half-open intervals"
-                )
-            previous_end = end
+        validate_coverage(self.coverage, self.frames)
         ids = set()
         validate_confidence(self.confidence)
         for event in self.events:
@@ -77,16 +67,17 @@ class EventStream:
                 raise ValueError("Predicted events cannot have a V4 adoption flag")
             if self.source_kind != "annotation" and contact.status is None:
                 raise ValueError("Predicted contacts require a status")
+            if event.statistical_eligible and not frame_in_coverage(
+                contact.frame, self.coverage
+            ):
+                raise ValueError(f"Eligible event {contact.source_event_id} is outside stream coverage")
             if not isinstance(event.evidence, dict):
                 raise ValueError("Event evidence must be an object")
             validate_confidence(event.confidence)
 
     @property
     def status(self) -> str:
-        covered = sum(end - start for start, end in self.coverage)
-        if covered == self.frames:
-            return "complete"
-        return "partial" if covered else "unavailable"
+        return coverage_status(self.coverage, self.frames)
 
 
 def validate_confidence(confidence: float | None) -> None:
@@ -99,9 +90,32 @@ def validate_confidence(confidence: float | None) -> None:
 
 
 def statistically_eligible(event: Mapping[str, Any]) -> bool:
-    """Legacy V4 rows predate the eligibility column."""
     value = event.get("statistical_eligible")
-    return value is True or (value is None and event["adopted_in_v4"] is True)
+    if type(value) is not bool:
+        raise ValueError("Event has no statistical eligibility. Reingest the pinned release.")
+    return value
+
+
+def frame_in_coverage(frame: int, coverage: Sequence[Sequence[int]]) -> bool:
+    return any(start <= frame < end for start, end in coverage)
+
+
+def validate_coverage(coverage: Sequence[Sequence[int]], frames: int) -> None:
+    previous_end = 0
+    for start, end in coverage:
+        if (
+            type(start) is not int or type(end) is not int
+            or not previous_end <= start < end <= frames
+        ):
+            raise ValueError("Event stream coverage must be ordered half-open intervals")
+        previous_end = end
+
+
+def coverage_status(coverage: Sequence[Sequence[int]], frames: int) -> str:
+    covered = sum(end - start for start, end in coverage)
+    if covered == frames:
+        return "complete"
+    return "partial" if covered else "unavailable"
 
 
 def coverage_intervals(mask: BoolArray) -> tuple[tuple[int, int], ...]:

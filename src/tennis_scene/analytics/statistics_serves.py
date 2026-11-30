@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
-from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_confirmation import (
+    NUMBER_DEPENDS_ON_RESULT,
+    ConfirmationRoute,
+)
 
-NUMBER_DEPENDS_ON_RESULT = "serve_number_depends_on_own_result"
 _CONTEXT_HOLDS = {
     "serve_after_live_play",
     "contradictory_serve_sequence",

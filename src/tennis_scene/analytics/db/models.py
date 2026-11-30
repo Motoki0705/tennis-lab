@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column
 
 from src.tennis_scene.analytics.events import STREAM_KINDS, STREAM_STATUSES
+from src.tennis_scene.analytics.input_policy import snapshot_policy
 from src.tennis_scene.analytics.metrics import (
     DEFINITION_VERSION,
     METRIC_DEFINITIONS,
@@ -207,6 +208,15 @@ class IngestRun(_OwnedRecord, Base):
         _sha256("projects_json_sha256"),
         _sha256("manual_supplement_sha256"),
         _sha256("derived_inputs_sha256"),
+        CheckConstraint(
+            "CASE coalesce(summary_json->>'input_mode', 'gt') "
+            "WHEN 'auto' THEN projects_json_sha256 IS NULL "
+            "AND manual_supplement_sha256 IS NULL AND derived_inputs_sha256 IS NOT NULL "
+            "WHEN 'gt' THEN projects_json_sha256 IS NOT NULL AND derived_inputs_sha256 IS NULL "
+            "WHEN 'hybrid' THEN projects_json_sha256 IS NOT NULL "
+            "ELSE false END",
+            name="mode_inputs",
+        ),
     )
 
     dataset_id: Mapped[str] = mapped_column(Text)
@@ -266,6 +276,15 @@ class Clip(_OwnedRecord, Base):
         ),
         _sha256("scene_npz_sha256"),
         _sha256("annotation_sha256"),
+        CheckConstraint(
+            "CASE coalesce(metadata_json->>'input_mode', 'gt') "
+            "WHEN 'auto' THEN annotation_sha256 IS NULL AND scene_npz_sha256 IS NULL "
+            "AND coalesce((metadata_json#>>'{scene_assembly,sha256}') ~ '^[a-f0-9]{64}$', false) "
+            "WHEN 'gt' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
+            "WHEN 'hybrid' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
+            "ELSE false END",
+            name="mode_inputs",
+        ),
     )
 
     match_context_id: Mapped[int] = mapped_column(BigInteger)
@@ -488,7 +507,7 @@ class BallEvent(_OwnedRecord, Base):
             name="fk_ball_events_stream",
         ),
         CheckConstraint(
-            "event_stream_id IS NULL OR statistical_eligible IS NOT NULL",
+            "event_stream_id IS NOT NULL AND statistical_eligible IS NOT NULL",
             name="stream_eligibility",
         ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
@@ -549,6 +568,10 @@ class ShotHitterEstimate(_OwnedRecord, Base):
         _owned_index("resolution_status", "rule_version"),
         _choices("resolution_status", RESOLUTION_STATUSES),
         _choices("selected_landmark", ("left_wrist", "right_wrist", "root")),
+        CheckConstraint(
+            "coalesce(evidence_json->>'source' IN ('rule', 'model'), false)",
+            name="source",
+        ),
     )
 
     ball_event_id: Mapped[int] = mapped_column(BigInteger)
@@ -867,6 +890,23 @@ class MetricSnapshot(_OwnedRecord, Base):
         _choices("status", get_args(MetricStatus)),
         _choices("estimate_kind", get_args(EstimateKind)),
         CheckConstraint(
+            "estimate_kind <> 'bounds' OR metric_id IN ("
+            + ", ".join(
+                repr(metric.metric_id)
+                for metric in METRIC_DEFINITIONS.values()
+                if metric.value_kind == "rate"
+            )
+            + ")",
+            name="bounds_rate",
+        ),
+        CheckConstraint(
+            "archived OR coalesce(jsonb_typeof(filters->'input_policy') = 'object' "
+            "AND filters->>'mode' IN ('gt', 'hybrid', 'auto') "
+            "AND filters->>'mode' = filters#>>'{input_policy,mode}', false)",
+            name="current_input_policy",
+        ),
+        CheckConstraint("NOT archived", name="new_snapshots_active"),
+        CheckConstraint(
             "(estimate_kind = 'bounds' AND value IS NULL AND "
             "lower_bound IS NOT NULL AND upper_bound IS NOT NULL AND "
             "0 <= lower_bound AND lower_bound <= upper_bound AND upper_bound <= 1) "
@@ -906,7 +946,8 @@ class MetricSnapshot(_OwnedRecord, Base):
     numerator: Mapped[int]
     denominator: Mapped[int]
     value: Mapped[float | None] = mapped_column(Double)
-    estimate_kind: Mapped[EstimateKind] = mapped_column(Text, server_default="exact")
+    estimate_kind: Mapped[EstimateKind] = mapped_column(Text)
+    archived: Mapped[bool] = mapped_column(server_default=false())
     lower_bound: Mapped[float | None] = mapped_column(Double)
     upper_bound: Mapped[float | None] = mapped_column(Double)
     candidate_count: Mapped[int]
@@ -920,6 +961,9 @@ class MetricSnapshot(_OwnedRecord, Base):
 def _validate_metric_snapshot(
     _mapper: Mapper[MetricSnapshot], _connection: Connection, snapshot: MetricSnapshot
 ) -> None:
+    if snapshot.archived:
+        raise ValueError("Only schema migrations may archive metric snapshots")
+    snapshot_policy(snapshot.filters)
     MetricRecord.from_record(
         {name: getattr(snapshot, name) for name in MetricRecord.__dataclass_fields__}
     )

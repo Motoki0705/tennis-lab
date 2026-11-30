@@ -37,8 +37,11 @@ from src.tennis_scene.clip_studio.project import (
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, split_clip_id
 from src.tennis_scene.player_identity.sidecars import (
+    IDENTITY_FEATURES_NODE,
     PlayerIdentitySidecars,
+    identity_feature_reference,
     load_player_identity_sidecars,
+    pipeline_identity_inputs_digest,
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.tennis_scoring import validate_before
@@ -242,7 +245,7 @@ def _rule_stream(observed: ObservationClip) -> EventStream:
 
 
 def read_auto_identities(
-    directory: Path, pin: str, release_pin: str
+    directory: Path, pin: str, release_pin: str | None = None
 ) -> PlayerIdentitySidecars:
     links = directory / "player_identity_links.json"
     raw = links.read_bytes()
@@ -251,7 +254,7 @@ def read_auto_identities(
     doc = json_object(raw, "identity links")
     if doc.get("source") != "auto_link" or "annotation_sha256" in doc:
         raise ValueError("Auto requires source=auto_link player identities")
-    if doc["base_manifest_sha256"] != release_pin:
+    if release_pin is not None and doc["base_manifest_sha256"] != release_pin:
         raise ValueError("Auto identity links must bind the pinned release manifest")
     return load_player_identity_sidecars(
         directory / "identity_registry.json",
@@ -269,8 +272,15 @@ def _load_clip(
     sidecars: PlayerIdentitySidecars,
     settings: AutoSettings,
     model: ModelEvents | None,
+    *,
+    pipeline_inputs: bool,
 ) -> AutoClip:
-    clip, start, end, _, index = _clip_timeline(files, row, dataset_id)
+    clip, start, end, index_path, index = _clip_timeline(files, row, dataset_id)
+    identity_provenance = {}
+    if pipeline_inputs:
+        identity_provenance[IDENTITY_FEATURES_NODE] = identity_feature_reference(
+            files.path(index_path).parent, index
+        )
     observed = read_unlabeled_observations(
         files.root, row, extra_columns=_SCENE_COLUMNS
     )
@@ -317,6 +327,7 @@ def _load_clip(
         observed,
         stream,
         {
+            **identity_provenance,
             "clip_json": row["clip_json"],
             "scene_index": row["scene"],
             "scene_assembly": index["artifacts"]["scene_assembly"],
@@ -358,11 +369,8 @@ def read_auto_release(
     model: ModelEvents | None = None,
 ) -> AutoRelease:
     pin = sha256_value(manifest_pin, "release manifest")
-    if (
-        sidecars.links["source"] != "auto_link"
-        or sidecars.links["base_manifest_sha256"] != pin
-    ):
-        raise ValueError("Expected auto_link identities bound to the pinned release")
+    if sidecars.links["source"] != "auto_link" or "annotation_sha256" in sidecars.links:
+        raise ValueError("Auto requires source=auto_link player identities")
     files = _BenchmarkFiles(root, (root / "SHA256SUMS").read_bytes())
     files.check(Path("manifest.json"), pin)
     manifest = files.json(Path("manifest.json"))
@@ -391,18 +399,32 @@ def read_auto_release(
         raise ValueError(
             "Auto identity and event inputs must cover the same clip inventory"
         )
-    clips = [
-        _load_clip(
-            files, row, splits[row["clip_id"]], dataset_id, sidecars, settings, model
+    video_id = next(iter(videos))
+    if sidecars.links["identity_scope"] != f"{dataset_id}/{video_id}":
+        raise ValueError("Auto identity scope differs from the observed video")
+    base_pin = sidecars.links["base_manifest_sha256"]
+    pipeline_inputs = base_pin != pin
+    clips = {
+        row["clip_id"]: _load_clip(
+            files, row, splits[row["clip_id"]], dataset_id, sidecars, settings, model,
+            pipeline_inputs=pipeline_inputs,
         )
         for row in rows
-    ]
+    }
+    if pipeline_inputs and base_pin != pipeline_identity_inputs_digest(
+        (
+            clip_id, clips[clip_id].provenance["clip_json"]["sha256"],
+            clips[clip_id].provenance[IDENTITY_FEATURES_NODE],
+        )
+        for clip_id in sidecars.per_clip
+    ):
+        raise ValueError("Auto identity inputs digest differs from the observed clip manifests and features")
     return AutoRelease(
         pin,
         dataset_id,
-        next(iter(videos)),
+        video_id,
         version,
         tuple(
-            sorted(clips, key=lambda item: (item.start, item.end, item.clip.clip_id))
+            sorted(clips.values(), key=lambda item: (item.start, item.end, item.clip.clip_id))
         ),
     )

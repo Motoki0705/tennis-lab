@@ -18,7 +18,10 @@ from src.tennis_scene.analytics.identity.attribution import (
     derive_shot_attributions,
 )
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
-from src.tennis_scene.analytics.input_policy import validate_input_scope
+from src.tennis_scene.analytics.input_policy import (
+    snapshot_policy,
+    validate_input_scope,
+)
 from src.tennis_scene.analytics.metrics import MetricRecord
 
 Record = dict[str, Any]
@@ -83,9 +86,12 @@ def _rows(connection: Connection, table: Table, statement: Select[Any]) -> list[
     rows = [dict(row) for row in connection.execute(statement).mappings()]
     if table.name == "metric_snapshots":
         for row in rows:
+            if row["archived"]:
+                continue
             try:
                 MetricRecord.from_record(row)
-            except ValueError as error:
+                snapshot_policy(row["filters"])
+            except (KeyError, TypeError, ValueError) as error:
                 raise ValueError(
                     f"Invalid metric_snapshots row {row['id']}: {error}"
                 ) from error
