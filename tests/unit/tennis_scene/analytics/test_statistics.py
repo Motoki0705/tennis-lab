@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
-from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
+from src.tennis_scene.analytics.statistics import Cell
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
-    StatisticsInput,
     statistics_input,
 )
 from src.tennis_scene.clip_studio.project import count_to_dict
@@ -24,226 +21,9 @@ from src.utils.tennis_scoring import (
     advance_point,
     server_at,
 )
-from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
-
-
-@dataclass
-class MatchFixture:
-    tables: dict[str, list[Row]] = field(
-        default_factory=lambda: {
-            "match_contexts": [
-                {
-                    "id": 1,
-                    "sport_type": "soft_tennis",
-                    "rules_json": {"type": "soft_tennis", "match_games": 3},
-                }
-            ],
-            **{
-                key: []
-                for key in (
-                    "clips",
-                    "points",
-                    "ball_events",
-                    "serve_attempts",
-                    "shot_geometry_features",
-                    "shot_hitter_estimates",
-                    "player_identity_maps",
-                    "team_pair_assignments",
-                    "shot_attributions",
-                )
-            },
-        }
-    )
-
-    def add(self, table: str, **values: Any) -> Row:
-        row = {"id": len(self.tables[table]) + 1, **values}
-        self.tables[table].append(row)
-        return row
-
-    def clip(
-        self,
-        *,
-        start: float | None = None,
-        status: str = "confirmed",
-        gaps: tuple[tuple[int, int], ...] = (),
-    ) -> Row:
-        number = len(self.tables["clips"]) + 1
-        start = float(number * 10) if start is None else start
-        return self.add(
-            "clips",
-            clip_id=f"video/clip{number:02}",
-            owner_team_id=1,
-            match_context_id=1,
-            global_start_sec=start,
-            global_end_sec=start + 4,
-            fps=30,
-            num_frames=120,
-            split="train",
-            metadata_json={
-                "clip_studio_score": {"status": status},
-                "unlabelable_intervals": [{"start": lo, "end": hi} for lo, hi in gaps],
-            },
-        )
-
-    def point(
-        self,
-        clip: Row,
-        *,
-        server: Side = "A",
-        winner: Side = "A",
-        cause: str = "unknown",
-        cause_source: str = "manual_confirmed",
-        assessment: str = "undetermined",
-        key: str | None = None,
-        **overrides: Any,
-    ) -> Row:
-        return self.add(
-            "points",
-            **{
-                "clip_id": clip["id"],
-                "match_context_id": 1,
-                "match_point_key": key or f"point{len(self.tables['points']) + 1}",
-                "start_frame": 0,
-                "end_frame": 105,
-                "completeness": "complete",
-                "score_status": "confirmed",
-                "winner_team": winner,
-                "server_team": server,
-                "terminal_cause": cause,
-                "terminal_cause_source": cause_source
-                if cause != "unknown"
-                else "unknown",
-                "error_assessment": assessment,
-                "error_assessment_source": "manual_confirmed"
-                if assessment != "undetermined"
-                else None,
-                "score_before_json": None,
-                "score_after_json": None,
-                **overrides,
-            },
-        )
-
-    def event(
-        self,
-        point: Row,
-        frame: int,
-        subtype: str | None,
-        side: int = 0,
-        *,
-        kind: str = "shot",
-        **overrides: Any,
-    ) -> Row:
-        return self.add(
-            "ball_events",
-            **{
-                "clip_id": point["clip_id"],
-                "point_id": point["id"],
-                "frame": frame,
-                "time_s": frame / 30,
-                "frame_uncertainty": 0,
-                "subtype": subtype,
-                "kind": kind,
-                "court_side": side,
-                "status": "certain",
-                "adopted_in_v4": True,
-                "in_point": True,
-                "excluded_reason": None,
-                "source_event_id": f"e{len(self.tables['ball_events']) + 1}",
-                "provenance_json": {},
-                **overrides,
-            },
-        )
-
-    def attempt(
-        self,
-        point: Row,
-        event: Row | None,
-        number: int,
-        result: str,
-        *,
-        replay: int = 0,
-        fault: str | None = None,
-        designated: str | None = None,
-    ) -> Row:
-        return self.add(
-            "serve_attempts",
-            clip_id=point["clip_id"],
-            point_id=point["id"],
-            ball_event_id=event["id"] if event else None,
-            attempt_index=len(self.tables["serve_attempts"]),
-            serve_number=number,
-            result=result,
-            source_kind="manual_confirmed",
-            replay_index=replay,
-            fault_cause=fault,
-            evidence_json={"designated_receiver_global_id": designated},
-        )
-
-    def mappings(self, clip: Row, *, a_side: int = -1) -> None:
-        for team, side, base in (("A", a_side, 10), ("B", -a_side, 20)):
-            mapping_ids = []
-            for i in (1, 2):
-                mapping = self.add(
-                    "player_identity_maps",
-                    clip_id=clip["id"],
-                    local_player_id=base + i,
-                    global_player_id=f"{team}{i}",
-                    start_frame=0,
-                    end_frame=119,
-                    resolution_status="resolved",
-                    mapping_version="fixture",
-                )
-                mapping_ids.append(mapping["id"])
-            self.add(
-                "team_pair_assignments",
-                clip_id=clip["id"],
-                pair_key=f"pair-{team}",
-                first_identity_map_id=mapping_ids[0],
-                second_identity_map_id=mapping_ids[1],
-                scoring_team=team,
-                court_side=side,
-                start_frame=0,
-                end_frame=119,
-                assignment_version="fixture",
-                resolution_status="resolved",
-            )
-
-    def attribution(self, shot: Row, **values: Any) -> None:
-        clip = self.tables["clips"][shot["clip_id"] - 1]
-        point = self.tables["points"][shot["point_id"] - 1]
-        self.tables["shot_attributions"].append(
-            shot_attribution_row(clip, shot, point["match_point_key"], **values)
-        )
-
-    def attribute_to(self, shot: Row, team: Side) -> None:
-        self.attribution(
-            shot,
-            scoring_team=team,
-            pair_key=f"pair-{team}",
-            global_player_id=f"{team}1",
-        )
-
-    def geometry(self, shot: Row, **overrides: Any) -> None:
-        self.add(
-            "shot_geometry_features",
-            **{
-                "ball_event_id": shot["id"],
-                "definition_version": DEFINITION_VERSION,
-                "bin_version": BIN_VERSION,
-                "bins_json": {"contact_height": "1.0-1.5m"},
-                "quality_json": {},
-                "landing_source_kind": None,
-                "landing_result": None,
-                "landing_missing_reason": "tracking_gap",
-                **overrides,
-            },
-        )
-
-    def aggregate(self) -> tuple[StatisticsInput, list[Cell]]:
-        data: tuple[StatisticsInput, list[Cell]] = aggregate_statistics(
-            self.tables, generation="fixture"
-        )
-        return data
+from tests.support.tennis_scene.analytics_statistics import (
+    MatchFixture,
+)
 
 
 def _metric(
@@ -262,7 +42,12 @@ def _metric(
         and {
             k: v
             for k, v in cell.record.filters.items()
-            if k not in ("serve_number_evidence", "confirmation_evidence")
+            if k
+            not in (
+                "serve_number_evidence",
+                "confirmation_evidence",
+                "outcome_gt_policy",
+            )
         }
         == {"generation": "fixture", **filters}
     )
@@ -1158,7 +943,7 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
             event["source_event_id"] for event in (serve, returned, net)
         ],
     }
-    facts = statistics_input(fixture.tables).local_points[1]
+    facts = statistics_input(fixture.tables, outcome_gt=None).local_points[1]
     assert facts.terminal_shot_id == returned["id"]
     assert facts.rally_contact_ids == (serve["id"], returned["id"])
     assert facts.rally_completed_ids == (serve["id"],)

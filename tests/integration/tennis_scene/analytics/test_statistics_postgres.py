@@ -348,7 +348,11 @@ def _find(
         for row in report["metric_snapshots"]
         if row["metric_id"] == metric_id
         and (row["subject_type"], row["subject_id"]) == subject
-        and {k: v for k, v in row["filters"].items() if k != "confirmation_evidence"}
+        and {
+            k: v
+            for k, v in row["filters"].items()
+            if k not in ("confirmation_evidence", "outcome_gt_policy")
+        }
         == {"generation": report["generation"], **filters}
     )
 
@@ -395,6 +399,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
         owner_team_id=owner,
         match_context_id=ids["match_context_id"],
         manifest_sha256=inputs.manifest_sha256,
+        outcome_gt=None,
     )
     with ThreadPoolExecutor(max_workers=2) as workers:
         pending = [workers.submit(build) for _ in range(2)]

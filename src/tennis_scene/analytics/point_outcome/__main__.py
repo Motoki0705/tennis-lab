@@ -16,11 +16,9 @@ from src.tennis_scene.analytics.export import write_csv, write_json
 from src.tennis_scene.analytics.geometry_v4 import MEIJI_V4_MANIFEST_SHA256
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.point_outcome.evaluation import evaluate, infer_mode
-from src.tennis_scene.analytics.point_outcome.ground_truth import (
-    TERMINAL_GT_SHA256,
-    load_ground_truth,
-)
+from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
 from src.tennis_scene.analytics.point_outcome.inputs import (
     auto_event_provenance,
     generate_automatic_rows,

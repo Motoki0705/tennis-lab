@@ -215,9 +215,51 @@ S3's `overlapping_observations` associate one persisted attempt with its clip-lo
 
 Statistics in this version use confirmed observations. An outcome-dependent confirmation can document a fact, but a rate admits only confirmation routes that can establish either outcome. The source of truth for populations, routes and their symmetry is [`CONFIRMATION_POLICIES`](statistics_confirmation.py). Snapshots store `filters.confirmation_evidence` with the population, unit, counts by confirmation route and any applicable S3 numbering basis. Outcome-dependent exclusions include the unit ID, reason and route. A cell with no admissible denominator has a NULL value and `unavailable`. Its confirmation evidence distinguishes exclusions from unknown coverage. The generation JSON, normalized JSON/CSV export and evidence queries expose the same keys.
 
-Conditional cells use the stored `s4_bins.v2` bins. A point with no qualifying observation is excluded when full coverage establishes that it is outside the condition. Missing annotation, unknown bounds, an unobserved possible landing or truncation leave membership unknown. A bin counts each qualifying canonical point once. Observed landings provide bin membership and geometry line calls remain available for diagnostics. Cross-clip copies use source time within the combined sampling tolerance for the same `MatchPointId`.
+Conditional cells use the stored `s4_bins.v2` bins. A point with no qualifying observation is excluded when full coverage establishes that it is outside the condition. Missing annotation, unknown bounds, an unobserved possible landing or truncation leave membership unknown. A bin counts each qualifying canonical point once. Observed landings provide bin membership. Geometry line calls enter only the separate candidate rate described under [the point outcome GT](#point-outcome-gt-for-development-and-evaluation). Cross-clip copies use source time within the combined sampling tolerance for the same `MatchPointId`.
 
 Cell evidence contains the numerator and denominator source rows and their support, plus outcome-dependent exclusions with their reason and confirmation route. Terminal cause cells include the bound shot, related events and relevant serve attempts. Pair point cells include the assignments used for scoring and their source-frame intervals. Evidence includes pinned scene assets, the camera source frames and annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
+
+## Point outcome GT for development and evaluation
+
+The frozen point outcome GT (`tennis_point_outcome_gt` v1) labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics outcome-gt store \
+  --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
+  --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
+  --benchmark "$meiji/benchmarks/multiview-v5" --manifest-sha256 "$v5_manifest_sha256" \
+  --ingest-run 1 --owner-team 1
+gt_policy=(--terminal-gt-sha256 "$terminal_gt_sha256" \
+  --terminal-gt-sources ai_draft,human_reviewed,human_corrected --terminal-gt-min-confidence high)
+.venv/bin/python -m src.tennis_scene.analytics metrics generate \
+  --owner-team 1 --match-context 1 --manifest-sha256 "$v5_manifest_sha256" "${gt_policy[@]}" > statistics_gt.json
+.venv/bin/python -m src.tennis_scene.analytics outcome-gt line-calls \
+  --owner-team 1 --match-context 1 "${gt_policy[@]}" > line_calls.json
+```
+
+`outcome-gt store` checks the file SHA-256 (by default the frozen Meiji pin) and the ingest run's manifest and `projects.json` pins. The GT's annotation pin must be the ingested release or its declared `base.manifest_sha256`. The v5 release declares v4. One release row is stored per ingest run and GT version, with one label per point and its serve attempts. [`vocabulary.py`](outcome_gt/vocabulary.py) maps the GT and analytics values. Identical inputs reuse the same rows. Changed inputs under the same version, and stored rows that differ from the input evidence, are rejected. Labels preserve their `ai_draft`, `human_reviewed` or `human_corrected` source kind.
+
+Pass the [v1 visual service observations](../../../knowledge/runs/run-i2753-terminal-cause-gt/README.md) to recover the source of each recorded serve result. The store checks the TSV against the frozen Meiji pin or the supplied `--serve-observations-sha256` for a custom GT. Each attempt stores its raw result and a `result_basis`. The v1 builder gives the TSV precedence, then uses a V4 bounce followed by an opponent shot or a visually confirmed ace. V4-derived results keep the bounce and reply IDs in `result_evidence_json`. Missing or unclassified evidence leaves the GT attempt unavailable to statistics and records the reason. The original S3 evidence remains available.
+
+A statistics run reads the GT only when it passes all three policy flags. Without them it reads no GT and never falls back to a default; a partial set is an error. The documented default is all three source kinds at minimum confidence `high`. The minimum applies to the whole label, including its serve attempts. A label from an unselected source or below the minimum leaves the cause unknown with `terminal_gt_source_not_selected` or `terminal_gt_below_min_confidence`. A GT cause of `unknown` gives `terminal_gt_cause_unknown`, and a point without a label gives `terminal_gt_label_missing`. Each snapshot records `filters.outcome_gt_policy` (NULL without a policy), and the generation fingerprint of a policy run includes the GT rows.
+
+- Cause: an admitted GT cause fills an unknown stored cause, or replaces an agreeing derived cause, with source `outcome_gt`. A manual cause always stays, and a conflicting GT records `terminal_gt_conflicts_with_manual_cause`. A conflict with a derived cause leaves the cause unknown with `terminal_cause_sources_conflict`.
+- Terminal shot: the GT deciding contact binds as the terminal shot when it is a resolved contact of the expected team and no contact follows it. Otherwise the cause stays without a bound shot, with the reason. Rally and terminal evidence run through the frame window of the GT terminal event, the bound the derived path also uses, else the GT terminal frame or the point end. A terminal event outside the point is held as `terminal_gt_event_outside_point`.
+- Ace: the GT terminal label classifies a point as a `serve_ace` or another known ending. A disagreement with the contact-derived ace leaves it unknown with `outcome_gt_ace_conflict`.
+- Serve attempts: in memory only, an admitted GT attempt can supply the result for the same serve contact, with source kind `outcome_gt`. The GT number supplies S3's number when present, with numbering basis `outcome_gt_reviewed_sequence`. Manual attempts retain precedence. A conflict between known fields holds the S3 row with `outcome_gt_serve_conflict`. The GT label follows the serve when it releases an S3 context hold, and follows the receiver's return when the GT supplies the legal serve needed to establish that role. Cells using either fact keep that label, including cells with fixed confirmation routes.
+
+[`CONFIRMATION_POLICIES`](statistics_confirmation.py) defines the eligibility of each route by metric. The v1 GT serve routes for returned serves, aces, net faults and other selected visual observations are outcome-dependent for rates of serve results and landings. These observations can establish a fact and support point context without supplying an independent denominator. The terminal GT reviews every point. Its cause is independent for point-level classifications and outcome-dependent for shot and landing rates, where only the deciding contact receives a GT result. Each `by_route` group with GT labels adds `outcome_gt_sources` (candidates and adopted units by source kind) and `draft_unit_ids` (adopted units that used an AI draft). Source IDs add `*_support_outcome_gt_label_ids`, and evidence returns each label with its release, serve attempts and point.
+
+`conditional.landing_geometry_out_rate` counts S4's decisive line call for each observed landing under the fixed route `geometry_line_call_candidate`. It is a candidate, not a confirmed line call, and stays separate from `conditional.landing_out_rate`. Uncertain calls stay unknown.
+
+`outcome-gt line-calls` (`geometry_line_call_eval.v2`) reports each reference source separately:
+
+- `gt_terminal_out`: the GT out deciding contact.
+- `gt_terminal_in`: the unreturned deciding contact.
+- `gt_serve`: GT serve results.
+- `returned_in`: an opponent return after a first bounce, established by the adopted V4 event order and coverage. `returned_contact_order` counts bounced replies, pre-bounce replies and unresolved order separately. A missing S4 row or an S4 interception flag counts as a missing call for an eligible reference.
+
+For each source it gives the confusion matrix, out precision, recall and F1 among decisive calls, coverage, counts by split and detail, and errors by `|line_margin_m|` band. Scores with a zero denominator are null. Pooled scores compare GT terminal out with GT terminal in, GT terminal out with returned-in, and GT serve faults with GT serve ins. The report also compares returned-in landings with other observed landings and lists every observed landing by margin band. GT out references exist only for terminal shots and serve faults, so near-line accuracy for rally shots needs a separate landing reference.
 
 ## Tests
 
