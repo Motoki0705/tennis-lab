@@ -404,8 +404,12 @@ pub fn install(
         valid_name(version) && version.len() <= 100,
         "invalid binary version"
     );
+    // Each version keeps both commands under their own names, so a saved
+    // version is itself a valid `install --from` directory for a rollback.
+    let directory = bin.join("versions").join(version);
+    fs::create_dir_all(&directory)?;
     for (name, hash) in commands.iter().zip(hashes) {
-        let destination = bin.join(format!("{name}-{version}"));
+        let destination = directory.join(name);
         if !exists(&destination)? {
             source::install_executable(&from.join(name), &destination, Some(&hash))?;
         }
@@ -431,7 +435,7 @@ pub fn install(
     }
     for name in commands {
         let alias = bin.join(name);
-        set_link(&alias, &PathBuf::from(format!("{name}-{version}")))?;
+        set_link(&alias, &PathBuf::from(format!("versions/{version}/{name}")))?;
         if let Some(dir) = link_dir {
             set_link(&dir.join(name), &alias)?;
         }

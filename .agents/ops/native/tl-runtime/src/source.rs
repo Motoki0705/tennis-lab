@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 use tl_core::contract::{
-    Config, EntryTable, LAUNCH_PROTOCOL, Manifest, NativeArtifact, SCHEMA, Verification,
-    VerificationStatus, git_id, valid_name,
+    Config, EntryTable, LAUNCH_PROTOCOL, Manifest, NativeArtifact, PREPARATION, SCHEMA,
+    Verification, VerificationStatus, git_id, valid_name,
 };
 use tl_core::files::{GENERATION_SPEC, Layout, MANIFEST, exists, write_json};
 use tl_core::process::now;
@@ -319,6 +319,7 @@ pub fn new_manifest(
         tree_ids,
         spec_sha256: Some(spec_sha256),
         launch_protocol: LAUNCH_PROTOCOL,
+        preparation: PREPARATION,
         created_at: timestamp,
         verification: Verification {
             status: VerificationStatus::Pending,

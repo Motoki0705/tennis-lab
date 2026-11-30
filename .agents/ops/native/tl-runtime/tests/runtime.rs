@@ -628,6 +628,43 @@ fn generations_ship_unchecked_hash_bytecode_and_reject_uncompilable_sources() {
 }
 
 #[test]
+fn a_generation_from_an_older_preparation_is_prepared_again_for_the_same_source() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let first = fixture.active();
+    let manifest = fixture.manifest(&first);
+    assert_eq!(manifest["preparation"], 1);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "unchanged");
+
+    // A Supervisor without the bytecode step wrote no preparation level.
+    let path = fixture.generation(&first).join(".tl-generation.json");
+    let mut older = manifest.clone();
+    older.as_object_mut().unwrap().remove("preparation");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&path, older.to_string()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+
+    let rebuilt = fixture.runtime(&["update"]);
+    assert_eq!(rebuilt["outcome"], "activated");
+    let second = fixture.active();
+    assert_ne!(second, first);
+    let again = fixture.manifest(&second);
+    assert_eq!(again["source_sha"], manifest["source_sha"]);
+    assert_eq!(again["preparation"], 1);
+    let cached = fixture.generation(&second).join(".agents/ops/__pycache__");
+    assert!(fs::read_dir(&cached).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("demo.")
+    }));
+    assert_eq!(fixture.launch(&["parent"])["version"], "first");
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "unchanged");
+}
+
+#[test]
 fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
     let fixture = Fixture::new();
     assert_eq!(
@@ -790,11 +827,16 @@ fn install_switches_versioned_binaries_and_only_links_units() {
     ];
     fixture.runtime(&args);
     let bin = fixture.home.join("bin");
-    let before = bin.join("tl-before");
+    let saved = bin.join("versions/before");
+    let before = saved.join("tl");
     let inode = fs::metadata(&before).unwrap().ino();
     assert_eq!(
         fs::read_link(bin.join("tl")).unwrap(),
-        std::path::Path::new("tl-before")
+        std::path::Path::new("versions/before/tl")
+    );
+    assert_eq!(
+        fs::read_link(bin.join("tl-runtime")).unwrap(),
+        std::path::Path::new("versions/before/tl-runtime")
     );
     assert_eq!(fs::read_link(links.join("tl")).unwrap(), bin.join("tl"));
     fixture.runtime(&args);
@@ -831,6 +873,21 @@ fn install_switches_versioned_binaries_and_only_links_units() {
         b"replacement\n"
     );
     assert_eq!(fs::metadata(&before).unwrap().ino(), inode);
+    // A saved version directory is itself an install source: roll back to it.
+    let restored = fixture.runtime(&["install", "--from", text(&saved)]);
+    assert_eq!(
+        success(Command::new(links.join("tl"))).stdout,
+        b"initial-launcher\n"
+    );
+    assert_eq!(
+        success(Command::new(bin.join("tl-runtime"))).stdout,
+        b"initial-supervisor\n"
+    );
+    assert!(
+        bin.join("versions")
+            .join(restored["version"].as_str().unwrap())
+            .is_dir()
+    );
 
     write(
         &fixture.repo,
