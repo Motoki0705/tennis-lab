@@ -19,6 +19,7 @@ TENNIS_REPO="$PWD" BASELINE_TRACK="$baseline_track" SCORE_020_TRACK="$score_020_
 ```
 
 実装 checkout から実行する。実行は入力と事前登録を照合し、ボールを置き換えて Auto を再生する。
+`--controls-only` と別の `OUT` を指定すると、先行実験と同じ対照4条件を全58本で再生して保存値と照合できる。
 `report.json` はコードと入力の版、格子、split 別の採点と被覆を記録する。
 `per-clip.json` はクリップごとの採点と保留理由を記録する。
 CSV を作る段階で、クリップ別の証拠を合算して採点と保留理由を照合する。

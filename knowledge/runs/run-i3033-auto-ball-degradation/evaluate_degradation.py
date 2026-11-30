@@ -410,6 +410,9 @@ def main() -> None:
     ):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--controls-only", action="store_true", help="Replay the four pinned controls"
+    )
     args = parser.parse_args()
     began = perf_counter()
     if args.workers < 1:
@@ -461,6 +464,10 @@ def main() -> None:
     specs = design.conditions(plan)
     if len(specs) != 116 or len({spec.name for spec in specs}) != len(specs):
         raise ValueError("The registered grid must expand to 116 distinct conditions")
+    if args.controls_only:
+        specs = tuple(
+            spec for spec in specs if spec.family in ("annotation", "detector")
+        )
     output.mkdir(parents=True, exist_ok=False)
     print(
         f"Verified C7/C9/C10 evidence and loaded {len(clips)} clips in {perf_counter() - began:.2f} s",
@@ -471,7 +478,7 @@ def main() -> None:
         measure_clip,
         specs=specs,
         profile=profile,
-        match_format=settings.match,
+        match_format=settings.match_format,
         max_gap=max(plan["gap_length_frames"]),
         outlier_m=plan["outlier_displacement_m"],
     )
