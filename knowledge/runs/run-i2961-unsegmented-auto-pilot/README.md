@@ -24,6 +24,8 @@ WASB top-8と12 m/sの飛行基準は、固定train/valで選んだ。9窓の合
 
 C6の対応8点は窓の重なりによる。開始時刻は8点すべてで参照より早い。得点側も0/12で判定0だった。サーブ結果の正解数はin 0/12・fault 0/1・let 0/1。C3の両境界はin 10/12・fault 1/1・let 0/1だった。点の対応はtrain 6/10・val 1/1・test 1/1。C3のoracleとobservedの全69本の結果は別の実行記録にある。 [C3の評価](../run-i2937-auto-point-rule-stream/README.md)
 
+C3のV3ルールは、v5の注釈2Dを三角測量したボール軌道に適用した。C6との観測の差は、時刻を照合した入力入れ替えで測った。 [段階A2の切り分け](../run-i2961-window-auto-input-diagnosis/README.md)
+
 `analytics.auto_score.v4` は最初の窓 `video_000/window_0155273` の `segment:0`、フレーム0（155.273秒）で `contact_side_unknown` により停止した。残り8点は `score_chain_interrupted` で、ゲーム・スコア系24セルはすべて `unavailable`。統計v10の全1,582セルの内訳は参考推定12・算出不可1,570。試験のスコア診断は保存状態を確認した。 [C4の評価と停止規則](../run-i2938-auto-score-ledger/README.md)
 
 ## 全長0〜1,946.8秒の外挿
