@@ -181,8 +181,10 @@ def _create_clip(
                     "source_path": "/capture/tennis_multiview/raw/meiji_4cam/video_000/cam0.mp4",
                     "offset_sec": 1.25,
                     "source_fps": 30.0,
-                    "source_frame_start": 0,
-                    "source_frame_end": num_frames - 1,
+                    "source_frame_start": round((start + 1.25) * 30),
+                    "source_frame_end": round(
+                        (start + (num_frames - 1) / 30 + 1.25) * 30
+                    ),
                     "letterbox": None,
                 }
             ],
@@ -238,6 +240,10 @@ def _create_clip(
             [court_side.get(event["player_hint"], 0) for event in events], dtype=np.int8
         ),
         "ball_event_coverage": coverage,
+        "ball_3d": np.tile(
+            np.array([0.0, -6.0, 0.25], dtype=np.float32), (num_frames, 1)
+        ),
+        "ball_3d_valid": np.ones(num_frames, dtype=np.bool_),
     }
     np.savez(
         npz_path,
@@ -245,6 +251,7 @@ def _create_clip(
         num_frames=timebase["num_frames"],
         width=timebase["width"],
         height=timebase["height"],
+        player_position=np.zeros((4, num_frames, 3), dtype=np.float32),
         **arrays,
     )
     component_path.parent.mkdir(parents=True)
@@ -315,6 +322,7 @@ def _create_clip(
         "clip_id": clip_id,
         "fps": 30.0,
         "frames": num_frames,
+        "ball": {"valid_3d_frames": num_frames},
         "clip_json": _ref(clip_path, root),
         "scene": {**_ref(index_path, root), "source_sha256": source_sha, "revision": 4},
         "cameras": [camera],

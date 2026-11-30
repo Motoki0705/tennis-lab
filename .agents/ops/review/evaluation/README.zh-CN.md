@@ -61,9 +61,9 @@ pilot 和后续事件记录只出现专用 MCP 调用。已观察到实际 model
 ```bash
 export PYTHONPATH=.agents/ops
 EVAL_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/tennis-lab-agents/review-evaluation/minimum"
-.venv/bin/python -m review.evaluation verify --repo .
-.venv/bin/python -m review.evaluation init --state-dir "$EVAL_STATE"
-.venv/bin/python -m review.evaluation prepare --repo . --state-dir "$EVAL_STATE" --case 1699
+.venv/bin/python -m lib.ops_review.evaluation verify --repo .
+.venv/bin/python -m lib.ops_review.evaluation init --state-dir "$EVAL_STATE"
+.venv/bin/python -m lib.ops_review.evaluation prepare --repo . --state-dir "$EVAL_STATE" --case 1699
 ```
 
 首次启动前，用 `record-selection --state-dir "$EVAL_STATE" --spec selection.json`
@@ -81,9 +81,9 @@ token 预算是启动前估计，不是 API 的硬上限；单次运行仍可能
 仅在父任务另行指示执行后运行:
 
 ```bash
-.venv/bin/python -m review.evaluation run --repo . --state-dir "$EVAL_STATE" \
+.venv/bin/python -m lib.ops_review.evaluation run --repo . --state-dir "$EVAL_STATE" \
   --case 1699 --model gpt-6-astra --parent-instruction-file parent-execution.txt --execute
-.venv/bin/python -m review.evaluation status --state-dir "$EVAL_STATE"
+.venv/bin/python -m lib.ops_review.evaluation status --state-dir "$EVAL_STATE"
 # 随后执行 Sol pilot，检查重估，再逐次运行其余组合。
 ```
 
@@ -143,11 +143,11 @@ runtime 失败计数包含 agent 启动前的失败；正常复用的 `not_invok
 代码更新后，完整的历史实验仅通过明确的只读路径重算：
 
 ```bash
-.venv/bin/python -m review.evaluation report --state-dir "$EVAL_STATE" --repo . \
+.venv/bin/python -m lib.ops_review.evaluation report --state-dir "$EVAL_STATE" --repo . \
   --recorded-provenance knowledge/reports/review-model-comparison-20261111/provenance.json \
   --parent-adjudications knowledge/reports/review-model-comparison-20261111/adjudications.json \
   --output reanalysis.json
-.venv/bin/python -m review.evaluation check-publication --repo . --base origin/main
+.venv/bin/python -m lib.ops_review.evaluation check-publication --repo . --base origin/main
 ```
 
 此路径把原 ledger、代码、catalog、protocol 和私有输入绑定到公开 provenance，再验证保存的
@@ -169,7 +169,7 @@ repo-root ignore 规则按文档例验证，不豁免真实服务的凭证 URL�
 历史资格不能授权正式恢复。明确提供原 parent state 后可再生成:
 
 ```bash
-.venv/bin/python -m review.evaluation audit-reuse \
+.venv/bin/python -m lib.ops_review.evaluation audit-reuse \
   --parent-state-dir "$PARENT_STATE" --output reuse-audit.json
 ```
 

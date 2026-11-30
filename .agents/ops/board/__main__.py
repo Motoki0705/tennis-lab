@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from runtime.context import current, launcher_active
+
 from . import messages
 from .errors import BoardError
 from .notifiers import configured, receipts
@@ -20,12 +22,16 @@ from .service import agents, whoami
 
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
-        raise BoardError("invalid board arguments; use board --help")
+        raise BoardError("invalid board arguments; use parent board --help")
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        parser = Parser(prog="board", description=__doc__)
+        parser = Parser(
+            prog="parent board",
+            description=__doc__,
+            epilog="手順  .agents/skills/parent-session/references/board.md",
+        )
         commands = parser.add_subparsers(dest="command", required=True)
         commands.add_parser("whoami", help="show the caller's active parent name")
         commands.add_parser("agents", help="list registered active parents")
@@ -92,6 +98,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "web":
             if not 1 <= args.port <= 65535:
                 raise BoardError("board web port must be between 1 and 65535")
+            if launcher_active():
+                from .web import serve
+
+                current()
+                serve(env, port=args.port)
+                return 0
             print(
                 "board web: use checkout_job.py --repo <main> --board-web-port PORT",
                 file=sys.stderr,

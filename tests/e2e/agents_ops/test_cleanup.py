@@ -302,13 +302,13 @@ def wt_id(path: Path) -> str:
 
 def _import_cleanup(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> Any:
     """Import cleanup.py in-process (same env/cwd as ``lab.run``) so tests can hook it."""
-    monkeypatch.syspath_prepend(str(CLEANUP_DIR))
-    for name in ("cleanup", "inventory", "classify"):
-        monkeypatch.delitem(sys.modules, name, raising=False)
-    cleanup = importlib.import_module("cleanup")
+    monkeypatch.syspath_prepend(str(CLEANUP_DIR.parent))
+    cleanup = importlib.import_module("cleanup.cleanup")
+    inventory = importlib.import_module("cleanup.inventory")
 
     assert cleanup.__file__ is not None
     assert Path(cleanup.__file__).resolve() == CLEANUP.resolve()
+    assert cleanup.build_inventory is inventory.build_inventory
     for key, value in lab.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.chdir(lab.repo)
@@ -1261,7 +1261,7 @@ def test_shell_words_decodes_bash_printf_q(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, locale: str
 ) -> None:
     _import_cleanup(lab, monkeypatch)
-    inventory = sys.modules["inventory"]
+    inventory = importlib.import_module("cleanup.inventory")
     samples = [
         "/a b/c",
         "it's",

@@ -18,9 +18,10 @@ from decision_logs.capture import CURRENT
 from lib.agent_settings import implementation_models
 from lib.agy_session import AGY_LAUNCH_ENV, CONVERSATION_ENV, AgyExcluded
 from lib.identity import session_identity
+from runtime.context import git_cwd, response as runtime_response
 from worker_logs.sources import read_original
 
-from . import metrics
+from . import forwarding, metrics
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
@@ -460,6 +461,12 @@ def parser() -> argparse.ArgumentParser:
         help="旧Astraからの引継ぎ理由・成果と未処理指摘の記録",
     )
     decision_capture.add_parsers(commands)
+    for name in forwarding.OWNERS:
+        # main() forwards these before parsing; reaching the parser means that
+        # common options preceded the operation name.
+        commands.add_parser(name, add_help=False).add_argument(
+            "arguments", nargs=argparse.REMAINDER
+        )
     configure(root, commands.choices)
     return root
 
@@ -468,7 +475,19 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
     capture_token = None
     continuation = None
+
+    def emit(value: dict[str, Any], *, indent: int | None = None) -> None:
+        print(
+            json.dumps(
+                {**value, "runtime": runtime_info},
+                ensure_ascii=False,
+                indent=indent,
+                sort_keys=True,
+            )
+        )
+
     try:
+        runtime_info = runtime_response()
         if args.command == "run-worker":
             require_runner_environment()
         if args.command == "publish-worker-log":
@@ -490,13 +509,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if args.command == "state-migrate":
             with Store(args.state_dir or state_directory()).locked() as migration_store:
                 migration_store.migrate()
-                print(
-                    json.dumps(
-                        {
-                            "version": migration_store.data["version"],
-                            "parents": len(migration_store.parents),
-                        }
-                    )
+                emit(
+                    {
+                        "version": migration_store.data["version"],
+                        "parents": len(migration_store.parents),
+                    }
                 )
                 return 0
         if args.command == "evidence-close":
@@ -509,18 +526,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 results = gh.evidence_issues().reconcile_closed(
                     parent=parent, apply=args.apply
                 )
-                print(
-                    json.dumps(
-                        {
-                            "repo": gh.repo,
-                            "parent": parent,
-                            "dry_run": not args.apply,
-                            "results": results,
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                        sort_keys=True,
-                    )
+                emit(
+                    {
+                        "repo": gh.repo,
+                        "parent": parent,
+                        "dry_run": not args.apply,
+                        "results": results,
+                    },
+                    indent=2,
                 )
             statuses = {row["status"] for row in results}
             if "error" in statuses or (
@@ -610,7 +623,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 outcome = expire(
                     gh.detached(), store, now=args.now, dry_run=args.dry_run
                 )
-            print(json.dumps(outcome, ensure_ascii=False, sort_keys=True))
+            emit(outcome)
             return 2 if outcome["errors"] else 0
         if args.parent is None:
             raise ValueError("--parent is required for this command")
@@ -624,7 +637,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 if args.command == "wait-merge"
                 else view(path, store=store)
             )
-            print(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True))
+            emit(value, indent=2)
             return 0
         if args.command == "wait-worker":
             from .worker_wait import wait_worker
@@ -637,7 +650,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 worker=args.worker,
                 after_run=args.after_run,
             )
-            print(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True))
+            emit(value, indent=2)
             return code
         continuation = Continuation(args, store, gh.repo, parent, identity)
         if args.command == "publish-worker-log" and (
@@ -646,7 +659,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from worker_logs.reconciliation import bulk_command
 
             value = bulk_command(
-                gh.repo, parent, identity, store=store, args=args, root=Path.cwd()
+                gh.repo, parent, identity, store=store, args=args, root=git_cwd()
             )
             code = (
                 2
@@ -655,7 +668,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             continuation.recovery_visits(value)
             value = continuation.complete(args, value, exit_code=code)
-            print(json.dumps(value, ensure_ascii=False, sort_keys=True))
+            emit(value)
             return code
         if args.command == "publish-decision-log":
             from decision_logs.publication import Publisher
@@ -667,10 +680,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 from .log_publication import publish_unassigned_decisions
 
                 value = publish_unassigned_decisions(
-                    args, continuation, root=Path.cwd()
+                    args, continuation, root=git_cwd()
                 )
                 code = 2 if value.get("error") or value.get("blocked") else 0
-                print(json.dumps(value, ensure_ascii=False, sort_keys=True))
+                emit(value)
                 return code
             owner = (
                 store.read_data()
@@ -680,11 +693,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             if owner.get("session") != identity and not args.dry_run:
                 raise ValueError("decision publication requires the assigned parent")
             value = Publisher(
-                Path.cwd(), decision_journal(gh.repo, parent, state_dir=store.directory)
+                git_cwd(), decision_journal(gh.repo, parent, state_dir=store.directory)
             ).publish(dry_run=args.dry_run, retry=args.retry)
             code = 2 if value["error"] or value["blocked"] else 0
             value = continuation.complete(args, value, exit_code=code)
-            print(json.dumps(value, ensure_ascii=False, sort_keys=True))
+            emit(value)
             return code
         if args.command == "review-inspect":
             import importlib
@@ -693,7 +706,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "lib.ops_review.review_inspection"
             )
             inspection = inspection_module.inspect_reviews(gh, store, parent, args.prs)
-            print(json.dumps(inspection, ensure_ascii=False, indent=2, sort_keys=True))
+            emit(inspection, indent=2)
             return (
                 2
                 if inspection["errors"]
@@ -731,7 +744,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     assigned=row.get("status") in {"active", "handoff_pending"},
                 )
             continuation.sweep()
-            print(json.dumps(value, ensure_ascii=False, sort_keys=True))
+            emit(value)
             return 0 if value["status"] == "captured" else 2
         if args.command in BEFORE_WORKER:
             continuation.sweep()
@@ -778,7 +791,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             value = wait(path, after=after) if args.wait else view(path)
             value = continuation.complete(args, value)
-            print(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True))
+            emit(value, indent=2)
             return 0
         if args.command in {"worker-log-status", "publish-worker-log"}:
             from worker_logs.service import command as log_command
@@ -811,17 +824,13 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 else 0
             )
             log_result = continuation.complete(args, log_result, exit_code=code)
-            print(json.dumps(log_result, ensure_ascii=False, sort_keys=True))
+            emit(log_result)
             return code
         if args.command == "wait-supplement":
             from .supplement import wait_supplement
 
             # Waiting does not need ownership, a registry transaction or an operation lock.
-            print(
-                json.dumps(
-                    wait_supplement(gh, parent), ensure_ascii=False, sort_keys=True
-                )
-            )
+            emit(wait_supplement(gh, parent))
             return 0
         if args.command == "run-worker":
             from lib.repair_turn import request as repair_request
@@ -879,9 +888,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 raise
             begin_capture()
             worker_result = continuation.complete(args, worker_result, exit_code=code)
-            print(
-                json.dumps(worker_result, ensure_ascii=False, indent=2, sort_keys=True)
-            )
+            emit(worker_result, indent=2)
             return code
         if args.command in workers:
             from .development import worker_command
@@ -895,9 +902,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     args, gh, parent, nonempty(identity, "parent identity"), store
                 )
             worker_result = continuation.complete(args, worker_result)
-            print(
-                json.dumps(worker_result, ensure_ascii=False, indent=2, sort_keys=True)
-            )
+            emit(worker_result, indent=2)
             return 0
         operation = (
             nullcontext()
@@ -1331,16 +1336,16 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 destination_repair = (
                     "専用ランチャーで同じ会話を開き、parent register を再実行してから、"
                     if identity is not None and identity.startswith("agy:")
-                    else "自分のpaneを確認して herdr_labels bind を行ってから、"
+                    else "自分のpaneを確認して parent display bind を行ってから、"
                 )
                 display = {
                     "status": "error",
                     "error": str(exc),
                     "repair": (
                         "担当操作は適用済みです。表示同期の失敗原因を解消してください。"
-                        "表示先が未確認の場合は .agents/ops/herdr_labels/README.md の手順で "
+                        "表示先が未確認の場合は .agents/skills/parent-session/references/display.md の手順で "
                         f"{destination_repair}"
-                        "PYTHONPATH=.agents/ops .venv/bin/python -m herdr_labels sync "
+                        "PYTHONPATH=.agents/ops .venv/bin/python -m parent display sync "
                         "で表示だけを再試行してください。"
                     ),
                 }
@@ -1371,7 +1376,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         result = continuation.complete(
             args, result, exit_code=1 if integration_failed else 0
         )
-        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+        emit(result, indent=2)
         return 1 if integration_failed else 0
     except RunnerEnvironmentUnavailable as exc:
         print(f"parent-session: {exc}", file=sys.stderr)
@@ -1381,7 +1386,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if continuation is not None:
             observed_exit = continuation.failed()
             if observed_exit is not None:
-                print(json.dumps(observed_exit, ensure_ascii=False, sort_keys=True))
+                emit(observed_exit)
         # Do not echo arbitrary gh payloads/registry contents containing local IDs.
         print(
             f"parent-session: {exc}\n操作の説明: parent {args.command} --help",
@@ -1394,10 +1399,17 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] in forwarding.OWNERS:
+        return forwarding.forward(arguments[0], arguments[1:])
     with metrics.phase("parser_build"):
-        command_parser = parser()
+        root = parser()
     with metrics.phase("argument_parse"):
-        args = command_parser.parse_args(argv)
+        args, extras = root.parse_known_args(argv)
+    if args.command in forwarding.OWNERS:
+        return forwarding.reject_common_options(args.command)
+    if extras:
+        root.error(f"unrecognized arguments: {' '.join(extras)}")
     destination = os.environ.get("PARENT_METRICS_FILE")
     with metrics.command(
         args.command, Path(destination) if destination else None

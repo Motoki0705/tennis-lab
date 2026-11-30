@@ -6,6 +6,7 @@ import argparse
 import atexit
 import fcntl
 import importlib
+import json
 import os
 import re
 import stat
@@ -19,6 +20,9 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, NoReturn
+
+from lib.git_environment import git_environment
+from runtime.context import RuntimeContextError, code_root, current, launcher_active
 
 CHECKOUT_ROOT_ENV = "TENNIS_LAB_CHECKOUT_ROOT"
 CHECKOUT_FD_ENV = "TENNIS_LAB_CHECKOUT_FD"
@@ -66,15 +70,6 @@ class CheckoutRefused(SystemExit):
     def __init__(self, reason: str) -> None:
         super().__init__(75)
         self.reason = reason
-
-
-def _git_environment() -> dict[str, str]:
-    # Hooks and callers may select another repository. Our explicit root wins.
-    return {
-        key: value
-        for key, value in os.environ.items()
-        if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"}
-    }
 
 
 def _release_cli_lock() -> None:
@@ -157,17 +152,19 @@ def checkout_subprocess_options(
 
 
 @contextmanager
-def registry_checkout_lock(*, blocking: bool = True) -> Iterator[int | None]:
-    """Always acquire checkout before registry, including API/worktree callers."""
-    directory = _source_git_directory(
-        Path(__file__).resolve().parents[3], include_worktrees=True
-    )
+def registry_checkout_lock(*, blocking: bool = True) -> Iterator[bool]:
+    """Protect mutable checkout code before registry access during migration."""
+    if launcher_active():
+        current()
+        yield True
+        return
+    directory = _source_git_directory(code_root(), include_worktrees=True)
     assert directory is not None
     existing = _registry_context.get() or _cli_context
     if existing is not None and existing[0] == directory:
         token = _registry_context.set(existing)
         try:
-            yield existing[1]
+            yield True
         finally:
             _registry_context.reset(token)
         return
@@ -177,7 +174,7 @@ def registry_checkout_lock(*, blocking: bool = True) -> Iterator[int | None]:
         )
         if descriptor is None:
             if not blocking:
-                yield None
+                yield False
                 return
             print(
                 "checkout registry waiting for git-sync before registry acquisition",
@@ -189,16 +186,14 @@ def registry_checkout_lock(*, blocking: bool = True) -> Iterator[int | None]:
         _registry_stacks[descriptor] = stack
         token = _registry_context.set((directory, descriptor, "read"))
         try:
-            yield descriptor
+            yield True
         finally:
             _registry_context.reset(token)
             _registry_stacks.pop(descriptor, None)
 
 
 def source_checkout_barrier() -> Path:
-    directory = _source_git_directory(
-        Path(__file__).resolve().parents[3], include_worktrees=True
-    )
+    directory = _source_git_directory(code_root(), include_worktrees=True)
     assert directory is not None
     return directory / "ops-code.blocked"
 
@@ -226,7 +221,7 @@ def guard_interactive_cli(
     global _cli_lock, _cli_context, _cli_inherited
     if _cli_lock is not None:
         return
-    root = Path(__file__).resolve().parents[3]
+    root = code_root()
     try:
         directory = _source_git_directory(root)
         inherited_fd = os.environ.pop(_CAP_FD, None)
@@ -286,7 +281,7 @@ def _source_head(root: Path) -> str:
             ["git", "-C", str(root), "rev-parse", "--verify", "HEAD^{commit}"],
             text=True,
             stderr=subprocess.PIPE,
-            env=_git_environment(),
+            env=git_environment(),
             timeout=10,
         ).strip()
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
@@ -306,7 +301,7 @@ def checkout_wait() -> Iterator[None]:
     if _registry_context.get() is not None:
         raise RuntimeError("checkout wait cannot release a registry transaction lock")
 
-    root = Path(__file__).resolve().parents[3]
+    root = code_root()
     before = _source_head(root)
     _release_cli_lock()
     try:
@@ -332,12 +327,30 @@ def _untimed(_name: str) -> AbstractContextManager[None]:
     return nullcontext()
 
 
+def _command_index(arguments: list[str], root_options: tuple[str, ...]) -> int | None:
+    """Position of the operation name, skipping root options and their values."""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            return None
+        if argument == "-" or not argument.startswith("-"):
+            return index
+        # A root option (or argparse's abbreviation of one) takes the next value.
+        takes_value = "=" not in argument and any(
+            option.startswith(argument) for option in root_options
+        )
+        index += 2 if takes_value else 1
+    return None
+
+
 def run_cli(
     module: str,
     *,
     root_options: tuple[str, ...] = (),
     finite_commands: tuple[str, ...] = (),
     maintenance_commands: tuple[str, ...] = (),
+    passthrough_commands: tuple[str, ...] = (),
     release_before_main: bool = False,
     metrics: str | None = None,
     metrics_env: str | None = None,
@@ -349,9 +362,13 @@ def run_cli(
     ``metrics_env`` variable that enables it and ``started``, its first
     statement's (CLOCK_MONOTONIC ns, thread CPU seconds). Only when that
     variable is set does this read a clock or record a lock; the module is
-    then imported once the guard holds the lock, ``begin(started, marks)``
-    gets the end of each phase so far, and the implementation is imported and
-    run through its ``run_on_own_stack``.
+    then imported once the guard holds the lock (or, for a launcher start,
+    once the runtime is validated), ``begin(started, marks)`` gets the end of
+    each phase so far, and the implementation is imported and run through its
+    ``run_on_own_stack``.
+
+    Arguments after a passthrough command belong to the CLI it forwards to, so
+    only the root options before it are parsed here.
     """
     if len({metrics is None, metrics_env is None, started is None}) != 1:
         raise ValueError("run_cli takes metrics, metrics_env and started together")
@@ -359,11 +376,31 @@ def run_cli(
     if measured:
         entered = time.monotonic_ns(), time.thread_time()
         record_locks(True)
+    if launcher_active():
+        _validate_runtime()
+        if measured:
+            assert metrics is not None
+            validated = time.monotonic_ns(), time.thread_time()
+            recorder = importlib.import_module(metrics)
+            recorder.begin(
+                started,
+                (("entry_import", *entered), ("runtime_validate", *validated)),
+            )
+            raise SystemExit(
+                recorder.run_on_own_stack(_load_and_run, module, recorder.phase, False)
+            )
+        raise SystemExit(importlib.import_module(module).main())
     parser = argparse.ArgumentParser(add_help=False)
     for option in root_options:
         parser.add_argument(option)
-    _, remaining = parser.parse_known_args()
-    command = remaining[0] if remaining else ""
+    arguments = sys.argv[1:]
+    index = _command_index(arguments, root_options)
+    if index is not None and arguments[index] in passthrough_commands:
+        parser.parse_known_args(arguments[:index])
+        command = arguments[index]
+    else:
+        _, remaining = parser.parse_known_args(arguments)
+        command = remaining[0] if remaining else ""
     guard_interactive_cli(
         allow_exclusive=command in maintenance_commands,
         recovery_owner=release_before_main,
@@ -480,10 +517,31 @@ def checkout_lock_holders(root: Path) -> list[dict[str, Any]]:
     return sorted(holders, key=lambda holder: holder["pid"])
 
 
-def require_checkout_job() -> None:
-    """Reject CLI jobs without the launcher's inherited, real checkout lock FD."""
+def _validate_runtime() -> None:
     try:
-        root = Path(os.environ[CHECKOUT_ROOT_ENV])
+        current()
+    except RuntimeContextError as exc:
+        print(
+            json.dumps({"error": "runtime_context_invalid", "code": exc.code, "detail": str(exc)}),
+            file=sys.stderr,
+        )
+        raise SystemExit(78) from exc
+
+
+def required_job_repo() -> Path:
+    """Repository of a finite job admitted by either launch mechanism."""
+    if launcher_active():
+        return current().repo_root
+    return Path(os.environ[CHECKOUT_ROOT_ENV])
+
+
+def require_checkout_job() -> None:
+    """Require a fixed runtime or the legacy launcher's real checkout lock FD."""
+    if launcher_active():
+        _validate_runtime()
+        return
+    try:
+        root = required_job_repo()
         descriptor = int(os.environ[CHECKOUT_FD_ENV])
         if not root.is_absolute():
             raise ValueError("checkout root must be absolute")
@@ -529,7 +587,7 @@ def common_directory(root: Path) -> Path:
             ],
             text=True,
             stderr=subprocess.PIPE,
-            env=_git_environment(),
+            env=git_environment(),
         ).strip()
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise CheckoutUnavailable("Git could not locate the checkout") from exc

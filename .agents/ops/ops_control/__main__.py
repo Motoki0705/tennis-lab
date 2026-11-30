@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
+
+from runtime.context import repo_root
 
 from .control import Controller
 from .systemd import ControlError, ManagerUnavailable
@@ -43,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(
             "run requires a timer + oneshot target (dispatcher/agents cannot run once)"
         )
-    controller = Controller(Path(__file__).resolve().parents[3])
+    controller = Controller(repo_root())
     reports = []
     try:
         if args.action == "logs":

@@ -105,6 +105,7 @@ def _write_archive_and_index(
         positions[:, :, 1] *= 1.1
         ball = positions[0].copy()
         ball[:, 1] += np.linspace(0, 0.7, frames, dtype=np.float32)
+        ball[:, 2] = 0.75
         arrays.update(
             player_kp_3d=np.repeat(positions[:, :, None, :], 17, axis=2),
             player_kp_3d_vis=np.ones((4, frames, 17), dtype=np.bool_),
@@ -112,9 +113,7 @@ def _write_archive_and_index(
             ball_3d_valid=np.ones(frames, dtype=np.bool_),
         )
         _rebuild_event_component(index, index_doc, clip, arrays)
-    np.savez(
-        archive,
-        **arrays,
+    arrays.update(
         player_position=positions,
         player_valid=np.ones((4, frames), dtype=np.bool_),
         player_track_ids=np.asarray(
@@ -132,6 +131,7 @@ def _write_archive_and_index(
         player_identity_score=np.asarray([0.07, 0.8, 0.9, 0.99], dtype=np.float32),
         player_identity_margin=np.asarray([0, 0.2, 0.3, 0.4], dtype=np.float32),
     )
+    np.savez(archive, **arrays)
     write_json(
         metadata,
         {

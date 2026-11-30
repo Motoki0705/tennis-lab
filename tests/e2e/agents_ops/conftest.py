@@ -544,7 +544,7 @@ class OpsEnv:
 
     def publish_proposal_fixture(self) -> None:
         """Feed triage's published-proposal contract independently of audit routing."""
-        sys.path.insert(0, str(ROOT / ".agents/ops/ops-report"))
+        sys.path.insert(0, str(ROOT / ".agents/ops"))
         proposals = importlib.import_module("opsreport.proposals")
         payload = json.loads(Path(self.env["FAKE_AGENT_OUTPUT"]).read_text())
         props = [

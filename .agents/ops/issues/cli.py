@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+from lib.git_environment import git_environment
+from runtime.context import git_cwd
+
 from .consistency import Issue, check_consistency, gpu_load_label_error
 from .evidence import EVIDENCE_LABEL, require_work_issue
 from .format import (
@@ -165,8 +168,8 @@ def render_spec(value: object) -> dict[str, object]:
     }
 
 
-def _repo_name(value: str) -> str:
-    if not re.fullmatch(
+def repo_name(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", value
     ) or value.split("/")[-1] in {".", ".."}:
         raise ValueError("repo must be owner/repo")
@@ -180,6 +183,8 @@ def local_repository() -> str:
         try:
             result = subprocess.run(
                 ["git", *args],
+                cwd=git_cwd(),
+                env=git_environment(),
                 text=True,
                 capture_output=True,
                 timeout=60,
@@ -224,7 +229,7 @@ def local_repository() -> str:
             if not github:
                 raise ValueError("non-GitHub git remote; specify --repo owner/repo")
             path = parsed.path.removeprefix("/")
-        name = _repo_name(path.removesuffix(".git"))
+        name = repo_name(path.removesuffix(".git"))
         repos.setdefault(name.casefold(), name)
     if len(repos) != 1:
         raise ValueError("ambiguous GitHub remotes; specify --repo owner/repo")
@@ -262,7 +267,7 @@ class GitHubTransportError(ValueError):
 
 class GitHub:
     def __init__(self, repo: str | None) -> None:
-        self.repo = _repo_name(repo) if repo is not None else local_repository()
+        self.repo = repo_name(repo) if repo is not None else local_repository()
         self._http = HTTPClient()
         self._conditional_cache: dict[tuple[str, str], tuple[str, object]] = {}
         self._secondary_limits: dict[str, int] = {}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -9,7 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not __package__:
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
 
 from lib.identity import session_identity  # noqa: E402
 
@@ -17,6 +19,7 @@ from herdr_labels.service import VerifiedSessionStartError, registry, sync  # no
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__).parse_args()
     event = None
     identity = None
     env = dict(os.environ)
@@ -89,7 +92,7 @@ def main() -> int:
             reason = str(exc)
             message = (
                 f"Herdrの担当表示の同期に失敗しました: {reason}。"
-                ".agents/skills/herdr-session-label/SKILL.md の修復手順を確認してください。"
+                ".agents/skills/parent-session/references/display.md の修復手順を確認してください。"
             )
             # SessionStart only delivers stdout JSON to Claude on exit zero.
             # This acknowledges delivery, while the payload reports sync failure.

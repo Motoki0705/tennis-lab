@@ -234,7 +234,7 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
         assert auth == {"type": "auth", "token": env["CLAUDE_CODE_MESSAGING_TOKEN"]}
         assert message["type"] == "user"
         assert set(message) == {"type", "message", "from", "uuid", "msg_id"}
-        assert "board read " + post["id"] in message["message"]["content"]
+        assert "parent board read " + post["id"] in message["message"]["content"]
         assert post["body"] not in message["message"]["content"]
         assert post["subject"] not in message["message"]["content"]
         recipient = post["recipients"][0]

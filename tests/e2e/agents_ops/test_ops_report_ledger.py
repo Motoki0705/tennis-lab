@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops/ops-report"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops"))
 ledger: Any = importlib.import_module("opsreport.ledger")
 BASE = "a" * 40
 SLOT = "20261024"

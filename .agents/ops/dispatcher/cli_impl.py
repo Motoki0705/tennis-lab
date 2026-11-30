@@ -20,6 +20,7 @@ from lib.checkout_lock import (
     require_checkout_job,
     source_checkout_barrier,
 )
+from runtime.context import git_cwd, launcher_active
 from lib.d_capacity import REFUSED, CapacityError
 from parent.github import GitHub
 from parent.policy import nonempty
@@ -44,7 +45,7 @@ def parser() -> argparse.ArgumentParser:
         "init", help="create disabled schedule; never overwrite existing state"
     )
     init.add_argument("--repo", required=True)
-    init.add_argument("--cwd", type=Path, default=Path.cwd())
+    init.add_argument("--cwd", type=Path, default=git_cwd())
     init.add_argument("--agent-exec", type=Path, default=RUNNER)
     init.add_argument("--max-parents", type=int, default=1)
     init.add_argument("--max-children", type=int, default=2)
@@ -213,7 +214,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         signal.signal(signal.SIGINT, stop)
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGHUP, pause)
-        barrier = source_checkout_barrier()
+        barrier = None if launcher_active() else source_checkout_barrier()
         job_barrier = checkout_barrier(Path(state["config"]["cwd"]))
         with gate(schedule.directory / "supervisor.lock") as fd:
             if fd is None:
@@ -223,10 +224,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                     Path(state["config"]["cwd"]), blocking=False
                 ) as job_fd:
                     if job_fd is not None:
-                        with registry_checkout_lock(blocking=False) as code_fd:
+                        with registry_checkout_lock(blocking=False) as available:
                             if (
-                                code_fd is not None
-                                and not barrier.exists()
+                                available
+                                and (barrier is None or not barrier.exists())
                                 and not job_barrier.exists()
                             ):
                                 supervisor.reconcile()
@@ -260,7 +261,7 @@ def main(argv: list[str] | None = None, *, _supervisor_launcher: bool = False) -
     args = parser().parse_args(argv)
     if args.command == "run":
         require_checkout_job()
-    if args.command == "supervise" and not _supervisor_launcher:
+    if args.command == "supervise" and not (_supervisor_launcher or launcher_active()):
         print(
             "dispatcher supervise: use checkout_job.py --repo <main> --supervisor",
             file=sys.stderr,

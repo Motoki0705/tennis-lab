@@ -331,6 +331,10 @@ class Store:
                     from lib.review_settings import validate_selection
 
                     validate_selection(request.get("review_selection"))
+                if version == 4:
+                    from lib.review_settings import run_id
+
+                    run_id(request.get("review_run_id"))
         owners = [
             r["session"]
             for r in parents.values()

@@ -16,12 +16,15 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from runtime.context import git_cwd, ops_root
+
 from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     Engine,
     new_state,
     read,
+    read_controller_state,
     review_attempt,
     review_launch_directory,
     save,
@@ -154,7 +157,7 @@ def register(
         ):
             raise ValueError("review requires same-repository PRs")
         with session.gh.io_scope():
-            scope, _ = knowledge_records.assess(Path.cwd(), session.gh.repo, pr)
+            scope, _ = knowledge_records.assess(git_cwd(), session.gh.repo, pr)
             if scope.records_only:
                 raise ValueError(
                     f"PR #{n}: knowledge records only; use merge-knowledge --prs {n}"
@@ -218,7 +221,7 @@ def register(
         owner=nonempty(session.session, "parent identity"),
         generation=row["generation"],
     )
-    state.update(checkout=str(Path.cwd()), options=options)
+    state.update(checkout=str(git_cwd()), options=options)
     # Parent registration serializes new requests. Existing legacy rows remain
     # untouched and can be inspected, but cannot authorize this progression.
     for entry in entries:
@@ -394,7 +397,7 @@ def start(path: Path) -> None:
     from lib.ops_review.progression_backend import LiveBackend
 
     path = path.resolve()
-    state = read(path)
+    state = read_controller_state(path)
     try:
         launch(path, Path(state["checkout"]))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -435,7 +438,7 @@ def continue_progression(
     if retry_review is not None and (retry_review < 1 or prs is not None):
         raise ValueError("--retry-review requires a positive round and the full PR set")
     with controller_lock(path):
-        state = read(path)
+        state = read_controller_state(path)
         backend = LiveBackend(state, store)
         with store.consistent_snapshot():
             session = ParentSession(backend.gh, store, backend.parent, identity)
@@ -544,7 +547,7 @@ def main() -> int:
     store = Store(path.parents[2])
     try:
         with controller_lock(path), ExitStack() as leases:
-            state = read(path)
+            state = read_controller_state(path)
             if args.launch_id is not None:
                 from lib.ops_review.controller_service import require_checkout
 
@@ -574,7 +577,7 @@ def main() -> int:
             subprocess.run(
                 [
                     sys.executable,
-                    str(Path(__file__).with_name("merge_gate.py")),
+                    str(ops_root() / "review/merge_gate.py"),
                     "--state",
                     str(path),
                     "--deliver-checkout-interruption",

@@ -144,7 +144,7 @@ Gitメタデータの読取とlock操作に留めるための判断である。
 | `python -m parent wait-worker` / `parent.cli` の同サブコマンド | `parent.worker_wait` | runner・CI・queue・local job・空き枠の観測間隔（最大1秒）は解放。runの照合と同期runner statusは保持。statusの上限は60秒と `--timeout` の残り時間の短い方 |
 | `python -m parent wait-supplement` / `parent.cli` の同サブコマンド | `parent.supplement` | `gh run watch` の実行中は解放。開始前のrun特定と終了後のissue照会は保持 |
 | 親CLIの `wait-merge` と `review-request`・`merge-knowledge`・`merge-confirm`・`merge-continue` の `--wait` | `lib.ops_review.merge_gate_impl` | 進行イベントの観測間隔（0.25秒）は解放。保存状態の読取は保持 |
-| `python -m parent` / `python -m parent.cli` のその他の操作 | `parent.cli_impl` | 起動、公開、復旧などは終了まで保持。通常の `run-worker` は活動中のrunnerとの契約・結果の照合と回収を保護する。手動workerの修正は次の `merge_gate.py` と同じ上限。`improvement-expire` は有限launcherも必須 |
+| `python -m parent` / `python -m parent.cli` のその他の操作 | `parent.cli_impl` | 起動、公開、復旧などは終了まで保持。`board` / `display` は委譲先のCLIの終了まで保持し、起動時の共通引数の解析は操作名より前だけに限る（`passthrough_commands`）。通常の `run-worker` は活動中のrunnerとの契約・結果の照合と回収を保護する。手動workerの修正は次の `merge_gate.py` と同じ上限。`improvement-expire` は有限launcherも必須 |
 | `python -m parent.worker_monitor` | `parent.worker_monitor` | 専用のdetached worktreeを起動元に要求し、照合してからclaimする。CI・queue・local job・空き枠の観測ではレジストリ処理の区間だけ共有lockを保持 |
 | `review/merge_gate.py` | `lib.ops_review.merge_gate_impl` | [通常起動は専用worktree](../review/README.md#実行と保存)。メインcheckoutから直接起動した場合は判定・merge・公開と活動中のrunnerを保護し、PR CI・依存・修正結果・rate limitの観測間隔で解放する。正式レビューは `--agent-timeout`（既定1800秒）と回収で区切る。手動workerの修正はrunner内部1800秒、同期終了待ち1810秒、終了要求8秒と強制停止の回収2秒で区切る。強制停止時は保存済みの起動記録から終了証拠を照合する |
 | `lib/agent_exec.sh` / `lib/agent_runtime.py` | `lib.agent_runtime_impl` | 実行中のrunner契約、出力解析、回収を保護し、runnerの終了まで保持。`--timeout` 指定時はその実行時間と終了回収で区切る |
@@ -153,7 +153,7 @@ Gitメタデータの読取とlock操作に留めるための判断である。
 | `python -m project_progress` | `project_progress.cli_impl` | 同上 |
 | `python -m shared_memory` / `python -m shared_memory.cli` | `shared_memory.cli_impl` | 共有memoryの検査・公開・マージが終わるまで |
 | `python -m issue_supplement` | `issue_supplement.cli` | 生成・検証・取得serverを含む全体 |
-| `python -m review.evaluation` | `lib.ops_review.evaluation.cli_impl` | 比較・検証の全体 |
+| `python -m lib.ops_review.evaluation` | `lib.ops_review.evaluation.cli_impl` | 比較・検証の全体 |
 | `python -m lib.review_tools.mcp_server` / `python -m lib.review_tools.review_server` | `lib.review_tools.mcp_server_impl` / `lib.review_tools.review_server_impl` | stdio取得serverは同じツール契約でセッションを提供する間保持。stdinの終了または呼出元runnerの回収で解放 |
 | `python -m opsreport.mcp_server` / `python -m opsreport.reproduction_server` | `opsreport.mcp_server_impl` / `opsreport.reproduction_server_impl` | stdio取得・CPU検証serverは同じツール契約でセッションを提供する間保持。stdinの終了または呼出元runnerの回収で解放 |
 | `dispatcher/worker.py` | `dispatcher.worker_impl` | 予約と活動中のrunnerの契約を終了記録まで照合するため、runnerの実行・回収の間保持 |
@@ -190,7 +190,7 @@ boardの投稿/status、worker_status、herdr_labels、issuesの短い管理CLI�
 
 ### registryと保守呼出のlock順
 
-reviewの本体・親の内部APIは `lib.ops_review` の固有import名から既存のreviewソースを読む。
+レビューの本体は `.agents/ops/review/` に置く。内部APIと評価入口は、同じソースを指すリポジトリ内の symlink から `lib.ops_review` として import し、他の `review` パッケージとの衝突を避ける。
 他モデルの同名 `review` package/namespaceが先に読み込まれていても、それを置換しない。
 
 parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復は、必ず

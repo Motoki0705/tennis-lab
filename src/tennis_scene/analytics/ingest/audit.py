@@ -34,7 +34,7 @@ from src.tennis_scene.ball_event_labels import (
 )
 from src.tennis_scene.clip_studio.project import count_to_dict
 
-INGEST_DEFINITION_VERSION = "2"
+INGEST_DEFINITION_VERSION = "4"
 
 
 @dataclass(frozen=True)
@@ -47,12 +47,11 @@ class PreparedClip:
 
     @property
     def terminal_cause(self) -> TerminalCause:
-        if (
-            self.manual_point is not None
-            and self.manual_point.terminal_cause is not None
-        ):
-            return self.manual_point.terminal_cause
-        return self.terminal.cause
+        manual: TerminalCause | None = (
+            self.manual_point.terminal_cause if self.manual_point is not None else None
+        )
+        derived: TerminalCause = self.terminal.cause
+        return manual if manual is not None else derived
 
     @property
     def terminal_cause_source(self) -> TerminalCauseSource:
@@ -65,12 +64,12 @@ class PreparedClip:
 
     @property
     def error_assessment(self) -> ErrorAssessment:
-        if (
-            self.manual_point is not None
-            and self.manual_point.error_assessment is not None
-        ):
-            return self.manual_point.error_assessment
-        return "undetermined"
+        manual: ErrorAssessment | None = (
+            self.manual_point.error_assessment
+            if self.manual_point is not None
+            else None
+        )
+        return manual if manual is not None else "undetermined"
 
     @property
     def error_assessment_source(self) -> str | None:
@@ -233,6 +232,8 @@ def _clip_report(clip: PreparedClip) -> dict[str, Any]:
         "terminal_cause_source": clip.terminal_cause_source,
         "error_assessment": clip.error_assessment,
         "error_assessment_source": clip.error_assessment_source,
+        "manual_start_frame": manual.start_frame if manual else None,
+        "manual_end_frame": manual.end_frame if manual else None,
         "manual_serve_attempts": len(manual.serve_attempts)
         if manual is not None
         else 0,

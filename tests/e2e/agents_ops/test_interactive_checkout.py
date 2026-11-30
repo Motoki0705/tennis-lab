@@ -36,9 +36,12 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
             if line.strip() and not line.lstrip().startswith("#")
         ]
         assert commands[0] == "{" and commands[-1] == "}"
-        assert sum(command.startswith("exec ") for command in commands) == 1
+        assert sum(command.startswith("exec ") for command in commands) == 3
         assert all(
-            command in {"{", "}"} or command.startswith(("set ", "lib_dir=", "exec "))
+            command in {"{", "}", "fi"}
+            or command.startswith(
+                ("set ", "lib_dir=", "launcher=", "if ", "elif ", "exec ")
+            )
             for command in commands
         )
         assert '"$lib_dir/agent_runtime.py" "$@"' in text
@@ -66,6 +69,14 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
             assert isinstance(node.value, ast.Call)
             assert ast.unparse(node.value.func) == "sys.path.insert"
         if isinstance(node, ast.If):
+            if ast.unparse(node.test) == "not __package__":
+                assert not node.orelse and len(node.body) == 1
+                statement = node.body[0]
+                assert isinstance(statement, ast.Expr) and isinstance(
+                    statement.value, ast.Call
+                )
+                assert ast.unparse(statement.value.func) == "sys.path.insert"
+                continue
             assert ast.unparse(node.test) == "__name__ == '__main__'"
             assert not node.orelse and len(node.body) == 1
             assert isinstance(node.body[0], ast.Expr)
@@ -79,11 +90,7 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
     ]
     assert len(entry_calls) == 1
     assert isinstance(entry_calls[0].args[0], ast.Constant)
-    expected = (
-        entry.dependency.removesuffix(".py")
-        .replace("ops-report/", "")
-        .replace("/", ".")
-    )
+    expected = entry.dependency.removesuffix(".py").replace("/", ".")
     if expected.startswith("review."):
         expected = "lib.ops_review." + expected.removeprefix("review.")
     assert entry_calls[0].args[0].value == expected
