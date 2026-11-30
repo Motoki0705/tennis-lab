@@ -327,12 +327,30 @@ def _untimed(_name: str) -> AbstractContextManager[None]:
     return nullcontext()
 
 
+def _command_index(arguments: list[str], root_options: tuple[str, ...]) -> int | None:
+    """Position of the operation name, skipping root options and their values."""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            return None
+        if argument == "-" or not argument.startswith("-"):
+            return index
+        # A root option (or argparse's abbreviation of one) takes the next value.
+        takes_value = "=" not in argument and any(
+            option.startswith(argument) for option in root_options
+        )
+        index += 2 if takes_value else 1
+    return None
+
+
 def run_cli(
     module: str,
     *,
     root_options: tuple[str, ...] = (),
     finite_commands: tuple[str, ...] = (),
     maintenance_commands: tuple[str, ...] = (),
+    passthrough_commands: tuple[str, ...] = (),
     release_before_main: bool = False,
     metrics: str | None = None,
     metrics_env: str | None = None,
@@ -345,8 +363,12 @@ def run_cli(
     statement's (CLOCK_MONOTONIC ns, thread CPU seconds). Only when that
     variable is set does this read a clock or record a lock; the module is
     then imported once the guard holds the lock (or, for a launcher start,
-    once the runtime is validated), and ``begin(started, marks)`` gets the
-    end of each phase so far.
+    once the runtime is validated), ``begin(started, marks)`` gets the end of
+    each phase so far, and the implementation is imported and run through its
+    ``run_on_own_stack``.
+
+    Arguments after a passthrough command belong to the CLI it forwards to, so
+    only the root options before it are parsed here.
     """
     if len({metrics is None, metrics_env is None, started is None}) != 1:
         raise ValueError("run_cli takes metrics, metrics_env and started together")
@@ -356,7 +378,6 @@ def run_cli(
         record_locks(True)
     if launcher_active():
         _validate_runtime()
-        launched: Callable[[str], AbstractContextManager[None]] = _untimed
         if measured:
             assert metrics is not None
             validated = time.monotonic_ns(), time.thread_time()
@@ -365,22 +386,27 @@ def run_cli(
                 started,
                 (("entry_import", *entered), ("runtime_validate", *validated)),
             )
-            launched = recorder.phase
-        with launched("implementation_import"):
-            implementation = importlib.import_module(module)
-        raise SystemExit(implementation.main())
+            raise SystemExit(
+                recorder.run_on_own_stack(_load_and_run, module, recorder.phase, False)
+            )
+        raise SystemExit(importlib.import_module(module).main())
     parser = argparse.ArgumentParser(add_help=False)
     for option in root_options:
         parser.add_argument(option)
-    _, remaining = parser.parse_known_args()
-    command = remaining[0] if remaining else ""
+    arguments = sys.argv[1:]
+    index = _command_index(arguments, root_options)
+    if index is not None and arguments[index] in passthrough_commands:
+        parser.parse_known_args(arguments[:index])
+        command = arguments[index]
+    else:
+        _, remaining = parser.parse_known_args(arguments)
+        command = remaining[0] if remaining else ""
     guard_interactive_cli(
         allow_exclusive=command in maintenance_commands,
         recovery_owner=release_before_main,
     )
     if command in finite_commands:
         require_checkout_job()
-    phase: Callable[[str], AbstractContextManager[None]] = _untimed
     if measured:
         assert metrics is not None
         guarded = time.monotonic_ns(), time.thread_time()
@@ -388,12 +414,31 @@ def run_cli(
         recorder.begin(
             started, (("entry_import", *entered), ("checkout_guard", *guarded))
         )
-        phase = recorder.phase
-    with phase("implementation_import"):
+        # The recorder's frames must not move CPython's frame-stack chunk
+        # boundaries under the command (see the recorder's run_on_own_stack).
+        raise SystemExit(
+            recorder.run_on_own_stack(
+                _load_and_run, module, recorder.phase, release_before_main
+            )
+        )
+    # Unmeasured commands run directly from this frame, with no extra frame.
+    with _untimed("implementation_import"):
         implementation = importlib.import_module(module)
     if release_before_main:
         _release_cli_lock()
     raise SystemExit(implementation.main())
+
+
+def _load_and_run(
+    module: str,
+    phase: Callable[[str], AbstractContextManager[None]],
+    release_before_main: bool,
+) -> Any:
+    with phase("implementation_import"):
+        implementation = importlib.import_module(module)
+    if release_before_main:
+        _release_cli_lock()
+    return implementation.main()
 
 
 def _process_command(root: Path, pid: int) -> tuple[str, list[str]]:

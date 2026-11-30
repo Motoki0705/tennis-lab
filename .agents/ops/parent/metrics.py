@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -671,6 +671,28 @@ def begin(
         }
         previous = (ns, cpu)
     _enable(process)
+
+
+def run_on_own_stack(function: Callable[..., Any], *args: Any) -> Any:
+    """Call ``function`` from a frame at the start of its own frame-stack chunk.
+
+    CPython 3.11 keeps Python frames in 16 KiB chunks and unmaps a chunk as
+    soon as the first frame in it returns. A loop that calls across a chunk
+    boundary therefore maps and faults in a new chunk on every call, about
+    15 µs each here. The import timer puts one frame under every module it
+    runs, which moves those boundaries: without this, an import-time loop
+    that stayed inside one chunk with metrics off crossed one with them on,
+    adding about 2900 page faults and 10-20% CPU to the short commands. This
+    frame declares a 512 KiB value stack that it never uses, so CPython gives
+    it a new 1 MiB chunk; the command's frames fill the other half and cross
+    no boundary short of that depth. Pages the command never reaches are not
+    faulted in. ``run_cli`` uses this only when metrics are enabled.
+    """
+    return function(*args)
+
+
+# The unused value stack (8-byte slots); see run_on_own_stack.
+run_on_own_stack.__code__ = run_on_own_stack.__code__.replace(co_stacksize=1 << 16)
 
 
 def _now() -> tuple[int, float]:

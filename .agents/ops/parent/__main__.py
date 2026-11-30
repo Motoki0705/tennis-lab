@@ -19,4 +19,6 @@ if __name__ == "__main__":
         metrics="parent.metrics",
         metrics_env="PARENT_METRICS_FILE",
         started=_STARTED,
+        # parent.forwarding.OWNERS: their arguments belong to board / herdr_labels.
+        passthrough_commands=("board", "display"),
     )

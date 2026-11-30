@@ -18,7 +18,9 @@ compact rows every summary value is computed from), ``summary.json`` and
 ``profile.json``. ``--summarize rows.jsonl...`` recomputes the conditions from
 saved compact rows and ``--report summary.json`` prints their tables. Wall time
 is Popen to ``wait4`` and CPU is the ``wait4`` user+system time; the overhead
-check (metrics on and off) is summarized apart from the other conditions.
+check (metrics on and off) is summarized apart from the other conditions, with
+each side's ``wait4`` minor faults (an excess there is CPython's frame-stack
+chunk churn; see ``run_on_own_stack`` in ``parent/metrics.py``).
 
 Example (baseline at main, then this branch):
     .venv/bin/python tests/benchmarks/agents_ops/parent_profile.py \
@@ -860,6 +862,7 @@ class Bench:
                     "system_seconds": usage.ru_stime,
                     "cpu_seconds": usage.ru_utime + usage.ru_stime,
                     "wait4_maxrss_kib": usage.ru_maxrss,
+                    "wait4_minflt": usage.ru_minflt,
                     "metrics": metric,
                 }
             )
@@ -940,6 +943,7 @@ ROW_KEYS = (
     "wall_seconds",
     "cpu_seconds",
     "wait4_maxrss_kib",
+    "wait4_minflt",
 )
 
 
@@ -1087,6 +1091,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "cpu_p50": percentile([r["cpu_seconds"] for r in ok], 0.5),
             "cpu_p95": percentile([r["cpu_seconds"] for r in ok], 0.95),
             "rss_mib_p95": percentile([r["wait4_maxrss_kib"] / 1024 for r in ok], 0.95),
+            "minflt_p50": percentile([r["wait4_minflt"] for r in ok], 0.5),
         }
         metrics = [r["metrics"] for r in ok if r["metrics"]]
         if metrics:
@@ -1243,8 +1248,17 @@ def report(summary: dict[str, Any]) -> str:
         lines += [
             f"### {revision[:9]} metrics on/off (c1 l0 warm)",
             "",
-            _cells(("command", "off CPU p50", "on CPU p50", "difference", "ratio")),
-            _cells(["---"] * 5),
+            _cells(
+                (
+                    "command",
+                    "off CPU p50",
+                    "on CPU p50",
+                    "difference",
+                    "ratio",
+                    "minor faults p50 off / on",
+                )
+            ),
+            _cells(["---"] * 6),
         ]
         for command in COMMANDS:
             pair = {
@@ -1253,6 +1267,7 @@ def report(summary: dict[str, Any]) -> str:
             if set(pair) != {True, False}:
                 continue
             off, on = pair[False]["cpu_p50"], pair[True]["cpu_p50"]
+            faults = pair[False]["minflt_p50"], pair[True]["minflt_p50"]
             lines.append(
                 _cells(
                     (
@@ -1261,6 +1276,7 @@ def report(summary: dict[str, Any]) -> str:
                         f"{on:.3f}",
                         f"{on - off:+.3f}",
                         f"{on / off - 1:+.1%}",
+                        f"{faults[0]:.0f} / {faults[1]:.0f}",
                     )
                 )
             )

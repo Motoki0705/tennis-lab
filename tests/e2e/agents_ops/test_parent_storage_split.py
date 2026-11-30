@@ -253,7 +253,8 @@ def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
     p.cli(
         "register",
         # A checkout start has no launcher environment (runtime.context
-        # rejects a partial one), so T0 comes from /proc/self/stat.
+        # rejects a partial one), so T0 comes from /proc/self/stat; the
+        # launcher's TL_RUNTIME_LAUNCH_NS is covered by the metrics unit tests.
         extra={"PARENT_METRICS_FILE": str(log)},
     )
     text = log.read_text()

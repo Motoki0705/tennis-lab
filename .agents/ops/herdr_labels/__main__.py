@@ -11,8 +11,12 @@ import sys
 from .service import bind, sync
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="parent display",
+        description=__doc__,
+        epilog="手順  .agents/skills/parent-session/references/display.md",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     update = commands.add_parser("sync")
     update.add_argument("--parent", type=int)
@@ -23,7 +27,7 @@ def main() -> int:
     setup.add_argument("--herdr-session", required=True)
     setup.add_argument("--pane", required=True)
     setup.add_argument("--terminal", required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         env = dict(os.environ)
         if args.command == "bind":

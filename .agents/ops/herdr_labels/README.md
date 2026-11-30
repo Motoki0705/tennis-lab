@@ -1,7 +1,8 @@
 # Herdrの親担当表示
 
 Herdr 0.9.5の表示用metadataへ、parent registryの担当を投影する。
-通常の呼出し手順は[herdr-session-label skill](../../skills/herdr-session-label/SKILL.md)。
+通常の呼出し手順は[parent-sessionの担当表示](../../skills/parent-session/references/display.md)。
+親AIは[親CLI](../parent/README.md#掲示板と表示の入口)の `parent display <操作>` で呼ぶ。操作名以降の引数は `herdr_labels` パッケージのCLI（`__main__.py`）へそのまま渡り、出力と終了コードも同じになる。
 担当・合意・引継ぎの正本は[parent](../parent/README.md)。
 
 ## 表示と同期
@@ -217,7 +218,7 @@ rows = [
 名前と要約は`agent`の表示名に含まれるため、`$tl_name` / `$tl_topic`を重ねて配置しない。
 2行目はHerdrが同じ行の値を`·`で区切り、`claude · #2012`のように表示する。
 表示解除・担当のないagentでは両方のトークンがなく、2行目ごと消える。
-`tl_issue`導入前に同期された表示は、次の担当操作か`herdr_labels sync`で番号が付く。
+`tl_issue`導入前に同期された表示は、次の担当操作か`parent display sync`で番号が付く。
 それまでのboardの改名は表示を更新せず、担当表示の同期を求めるエラーを返す。
 Herdrは1つの値を折り返さず、行の幅を超えた分を`…`で切る。既定幅26では要約が入らないので、
 幅36を使う。サイドバーをドラッグで狭めると要約の末尾が切れる。
@@ -235,9 +236,9 @@ UIのメニューにある`reload config`でクライアントのローカル設
 `agent list` / `pane read` / `pane get`で**自分の会話**を確認してから実行する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m herdr_labels bind \
+PYTHONPATH=.agents/ops .venv/bin/python -m parent display bind \
   --herdr-session default --pane <確認したpane_id> --terminal <確認したterminal_id>
-PYTHONPATH=.agents/ops .venv/bin/python -m herdr_labels sync
+PYTHONPATH=.agents/ops .venv/bin/python -m parent display sync
 ```
 
 識別子の入力・上書きは不要で、bind対象は実行中の自分のsessionだけ。

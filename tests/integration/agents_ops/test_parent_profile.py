@@ -82,6 +82,7 @@ def test_summary_keeps_the_overhead_check_and_profiles_out_of_conditions(
             "wall_seconds": cpu + 1,
             "cpu_seconds": cpu,
             "wait4_maxrss_kib": 1024,
+            "wait4_minflt": 100,
             "metrics": None,
         }
 
@@ -143,6 +144,7 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
     )
     by_command = {r["command"]: r for r in rows if not r["profiled"]}
     assert by_command["wait-worker"]["exit_code"] == 124
+    assert all(r["wait4_minflt"] > 0 for r in rows)
     for row in by_command.values():
         metric = row["metrics"]
         assert metric["schema_version"] == 2 and metric["entry"] is True
