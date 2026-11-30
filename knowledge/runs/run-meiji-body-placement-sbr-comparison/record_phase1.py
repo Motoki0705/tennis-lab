@@ -372,7 +372,9 @@ def write_bundle(output: Path, staged: Path, models: Path) -> None:
         if set(row["clip_results"]) != set(plan["validation"]):
             raise ValueError(f"Unexpected validation cohort for {case}")
         with (validation / f"{case}.json").open("x", encoding="utf-8") as file:
-            json.dump(row, file, indent=1, ensure_ascii=False, allow_nan=False)
+            json.dump(
+                row, file, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            )
             file.write("\n")
     write_json(staged / "audit.json", audit)
     write_json(
