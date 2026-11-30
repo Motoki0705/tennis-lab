@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Source from the v5 implementation checkout with DATA_ROOT and LINKS_DIR set.
+export MEIJI_ROOT="${DATA_ROOT:?}/tennis_multiview/processed/meiji_4cam"
+export RELEASE_ROOT="$MEIJI_ROOT/benchmarks/multiview-v5"
+export MANIFEST_SHA256=50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7
+export LINKS_SHA256=960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8
+export MATCH_SETTINGS=knowledge/runs/run-i2935-v5-analytics-modes/match-settings.json
+export MATCH_SETTINGS_SHA256=278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79
+export PROJECTS_SHA256=950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0
+export TERMINAL_GT_SHA256=6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02
+export SERVE_OBSERVATIONS_SHA256=95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1
+export HITTER_REFERENCE=knowledge/runs/run-i2759-v4-hitter-rule-eval/visual_ground_truth.csv
+export HITTER_REFERENCE_SHA256=036e3bd6b57b852a09d87a0631b7591d5978553d3cae9ee1f5de558df5e4af1f

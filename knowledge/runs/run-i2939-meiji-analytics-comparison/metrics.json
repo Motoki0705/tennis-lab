@@ -1,0 +1,5314 @@
+{
+  "oracle": {
+    "cell_counts": {
+      "auto": {
+        "estimate_kind": {
+          "bounds": 72,
+          "reference": 56,
+          "unavailable": 1558
+        },
+        "status": {
+          "complete": 2,
+          "partial": 54,
+          "unavailable": 1630
+        }
+      },
+      "gt": {
+        "estimate_kind": {
+          "bounds": 505,
+          "exact": 428,
+          "reference": 284,
+          "unavailable": 429
+        },
+        "status": {
+          "complete": 87,
+          "partial": 637,
+          "unavailable": 922
+        }
+      },
+      "hybrid": {
+        "estimate_kind": {
+          "bounds": 505,
+          "exact": 102,
+          "reference": 610,
+          "unavailable": 429
+        },
+        "status": {
+          "complete": 87,
+          "partial": 637,
+          "unavailable": 922
+        }
+      }
+    },
+    "clip_count": 69,
+    "component_accuracy": {
+      "contact_match_tolerance_frames": 2,
+      "events": {
+        "test": {
+          "bounce": {
+            "f1": 0.7126436781609196,
+            "matched": 31,
+            "precision": 0.6595744680851063,
+            "predicted": 47,
+            "recall": 0.775,
+            "reference": 40
+          },
+          "detailed_subtypes": {
+            "reason": "rule_produces_only_shot_bounce_net",
+            "status": "unavailable"
+          },
+          "net": {
+            "f1": 0.4444444444444444,
+            "matched": 2,
+            "precision": 0.4,
+            "predicted": 5,
+            "recall": 0.5,
+            "reference": 4
+          },
+          "shot": {
+            "f1": 0.831858407079646,
+            "matched": 47,
+            "precision": 0.7580645161290323,
+            "predicted": 62,
+            "recall": 0.9215686274509803,
+            "reference": 51
+          }
+        },
+        "train": {
+          "bounce": {
+            "f1": 0.7494033412887828,
+            "matched": 157,
+            "precision": 0.6408163265306123,
+            "predicted": 245,
+            "recall": 0.9022988505747126,
+            "reference": 174
+          },
+          "detailed_subtypes": {
+            "reason": "rule_produces_only_shot_bounce_net",
+            "status": "unavailable"
+          },
+          "net": {
+            "f1": 0.7111111111111111,
+            "matched": 16,
+            "precision": 0.6666666666666666,
+            "predicted": 24,
+            "recall": 0.7619047619047619,
+            "reference": 21
+          },
+          "shot": {
+            "f1": 0.7670682730923695,
+            "matched": 191,
+            "precision": 0.6845878136200717,
+            "predicted": 279,
+            "recall": 0.8721461187214612,
+            "reference": 219
+          }
+        },
+        "val": {
+          "bounce": {
+            "f1": 0.7758620689655172,
+            "matched": 45,
+            "precision": 0.6338028169014085,
+            "predicted": 71,
+            "recall": 1.0,
+            "reference": 45
+          },
+          "detailed_subtypes": {
+            "reason": "rule_produces_only_shot_bounce_net",
+            "status": "unavailable"
+          },
+          "net": {
+            "f1": 0.9090909090909091,
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.8333333333333334,
+            "reference": 6
+          },
+          "shot": {
+            "f1": 0.7222222222222222,
+            "matched": 52,
+            "precision": 0.6190476190476191,
+            "predicted": 84,
+            "recall": 0.8666666666666667,
+            "reference": 60
+          }
+        }
+      },
+      "hitter": {
+        "test": {
+          "annotated_events": {
+            "accuracy_all": 0.9607843137254902,
+            "accuracy_resolved": 1.0,
+            "correct": 49,
+            "coverage": 0.9607843137254902,
+            "missing": 2,
+            "reference": 51,
+            "wrong": 0
+          },
+          "rule_events": {
+            "accuracy_all": 0.8823529411764706,
+            "accuracy_resolved": 1.0,
+            "correct": 45,
+            "coverage": 0.8823529411764706,
+            "missing": 6,
+            "reference": 51,
+            "wrong": 0
+          },
+          "rule_events_matched_only": {
+            "accuracy_all": 0.9574468085106383,
+            "accuracy_resolved": 1.0,
+            "correct": 45,
+            "coverage": 0.9574468085106383,
+            "missing": 2,
+            "reference": 47,
+            "wrong": 0
+          }
+        },
+        "train": {
+          "reason": "no_visual_hitter_reference",
+          "status": "unavailable"
+        },
+        "val": {
+          "annotated_events": {
+            "accuracy_all": 0.9833333333333333,
+            "accuracy_resolved": 1.0,
+            "correct": 59,
+            "coverage": 0.9833333333333333,
+            "missing": 1,
+            "reference": 60,
+            "wrong": 0
+          },
+          "rule_events": {
+            "accuracy_all": 0.85,
+            "accuracy_resolved": 1.0,
+            "correct": 51,
+            "coverage": 0.85,
+            "missing": 9,
+            "reference": 60,
+            "wrong": 0
+          },
+          "rule_events_matched_only": {
+            "accuracy_all": 0.9807692307692307,
+            "accuracy_resolved": 1.0,
+            "correct": 51,
+            "coverage": 0.9807692307692307,
+            "missing": 1,
+            "reference": 52,
+            "wrong": 0
+          }
+        }
+      },
+      "hitter_reference_sha256": "036e3bd6b57b852a09d87a0631b7591d5978553d3cae9ee1f5de558df5e4af1f",
+      "identity": {
+        "auto": {
+          "test": {
+            "court_side_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 13518,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 13518,
+              "wrong": 0
+            },
+            "player_track_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 30120,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 30120,
+              "wrong": 0
+            }
+          },
+          "train": {
+            "court_side_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 54208,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 54208,
+              "wrong": 0
+            },
+            "player_track_frames": {
+              "accuracy_all": 0.9986572306860791,
+              "accuracy_resolved": 0.9986572306860791,
+              "correct": 118253,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 118412,
+              "wrong": 159
+            }
+          },
+          "val": {
+            "court_side_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 16954,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 16954,
+              "wrong": 0
+            },
+            "player_track_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 36380,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 36380,
+              "wrong": 0
+            }
+          }
+        },
+        "auto_to_reference_train_mapping": {
+          "player_01": "player_01",
+          "player_02": "player_02",
+          "player_03": "player_03",
+          "player_04": "player_04"
+        },
+        "hybrid": {
+          "test": {
+            "court_side_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 13518,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 13518,
+              "wrong": 0
+            },
+            "player_track_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 30120,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 30120,
+              "wrong": 0
+            }
+          },
+          "train": {
+            "court_side_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 54208,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 54208,
+              "wrong": 0
+            },
+            "player_track_frames": {
+              "accuracy_all": 0.9986572306860791,
+              "accuracy_resolved": 0.9986572306860791,
+              "correct": 118253,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 118412,
+              "wrong": 159
+            }
+          },
+          "val": {
+            "court_side_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 16954,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 16954,
+              "wrong": 0
+            },
+            "player_track_frames": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 36380,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 36380,
+              "wrong": 0
+            }
+          }
+        }
+      },
+      "line_call": {
+        "annotated_events": {
+          "test": {
+            "gt_serve": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 9,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.9,
+                "accuracy_resolved": 1.0,
+                "correct": 9,
+                "coverage": 0.9,
+                "missing": 1,
+                "reference": 10,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.9,
+                "accuracy_resolved": 1.0,
+                "correct": 9,
+                "coverage": 0.9,
+                "missing": 1,
+                "reference": 10,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 3,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 3,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 3,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_out": {
+              "confusion": [
+                {
+                  "call": "out_long",
+                  "count": 2,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_wide",
+                  "count": 1,
+                  "truth": "out_wide"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "out_wide"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.6,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 0.6,
+                "missing": 2,
+                "reference": 5,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.6,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 0.6,
+                "missing": 2,
+                "reference": 5,
+                "wrong": 0
+              }
+            },
+            "returned_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 19,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.95,
+                "accuracy_resolved": 1.0,
+                "correct": 19,
+                "coverage": 0.95,
+                "missing": 1,
+                "reference": 20,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.95,
+                "accuracy_resolved": 1.0,
+                "correct": 19,
+                "coverage": 0.95,
+                "missing": 1,
+                "reference": 20,
+                "wrong": 0
+              }
+            }
+          },
+          "train": {
+            "gt_serve": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 32,
+                  "truth": "in"
+                },
+                {
+                  "call": "missing:bounce_outside_point",
+                  "count": 1,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 4,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.8648648648648649,
+                "accuracy_resolved": 1.0,
+                "correct": 32,
+                "coverage": 0.8648648648648649,
+                "missing": 5,
+                "reference": 37,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.8648648648648649,
+                "accuracy_resolved": 1.0,
+                "correct": 32,
+                "coverage": 0.8648648648648649,
+                "missing": 5,
+                "reference": 37,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 9,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 9,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 9,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 9,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 9,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_out": {
+              "confusion": [
+                {
+                  "call": "out_long",
+                  "count": 3,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 2,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_wide",
+                  "count": 4,
+                  "truth": "out_wide"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.7777777777777778,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.7777777777777778,
+                "missing": 2,
+                "reference": 9,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.7777777777777778,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.7777777777777778,
+                "missing": 2,
+                "reference": 9,
+                "wrong": 0
+              }
+            },
+            "returned_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 100,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 4,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.9615384615384616,
+                "accuracy_resolved": 1.0,
+                "correct": 100,
+                "coverage": 0.9615384615384616,
+                "missing": 4,
+                "reference": 104,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.9615384615384616,
+                "accuracy_resolved": 1.0,
+                "correct": 100,
+                "coverage": 0.9615384615384616,
+                "missing": 4,
+                "reference": 104,
+                "wrong": 0
+              }
+            }
+          },
+          "val": {
+            "gt_serve": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 7,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 4,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.6363636363636364,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.6363636363636364,
+                "missing": 4,
+                "reference": 11,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.6363636363636364,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.6363636363636364,
+                "missing": 4,
+                "reference": 11,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 1,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 2,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.3333333333333333,
+                "accuracy_resolved": 1.0,
+                "correct": 1,
+                "coverage": 0.3333333333333333,
+                "missing": 2,
+                "reference": 3,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.3333333333333333,
+                "accuracy_resolved": 1.0,
+                "correct": 1,
+                "coverage": 0.3333333333333333,
+                "missing": 2,
+                "reference": 3,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_out": {
+              "confusion": [
+                {
+                  "call": "out_long",
+                  "count": 4,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_wide",
+                  "count": 1,
+                  "truth": "out_wide"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 5,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 5,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 5,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 5,
+                "wrong": 0
+              }
+            },
+            "returned_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 23,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 2,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.92,
+                "accuracy_resolved": 1.0,
+                "correct": 23,
+                "coverage": 0.92,
+                "missing": 2,
+                "reference": 25,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.92,
+                "accuracy_resolved": 1.0,
+                "correct": 23,
+                "coverage": 0.92,
+                "missing": 2,
+                "reference": 25,
+                "wrong": 0
+              }
+            }
+          }
+        },
+        "rule_events": {
+          "test": {
+            "gt_serve": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 7,
+                  "truth": "in"
+                },
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 2,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.7,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.7,
+                "missing": 3,
+                "reference": 10,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.7,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.7,
+                "missing": 3,
+                "reference": 10,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 3,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 3,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 3,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_out": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 1,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_long",
+                  "count": 2,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_long",
+                  "count": 1,
+                  "truth": "out_wide"
+                },
+                {
+                  "call": "out_wide",
+                  "count": 1,
+                  "truth": "out_wide"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.6,
+                "accuracy_resolved": 0.75,
+                "correct": 3,
+                "coverage": 0.8,
+                "missing": 1,
+                "reference": 5,
+                "wrong": 1
+              },
+              "in_out": {
+                "accuracy_all": 0.8,
+                "accuracy_resolved": 1.0,
+                "correct": 4,
+                "coverage": 0.8,
+                "missing": 1,
+                "reference": 5,
+                "wrong": 0
+              }
+            },
+            "returned_in": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 2,
+                  "truth": "in"
+                },
+                {
+                  "call": "in",
+                  "count": 13,
+                  "truth": "in"
+                },
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 3,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 2,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.65,
+                "accuracy_resolved": 1.0,
+                "correct": 13,
+                "coverage": 0.65,
+                "missing": 7,
+                "reference": 20,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.65,
+                "accuracy_resolved": 1.0,
+                "correct": 13,
+                "coverage": 0.65,
+                "missing": 7,
+                "reference": 20,
+                "wrong": 0
+              }
+            }
+          },
+          "train": {
+            "gt_serve": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 4,
+                  "truth": "in"
+                },
+                {
+                  "call": "in",
+                  "count": 33,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.8918918918918919,
+                "accuracy_resolved": 1.0,
+                "correct": 33,
+                "coverage": 0.8918918918918919,
+                "missing": 4,
+                "reference": 37,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.8918918918918919,
+                "accuracy_resolved": 1.0,
+                "correct": 33,
+                "coverage": 0.8918918918918919,
+                "missing": 4,
+                "reference": 37,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_in": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 2,
+                  "truth": "in"
+                },
+                {
+                  "call": "in",
+                  "count": 7,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.7777777777777778,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.7777777777777778,
+                "missing": 2,
+                "reference": 9,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.7777777777777778,
+                "accuracy_resolved": 1.0,
+                "correct": 7,
+                "coverage": 0.7777777777777778,
+                "missing": 2,
+                "reference": 9,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_out": {
+              "confusion": [
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 3,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_long",
+                  "count": 1,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "contact_unmatched",
+                  "count": 1,
+                  "truth": "out_wide"
+                },
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 1,
+                  "truth": "out_wide"
+                },
+                {
+                  "call": "out_wide",
+                  "count": 2,
+                  "truth": "out_wide"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.3333333333333333,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 0.3333333333333333,
+                "missing": 6,
+                "reference": 9,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.3333333333333333,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 0.3333333333333333,
+                "missing": 6,
+                "reference": 9,
+                "wrong": 0
+              }
+            },
+            "returned_in": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 13,
+                  "truth": "in"
+                },
+                {
+                  "call": "in",
+                  "count": 82,
+                  "truth": "in"
+                },
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 8,
+                  "truth": "in"
+                },
+                {
+                  "call": "uncertain",
+                  "count": 1,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.7884615384615384,
+                "accuracy_resolved": 1.0,
+                "correct": 82,
+                "coverage": 0.7884615384615384,
+                "missing": 22,
+                "reference": 104,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.7884615384615384,
+                "accuracy_resolved": 1.0,
+                "correct": 82,
+                "coverage": 0.7884615384615384,
+                "missing": 22,
+                "reference": 104,
+                "wrong": 0
+              }
+            }
+          },
+          "val": {
+            "gt_serve": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 11,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 11,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 11,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 11,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 11,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_in": {
+              "confusion": [
+                {
+                  "call": "in",
+                  "count": 3,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 3,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 1.0,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 1.0,
+                "missing": 0,
+                "reference": 3,
+                "wrong": 0
+              }
+            },
+            "gt_terminal_out": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 1,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 1,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_long",
+                  "count": 2,
+                  "truth": "out_long"
+                },
+                {
+                  "call": "out_wide",
+                  "count": 1,
+                  "truth": "out_wide"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.6,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 0.6,
+                "missing": 2,
+                "reference": 5,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.6,
+                "accuracy_resolved": 1.0,
+                "correct": 3,
+                "coverage": 0.6,
+                "missing": 2,
+                "reference": 5,
+                "wrong": 0
+              }
+            },
+            "returned_in": {
+              "confusion": [
+                {
+                  "call": "contact_unmatched",
+                  "count": 4,
+                  "truth": "in"
+                },
+                {
+                  "call": "in",
+                  "count": 20,
+                  "truth": "in"
+                },
+                {
+                  "call": "missing:intercepted_before_bounce",
+                  "count": 1,
+                  "truth": "in"
+                }
+              ],
+              "exact_call": {
+                "accuracy_all": 0.8,
+                "accuracy_resolved": 1.0,
+                "correct": 20,
+                "coverage": 0.8,
+                "missing": 5,
+                "reference": 25,
+                "wrong": 0
+              },
+              "in_out": {
+                "accuracy_all": 0.8,
+                "accuracy_resolved": 1.0,
+                "correct": 20,
+                "coverage": 0.8,
+                "missing": 5,
+                "reference": 25,
+                "wrong": 0
+              }
+            }
+          }
+        }
+      },
+      "point_and_score": {
+        "test": {
+          "score_after": {
+            "candidate_sizes": {
+              "1": 4,
+              "2": 3,
+              "3": 1,
+              "4": 1,
+              "5": 1,
+              "6": 1
+            },
+            "contains_reference": 11,
+            "holds_by_reason": {},
+            "reference": 11,
+            "singleton": 4,
+            "singleton_correct": 4
+          },
+          "score_before": {
+            "candidate_sizes": {
+              "1": 4,
+              "2": 3,
+              "3": 2,
+              "6": 2
+            },
+            "contains_reference": 11,
+            "holds_by_reason": {},
+            "reference": 11,
+            "singleton": 4,
+            "singleton_correct": 4
+          },
+          "serve_attempts": {
+            "f1": 0.9230769230769231,
+            "fault_cause": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 1,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 1,
+              "wrong": 0
+            },
+            "matched": 12,
+            "number": {
+              "accuracy_all": 0.9090909090909091,
+              "accuracy_resolved": 1.0,
+              "correct": 10,
+              "coverage": 0.9090909090909091,
+              "missing": 1,
+              "reference": 11,
+              "wrong": 0
+            },
+            "precision": 1.0,
+            "predicted": 12,
+            "recall": 0.8571428571428571,
+            "reference": 14,
+            "result": {
+              "accuracy_all": 0.6363636363636364,
+              "accuracy_resolved": 1.0,
+              "correct": 7,
+              "coverage": 0.6363636363636364,
+              "missing": 4,
+              "reference": 11,
+              "wrong": 0
+            }
+          },
+          "server_team": {
+            "accuracy_all": 0.8181818181818182,
+            "accuracy_resolved": 1.0,
+            "correct": 9,
+            "coverage": 0.8181818181818182,
+            "missing": 2,
+            "reference": 11,
+            "wrong": 0
+          },
+          "terminal_cause": {
+            "accuracy_all": 0.1,
+            "accuracy_resolved": 1.0,
+            "correct": 1,
+            "coverage": 0.1,
+            "missing": 9,
+            "reference": 10,
+            "wrong": 0
+          },
+          "winner_team": {
+            "accuracy_all": 0.18181818181818182,
+            "accuracy_resolved": 1.0,
+            "correct": 2,
+            "coverage": 0.18181818181818182,
+            "missing": 9,
+            "reference": 11,
+            "wrong": 0
+          }
+        },
+        "train": {
+          "score_after": {
+            "candidate_sizes": {
+              "1": 17,
+              "2": 17,
+              "3": 7,
+              "4": 3,
+              "6": 3
+            },
+            "contains_reference": 47,
+            "holds_by_reason": {},
+            "reference": 47,
+            "singleton": 17,
+            "singleton_correct": 17
+          },
+          "score_before": {
+            "candidate_sizes": {
+              "1": 18,
+              "2": 18,
+              "3": 5,
+              "4": 3,
+              "5": 1,
+              "6": 2
+            },
+            "contains_reference": 47,
+            "holds_by_reason": {},
+            "reference": 47,
+            "singleton": 18,
+            "singleton_correct": 18
+          },
+          "serve_attempts": {
+            "f1": 0.9534883720930233,
+            "fault_cause": {
+              "accuracy_all": 1.0,
+              "accuracy_resolved": 1.0,
+              "correct": 1,
+              "coverage": 1.0,
+              "missing": 0,
+              "reference": 1,
+              "wrong": 0
+            },
+            "matched": 41,
+            "number": {
+              "accuracy_all": 0.9487179487179487,
+              "accuracy_resolved": 1.0,
+              "correct": 37,
+              "coverage": 0.9487179487179487,
+              "missing": 2,
+              "reference": 39,
+              "wrong": 0
+            },
+            "precision": 1.0,
+            "predicted": 41,
+            "recall": 0.9111111111111111,
+            "reference": 45,
+            "result": {
+              "accuracy_all": 0.7692307692307693,
+              "accuracy_resolved": 0.967741935483871,
+              "correct": 30,
+              "coverage": 0.7948717948717948,
+              "missing": 8,
+              "reference": 39,
+              "wrong": 1
+            }
+          },
+          "server_team": {
+            "accuracy_all": 0.9361702127659575,
+            "accuracy_resolved": 1.0,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "missing": 3,
+            "reference": 47,
+            "wrong": 0
+          },
+          "terminal_cause": {
+            "accuracy_all": 0.5405405405405406,
+            "accuracy_resolved": 0.9523809523809523,
+            "correct": 20,
+            "coverage": 0.5675675675675675,
+            "missing": 16,
+            "reference": 37,
+            "wrong": 1
+          },
+          "winner_team": {
+            "accuracy_all": 0.46808510638297873,
+            "accuracy_resolved": 1.0,
+            "correct": 22,
+            "coverage": 0.46808510638297873,
+            "missing": 25,
+            "reference": 47,
+            "wrong": 0
+          }
+        },
+        "val": {
+          "score_after": {
+            "candidate_sizes": {
+              "1": 5,
+              "2": 4,
+              "3": 2
+            },
+            "contains_reference": 11,
+            "holds_by_reason": {},
+            "reference": 11,
+            "singleton": 5,
+            "singleton_correct": 5
+          },
+          "score_before": {
+            "candidate_sizes": {
+              "1": 5,
+              "2": 3,
+              "3": 2,
+              "4": 1
+            },
+            "contains_reference": 11,
+            "holds_by_reason": {},
+            "reference": 11,
+            "singleton": 5,
+            "singleton_correct": 5
+          },
+          "serve_attempts": {
+            "f1": 0.8387096774193549,
+            "fault_cause": {
+              "accuracy_all": 0.5,
+              "accuracy_resolved": 1.0,
+              "correct": 1,
+              "coverage": 0.5,
+              "missing": 1,
+              "reference": 2,
+              "wrong": 0
+            },
+            "matched": 13,
+            "number": {
+              "accuracy_all": 0.7333333333333333,
+              "accuracy_resolved": 1.0,
+              "correct": 11,
+              "coverage": 0.7333333333333333,
+              "missing": 4,
+              "reference": 15,
+              "wrong": 0
+            },
+            "precision": 1.0,
+            "predicted": 13,
+            "recall": 0.7222222222222222,
+            "reference": 18,
+            "result": {
+              "accuracy_all": 0.4666666666666667,
+              "accuracy_resolved": 0.875,
+              "correct": 7,
+              "coverage": 0.5333333333333333,
+              "missing": 7,
+              "reference": 15,
+              "wrong": 1
+            }
+          },
+          "server_team": {
+            "accuracy_all": 0.9090909090909091,
+            "accuracy_resolved": 1.0,
+            "correct": 10,
+            "coverage": 0.9090909090909091,
+            "missing": 1,
+            "reference": 11,
+            "wrong": 0
+          },
+          "terminal_cause": {
+            "accuracy_all": 0.5454545454545454,
+            "accuracy_resolved": 1.0,
+            "correct": 6,
+            "coverage": 0.5454545454545454,
+            "missing": 5,
+            "reference": 11,
+            "wrong": 0
+          },
+          "winner_team": {
+            "accuracy_all": 0.45454545454545453,
+            "accuracy_resolved": 1.0,
+            "correct": 5,
+            "coverage": 0.45454545454545453,
+            "missing": 6,
+            "reference": 11,
+            "wrong": 0
+          }
+        }
+      }
+    },
+    "dataset_id": "meiji_4cam",
+    "identity_links_sha256": "960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8",
+    "inputs": {
+      "auto": {
+        "mode": "auto",
+        "oracle_clip_boundaries": true,
+        "outcome_gt": null,
+        "score_anchor_policy": "P0",
+        "sources": {
+          "events": [
+            "rule"
+          ],
+          "hitter": [
+            "model",
+            "rule"
+          ],
+          "line_call": [
+            "geometry"
+          ],
+          "player_id": [
+            "auto_link"
+          ],
+          "point_winner": [
+            "point_rule"
+          ],
+          "score": [
+            "auto_score"
+          ],
+          "serve_attempt": [
+            "point_rule"
+          ],
+          "terminal_cause": [
+            "point_rule"
+          ]
+        }
+      },
+      "gt": {
+        "mode": "gt",
+        "oracle_clip_boundaries": true,
+        "outcome_gt": {
+          "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+          "min_confidence": "high",
+          "sources": [
+            "ai_draft",
+            "human_reviewed",
+            "human_corrected"
+          ]
+        },
+        "sources": {
+          "events": [
+            "annotation"
+          ],
+          "hitter": [
+            "rule"
+          ],
+          "line_call": [
+            "ai_draft",
+            "derived_v4_score",
+            "geometry",
+            "human_corrected",
+            "human_reviewed",
+            "manual_confirmed"
+          ],
+          "player_id": [
+            "annotation"
+          ],
+          "point_winner": [
+            "projects_json"
+          ],
+          "score": [
+            "projects_json"
+          ],
+          "serve_attempt": [
+            "ai_draft",
+            "derived_v4_score",
+            "human_corrected",
+            "human_reviewed",
+            "manual_confirmed"
+          ],
+          "terminal_cause": [
+            "ai_draft",
+            "derived_v4_score",
+            "human_corrected",
+            "human_reviewed",
+            "manual_confirmed"
+          ]
+        }
+      },
+      "hybrid": {
+        "mode": "hybrid",
+        "oracle_clip_boundaries": true,
+        "outcome_gt": {
+          "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+          "min_confidence": "high",
+          "sources": [
+            "ai_draft",
+            "human_reviewed",
+            "human_corrected"
+          ]
+        },
+        "sources": {
+          "events": [
+            "annotation"
+          ],
+          "hitter": [
+            "rule"
+          ],
+          "line_call": [
+            "ai_draft",
+            "derived_v4_score",
+            "geometry",
+            "human_corrected",
+            "human_reviewed",
+            "manual_confirmed"
+          ],
+          "player_id": [
+            "auto_link"
+          ],
+          "point_winner": [
+            "projects_json"
+          ],
+          "score": [
+            "projects_json"
+          ],
+          "serve_attempt": [
+            "ai_draft",
+            "derived_v4_score",
+            "human_corrected",
+            "human_reviewed",
+            "manual_confirmed"
+          ],
+          "terminal_cause": [
+            "ai_draft",
+            "derived_v4_score",
+            "human_corrected",
+            "human_reviewed",
+            "manual_confirmed"
+          ]
+        }
+      }
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "projects_json_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "splits": {
+      "test": 11,
+      "train": 47,
+      "val": 11
+    },
+    "substitutions": {
+      "hitter": {
+        "reason": "the_same_hitter_rule_runs_on_the_selected_event_stream",
+        "status": "shared"
+      },
+      "paths": {
+        "auto_to_gt": [
+          {
+            "case": "auto_to_gt.0",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 72,
+                "reference": 56,
+                "unavailable": 1558
+              },
+              "status": {
+                "complete": 2,
+                "partial": 54,
+                "unavailable": 1630
+              }
+            },
+            "changed_component": "baseline",
+            "changes_from_previous": null,
+            "input_policy": {
+              "events": "rule",
+              "hitter": {
+                "events": "rule",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": null,
+                "sources": [
+                  "geometry"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": null,
+              "player_id": "auto_link",
+              "point_result": {
+                "events": "rule",
+                "side_mapping": "auto_link",
+                "source": "point_rule"
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "match_settings"
+            }
+          },
+          {
+            "case": "auto_to_gt.1",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 455,
+                "reference": 414,
+                "unavailable": 777
+              },
+              "status": {
+                "complete": 4,
+                "partial": 410,
+                "unavailable": 1232
+              }
+            },
+            "changed_component": "events",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 288,
+                "estimate_kind_changed": 284,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 284
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 288,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 72,
+                "estimate_kind_changed": 68,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 8,
+                "bounds_changed": 0,
+                "changed": 136,
+                "estimate_kind_changed": 116,
+                "removed": 16,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 32,
+                "bounds_changed": 0,
+                "changed": 448,
+                "estimate_kind_changed": 186,
+                "removed": 64,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 2,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 28,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 11,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 2
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 3,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 3,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 8,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 64,
+                "estimate_kind_changed": 64,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 64
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              }
+            },
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": null,
+                "sources": [
+                  "geometry"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": null,
+              "player_id": "auto_link",
+              "point_result": {
+                "events": "annotation",
+                "side_mapping": "auto_link",
+                "source": "point_rule"
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "match_settings"
+            },
+            "known_causes": 39,
+            "known_winners": 36,
+            "point_rule_inputs_sha256": "483ed8225f2ec1ab034076d42f274efeb749e4f9cdc316565d0f9353d665c780",
+            "projection_holds": {},
+            "scores_with_unique_transition": 24
+          },
+          {
+            "case": "auto_to_gt.2",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 455,
+                "exact": 72,
+                "reference": 342,
+                "unavailable": 777
+              },
+              "status": {
+                "complete": 4,
+                "partial": 410,
+                "unavailable": 1232
+              }
+            },
+            "changed_component": "player_id",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 64,
+                "estimate_kind_changed": 64,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": null,
+                "sources": [
+                  "geometry"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": null,
+              "player_id": "annotation",
+              "point_result": {
+                "events": "annotation",
+                "side_mapping": "annotation",
+                "source": "point_rule"
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "projects_json"
+            },
+            "known_causes": 39,
+            "known_winners": 36,
+            "point_rule_inputs_sha256": "483ed8225f2ec1ab034076d42f274efeb749e4f9cdc316565d0f9353d665c780",
+            "projection_holds": {},
+            "scores_with_unique_transition": 24
+          },
+          {
+            "case": "auto_to_gt.3",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 739,
+                "exact": 72,
+                "reference": 342,
+                "unavailable": 493
+              },
+              "status": {
+                "complete": 4,
+                "partial": 410,
+                "unavailable": 1232
+              }
+            },
+            "changed_component": "line_call",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 284,
+                "estimate_kind_changed": 284,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "annotation",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "annotation",
+              "point_result": {
+                "events": "annotation",
+                "side_mapping": "annotation",
+                "source": "point_rule"
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "projects_json"
+            },
+            "known_causes": 39,
+            "known_winners": 36,
+            "point_rule_inputs_sha256": "483ed8225f2ec1ab034076d42f274efeb749e4f9cdc316565d0f9353d665c780",
+            "projection_holds": {},
+            "scores_with_unique_transition": 24
+          },
+          {
+            "case": "auto_to_gt.4",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 525,
+                "exact": 408,
+                "reference": 284,
+                "unavailable": 429
+              },
+              "status": {
+                "complete": 76,
+                "partial": 628,
+                "unavailable": 942
+              }
+            },
+            "changed_component": "point_result",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 56,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 22,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 56,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 72,
+                "estimate_kind_changed": 71,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 71
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 144,
+                "estimate_kind_changed": 121,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 121
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 380,
+                "estimate_kind_changed": 7,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 2,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 28,
+                "estimate_kind_changed": 28,
+                "removed": 0,
+                "scalar_changed": 16,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 32,
+                "estimate_kind_changed": 32,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 32
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 33,
+                "estimate_kind_changed": 33,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 32
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 3,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 3,
+                "status_changed": 1
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 6,
+                "changed": 8,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 1
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 6,
+                "changed": 8,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 7,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 7,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 64,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 48,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 8,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "annotation",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "annotation",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "projects_json"
+            },
+            "known_causes": 58,
+            "known_winners": 69,
+            "point_rule_inputs_sha256": null,
+            "projection_holds": {},
+            "scores_with_unique_transition": 69
+          },
+          {
+            "case": "auto_to_gt.5",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 505,
+                "exact": 428,
+                "reference": 284,
+                "unavailable": 429
+              },
+              "status": {
+                "complete": 87,
+                "partial": 637,
+                "unavailable": 922
+              }
+            },
+            "changed_component": "score",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 3
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 3
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 2
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "annotation",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "annotation",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": null,
+                "source": "projects_json"
+              },
+              "team_anchor": "projects_json"
+            }
+          }
+        ],
+        "gt_to_auto": [
+          {
+            "case": "gt_to_auto.0",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 505,
+                "exact": 428,
+                "reference": 284,
+                "unavailable": 429
+              },
+              "status": {
+                "complete": 87,
+                "partial": 637,
+                "unavailable": 922
+              }
+            },
+            "changed_component": "baseline",
+            "changes_from_previous": null,
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "annotation",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "annotation",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": null,
+                "source": "projects_json"
+              },
+              "team_anchor": "projects_json"
+            }
+          },
+          {
+            "case": "gt_to_auto.1",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 525,
+                "exact": 408,
+                "reference": 284,
+                "unavailable": 429
+              },
+              "status": {
+                "complete": 76,
+                "partial": 628,
+                "unavailable": 942
+              }
+            },
+            "changed_component": "score",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 3
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 3
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 2
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "annotation",
+              "hitter": {
+                "events": "annotation",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "annotation",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "annotation",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "projects_json"
+            },
+            "known_causes": 58,
+            "known_winners": 69,
+            "point_rule_inputs_sha256": null,
+            "projection_holds": {},
+            "scores_with_unique_transition": 69
+          },
+          {
+            "case": "gt_to_auto.2",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 40,
+                "exact": 78,
+                "reference": 8,
+                "unavailable": 1560
+              },
+              "status": {
+                "complete": 8,
+                "partial": 84,
+                "unavailable": 1594
+              }
+            },
+            "changed_component": "events",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 288,
+                "estimate_kind_changed": 284,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 284
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 288,
+                "estimate_kind_changed": 284,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 72,
+                "estimate_kind_changed": 71,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 71
+              },
+              "conditional.point_win_rate": {
+                "added": 16,
+                "bounds_changed": 0,
+                "changed": 136,
+                "estimate_kind_changed": 121,
+                "removed": 8,
+                "scalar_changed": 0,
+                "status_changed": 121
+              },
+              "conditional.shot_error_rate": {
+                "added": 64,
+                "bounds_changed": 0,
+                "changed": 448,
+                "estimate_kind_changed": 181,
+                "removed": 32,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 1,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 2,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 14,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 4,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 32,
+                "estimate_kind_changed": 32,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 32
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 32,
+                "estimate_kind_changed": 32,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 32
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 2,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 1
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 3,
+                "changed": 8,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 1
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 1
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 3,
+                "changed": 8,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 1
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 6,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 5,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 3,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 8,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 64,
+                "estimate_kind_changed": 64,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 64
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              }
+            },
+            "input_policy": {
+              "events": "rule",
+              "hitter": {
+                "events": "rule",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "rule",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "annotation",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "projects_json"
+            },
+            "known_causes": 58,
+            "known_winners": 69,
+            "point_rule_inputs_sha256": null,
+            "projection_holds": {
+              "outcome_gt_serve_attempt_unmatched": 9,
+              "reference_deciding_contact_unmatched": 18,
+              "reference_line_contact_unmatched": 30,
+              "reference_serve_support_unmatched": 15,
+              "reference_serve_unmatched": 9,
+              "reference_terminal_event_unmatched": 9
+            },
+            "scores_with_unique_transition": 69
+          },
+          {
+            "case": "gt_to_auto.3",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 40,
+                "exact": 29,
+                "reference": 57,
+                "unavailable": 1560
+              },
+              "status": {
+                "complete": 8,
+                "partial": 84,
+                "unavailable": 1594
+              }
+            },
+            "changed_component": "player_id",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 14,
+                "estimate_kind_changed": 14,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 2,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 6,
+                "estimate_kind_changed": 6,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 6,
+                "estimate_kind_changed": 6,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 6,
+                "estimate_kind_changed": 6,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 3,
+                "estimate_kind_changed": 3,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "rule",
+              "hitter": {
+                "events": "rule",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": "rule",
+                "sources": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "geometry",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "auto_link",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "match_settings"
+            },
+            "known_causes": 58,
+            "known_winners": 69,
+            "point_rule_inputs_sha256": null,
+            "projection_holds": {
+              "outcome_gt_serve_attempt_unmatched": 9,
+              "reference_deciding_contact_unmatched": 18,
+              "reference_line_contact_unmatched": 30,
+              "reference_serve_support_unmatched": 15,
+              "reference_serve_unmatched": 9,
+              "reference_terminal_event_unmatched": 9
+            },
+            "scores_with_unique_transition": 69
+          },
+          {
+            "case": "gt_to_auto.4",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 40,
+                "exact": 29,
+                "reference": 57,
+                "unavailable": 1560
+              },
+              "status": {
+                "complete": 8,
+                "partial": 84,
+                "unavailable": 1594
+              }
+            },
+            "changed_component": "line_call",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "rule",
+              "hitter": {
+                "events": "rule",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": null,
+                "sources": [
+                  "geometry"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": {
+                "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+                "min_confidence": "high",
+                "sources": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ]
+              },
+              "player_id": "auto_link",
+              "point_result": {
+                "point_winner": [
+                  "projects_json"
+                ],
+                "serve_attempt": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ],
+                "terminal_cause": [
+                  "ai_draft",
+                  "derived_v4_score",
+                  "human_corrected",
+                  "human_reviewed",
+                  "manual_confirmed"
+                ]
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "match_settings"
+            },
+            "known_causes": 58,
+            "known_winners": 69,
+            "point_rule_inputs_sha256": null,
+            "projection_holds": {
+              "outcome_gt_serve_attempt_unmatched": 9,
+              "reference_deciding_contact_unmatched": 18,
+              "reference_serve_support_unmatched": 15,
+              "reference_serve_unmatched": 9,
+              "reference_terminal_event_unmatched": 9
+            },
+            "scores_with_unique_transition": 69
+          },
+          {
+            "case": "gt_to_auto.5",
+            "cell_counts": {
+              "estimate_kind": {
+                "bounds": 72,
+                "reference": 56,
+                "unavailable": 1558
+              },
+              "status": {
+                "complete": 2,
+                "partial": 54,
+                "unavailable": 1630
+              }
+            },
+            "changed_component": "point_result",
+            "changes_from_previous": {
+              "conditional.landing_geometry_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 288,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_out_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 288,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.landing_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 72,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 152,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "conditional.shot_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 512,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.return_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "game.service_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.forced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.played_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 2,
+                "status_changed": 0
+              },
+              "point.terminal_cause_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 28,
+                "estimate_kind_changed": 14,
+                "removed": 0,
+                "scalar_changed": 17,
+                "status_changed": 0
+              },
+              "point.unforced_error_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "point.win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "rally.completed_shot_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "rally.contact_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 0,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.in_play_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "return.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 4,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "score.break_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.break_point_saved_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.game_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 4,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "score.match_point_conversion_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 3,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.ace_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 3,
+                "status_changed": 0
+              },
+              "serve.ace_rate": {
+                "added": 0,
+                "bounds_changed": 3,
+                "changed": 8,
+                "estimate_kind_changed": 5,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              },
+              "serve.double_fault_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 2,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.double_fault_rate": {
+                "added": 0,
+                "bounds_changed": 3,
+                "changed": 8,
+                "estimate_kind_changed": 5,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              },
+              "serve.first_in_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.first_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "serve.point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 8
+              },
+              "serve.second_point_win_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 8,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 4
+              },
+              "shot.count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 4,
+                "status_changed": 0
+              },
+              "shot.terminal_error_rate": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.type_share": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 64,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              },
+              "shot.unreturned_point_count": {
+                "added": 0,
+                "bounds_changed": 0,
+                "changed": 8,
+                "estimate_kind_changed": 0,
+                "removed": 0,
+                "scalar_changed": 0,
+                "status_changed": 0
+              }
+            },
+            "input_policy": {
+              "events": "rule",
+              "hitter": {
+                "events": "rule",
+                "source": "rule"
+              },
+              "line_call": {
+                "reference_contacts_matched_to": null,
+                "sources": [
+                  "geometry"
+                ]
+              },
+              "oracle_clip_boundaries": true,
+              "outcome_gt": null,
+              "player_id": "auto_link",
+              "point_result": {
+                "events": "rule",
+                "side_mapping": "auto_link",
+                "source": "point_rule"
+              },
+              "score": {
+                "anchor_policy": "P0",
+                "source": "auto_score"
+              },
+              "team_anchor": "match_settings"
+            }
+          }
+        ]
+      }
+    },
+    "terminal_gt_policy": {
+      "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+      "min_confidence": "high",
+      "sources": [
+        "ai_draft",
+        "human_reviewed",
+        "human_corrected"
+      ]
+    },
+    "video_id": "video_000"
+  },
+  "report_version": "analytics.comparison.v1",
+  "statistics_version": "analytics_statistics.v10",
+  "unsegmented": {
+    "dataset_id": "meiji_4cam",
+    "status": "pending",
+    "video_id": "video_000"
+  }
+}
