@@ -63,6 +63,7 @@ from src.tennis_scene.unsegmented.ball import load_component, triangulate_clip
 from src.tennis_scene.unsegmented.components import execute_components, runtime_config
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
+from src.utils.configuration import PathRole
 from src.utils.io import json_value, load_json, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
@@ -192,15 +193,17 @@ def observe(
     overrides: list[str],
 ) -> None:
     court = _window_court(inputs)
+    prefix_options = [*overrides, "gvhmr.enabled=false"]
+    base = runtime_config(checkpoint_root, device, prefix_options)
+    directory = base.resolver.relative(PathRole.ARTIFACT, court.root).as_posix()
     cfg = runtime_config(
         checkpoint_root,
         device,
         [
-            *overrides,
-            "gvhmr.enabled=false",
+            *prefix_options,
             "court_kp.mode=video_shared",
             "court_kp.video_shared.action=load",
-            f"court_kp.video_shared.directory={court.root}",
+            f"court_kp.video_shared.directory={directory}",
             f"court_kp.video_shared.dataset_id={inputs.dataset_id}",
             f"court_kp.video_shared.video_id={inputs.video_id}",
             f"court_kp.video_shared.artifact_digest={court.digest}",
