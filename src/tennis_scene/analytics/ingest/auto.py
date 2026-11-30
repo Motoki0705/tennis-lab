@@ -13,21 +13,18 @@ from src.tennis_scene.analytics.events import (
     EventStream,
     StreamEvent,
     coverage_intervals,
+    stream_coverage,
 )
-from src.tennis_scene.analytics.geometry import BoolArray, GeometryEvent, MatchFormat
+from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
 from src.tennis_scene.analytics.ingest.v4_reader import (
     _BenchmarkFiles,
     _clip_timeline,
     _splits,
 )
-from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
+from src.tennis_scene.analytics.point_outcome.auto_point import rule_stream
 from src.tennis_scene.analytics.point_outcome.inputs import (
-    AUTO_SOURCE,
     ObservationClip,
-    auto_event_provenance,
-    detect_events,
-    digest_json,
     read_unlabeled_observations,
 )
 from src.tennis_scene.clip_studio.project import (
@@ -205,45 +202,6 @@ class ModelEvents:
         )
 
 
-def _rule_stream(observed: ObservationClip) -> EventStream:
-    automatic = detect_events(observed.hitter_scene())
-    provenance = {
-        **auto_event_provenance(),
-        "adapter_version": "v3_contacts.v1",
-        "bounce_uncertainty_frames": CONTACT_TIME_GUARD_FRAMES,
-        "excluded_flags": ["spans_ball_gap"],
-    }
-    events = []
-    for event in automatic.events:
-        eligible = "spans_ball_gap" not in event.flags
-        events.append(
-            StreamEvent(
-                GeometryEvent(
-                    f"rule:{event.frame}:{event.kind}",
-                    event.frame,
-                    event.kind,
-                    status="probable" if eligible else "uncertain",
-                    frame_uncertainty=CONTACT_TIME_GUARD_FRAMES
-                    if event.kind == "bounce"
-                    else 0,
-                ),
-                eligible,
-                confidence=event.score,
-                evidence={"features": event.features, "flags": list(event.flags)},
-            )
-        )
-    return EventStream(
-        "rule",
-        AUTO_SOURCE,
-        digest_json(provenance),
-        observed.assembly_sha256,
-        observed.frames,
-        coverage_intervals(automatic.coverage),
-        tuple(events),
-        provenance=provenance,
-    )
-
-
 def read_auto_identities(
     directory: Path, pin: str, release_pin: str | None = None
 ) -> PlayerIdentitySidecars:
@@ -317,7 +275,7 @@ def _load_clip(
         observed.hitter_scene()
         stream = model.stream(observed)
     else:
-        stream = _rule_stream(observed)
+        stream = rule_stream(observed)
     return AutoClip(
         clip,
         split,
@@ -352,13 +310,6 @@ def _load_clip(
             ],
         },
     )
-
-
-def stream_coverage(stream: EventStream) -> BoolArray:
-    coverage: BoolArray = np.zeros(stream.frames, dtype=np.bool_)
-    for start, end in stream.coverage:
-        coverage[start:end] = True
-    return coverage
 
 
 def read_auto_release(

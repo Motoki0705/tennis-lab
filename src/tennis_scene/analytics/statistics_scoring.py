@@ -22,6 +22,8 @@ from src.utils.tennis_scoring import (
 )
 
 GameKey = tuple[tuple[int, int] | None, tuple[int, int]]
+# Inferred points carry no score. Reconstructing it is a separate stage.
+SCORE_RECONSTRUCTION_UNAVAILABLE = "score_reconstruction_unavailable"
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,8 @@ def _counts(
         except ValueError:
             return None
         transitions.append((before, after))
-    return only_known(transitions)
+    agreed: tuple[ScoreCount, ScoreCount] | None = only_known(transitions)
+    return agreed
 
 
 def _game_changed(before: ScoreCount, after: ScoreCount) -> bool:
@@ -96,13 +99,16 @@ def score_populations(
     groups: dict[GameKey, list[tuple[int, CanonicalPoint, ScoreCount, ScoreCount]]] = (
         defaultdict(list)
     )
-    missing_score = False
+    missing_score = inferred = False
     for index, point in enumerate(points):
         if point.reason == "score_not_point":
             continue
         transition = _counts(point, rules)
         if transition is None:
-            missing_score = True
+            if point.inferred:
+                inferred = True
+            else:
+                missing_score = True
             continue
         before, after = transition
         groups[before.sets, before.games].append((index, point, before, after))
@@ -161,6 +167,8 @@ def score_populations(
                 regular,
                 point_ids,
             )
+    if inferred:
+        games.append(Game((), None, None, True, SCORE_RECONSTRUCTION_UNAVAILABLE))
     if missing_score:
         games.append(Game((), None, None, True, "score_ledger_gap"))
     return games, opportunities
