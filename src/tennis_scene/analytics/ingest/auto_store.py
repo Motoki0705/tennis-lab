@@ -48,7 +48,7 @@ from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 
 _TABLES = Base.metadata.tables
-_AUTO_INGEST_VERSION = "analytics.auto_ingest.v3"
+_AUTO_INGEST_VERSION = "analytics.auto_ingest.v4"
 
 
 def _infer_clip_points(
@@ -231,7 +231,11 @@ def _store_scores(
     rows = connection.execute(
         select(points).where(points.c.match_context_id == match_id)
     ).mappings().all()
-    ledger = reconstruct_auto_ledger(summary, clips, rows)
+    pairs = _TABLES["team_pair_assignments"]
+    assignments = connection.execute(
+        select(pairs).where(pairs.c.clip_id.in_([clip["id"] for clip in clips]))
+    ).mappings().all()
+    ledger = reconstruct_auto_ledger(summary, clips, rows, assignments)
     for row in rows:
         state = ledger.points[row["id"]]
         connection.execute(

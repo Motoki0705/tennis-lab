@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
+from src.tennis_scene.analytics.point_outcome.scoring import game_ended
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.clip_studio.project import count_from_dict
@@ -50,7 +51,7 @@ class Game:
         return self.point_ids[-1] if self.point_ids else None
 
 
-def _rules(match: Row) -> ScoringRules | None:
+def score_rules(match: Row) -> ScoringRules | None:
     raw = match["rules_json"]
     try:
         if raw.get("type") == "soft_tennis" == match["sport_type"]:
@@ -88,14 +89,31 @@ def _counts(
     return agreed
 
 
-def _game_changed(before: ScoreCount, after: ScoreCount) -> bool:
-    return (before.games, before.sets) != (after.games, after.sets)
+def opportunities_at(
+    rules: ScoringRules, before: ScoreCount, server: Side | None,
+    point_ids: tuple[int, ...] = (), *, reconstructed: bool = True,
+) -> ScoreOpportunity:
+    game_points: list[Side] = []
+    match_points: list[Side] = []
+    for side in ("A", "B"):
+        after = advance_point(rules, before, side)
+        if game_ended(before, after):
+            game_points.append(side)
+        if match_over(rules, after):
+            match_points.append(side)
+    regular = _point_target(rules, before) == 4
+    receiver = other_side(server) if server is not None else None
+    return ScoreOpportunity(
+        tuple(game_points), tuple(match_points),
+        receiver if regular and receiver in game_points else None,
+        regular, point_ids, reconstructed,
+    )
 
 
 def score_populations(
     points: tuple[CanonicalPoint, ...], match: Row
 ) -> tuple[list[Game], dict[int, ScoreOpportunity]]:
-    rules = _rules(match)
+    rules = score_rules(match)
     if rules is None:
         return [Game((), None, None, True, "scoring_rules_unavailable")], {}
     groups: dict[GameKey, list[tuple[int, CanonicalPoint, ScoreCount, ScoreCount]]] = (
@@ -126,7 +144,7 @@ def score_populations(
         regular = _point_target(rules, group[0][2]) == 4
         opening, closing = group[0][2], group[-1]
         reconstructed = all(point.inferred for _, point, _, _ in group)
-        closed = _game_changed(closing[2], closing[3])
+        closed = game_ended(closing[2], closing[3])
         complete = (
             opening.points == ZERO
             and closed
@@ -161,24 +179,10 @@ def score_populations(
             continue
         for _, point, before, _ in group:
             assert point.id is not None
-            game_points: list[Side] = []
-            match_points: list[Side] = []
-            for side in ("A", "B"):
-                after = advance_point(rules, before, side)
-                if _game_changed(before, after):
-                    game_points.append(side)
-                if match_over(rules, after):
-                    match_points.append(side)
-            receiver = other_side(point.server) if point.server else None
-            opportunities[point.id] = ScoreOpportunity(
-                tuple(game_points),
-                tuple(match_points),
-                receiver
-                if regular and server is not None and receiver in game_points
-                else None,
-                regular,
+            opportunities[point.id] = opportunities_at(
+                rules, before, point.server if server is not None else None,
                 (point.id,) if reconstructed else point_ids,
-                reconstructed,
+                reconstructed=reconstructed,
             )
     if stop_reason is not None:
         if open_auto_game:

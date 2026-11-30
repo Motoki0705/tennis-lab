@@ -11,13 +11,21 @@ from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITIONS,
+    SCORE_CANDIDATE_BOUNDS,
+    SCORE_METRICS,
     EstimateKind,
     MetricDefinition,
     MetricRecord,
+    ScoreRateOutcome,
     SourceId,
     SubjectType,
     metric_status,
     rate_bounds,
+    score_candidate_rate_bounds,
+)
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_SCORE_VERSION,
+    SCORE_EVIDENCE,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
@@ -41,11 +49,16 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     attempt_gt_ref,
 )
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_score_candidates import (
+    RateUnit,
+    score_candidate_population,
+)
 from src.tennis_scene.analytics.statistics_scoring import (
     SCORE_RECONSTRUCTION_UNAVAILABLE,
     Game,
     ScoreOpportunity,
     score_populations,
+    score_rules,
 )
 from src.tennis_scene.analytics.statistics_serves import (
     serve_number_evidence,
@@ -92,6 +105,7 @@ class Sample:
     number_basis: str | None = None
     route: ConfirmationRoute | None = None
     outcome_gt: tuple[GtRef, ...] = ()
+    candidate_outcomes: tuple[ScoreRateOutcome, ...] = ()
 
 
 def _with_outcome_gt(
@@ -140,6 +154,21 @@ def _unknown(event_id: int | None, reason: str) -> Sample:
 
 def _excluded(event_id: int | None, reason: str) -> Sample:
     return Sample(event_id, reason=reason, excluded=True)
+
+
+def _candidate_sample(unit: RateUnit, *, game: bool) -> Sample:
+    if unit.hold_reason is not None:
+        return _unknown(unit.point_id, unit.hold_reason)
+    assert unit.point_id is not None
+    if unit.outcomes == {"outside"}:
+        return _excluded(unit.point_id, "outside_played_games" if game else "not_a_played_opportunity")
+    route = ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+    if len(unit.outcomes) == 1:
+        return _result(unit.point_id, "won" in unit.outcomes, points=unit.point_ids, route=route)
+    return Sample(
+        unit.point_id, reason="score_candidates_ambiguous", route=route,
+        candidate_outcomes=tuple(sorted(unit.outcomes)),
+    )
 
 
 def _number_basis(bases: Iterable[str]) -> str:
@@ -350,10 +379,21 @@ def _cell(
             source_ids["support_serve_attempt_ids"] = sorted(numbered_attempts)
 
     n, d = len(numerator), len(denominator)
+    score_units = {
+        str(sample.id): list(sample.candidate_outcomes)
+        for sample in population if sample.candidate_outcomes
+    }
     unknown_count = sum(unknown.values())
     value = low = high = None
     kind: EstimateKind = "unavailable"
-    if dependent and definition.value_kind == "rate":
+    if score_units:
+        confirmation[SCORE_CANDIDATE_BOUNDS] = score_units
+        source_ids["support_point_ids"] = sorted(
+            sample.id for sample in population if sample.candidate_outcomes and sample.id is not None
+        )
+        low, high = score_candidate_rate_bounds(n, d, score_units.values())
+        kind = "bounds"
+    elif dependent and definition.value_kind == "rate":
         low, high = rate_bounds(n, d, len(dependent))
         kind = "bounds"
     elif d:
@@ -1159,7 +1199,18 @@ def aggregate_statistics(
         row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
     )
     predicted_events = any(row.get("event_source", "annotation") != "annotation" for row in tables["ball_events"])
-    games, opportunities = score_populations(data.points, tables["match_contexts"][0])
+    match = tables["match_contexts"][0]
+    runs = tables.get("ingest_runs", ())
+    config = runs[0]["summary_json"].get(SCORE_EVIDENCE, {}) if runs else {}
+    candidate_population = None
+    if config.get("estimator_version") == AUTO_SCORE_VERSION:
+        rules = score_rules(match)
+        if rules is None:
+            raise ValueError("Candidate score statistics require valid scoring rules")
+        candidate_population = score_candidate_population(data.points, rules)
+    games, opportunities = (
+        score_populations(data.points, match) if candidate_population is None else ([], {})
+    )
     points = {point.id: point for point in data.points if point.id is not None}
     subjects = (
         Subject("team", "A"),
@@ -1200,7 +1251,12 @@ def aggregate_statistics(
                 if subject.kind not in definition.subject_types:
                     continue
                 samples: Iterable[Sample]
-                if definition.unit == "shot_attempt":
+                if candidate_population is not None and metric_id in SCORE_METRICS:
+                    samples = (
+                        _candidate_sample(unit, game=definition.unit == "game")
+                        for unit in candidate_population.units(metric_id, subject.kind, subject.id)
+                    )
+                elif definition.unit == "shot_attempt":
                     samples = (
                         _shot_sample(metric_id, subject, shot, filters)
                         for shot in data.contacts

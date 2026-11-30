@@ -8,11 +8,18 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide
+from src.tennis_scene.analytics.point_outcome.score_candidates import (
+    MAX_SCORE_CANDIDATES,
+    CandidateStep,
+    ObservationPolicy,
+    reconstruct_score_candidates,
+)
 from src.tennis_scene.analytics.point_outcome.scoring import (
     AnchorPolicy,
     ScoreInput,
     ScoreState,
     reconstruct_scores,
+    side_for_team,
 )
 from src.tennis_scene.clip_studio.project import (
     MatchSettings,
@@ -22,21 +29,26 @@ from src.tennis_scene.clip_studio.project import (
 from src.utils.tennis_scoring import Side, require_side
 
 AUTO_SCORE_SOURCE = "auto_score"
-AUTO_SCORE_VERSION = "analytics.auto_score.v1"
+LEGACY_SCORE_VERSION = "analytics.auto_score.v1"
+AUTO_SCORE_VERSION = "analytics.auto_score.v2"
+AUTO_SCORE_OBSERVATIONS: ObservationPolicy = "service"
 AUTO_ANCHOR_POLICY: AnchorPolicy = "P0"
 SCORE_EVIDENCE = "score_reconstruction"
 
 Row = Mapping[str, Any]
 
 
-def score_configuration(rules: Row, first_server: Side) -> dict[str, Any]:
-    return {
+def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
+    settings = {
         "source": AUTO_SCORE_SOURCE,
-        "estimator_version": AUTO_SCORE_VERSION,
+        "estimator_version": LEGACY_SCORE_VERSION if legacy else AUTO_SCORE_VERSION,
         "anchor_policy": AUTO_ANCHOR_POLICY,
         "rules": dict(rules),
         "first_server": first_server,
     }
+    if not legacy:
+        settings.update(observation_policy=AUTO_SCORE_OBSERVATIONS, candidate_limit=MAX_SCORE_CANDIDATES)
+    return settings
 
 
 def auto_score(row: Row) -> bool:
@@ -96,17 +108,77 @@ def _point_input(
     )
 
 
+def _paired_observation(
+    point: Row, pairs: Sequence[Row], role: str
+) -> tuple[Side, CourtSide, dict[str, Any]] | None:
+    evidence = point["evidence_json"]
+    team = _team(point, role)
+    side, frame = evidence.get(f"{role}_side"), evidence.get(f"{role}_frame")
+    if team is None or side not in (-1, 1) or frame is None:
+        return None
+    assignments = [
+        pair for pair in pairs
+        if pair["court_side"] == side and pair["start_frame"] <= frame < pair["end_frame"]
+    ]
+    if len(assignments) != 1:
+        return None
+    [pair] = assignments
+    if pair["id"] != evidence.get(f"{role}_pair_assignment_id") or pair["scoring_team"] != team:
+        return None
+    return team, side, {"team": team, "court_side": side, "frame": frame, "pair_assignment_id": pair["id"]}
+
+
+def _candidate_input(
+    clip: Row, point: Row, pairs: Sequence[Row], policy: ObservationPolicy,
+) -> tuple[ScoreInput, dict[str, Any]]:
+    key = f"{clip['clip_id']}:{point['point_key']}"
+    evidence = point["evidence_json"]
+    if point["match_point_key"] is None:
+        return ScoreInput(
+            key, status="point_missing", hold_reason=evidence["match_point_key_missing_reason"],
+        ), {}
+    if evidence["server_team_missing_reason"] == "court_side_team_conflict":
+        return ScoreInput(key, hold_reason="court_side_team_conflict"), {}
+
+    server = _paired_observation(point, pairs, "server")
+    winner = _paired_observation(point, pairs, "winner")
+    end = (server or winner) if policy == "service_and_end" else None
+    a_side = side_for_team(end[0], end[1]) if end is not None else None
+    return ScoreInput(
+        key,
+        winner_team=winner[0] if winner else None,
+        observed_server_team=server[0] if server else None,
+        serving_court_side=server[1] if server and end else None,
+        team_a_court_side=a_side,
+    ), {
+        "service": server[2] if server else None,
+        "winner": winner[2] if winner else None,
+        "end": {**end[2], "team_a_court_side": a_side} if end else None,
+        "point_inference_hold": evidence.get("hold_reason"),
+    }
+
+
+@dataclass(frozen=True)
+class CandidateScoreState:
+    step: CandidateStep
+    observations: dict[str, Any]
+
+
+AutoScoreState = ScoreState | CandidateScoreState
+
+
 @dataclass(frozen=True)
 class AutoScoreLedger:
-    points: dict[int, ScoreState]
-    empty_clips: dict[int, ScoreState]
+    points: dict[int, AutoScoreState]
+    empty_clips: dict[int, AutoScoreState]
 
 
 def reconstruct_auto_ledger(
-    summary: Row, clips: Sequence[Row], points: Sequence[Row]
+    summary: Row, clips: Sequence[Row], points: Sequence[Row], pairs: Sequence[Row] = (),
 ) -> AutoScoreLedger:
-    """Order saved points by source time and invalidate the suffix on a hold."""
+    """Reconstruct the versioned score ledger from the saved automatic observations."""
     config = summary[SCORE_EVIDENCE]
+    legacy = config["estimator_version"] == LEGACY_SCORE_VERSION
     match = MatchSettings.from_dict(
         {
             "sides": {"A": "A", "B": "B"},
@@ -122,8 +194,12 @@ def reconstruct_auto_ledger(
     by_clip: dict[int, list[Row]] = defaultdict(list)
     for point in points:
         by_clip[point["clip_id"]].append(point)
+    pairs_by_clip: dict[int, list[Row]] = defaultdict(list)
+    for pair in pairs:
+        pairs_by_clip[pair["clip_id"]].append(pair)
     timeline: list[ScoreInput] = []
     locations: list[tuple[int, int | None]] = []
+    observations: list[dict[str, Any]] = []
     for clip in sorted(
         clips, key=lambda clip: (clip["global_start_sec"], clip["global_end_sec"], clip["clip_id"])
     ):
@@ -133,6 +209,7 @@ def reconstruct_auto_ledger(
             raise ValueError(f"{clip['clip_id']}: saved point count differs from inference")
         if not local:
             locations.append((clip["id"], None))
+            observations.append({})
             timeline.append(
                 ScoreInput(
                     clip["clip_id"], status="point_missing",
@@ -141,42 +218,69 @@ def reconstruct_auto_ledger(
             )
         for point in local:
             locations.append((clip["id"], point["id"]))
-            timeline.append(
-                _point_input(clip, point, initial_a_side, opening=not timeline)
-            )
+            if legacy:
+                item = _point_input(clip, point, initial_a_side, opening=not timeline)
+            else:
+                item, observed = _candidate_input(
+                    clip, point, pairs_by_clip[clip["id"]], config["observation_policy"],
+                )
+                observations.append(observed)
+            timeline.append(item)
     if by_clip:
         raise ValueError("Auto score points must belong to the selected clips")
-    chain = reconstruct_scores(
-        match, timeline, AUTO_ANCHOR_POLICY,
-        initial_score=count_from_dict(summary["initial_score"]),
-    )
+    initial_score = count_from_dict(summary["initial_score"])
+    states: Sequence[AutoScoreState]
+    if legacy:
+        states = reconstruct_scores(match, timeline, AUTO_ANCHOR_POLICY, initial_score=initial_score).states
+    else:
+        steps = reconstruct_score_candidates(
+            match, timeline, initial_score=initial_score, team_a_court_side=initial_a_side,
+            observation_policy=config["observation_policy"], limit=config["candidate_limit"],
+        )
+        states = [CandidateScoreState(step, evidence) for step, evidence in zip(steps, observations, strict=True)]
     return AutoScoreLedger(
         {
             point_id: state
-            for (_, point_id), state in zip(locations, chain.states, strict=True)
+            for (_, point_id), state in zip(locations, states, strict=True)
             if point_id is not None
         },
         {
             clip_id: state
-            for (clip_id, point_id), state in zip(locations, chain.states, strict=True)
+            for (clip_id, point_id), state in zip(locations, states, strict=True)
             if point_id is None
         },
     )
 
 
-def score_columns(state: ScoreState) -> dict[str, Any]:
-    restored = state.after is not None
+def score_columns(state: AutoScoreState) -> dict[str, Any]:
+    if isinstance(state, CandidateScoreState):
+        counts = {(edge.before.position.count, edge.after.position.count) for edge in state.step.transitions}
+        before, after = next(iter(counts)) if len(counts) == 1 else (None, None)
+    else:
+        before, after = state.before, state.after
+    restored = after is not None
     return {
         "score_status": "auto" if restored else "unknown",
         "score_source": AUTO_SCORE_SOURCE if restored else None,
-        "score_before_json": count_to_dict(state.before)
-        if restored and state.before is not None
+        "score_before_json": count_to_dict(before)
+        if restored and before is not None
         else None,
-        "score_after_json": count_to_dict(state.after) if state.after is not None else None,
+        "score_after_json": count_to_dict(after) if after is not None else None,
     }
 
 
-def score_evidence(state: ScoreState) -> dict[str, Any]:
+def score_evidence(state: AutoScoreState) -> dict[str, Any]:
+    if isinstance(state, CandidateScoreState):
+        step = state.step
+        return {
+            "source": AUTO_SCORE_SOURCE,
+            "hold_reason": step.hold_reason,
+            "observations": state.observations,
+            "incoming_candidates": step.incoming,
+            "matching_candidates": step.matching,
+            "following_candidates": step.following,
+            "transitions": [edge.to_record() for edge in step.transitions],
+        }
     return {
         "expected_server_team": state.server,
         "team_a_court_side": state.team_a_court_side,

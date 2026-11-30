@@ -10,11 +10,13 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     reconstruct_auto_ledger,
     score_columns,
     score_configuration,
+    score_evidence,
 )
 from src.tennis_scene.analytics.point_outcome.scoring import (
     AnchorPolicy,
     ConfirmedAnchor,
     ScoreInput,
+    ScoreState,
     reconstruct_scores,
 )
 from src.tennis_scene.clip_studio.project import MatchSettings
@@ -28,7 +30,7 @@ def _settings(score: tuple[int, int] = (0, 0)) -> dict[str, Any]:
         "team_a_court_side": 1,
         "initial_score": {"games": [0, 0], "points": list(score)},
         SCORE_EVIDENCE: score_configuration(
-            {"type": "soft_tennis", "match_games": 9}, "A"
+            {"type": "soft_tennis", "match_games": 9}, "A", legacy=True,
         ),
     }
 
@@ -75,6 +77,9 @@ def test_ledger_follows_time_and_validates_a_pair_change_with_the_new_server() -
     )
     assert list(ledger.points) == [99, 42, 7]
     first_state, closing_state, following_state = ledger.points.values()
+    assert isinstance(first_state, ScoreState)
+    assert isinstance(closing_state, ScoreState)
+    assert isinstance(following_state, ScoreState)
     assert first_state.after == closing_state.before == ScoreCount(points=(3, 0))
     assert closing_state.game_ended
     assert closing_state.after == following_state.before == ScoreCount(games=(1, 0))
@@ -111,7 +116,11 @@ def test_ledger_holds_the_first_bad_row_and_never_resumes(
     points = [first, following] if issue == "empty" else [first, stop, following]
     ledger = reconstruct_auto_ledger(_settings(), clips, points)
     held = ledger.empty_clips[2] if issue == "empty" else ledger.points[2]
-    assert ledger.points[1].after == ScoreCount(points=(1, 0))
+    restored, blocked = ledger.points[1], ledger.points[3]
+    assert isinstance(held, ScoreState)
+    assert isinstance(restored, ScoreState)
+    assert isinstance(blocked, ScoreState)
+    assert restored.after == ScoreCount(points=(1, 0))
     assert held.hold_reason == reason
     assert score_columns(held) == {
         "score_status": "unknown",
@@ -119,8 +128,8 @@ def test_ledger_holds_the_first_bad_row_and_never_resumes(
         "score_before_json": None,
         "score_after_json": None,
     }
-    assert ledger.points[3].hold_reason == "score_chain_interrupted"
-    assert ledger.points[3].before is ledger.points[3].after is None
+    assert blocked.hold_reason == "score_chain_interrupted"
+    assert blocked.before is blocked.after is None
 
 
 @pytest.mark.parametrize("a_side", [None, -1])
@@ -128,7 +137,9 @@ def test_opening_side_must_agree_with_operator_settings(a_side: int | None) -> N
     ledger = reconstruct_auto_ledger(
         {**_settings(), "team_a_court_side": a_side}, [_clip(1, 0)], [_point(1, 1)]
     )
-    assert ledger.points[1].hold_reason == (
+    state = ledger.points[1]
+    assert isinstance(state, ScoreState)
+    assert state.hold_reason == (
         "initial_court_side_unavailable" if a_side is None else "initial_court_side_conflict"
     )
 
@@ -170,3 +181,26 @@ def test_later_tennis_set_without_earlier_games_holds_the_service_order() -> Non
     assert (held.hold_reason, blocked.hold_reason) == (
         "initial_service_order_unknown", "score_chain_interrupted",
     )
+
+
+def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> None:
+    settings = _settings()
+    settings[SCORE_EVIDENCE] = score_configuration(
+        {"type": "soft_tennis", "match_games": 9}, "A",
+    )
+    point = _point(1, 1, server="B")
+    point["evidence_json"].update(
+        server_frame=0, winner_frame=0, server_pair_assignment_id=1,
+        winner_pair_assignment_id=1,
+    )
+    first = {
+        "id": 1, "clip_id": 1, "court_side": 1, "start_frame": 0, "end_frame": 10,
+        "scoring_team": "B",
+    }
+    ledger = reconstruct_auto_ledger(
+        settings, [_clip(1, 0)], [point], [first, {**first, "id": 2}],
+    )
+    evidence = score_evidence(ledger.points[1])
+    assert evidence["observations"]["service"] is None
+    assert evidence["observations"]["winner"] is None
+    assert sorted(edge["winner"] for edge in evidence["transitions"]) == ["A", "B"]

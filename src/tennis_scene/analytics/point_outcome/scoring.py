@@ -63,6 +63,20 @@ def team_for_side(side: CourtSide, a_side: CourtSide) -> Side:
     return "A" if side == a_side else "B"
 
 
+def side_for_team(team: Side, a_side: CourtSide) -> CourtSide:
+    return a_side if team == "A" else (1 if a_side == -1 else -1)
+
+
+def game_ended(before: ScoreCount, after: ScoreCount) -> bool:
+    return (before.games, before.sets) != (after.games, after.sets)
+
+
+def initial_position(match: MatchSettings, count: ScoreCount) -> Position | None:
+    validate_before(match.rules, count)
+    # Later sets do not encode the number of games in the previous sets.
+    return Position(count, match.first_server) if count.sets in (None, ZERO) else None
+
+
 def _transition(
     match: MatchSettings,
     position: Position,
@@ -117,7 +131,7 @@ def _transition(
             server,
             winner,
             a_side,
-            (before.games, before.sets) != (after.games, after.sets),
+            game_ended(before, after),
             match_over(match.rules, after),
             anchor_used=anchored,
             anchor_recovery_attempt=restart,
@@ -143,10 +157,8 @@ def reconstruct_scores(
     if initial_score is not None:
         if policy != "P0":
             raise ValueError("An explicit initial score requires P0")
-        validate_before(match.rules, initial_score)
-        # Later sets do not encode the number of games in the previous sets.
-        if initial_score.sets in (None, ZERO):
-            position = Position(initial_score, match.first_server)
+        position = initial_position(match, initial_score)
+        if position is not None:
             continuous = initial_score == ScoreCount(sets=initial_score.sets)
     for point in timeline:
         if point.clip_id in seen:

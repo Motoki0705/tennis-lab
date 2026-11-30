@@ -103,7 +103,7 @@ _GAME = ConfirmationPolicy(
     "completed_regular_games_in_the_subject_role",
     {
         R.GAME_LEDGER: "The complete game ledger establishes either winner, and the role is assigned before play.",
-        R.AUTO_GAME_LEDGER: "The uninterrupted estimated ledger covers the full game. The service order determines the role and the same scoring rules allow either winner.",
+        R.AUTO_GAME_LEDGER: "Feasible score transitions describe completed regular games. The candidate service order and winner supply each possible result.",
     },
     fixed_route=R.GAME_LEDGER,
 )
@@ -111,7 +111,7 @@ _OPPORTUNITY = ConfirmationPolicy(
     "played_opportunities_for_the_subject",
     {
         R.SCORE_OPPORTUNITY: "Confirmed scores before the point define the opportunity, independently of the point winner.",
-        R.AUTO_SCORE_OPPORTUNITY: "Previous reconstructed points define the opportunity before this point. Its rule winner decides the result. A held transition supplies neither a numerator nor a denominator.",
+        R.AUTO_SCORE_OPPORTUNITY: "Each feasible pre-point score determines the opportunity. The linked candidate winner supplies the result. A held transition supplies neither a numerator nor a denominator.",
     },
     fixed_route=R.SCORE_OPPORTUNITY,
 )

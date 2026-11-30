@@ -23,6 +23,7 @@ from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_ANCHOR_POLICY,
     AUTO_SCORE_SOURCE,
+    LEGACY_SCORE_VERSION,
     SCORE_EVIDENCE,
     reconstruct_auto_ledger,
     score_columns,
@@ -356,12 +357,17 @@ def _validate_auto_scores(
     [match] = tables["match_contexts"]
     if (
         policy.mode != "auto"
-        or config != score_configuration(match["rules_json"], match["first_server"])
+        or config != score_configuration(
+            match["rules_json"], match["first_server"],
+            legacy=config.get("estimator_version") == LEGACY_SCORE_VERSION,
+        )
         or policy.score_anchor_policy != config["anchor_policy"]
         or run["derived_inputs_sha256"] != digest_json(summary)
     ):
         raise ValueError("Score reconstruction policy or match settings disagree with the ingest")
-    ledger = reconstruct_auto_ledger(summary, tables["clips"], tables["points"])
+    ledger = reconstruct_auto_ledger(
+        summary, tables["clips"], tables["points"], tables["team_pair_assignments"],
+    )
     for point in tables["points"]:
         state = ledger.points[point["id"]]
         if (

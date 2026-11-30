@@ -85,12 +85,12 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         "point.win_rate": "2",
         "serve.point_win_rate": "2",
         "return.point_win_rate": "2",
-        "game.service_win_rate": "2",
-        "game.return_win_rate": "2",
-        "score.break_point_conversion_rate": "2",
-        "score.break_point_saved_rate": "2",
-        "score.game_point_conversion_rate": "2",
-        "score.match_point_conversion_rate": "2",
+        "game.service_win_rate": "3",
+        "game.return_win_rate": "3",
+        "score.break_point_conversion_rate": "3",
+        "score.break_point_saved_rate": "3",
+        "score.game_point_conversion_rate": "3",
+        "score.match_point_conversion_rate": "3",
     }
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]
@@ -312,6 +312,27 @@ def test_bounds_use_only_the_documented_outcome_dependent_exclusions() -> None:
         MetricRecord.from_record({**row, "filters": {}})
     with pytest.raises(ValueError, match="outcome-dependent exclusion"):
         MetricRecord.from_record({**row, "excluded_by_reason": {"not_point": 2}})
+
+
+def test_score_candidate_bounds_distinguish_optional_wins_and_losses() -> None:
+    row = _partial_win_rate().to_record()
+    row.update(
+        metric_id="score.break_point_conversion_rate",
+        definition_version="3",
+        estimate_kind="bounds",
+        value=None,
+        lower_bound=1 / 5,
+        upper_bound=2 / 5,
+        filters={"confirmation_evidence": {
+            "score_candidate_bounds": {"5": ["outside", "won"], "6": ["lost", "outside"]},
+        }},
+        source_ids={**row["source_ids"], "support_point_ids": [5, 6]},
+    )
+    assert MetricRecord.from_record(row).upper_bound == pytest.approx(2 / 5)
+    with pytest.raises(ValueError, match="feasible unit outcomes"):
+        MetricRecord.from_record({**row, "upper_bound": 3 / 6})
+    with pytest.raises(ValueError, match="uncertain units and evidence"):
+        MetricRecord.from_record({**row, "source_ids": {**row["source_ids"], "support_point_ids": [5]}})
 
 
 def test_saved_terminal_cause_v1_requires_regeneration() -> None:
