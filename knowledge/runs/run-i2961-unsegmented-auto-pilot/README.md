@@ -61,7 +61,7 @@ C3のV3ルールは、v5の注釈2Dを三角測量したボール軌道に適用
 
 PostgreSQL 17の一時DBにマイグレーション0007を適用し、`db check` の差分0件を確認した。ingest 5.57秒、統計6.62秒、評価2.75秒。リリース・統計・評価・外挿をまとめたCPUジョブは壁時計234.476秒で終了値0。マイグレーションの既存の `dialect_options` 警告をログに記録した。Ruffとmypyのpre-commit、統合後に親が実行した単体431件とPostgreSQL結合41件が通過した。統合HEADのブランチCIは身体配置の評価モジュールの再エクスポート3件で失敗した。比較したmain CIにも同じ3件があり、該当ソースとテストは一致していた。 [ブランチCI](https://github.com/Motoki0705/tennis-lab/actions/runs/46391312078) · [取り込み元のmain CI](https://github.com/Motoki0705/tennis-lab/actions/runs/46379283018)
 
-再現スクリプトは、実装HEAD `f75f15ca5393bce2036460e1d4492cc4b7f1ca04` のチェックアウトから、保存したAuto exportと統計、窓、計時ファイルを読み、採点と外挿を照合する。実行時の空き容量は別途計測する。`$pilot` と `$chunks` は版付きの保存先、`$record_checkout` はこの記録のチェックアウト。共有venvの外にSQLAlchemy等を用意した場合は `PYTHONPATH` に依存ディレクトリを渡す。
+初回の実装HEADは `f75f15ca5393bce2036460e1d4492cc4b7f1ca04`。再現スクリプトはこのHEADと、#2997 を取り込んだmain `76febf44e33300b00e360118100b84fbe26e7da9` と同じ `src`・`uv.lock` のチェックアウトを受け付ける。保存したAuto exportと統計、窓、計時ファイルで採点と外挿を照合する。実行時の空き容量は別途計測する。`$pilot` と `$chunks` は版付きの保存先、`$record_checkout` はこの記録のチェックアウト。共有venvの外にSQLAlchemy等を用意した場合は `PYTHONPATH` に依存ディレクトリを渡す。
 
 ```bash
 TENNIS_REPO="$PWD" PILOT="$pilot" C3_CHUNKS="$chunks" OUT=outputs/i2961-repro \

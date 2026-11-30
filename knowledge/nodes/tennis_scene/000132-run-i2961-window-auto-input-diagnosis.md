@@ -30,7 +30,7 @@ metrics:
   gpu_job_wall_seconds: 0
 summary_impact: none
 repro:
-  commit: f75f15ca5393bce2036460e1d4492cc4b7f1ca04
+  commit: 76febf44e33300b00e360118100b84fbe26e7da9
   command: bash knowledge/runs/run-i2961-window-auto-input-diagnosis/repro.sh
 artifacts:
   run_dir: knowledge/runs/run-i2961-window-auto-input-diagnosis

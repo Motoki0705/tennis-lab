@@ -8,8 +8,13 @@ chunks=${C3_CHUNKS:?Set C3_CHUNKS to the reused C3 chunk dataset}
 out=${OUT:?Set OUT to a separate repro output directory}
 cd -- "$repo"
 expected_head=$(jq -er '.implementation_head' "$bundle/evidence.json")
-test "$(git rev-parse HEAD)" = "$expected_head"
-test -z "$(git status --porcelain -- src)"
+if [[ "$(git rev-parse HEAD)" != "$expected_head" ]]; then
+  git diff --quiet 76febf44e33300b00e360118100b84fbe26e7da9 HEAD -- src uv.lock || {
+    echo 'Use the recorded implementation or the source tree merged by PR #2997' >&2
+    exit 2
+  }
+fi
+test -z "$(git status --porcelain -- src uv.lock)"
 expected_release=$(jq -er '.release_name' "$bundle/evidence.json")
 case "$(realpath -m -- "$out")/" in
   "$(realpath -- "$pilot")/"*)

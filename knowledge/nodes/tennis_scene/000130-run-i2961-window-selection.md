@@ -28,8 +28,8 @@ metrics:
   pilot_frames: 17980
 summary_impact: none
 repro:
-  commit: c46556a4db8e21eb45f4ad57678d887e589dc7ee
-  command: bash knowledge/runs/run-i2961-window-selection/repro.sh
+  commit: 76febf44e33300b00e360118100b84fbe26e7da9
+  command: bash knowledge/runs/run-i2961-window-selection/repro-review.sh
 artifacts:
   run_dir: knowledge/runs/run-i2961-window-selection
   report: knowledge/runs/run-i2961-window-selection/README.md

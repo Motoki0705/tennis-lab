@@ -60,7 +60,7 @@
 
 ## 再現
 
-実装HEAD `f75f15ca5393bce2036460e1d4492cc4b7f1ca04` から実行する。段階Aの `PILOT`、C3のoracle Auto export（`scope.json`）と #2542 のcheckpointを指定する。C6とC3のリリース・採点参照・S3入力はスクリプトがSHA-256で照合する。必要なSQLAlchemy等が共有venvにない場合は `PYTHONPATH` に用意済みの依存を追加する。
+初回の実装HEADは `f75f15ca5393bce2036460e1d4492cc4b7f1ca04`。再現スクリプトはこのHEADと、#2997 を取り込んだmain `76febf44e33300b00e360118100b84fbe26e7da9` と同じ `src`・`uv.lock` のチェックアウトを受け付ける。段階Aの `PILOT`、C3のoracle Auto export（`scope.json`）と #2542 のcheckpointを指定する。C6とC3のリリース・採点参照・S3入力はスクリプトがSHA-256で照合する。必要なSQLAlchemy等が共有venvにない場合は `PYTHONPATH` に用意済みの依存を追加する。
 
 ```bash
 TENNIS_REPO="$PWD" PILOT="$pilot" C3_DB_EXPORT="$c3_db_export" \

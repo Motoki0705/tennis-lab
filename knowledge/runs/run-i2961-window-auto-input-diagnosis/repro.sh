@@ -8,8 +8,14 @@ c3_export=${C3_DB_EXPORT:?Set C3_DB_EXPORT to the saved C3 oracle Auto export}
 checkpoint=${REFINER_CKPT:?Set REFINER_CKPT to the checkpoint recorded in issue 2542}
 out=${OUT:?Set OUT to a new versioned repro directory}
 cd -- "$repo"
-test "$(git rev-parse HEAD)" = f75f15ca5393bce2036460e1d4492cc4b7f1ca04
-test -z "$(git status --porcelain -- src)"
+expected_head=f75f15ca5393bce2036460e1d4492cc4b7f1ca04
+if [[ "$(git rev-parse HEAD)" != "$expected_head" ]]; then
+  git diff --quiet 76febf44e33300b00e360118100b84fbe26e7da9 HEAD -- src uv.lock || {
+    echo 'Use the recorded implementation or the source tree merged by PR #2997' >&2
+    exit 2
+  }
+fi
+test -z "$(git status --porcelain -- src uv.lock)"
 mkdir -- "$out"
 
 export CUDA_VISIBLE_DEVICES=""
