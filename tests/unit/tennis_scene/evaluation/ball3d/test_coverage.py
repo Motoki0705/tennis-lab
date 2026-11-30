@@ -4,13 +4,26 @@ from numpy.typing import NDArray
 
 from src.tennis_scene.evaluation.ball3d.coverage import (
     BallSamples,
+    FrameInterval,
     TimedBall,
     compare_ball,
+    match_donor_frames,
     sample_ball,
     span_coverage,
     summarize_ball_coverage,
     summarize_span_coverage,
 )
+
+
+def test_donor_indices_preserve_input_order_and_unmatched_frames() -> None:
+    late = FrameInterval(11.0, 11.5, 4.0, 2)
+    early = FrameInterval(10.0, 11.0, 4.0, 4)
+    sources, frames = match_donor_frames(
+        [late, early], np.array([9.9, 10.125, 10.75, 10.9, 11.0, 11.25, 11.5])
+    )
+
+    np.testing.assert_array_equal(sources, [-1, 1, 1, -1, 0, 0, -1])
+    np.testing.assert_array_equal(frames, [-1, 0, 3, -1, 0, 1, -1])
 
 
 def _samples(

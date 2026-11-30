@@ -169,3 +169,18 @@ remain ordered and disjoint.
 errors in meters on their intersection. `summarize_ball_coverage` pools frames
 before reporting recall and error quantiles. Use `span_coverage` on the detector
 mask to count observed frames and the longest gap in a reference interval.
+
+## Diagnose observation losses
+
+`match_donor_frames` uses the same clock alignment for 2D evidence and 3D
+tracks. It returns the source index in input order and its local frame index.
+Both indices are `-1` when there is no aligned sample.
+
+[stages.py](stages.py) keeps the source of each view's reference. It prefers
+in-image 2D labels and projects valid 3D through the fixed camera for missing
+labels. `match_view` checks whether a valid saved peak is near the reference
+and whether its selected cell and its coordinates before and after LOESS remain
+near. `measure_stages` attributes each absent observed 3D point to the first
+stage without two supporting views. This attribution requires valid 3D truth
+and at least two usable 2D references. It reports position errors in meters for
+the intersection of observed 3D and valid 3D truth.
