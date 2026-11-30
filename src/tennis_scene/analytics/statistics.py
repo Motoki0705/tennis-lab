@@ -253,6 +253,7 @@ def _cell(
     filters: dict[str, Any],
     *,
     reference: bool = False,
+    reference_below_high: bool = False,
     predicted_contact_coverage: dict[str, Any] | None = None,
 ) -> Cell:
     policy = (
@@ -393,6 +394,10 @@ def _cell(
         kind = "bounds"
     elif d:
         value = n / d if definition.value_kind == "rate" else float(n)
+        reference = reference or (
+            reference_below_high
+            and any(ref.confidence != "high" for sample in resolved for ref in sample.outcome_gt)
+        )
         kind = "reference" if reference else "exact"
     return Cell(
         MetricRecord(
@@ -487,7 +492,9 @@ def _point_opportunity(
     )
 
 
-def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample:
+def _numbered_point(
+    metric_id: str, point: CanonicalPoint, side: Side, *, reference_below_high: bool
+) -> Sample:
     event_id = point.id
     assert event_id is not None
     second = metric_id == "serve.second_point_win_rate"
@@ -566,7 +573,14 @@ def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample
             else "serve_number_or_result_unknown",
         )
     sample = replace(sample, number_basis=basis, attempts=support, route=route)
-    return _with_outcome_gt(sample, (attempt_gt_ref(attempt) for attempt in attempts))
+    refs = tuple(
+        ref for attempt in attempts
+        if (not reference_below_high or attempt["id"] in support)
+        and (ref := attempt_gt_ref(attempt)) is not None
+    )
+    # An admitted GT attempt can supply the number on the fixed opportunity route.
+    trace_opportunity = reference_below_high and route == ConfirmationRoute.SECOND_OPPORTUNITY and bool(refs)
+    return _with_outcome_gt(sample, refs, used=True if trace_opportunity else None)
 
 
 def _gt_hold(point: CanonicalPoint) -> str | None:
@@ -581,6 +595,8 @@ def _point_result(
     point: CanonicalPoint,
     filters: dict[str, Any],
     opportunities: dict[int, ScoreOpportunity],
+    *,
+    reference_below_high: bool,
 ) -> Sample:
     if metric_id.startswith("score.") and point.score_hold_reason is not None:
         return _unknown(point.id, point.score_hold_reason)
@@ -633,7 +649,8 @@ def _point_result(
 
     attempts = tuple(attempt["id"] for attempt in point.attempts)
     if metric_id in _NUMBERED_POINT_METRICS:
-        return replace(_numbered_point(metric_id, point, side), pairs=pairs)
+        sample = _numbered_point(metric_id, point, side, reference_below_high=reference_below_high)
+        return replace(sample, pairs=pairs)
     if metric_id in (
         "serve.double_fault_count",
         "serve.double_fault_rate",
@@ -1195,14 +1212,19 @@ def aggregate_statistics(
     data = statistics_input(tables, input_policy=input_policy)
     mode = input_policy.mode if input_policy is not None else "gt"
     scope: dict[str, Any] = {"generation": generation}
+    outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if input_policy is not None:
         scope.update(mode=mode, input_policy=input_policy.to_record())
-    return data, aggregate_cells(tables, data, scope=scope, reference=mode == "auto")
+    return data, aggregate_cells(
+        tables, data, scope=scope, reference=mode == "auto",
+        reference_below_high=outcome_gt is not None and outcome_gt.reference_below_high,
+    )
 
 
 def aggregate_cells(
     tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
     inferred_point_reference: bool = False,
+    reference_below_high: bool = False,
 ) -> list[Cell]:
     """Evaluate the metric dictionary on a bound set of observations."""
     auto_identity = any(
@@ -1241,6 +1263,7 @@ def aggregate_cells(
                         [_rally_sample(metric_id, point)],
                         scope,
                         reference=reference or (inferred_point_reference and point.inferred),
+                        reference_below_high=reference_below_high,
                     )
                 )
             continue
@@ -1288,7 +1311,10 @@ def aggregate_cells(
                     )
                 else:
                     samples = (
-                        _point_result(metric_id, subject, point, filters, opportunities)
+                        _point_result(
+                            metric_id, subject, point, filters, opportunities,
+                            reference_below_high=reference_below_high,
+                        )
                         for point in data.points
                     )
                 cells.append(
@@ -1298,6 +1324,7 @@ def aggregate_cells(
                         samples,
                         {**filters, **scope},
                         reference=reference_inputs or (auto_identity and subject.kind in ("pair", "player")),
+                        reference_below_high=reference_below_high,
                         predicted_contact_coverage=(
                             predicted_coverage if metric_id in PREDICTED_CONTACT_POLICIES else None
                         ),

@@ -26,7 +26,7 @@ class ServeEvidenceBasis(StrEnum):
     UNKNOWN = "unknown"
 
 GroundTruthSource = Literal["ai_draft", "human_reviewed", "human_corrected"]
-GroundTruthConfidence = Literal["high", "low"]
+GroundTruthConfidence = Literal["high", "medium", "low"]
 ServeResult = Literal["in", "fault", "let", "unknown"]
 GtFaultCause = Literal["net", "long", "wide", "long_wide", "other"]
 StoredFaultCause = Literal["net_fault", "out_long", "out_wide", "out_both", "other"]
@@ -34,7 +34,7 @@ StoredFaultCause = Literal["net_fault", "out_long", "out_wide", "out_both", "oth
 GT_SOURCE_KINDS: tuple[GroundTruthSource, ...] = get_args(GroundTruthSource)
 GT_CONFIDENCES: tuple[GroundTruthConfidence, ...] = get_args(GroundTruthConfidence)
 CONFIDENCE_RANK: Mapping[GroundTruthConfidence, int] = MappingProxyType(
-    {"low": 0, "high": 1}
+    {"low": 0, "medium": 1, "high": 2}
 )
 GT_SERVE_RESULTS: tuple[ServeResult, ...] = get_args(ServeResult)
 STORED_FAULT_CAUSES: tuple[StoredFaultCause, ...] = get_args(StoredFaultCause)

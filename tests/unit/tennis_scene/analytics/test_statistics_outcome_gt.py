@@ -80,7 +80,7 @@ def _derived(attempt: Row) -> Row:
         (TERMINAL_GT_SHA256, (), "high"),
         (TERMINAL_GT_SHA256, ("ai_draft", "ai_draft"), "high"),
         (TERMINAL_GT_SHA256, ("ai_draft", "manual_confirmed"), "high"),
-        (TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "medium"),
+        (TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "unknown"),
     ],
     ids=["bad_sha", "no_sources", "duplicate", "manual_is_not_gt", "confidence"],
 )
@@ -116,6 +116,17 @@ def test_policy_order_json_and_label_holds() -> None:
         SOURCE_NOT_SELECTED,
     ]
     assert [LOW.hold(label) for label in labels] == [None] * 4
+    medium = OutcomeGtPolicy.from_args(
+        TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "medium", reference_below_high=True
+    )
+    levels = [dict(label_source_kind="ai_draft", confidence=level) for level in ("high", "medium", "low")]
+    assert [policy.hold(label) for label in levels] == [None, BELOW_MIN_CONFIDENCE, BELOW_MIN_CONFIDENCE]
+    assert [medium.hold(label) for label in levels] == [None, None, BELOW_MIN_CONFIDENCE]
+    assert [LOW.hold(label) for label in levels] == [None, None, None]
+    assert "reference_below_high" not in policy.to_json()
+    assert OutcomeGtPolicy.from_json(medium.to_json()) == medium
+    with pytest.raises(ValueError, match="must be a boolean"):
+        OutcomeGtPolicy.from_json({**medium.to_json(), "reference_below_high": "true"})
 
 
 def test_selection_needs_a_policy_and_the_release_of_its_sha256() -> None:
@@ -354,6 +365,36 @@ def test_each_run_applies_its_own_policy_and_marks_draft_units(name: str) -> Non
     assert (ace.numerator, ace.denominator) == (1, 1)
     assert _routes(ace)["outcome_gt_terminal_cause"]["draft_unit_ids"] == []
     assert data.outcome_gt_diagnostics == ()
+
+
+def test_reference_policy_marks_scalar_values_that_use_lower_confidence_gt() -> None:
+    policy = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "low", reference_below_high=True)
+    fixture, rows = _scenario(policy)
+    s3_attempt = next(
+        row for row in fixture.tables["serve_attempts"]
+        if row["ball_event_id"] == rows["net_serve"]["id"]
+    )
+    s3_attempt["serve_number"] = None
+    gt_attempt = next(
+        row for row in fixture.tables["point_outcome_gt_serve_attempts"]
+        if row["label_id"] == rows["net_label"]["id"]
+    )
+    gt_attempt["serve_number"] = 2
+    _, cells = fixture.aggregate()
+
+    reference = _cell(cells, "point.terminal_cause_count", "A", terminal_cause="net_error")
+    assert (reference.value, reference.estimate_kind) == (1.0, "reference")
+    assert {label["confidence"] for label in reference.filters["confirmation_evidence"]["outcome_gt_labels"]} == {"high", "low"}
+    high = _cell(cells, "point.terminal_cause_count", "B", terminal_cause="out_long")
+    assert (high.value, high.estimate_kind) == (1.0, "exact")
+    second = _cell(cells, "serve.second_point_win_rate", "A")
+    assert (second.value, second.estimate_kind) == (0.0, "reference")
+    assert second.source_ids["denominator_support_outcome_gt_label_ids"] == [rows["net_label"]["id"]]
+    assert second.source_ids["denominator_support_serve_attempt_ids"] == [s3_attempt["id"]]
+    scored = _cell(cells, "point.win_rate", "A")
+    assert (scored.value, scored.estimate_kind) == (1 / 3, "exact")
+    bounded = _cell(cells, "serve.first_in_rate", "A")
+    assert (bounded.estimate_kind, bounded.lower_bound, bounded.upper_bound) == ("bounds", 0.0, 1.0)
 
 
 def test_comparison_preserves_c1_adopted_draft_units_per_case() -> None:

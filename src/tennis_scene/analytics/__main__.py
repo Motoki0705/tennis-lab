@@ -115,7 +115,9 @@ def _gt_policy_args(parser: argparse.ArgumentParser, *, required: bool) -> None:
     )
 
 
-def _outcome_gt_policy(args: argparse.Namespace) -> OutcomeGtPolicy | None:
+def _outcome_gt_policy(
+    args: argparse.Namespace, *, reference_below_high: bool = False
+) -> OutcomeGtPolicy | None:
     from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
     values = (
@@ -124,13 +126,15 @@ def _outcome_gt_policy(args: argparse.Namespace) -> OutcomeGtPolicy | None:
         args.terminal_gt_min_confidence,
     )
     if all(value is None for value in values):
+        if reference_below_high:
+            raise ValueError("--terminal-gt-reference-below-high requires an outcome GT selection")
         return None
     if any(value is None for value in values):
         raise ValueError(
             "Give --terminal-gt-sha256, --terminal-gt-sources and "
             "--terminal-gt-min-confidence together, or none of them"
         )
-    return OutcomeGtPolicy.from_args(*values)
+    return OutcomeGtPolicy.from_args(*values, reference_below_high=reference_below_high)
 
 
 def _format_arg(parser: argparse.ArgumentParser) -> None:
@@ -173,6 +177,10 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--mode", choices=MODES, default="gt")
     generate.add_argument("--input-policy", type=Path, help="JSON object mapping facts to allowed sources")
     _gt_policy_args(generate, required=False)
+    generate.add_argument(
+        "--terminal-gt-reference-below-high", action="store_true",
+        help="mark scalar results using medium or low outcome GT as reference estimates",
+    )
     evidence = metric_commands.add_parser(
         "evidence", help="read a snapshot's source rows"
     )
@@ -285,7 +293,9 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     match_context_id=args.match_context,
                     owner_team_id=args.owner_team,
                     manifest_sha256=args.manifest_sha256,
-                    outcome_gt=_outcome_gt_policy(args),
+                    outcome_gt=_outcome_gt_policy(
+                        args, reference_below_high=args.terminal_gt_reference_below_high
+                    ),
                     identity_manifest_sha256=args.identity_manifest_sha256,
                     mode=args.mode,
                     input_sources=json_object(args.input_policy.read_bytes(), "input policy")
