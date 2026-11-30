@@ -67,8 +67,11 @@ class EventStream:
                 raise ValueError("Predicted events cannot have a V4 adoption flag")
             if self.source_kind != "annotation" and contact.status is None:
                 raise ValueError("Predicted contacts require a status")
-            if event.statistical_eligible and not frame_in_coverage(
-                contact.frame, self.coverage
+            # A V4 completeness gap can still contain individually annotated events.
+            if (
+                self.source_kind != "annotation"
+                and event.statistical_eligible
+                and not frame_in_coverage(contact.frame, self.coverage)
             ):
                 raise ValueError(f"Eligible event {contact.source_event_id} is outside stream coverage")
             if not isinstance(event.evidence, dict):

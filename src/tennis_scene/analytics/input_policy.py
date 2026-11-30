@@ -187,7 +187,12 @@ def validate_inputs(
             )
         if (event_stream["clip_id"], event_stream["source_kind"]) != (event["clip_id"], source):
             raise ValueError("Event provenance disagrees with its stream")
-        if statistically_eligible(event) and not frame_in_coverage(event["frame"], event_stream["coverage"]):
+        eligible = statistically_eligible(event)
+        if (
+            source != "annotation"
+            and eligible
+            and not frame_in_coverage(event["frame"], event_stream["coverage"])
+        ):
             raise ValueError("Eligible event is outside stream coverage. Reingest the pinned release.")
     if policy.mode == "auto" and tables["points"]:
         raise ValueError(

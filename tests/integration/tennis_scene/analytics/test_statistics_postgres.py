@@ -639,6 +639,19 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
         assert legacy_filters == {}
         shot = conn.execute(select(events).where(events.c.source_event_id == "e004")).mappings().one()
         clip = conn.execute(select(clips).where(clips.c.id == shot["clip_id"])).mappings().one()
+        # The frozen V4 ledger can establish a particular contact in an
+        # interval where the full set of contacts cannot be annotated.
+        conn.execute(
+            update(clips).where(clips.c.id == shot["clip_id"]).values(
+                metadata_json={
+                    **clip["metadata_json"],
+                    "unlabelable_intervals": [
+                        {"start": 15, "end": 16, "reason": "incomplete contact inventory"},
+                        *clip["metadata_json"]["unlabelable_intervals"],
+                    ],
+                },
+            )
+        )
         old_hitter = conn.execute(
             hitters.insert().values(
                 owner_team_id=owner, ball_event_id=shot["id"],
@@ -678,7 +691,8 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
     assert len(migrated["event_streams"]) == 3
     stream = next(row for row in migrated["event_streams"] if row["clip_id"] == clip["id"])
     assert stream["input_sha256"] == shot["provenance_json"]["event_component_sha256"]
-    assert stream["status"] == "partial" and stream["coverage"] == [[0, 33], [35, 36]]
+    assert stream["status"] == "partial"
+    assert stream["coverage"] == [[0, 15], [17, 33], [35, 36]]
     events_by_id = {row["source_event_id"]: row for row in migrated["ball_events"]}
     assert events_by_id["e004"]["event_stream_id"] == stream["id"]
     assert events_by_id["e004"]["statistical_eligible"] is True

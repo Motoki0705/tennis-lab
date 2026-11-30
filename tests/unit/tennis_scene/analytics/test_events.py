@@ -30,6 +30,14 @@ def test_annotation_adoption_and_statistical_eligibility_are_independent() -> No
         replace(stream, source_kind="model")
 
 
+def test_annotation_completeness_gap_preserves_individual_contact() -> None:
+    contact = GeometryEvent("confirmed", 7, "net", "net_fault", status="certain")
+    record = StreamEvent(contact, statistical_eligible=True, adopted_in_v4=True)
+    stream = EventStream("annotation", "v4", "2", "a" * 64, 10, ((0, 6),), (record,))
+    assert stream.status == "partial"
+    assert stream.events[0].statistical_eligible
+
+
 @pytest.mark.parametrize(
     ("change", "error"),
     [

@@ -143,13 +143,9 @@ def _backfill_annotation_streams(bind: sa.Connection) -> None:
             WHERE clip_id = :clip AND event_source = 'annotation'
               AND provenance_json @> CAST(:pins AS jsonb)
               AND frame < :frames
-              AND (adopted_in_v4 IS FALSE OR EXISTS (
-                  SELECT 1 FROM jsonb_array_elements(CAST(:coverage AS jsonb)) AS span
-                  WHERE frame >= (span->>0)::int AND frame < (span->>1)::int
-              ))
         """), {
             "clip": clip["id"], "stream": stream_id, "pins": json.dumps(event_pins),
-            "frames": clip["num_frames"], "coverage": json.dumps(coverage),
+            "frames": clip["num_frames"],
         })
 
     bind.execute(sa.text("""
