@@ -31,12 +31,58 @@ from src.utils.tennis_scoring import CountPair, Side, require_side
 
 AUTO_SCORE_SOURCE = "auto_score"
 LEGACY_SCORE_VERSION = "analytics.auto_score.v1"
-AUTO_SCORE_VERSION = "analytics.auto_score.v2"
+AUTO_SCORE_VERSION = "analytics.auto_score.v3"
 AUTO_SCORE_OBSERVATIONS: ObservationPolicy = "service"
 AUTO_ANCHOR_POLICY: AnchorPolicy = "P0"
 SCORE_EVIDENCE = "score_reconstruction"
 
 Row = Mapping[str, Any]
+
+# C3 point holds include reasons propagated from flight and landing evidence.
+# Keep the policy closed so a new C3 hold needs an explicit scoring decision.
+_SCORE_STOP_BY_POINT_HOLD: dict[str | None, bool] = {
+    None: False,
+    "hitter_side_unknown": False,
+    "intercepted_before_bounce": False,
+    "landing_unavailable": False,
+    "near_line": False,
+    "net_stopped": False,
+    "no_decisive_contact": False,
+    "no_landing": False,
+    "point_truncated": False,
+    "second_bounce_side_unresolved": False,
+    "self_court_bounce": False,
+    "serve_result_unknown": False,
+    "service_box_side_unknown": False,
+    "tracking_gap": False,
+    "uncertain_contact": False,
+    "uncertain_landing": False,
+    "ambiguous_event_order": True,
+    "bounce_outside_point": True,
+    "contact_side_unknown": True,
+    "first_fault_without_second_serve": True,
+    "legal_serve_followed_by_serve": True,
+    "let_after_bounce": True,
+    "multiple_points_or_server_conflict": True,
+    "net_fault_followed_by_contact": True,
+    "no_live_contact": True,
+    "point_boundary": True,
+    "point_start_unresolved": True,
+    "same_side_or_unresolved_consecutive_contacts": True,
+    "serve_attempt_number_unknown": True,
+    "serve_contact_uncertain": True,
+    "serve_not_observed": True,
+    "serve_restart_tracking_gap": True,
+    "serve_restart_unknown_contact": True,
+    "serve_restart_unresolved": True,
+    "serve_volley_net_contact_unresolved": True,
+    "service_fault_followed_by_return": True,
+    "service_let": True,
+    "service_let_without_replay": True,
+    "terminal_landing_followed_by_contact": True,
+    "unknown_contact": True,
+    "unknown_event": True,
+}
 
 
 def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
@@ -133,6 +179,13 @@ def _candidate_input(
 ) -> tuple[ScoreInput, dict[str, Any]]:
     key = f"{clip['clip_id']}:{point['point_key']}"
     evidence = point["evidence_json"]
+    hold = evidence.get("hold_reason")
+    try:
+        stop = _SCORE_STOP_BY_POINT_HOLD[hold]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"{key}: Unknown rule point hold reason {hold!r}") from exc
+    if stop:
+        return ScoreInput(key, hold_reason=hold), {"point_inference_hold": hold}
     if point["match_point_key"] is None:
         return ScoreInput(
             key, status="point_missing", hold_reason=evidence["match_point_key_missing_reason"],
@@ -158,7 +211,7 @@ def _candidate_input(
         "service": server[2] if server else None,
         "winner": winner[2] if winner else None,
         "end": {**end[2], "team_a_court_side": a_side} if end else None,
-        "point_inference_hold": evidence.get("hold_reason"),
+        "point_inference_hold": hold,
     }
 
 

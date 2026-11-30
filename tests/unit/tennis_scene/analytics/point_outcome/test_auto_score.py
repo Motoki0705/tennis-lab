@@ -25,12 +25,12 @@ from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
 pytestmark = pytest.mark.unit
 
 
-def _settings(score: tuple[int, int] = (0, 0)) -> dict[str, Any]:
+def _settings(score: tuple[int, int] = (0, 0), *, legacy: bool = True) -> dict[str, Any]:
     return {
         "team_a_court_side": 1,
         "initial_score": {"games": [0, 0], "points": list(score)},
         SCORE_EVIDENCE: score_configuration(
-            {"type": "soft_tennis", "match_games": 9}, "A", legacy=True,
+            {"type": "soft_tennis", "match_games": 9}, "A", legacy=legacy,
         ),
     }
 
@@ -184,10 +184,7 @@ def test_later_tennis_set_without_earlier_games_holds_the_service_order() -> Non
 
 
 def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> None:
-    settings = _settings()
-    settings[SCORE_EVIDENCE] = score_configuration(
-        {"type": "soft_tennis", "match_games": 9}, "A",
-    )
+    settings = _settings(legacy=False)
     point = _point(1, 1, server="B")
     point["evidence_json"].update(
         server_frame=0, winner_frame=0, server_pair_assignment_id=1,
@@ -204,3 +201,36 @@ def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> 
     assert evidence["observations"]["service"] is None
     assert evidence["observations"]["winner"] is None
     assert sorted(edge["winner"] for edge in evidence["transitions"]) == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("no_decisive_contact", None),
+        ("tracking_gap", None),
+        ("serve_not_observed", "serve_not_observed"),
+        ("ambiguous_event_order", "ambiguous_event_order"),
+        ("first_fault_without_second_serve", "first_fault_without_second_serve"),
+        ("serve_restart_tracking_gap", "serve_restart_tracking_gap"),
+    ],
+)
+def test_candidate_score_ledger_distinguishes_point_structure_from_winner_hold(
+    reason: str, expected: str | None,
+) -> None:
+    point = _point(1, 1)
+    point["winner_team"] = None
+    point["evidence_json"].update(hold_reason=reason, winner_side=None)
+    ledger = reconstruct_auto_ledger(_settings(legacy=False), [_clip(1, 0)], [point])
+    evidence = score_evidence(ledger.points[1])
+    assert evidence["observations"]["point_inference_hold"] == reason
+    assert evidence["hold_reason"] == expected
+    assert {edge["winner"] for edge in evidence["transitions"]} == (
+        {"A", "B"} if expected is None else set()
+    )
+
+
+def test_candidate_score_ledger_rejects_an_unknown_point_hold_reason() -> None:
+    point = _point(1, 1)
+    point["evidence_json"]["hold_reason"] = "unknown_to_score_reconstruction"
+    with pytest.raises(ValueError, match="Unknown rule point hold reason"):
+        reconstruct_auto_ledger(_settings(legacy=False), [_clip(1, 0)], [point])

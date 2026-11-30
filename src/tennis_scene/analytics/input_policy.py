@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_ANCHOR_POLICY,
     AUTO_SCORE_SOURCE,
+    AUTO_SCORE_VERSION,
     LEGACY_SCORE_VERSION,
     SCORE_EVIDENCE,
     reconstruct_auto_ledger,
@@ -384,11 +385,14 @@ def _validate_auto_scores(
         return
     policy.require("score", AUTO_SCORE_SOURCE)
     [match] = tables["match_contexts"]
+    estimator = config.get("estimator_version")
+    if estimator not in (LEGACY_SCORE_VERSION, AUTO_SCORE_VERSION):
+        raise ValueError(f"Unsupported Auto score estimator {estimator!r}. Reingest the pinned observations.")
     if (
         policy.mode != "auto"
         or config != score_configuration(
             match["rules_json"], match["first_server"],
-            legacy=config.get("estimator_version") == LEGACY_SCORE_VERSION,
+            legacy=estimator == LEGACY_SCORE_VERSION,
         )
         or policy.score_anchor_policy != config["anchor_policy"]
         or run["derived_inputs_sha256"] != digest_json(summary)
