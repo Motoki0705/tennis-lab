@@ -267,6 +267,8 @@ def persist_auto_ingest(
     *,
     oracle_clip_boundaries: bool,
 ) -> dict[str, Any]:
+    if release.windowed and oracle_clip_boundaries:
+        raise ValueError("A detector window release requires observed point boundaries")
     raw_match = settings.match.to_dict()
     sport = raw_match["rules"]["type"]
     boundaries: BoundaryKind = "oracle_clip" if oracle_clip_boundaries else "observed"
@@ -315,6 +317,8 @@ def persist_auto_ingest(
             for clip in release.clips
         ],
     }
+    if release.windowed:
+        summary["detector_window_release"] = True
     identity = {
         "owner_team_id": owner,
         "dataset_id": release.dataset_id,

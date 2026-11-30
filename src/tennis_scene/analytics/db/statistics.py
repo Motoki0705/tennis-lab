@@ -105,7 +105,9 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
     )
     if len(versions) > 1:
         raise ValueError("Ingest run mixes SceneResult versions")
-    if versions - {4, 5}:
+    summary = ingest["summary_json"]
+    allowed = {2} if summary.get("input_mode") == "auto" and summary.get("detector_window_release") is True else {4, 5}
+    if versions - allowed:
         raise ValueError("Ingest run has an unsupported SceneResult version")
     expected = {key: geometry_provenance(clip, pin) for key, clip in clips.items()}
     for clip in clips.values():
