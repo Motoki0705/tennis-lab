@@ -167,7 +167,7 @@ def unreturned_rule_rows() -> dict[str, list[dict[str, Any]]]:
             "point_key": "point", "match_point_key": "match-point",
             "start_frame": 0, "end_frame": 90, "terminal_cause": "unreturned",
             "terminal_cause_source": "point_rule", "error_assessment_source": None,
-            "server_team": "A", "winner_team": "B",
+            "server_team": "A", "winner_team": "B", "score_source": None,
             "evidence_json": {
                 "source": "point_rule", "segment": segment,
                 "server_side": 1, "winner_side": -1, "server_frame": 30, "winner_frame": 90,
