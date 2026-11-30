@@ -29,6 +29,16 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.paths import PROJECT_ROOT
 
 from .components import (
     bind_hitter_labels,
@@ -56,6 +66,24 @@ from .substitutions import (
     Substitutions,
     replay_annotation,
     substitution_paths,
+)
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.analytics.comparison",
+    fields=(
+        BoundaryPathField(
+            "release_root", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
+            must_exist=True, allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "match_settings", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "hitter_reference", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
+            must_exist=True, allow_role_root=True,
+        ),
+    ),
 )
 
 
@@ -367,8 +395,8 @@ def run(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("release-root", "match-settings", "hitter-reference"):
-        parser.add_argument(f"--{arg}", type=Path, required=True)
+    for field in PATH_BOUNDARY.fields:
+        parser.add_argument(f"--{field.name.replace('_', '-')}", type=Path, required=True)
     for arg in (
         "manifest-sha256",
         "match-settings-sha256",
@@ -385,6 +413,25 @@ def main() -> None:
     ):
         parser.add_argument(f"--{arg}", required=True, type=int)
     args = parser.parse_args()
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=PROJECT_ROOT,
+        checkpoint_root=PROJECT_ROOT,
+        artifact_root=PROJECT_ROOT,
+        output_root=PROJECT_ROOT,
+        cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    paths = PATH_BOUNDARY.validate(
+        {
+            field.name: getattr(args, field.name).expanduser().resolve()
+            for field in PATH_BOUNDARY.fields
+        },
+        resolver=PathResolver(roots),
+        independent_artifact_inputs=True,
+    )
+    for field in PATH_BOUNDARY.fields:
+        setattr(args, field.name, paths.declared(field.name).path)
     release = FrozenRelease.read(args.release_root, args.manifest_sha256)
     engine = analytics_engine()
     try:

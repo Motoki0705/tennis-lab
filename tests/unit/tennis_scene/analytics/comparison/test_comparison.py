@@ -49,6 +49,7 @@ from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.statistics import aggregate_cells
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
+from src.utils.configuration import PathContractError
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 from tests.support.tennis_scene.auto_scene import (
     FPS,
@@ -131,22 +132,39 @@ def test_frozen_release_rejects_mismatched_pin_and_overlapping_clip_boundaries(
         FrozenRelease.read(tmp_path, _write(tmp_path / "manifest.json", manifest))
 
 
-def test_fixed_comparison_cli_rejects_unsegmented_context(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _comparison_argv(root: Path, settings: Path, hitter: Path) -> list[str]:
     argv = ["comparison"]
-    for option in ("release-root", "match-settings", "hitter-reference"):
-        argv.extend((f"--{option}", "unused"))
+    argv.extend(("--release-root", str(root), "--match-settings", str(settings)))
+    argv.extend(("--hitter-reference", str(hitter)))
     for option in ("manifest", "match-settings", "hitter-reference", "terminal-gt"):
         argv.extend((f"--{option}-sha256", "a" * 64))
-    for option in ("gt-context", "hybrid-context", "auto-context", "observed-context", "owner-team"):
-        argv.extend((f"--{option}", "1"))
+    for number, option in enumerate(
+        ("gt-context", "hybrid-context", "auto-context", "observed-context", "owner-team"), 1
+    ):
+        argv.extend((f"--{option}", str(number)))
+    return argv
+
+
+def test_fixed_comparison_cli_rejects_unsegmented_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = _comparison_argv(tmp_path, tmp_path / "settings", tmp_path / "labels")
     argv.extend(("--unsegmented-context", "5", "--unsegmented-manifest-sha256", "b" * 64))
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit) as raised:
         main()
     assert raised.value.code == 2
     assert "unrecognized arguments: --unsegmented-context" in capsys.readouterr().err
+
+
+def test_fixed_comparison_cli_validates_input_kinds_before_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = tmp_path / "settings"
+    settings.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", _comparison_argv(tmp_path, settings, tmp_path))
+    with pytest.raises(PathContractError, match="comparison.hitter_reference must be an existing file"):
+        main()
 
 
 def test_match_format_requires_s3_evidence_for_every_clip() -> None:
