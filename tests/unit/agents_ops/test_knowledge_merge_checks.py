@@ -17,6 +17,9 @@ from tests.unit.agents_ops.test_knowledge_ci import git_repo as git_repo
 from tests.unit.agents_ops.test_knowledge_ci import record as record
 from tests.unit.agents_ops.test_knowledge_ci import workflow_run as workflow_run
 
+EXECUTION_HEADING = "## 実行証拠\n\n"
+EXECUTION_BLOCK = f'```json\n{{"head_sha": "{HEAD}", "status": "not_required"}}\n```'
+
 
 @pytest.fixture
 def records(monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -38,6 +41,50 @@ def pr() -> dict[str, Any]:
         "merge_commit_sha": "c" * 40,
         "body": "Closes #10",
     }
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        pytest.param(
+            f"## 概要\n\n{EXECUTION_BLOCK}",
+            "is missing the '## 実行証拠' section",
+            id="missing-section",
+        ),
+        pytest.param(
+            EXECUTION_HEADING,
+            "requires a fenced 'json' code block",
+            id="empty-section",
+        ),
+        pytest.param(
+            EXECUTION_HEADING + EXECUTION_BLOCK.replace("```json", "```text"),
+            "requires a fenced 'json' code block",
+            id="wrong-fence-language",
+        ),
+        pytest.param(
+            f"{EXECUTION_HEADING}補足の段落。\n\n{EXECUTION_BLOCK}",
+            "has content outside the JSON code block",
+            id="notes-before-block",
+        ),
+        pytest.param(
+            f"{EXECUTION_HEADING}{EXECUTION_BLOCK}\n\n補足の段落。",
+            "has content outside the JSON code block",
+            id="notes-after-block",
+        ),
+        pytest.param(
+            f"{EXECUTION_HEADING}{EXECUTION_BLOCK}\n\n{EXECUTION_BLOCK}",
+            "has content outside the JSON code block",
+            id="second-block",
+        ),
+    ],
+)
+def test_pr_execution_evidence_diagnoses_section_format(
+    monkeypatch: pytest.MonkeyPatch, body: str, reason: str
+) -> None:
+    monkeypatch.syspath_prepend(str(OPS))
+    evidence = importlib.import_module("review.knowledge_evidence")
+    with pytest.raises(ValueError, match=reason):
+        evidence._execution_body(body, HEAD)
 
 
 def test_closing_reference_parser_includes_all_github_keywords(records: Any) -> None:

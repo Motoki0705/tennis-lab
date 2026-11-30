@@ -8,7 +8,7 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from issues.format import raw_section
+from issues.format import section_span
 from parent.policy import digest, nonempty, number, object_value
 from parent.snapshot import git
 from parent.state import unique_object
@@ -99,10 +99,24 @@ def read_evidence(text: str, prs: list[int]) -> dict[int, dict[str, Any]]:
 
 
 def _execution_body(body: str, head: str) -> dict[str, Any]:
-    section = raw_section(body.replace("\r\n", "\n"), "実行証拠")
-    match = re.fullmatch(r"```json[ \t]*\n(.*?)\n```", section, re.DOTALL)
+    body = body.replace("\r\n", "\n")
+    span = section_span(body, "実行証拠")
+    if span is None:
+        raise ValueError("PR body is missing the '## 実行証拠' section")
+    section = body[span[0] : span[1]].strip()
+    match = re.search(
+        r"^```json[ \t]*\n(.*?)^```[ \t]*$", section, re.MULTILINE | re.DOTALL
+    )
     if match is None:
-        raise ValueError("PR body requires a JSON block under '## 実行証拠'")
+        raise ValueError(
+            "PR body section '## 実行証拠' requires a fenced 'json' code block "
+            "opened with '```json' and closed with '```'"
+        )
+    if match.span() != (0, len(section)):
+        raise ValueError(
+            "PR body section '## 実行証拠' has content outside the JSON code block. "
+            "Keep exactly one block here and put any notes under a separate '##' heading."
+        )
     proof = _json_object(match[1], "PR execution evidence")
     if proof.get("head_sha") != head:
         raise ValueError("PR execution evidence does not match the current HEAD")
