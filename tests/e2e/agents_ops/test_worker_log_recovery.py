@@ -21,6 +21,7 @@ from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_manual_worker_runs import run, state_dir, task
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_logs import (
     FakeGitHub,
     LogEnv,
@@ -185,7 +186,7 @@ def worker_cli(
     monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
     monkeypatch.setattr(cli, "session_identity", lambda _: owner["session"])
     monkeypatch.setattr(service, "Publisher", lambda root, path: logs.publisher(path))
-    monkeypatch.chdir(logs.root)
+    use_repository(monkeypatch, logs.root)
     options = ["--repo", "o/r", "--parent", "1", "--state-dir", str(logs.state)]
 
     def invoke(*args: str) -> tuple[int, dict[str, Any]]:
@@ -649,7 +650,7 @@ def test_cancel_and_publish_retry_leaves_no_publication_at_parent_exit(
     )
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     cli = importlib.import_module("parent.cli_impl")
 
     def invoke(*args: str) -> dict[str, Any]:
@@ -939,7 +940,7 @@ def test_handoff_during_first_worker_merge_stops_later_journals(
         cli = importlib.import_module("parent.cli_impl")
         monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
         monkeypatch.setattr(cli, "session_identity", lambda env: "codex:previous")
-        monkeypatch.chdir(logs.root)
+        use_repository(monkeypatch, logs.root)
         code = cli._main(
             [
                 "--repo",
@@ -1101,7 +1102,7 @@ def test_decision_publication_postlude_keeps_its_original_generation(
     )
     monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
     monkeypatch.setattr(cli, "session_identity", lambda env: "codex:previous")
-    monkeypatch.chdir(logs.root)
+    use_repository(monkeypatch, logs.root)
     assert (
         cli._main(
             [
@@ -1151,7 +1152,7 @@ def test_existing_journal_merge_refusal_reaches_orphan_cli_exit(
     monkeypatch.setattr(orphans, "GitHub", lambda *a, **kw: github)
     monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
     monkeypatch.setattr(cli, "session_identity", lambda env: "codex:recovery")
-    monkeypatch.chdir(logs.root)
+    use_repository(monkeypatch, logs.root)
     code = cli._main(
         [
             "--repo",

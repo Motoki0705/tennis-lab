@@ -43,7 +43,7 @@ def test_manual_cli_records_are_observed_across_launch_registration_and_redelega
     reserved: ParentEnv, exit_code: int, expected: str
 ) -> None:
     p = reserved
-    collect = importlib.import_module("worker_status").collect_status
+    collect = importlib.import_module("worker_status.collector").collect_status
 
     def child() -> dict[str, Any]:
         value: dict[str, Any] = collect(state_dir=state_dir(p), parent=1)

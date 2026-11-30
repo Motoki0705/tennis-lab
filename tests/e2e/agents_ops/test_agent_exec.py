@@ -499,7 +499,7 @@ def test_installer_installs_only_current_report_units(tmp_path: Path) -> None:
     ]
     service = (source / "tennis-lab-ops-report.service").read_text()
     timer = (source / "tennis-lab-ops-report.timer").read_text()
-    assert "ops_report.py report --if-due" in service
+    assert "ExecStart=%h/.local/bin/tl ops-report report --if-due" in service
     assert "ops-report.env" in service
     assert "OnCalendar=*-*-* 08:00:00 Asia/Tokyo" in timer
     assert "Persistent=true" in timer

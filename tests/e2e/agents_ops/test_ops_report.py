@@ -17,6 +17,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.support.agents_ops.runtime_dev import dev_command, unmanaged_launch
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / ".agents/ops"))
 
@@ -439,22 +441,22 @@ def test_concurrent_reports_create_one_issue(ops_env: Any) -> None:
 
 def test_direct_manual_report_is_refused_before_running_a_job(ops_env: Any) -> None:
     wrapped = ops_env._cmd(("report", "--dry-run"))
-    raw = wrapped[wrapped.index("--") + 1 :]
+    raw, env = unmanaged_launch("opsreport.cli", *wrapped[4:], env=ops_env.env)
     result = subprocess.run(
         raw,
         cwd=ops_env.repo,
-        env=ops_env.env,
+        env=env,
         text=True,
         capture_output=True,
         check=False,
         timeout=20,
     )
-    assert result.returncode == 75, result.stdout + result.stderr
-    assert "checkout_job.py" in result.stderr
+    assert result.returncode == 78, result.stdout + result.stderr
+    assert json.loads(result.stderr)["error"] == "runtime_launch_refused"
     assert not (ops_env.tmp / "logs").exists()
 
 
-def test_manual_report_holds_checkout_lock_while_its_service_is_inactive(
+def test_running_manual_report_neither_defers_nor_sees_a_checkout_update(
     ops_env: Any,
 ) -> None:
     upstream = _with_upstream(ops_env)
@@ -499,15 +501,10 @@ def test_manual_report_holds_checkout_lock_while_its_service_is_inactive(
                 time.sleep(0.02)
             before = _git(ops_env.repo, "rev-parse", "HEAD")
             assert before != target
-            # No service is active here. The real manual report process owns
-            # the same shared lock as a timer-launched report.
+            # The report runs from its own code tree, so the checkout update
+            # neither waits for it nor changes the code it executes.
             sync = subprocess.run(
-                [
-                    sys.executable,
-                    str(ROOT / ".agents/ops/git_sync/sync.py"),
-                    "--repo",
-                    str(ops_env.repo),
-                ],
+                dev_command("git-sync", "--repo", str(ops_env.repo)),
                 cwd=ops_env.repo,
                 env=ops_env.env,
                 text=True,
@@ -515,10 +512,10 @@ def test_manual_report_holds_checkout_lock_while_its_service_is_inactive(
                 check=False,
                 timeout=20,
             )
-            assert sync.returncode == 75, sync.stdout + sync.stderr
-            assert json.loads(sync.stdout)["reason"] == "checkout_jobs_running"
-            assert _git(ops_env.repo, "rev-parse", "HEAD") == before
-            assert not (ops_env.repo / "new.py").exists()
+            assert sync.returncode == 0, sync.stdout + sync.stderr
+            assert json.loads(sync.stdout)["reason"] == "fast_forwarded"
+            assert _git(ops_env.repo, "rev-parse", "HEAD") == target
+            assert (ops_env.repo / "new.py").exists()
             fd = os.open(release, os.O_RDWR | os.O_NONBLOCK)
             os.write(fd, b"continue")
             os.close(fd)

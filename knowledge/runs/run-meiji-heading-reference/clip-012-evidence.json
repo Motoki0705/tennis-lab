@@ -1,0 +1,902 @@
+{
+  "video": "clip-012-heading-reference.mp4",
+  "sha256": "960f348301aa6ac659ba281fb3abf397fd94000771c4f1e84efa9369dbf19ef1",
+  "bytes": 706221,
+  "frames": 73,
+  "fps": 14.985014985014985,
+  "window_half_open": [
+    751,
+    824
+  ],
+  "camera_pts": {
+    "cam0": {
+      "time_base": "1/60000",
+      "first_pts": 0,
+      "last_pts": 1017016,
+      "frames": 1017
+    },
+    "cam1": {
+      "time_base": "1/60000",
+      "first_pts": 0,
+      "last_pts": 1017016,
+      "frames": 1017
+    },
+    "cam2": {
+      "time_base": "1/60000",
+      "first_pts": 0,
+      "last_pts": 1017016,
+      "frames": 1017
+    },
+    "cam3": {
+      "time_base": "1/60000",
+      "first_pts": 0,
+      "last_pts": 1017016,
+      "frames": 1017
+    }
+  },
+  "evidence_rows": [
+    {
+      "frame": 779,
+      "time_s": 12.996316666666667,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29068,
+        28189,
+        29728,
+        30381
+      ],
+      "source_rows": [
+        8173,
+        4692,
+        3923,
+        -1
+      ],
+      "published_front_deg": -112.74742917929879,
+      "replay_front_deg": -112.74770629597695,
+      "d0_reference_deg": -12.38136157009111,
+      "reference": {
+        "combined": {
+          "angle_deg": -12.38136157009111,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.537353515625,
+            0.6170247395833334,
+            0.70703125
+          ]
+        },
+        "hip": {
+          "angle_deg": -28.63890864806258,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.537353515625,
+            0.6170247395833334,
+            0.70703125
+          ]
+        },
+        "shoulder": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.25698616091043475,
+        0.7239183728455538
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 780,
+      "time_s": 13.013,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29069,
+        28190,
+        29729,
+        30382
+      ],
+      "source_rows": [
+        8187,
+        4698,
+        -1,
+        -1
+      ],
+      "published_front_deg": 167.75165829076207,
+      "replay_front_deg": 167.75139455802437,
+      "d0_reference_deg": -64.08391270207706,
+      "reference": {
+        "combined": {
+          "angle_deg": -64.08391270207706,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.52685546875,
+            0.70751953125,
+            0.74169921875
+          ]
+        },
+        "hip": {
+          "angle_deg": -67.97828333699289,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.52685546875,
+            0.70751953125,
+            0.74169921875
+          ]
+        },
+        "shoulder": {
+          "angle_deg": -60.18954206716125,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.52685546875,
+            0.70751953125,
+            0.74169921875
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.2346606848735774,
+        0.31553228788387555
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": true,
+      "score_mask": true,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 781,
+      "time_s": 13.029683333333333,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29070,
+        28191,
+        29730,
+        30383
+      ],
+      "source_rows": [
+        8200,
+        4704,
+        -1,
+        -1
+      ],
+      "published_front_deg": 92.57051664432616,
+      "replay_front_deg": 92.57027659472824,
+      "d0_reference_deg": -66.25883756945606,
+      "reference": {
+        "combined": {
+          "angle_deg": -66.25883756945606,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.4761962890625,
+            0.7314453125,
+            0.751953125
+          ]
+        },
+        "hip": {
+          "angle_deg": -73.79227847775489,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.4761962890625,
+            0.7314453125,
+            0.751953125
+          ]
+        },
+        "shoulder": {
+          "angle_deg": -58.725396661157234,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.4761962890625,
+            0.7314453125,
+            0.751953125
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.234044745406057,
+        0.3234433496814303
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 782,
+      "time_s": 13.046366666666668,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29071,
+        28192,
+        29731,
+        30384
+      ],
+      "source_rows": [
+        8211,
+        4710,
+        -1,
+        -1
+      ],
+      "published_front_deg": 139.26764568187187,
+      "replay_front_deg": 139.26742015531633,
+      "d0_reference_deg": null,
+      "reference": {
+        "combined": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "hip": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "shoulder": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.2337342404793846,
+        0.3091178305774828
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 783,
+      "time_s": 13.06305,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29072,
+        28193,
+        29732,
+        30385
+      ],
+      "source_rows": [
+        8222,
+        4717,
+        -1,
+        -1
+      ],
+      "published_front_deg": -172.25574129105593,
+      "replay_front_deg": -172.25595360026568,
+      "d0_reference_deg": null,
+      "reference": {
+        "combined": {
+          "angle_deg": null,
+          "reason": "TORSO_DISAGREEMENT",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "hip": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "shoulder": {
+          "angle_deg": -69.30329589422892,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.5517578125,
+            0.68896484375,
+            0.71142578125
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.22158496429464242,
+        0.2963527129461792
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 784,
+      "time_s": 13.079733333333333,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29073,
+        28194,
+        29733,
+        30386
+      ],
+      "source_rows": [
+        8233,
+        4722,
+        -1,
+        -1
+      ],
+      "published_front_deg": -142.93692917104244,
+      "replay_front_deg": -142.9371262730926,
+      "d0_reference_deg": -64.79803487246448,
+      "reference": {
+        "combined": {
+          "angle_deg": -64.79803487246448,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.594482421875,
+            0.71044921875,
+            0.725341796875
+          ]
+        },
+        "hip": {
+          "angle_deg": -66.53111221690573,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.594482421875,
+            0.71044921875,
+            0.725341796875
+          ]
+        },
+        "shoulder": {
+          "angle_deg": -63.064957528023236,
+          "reason": "VALID",
+          "support_views": 2,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.594482421875,
+            0.71044921875,
+            0.725341796875
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.22647461058437082,
+        0.31395161929672233
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": true,
+      "score_mask": true,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 785,
+      "time_s": 13.096416666666666,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29074,
+        28195,
+        29734,
+        30387
+      ],
+      "source_rows": [
+        8244,
+        4728,
+        3952,
+        -1
+      ],
+      "published_front_deg": -114.54904926916554,
+      "replay_front_deg": -114.54923010066193,
+      "d0_reference_deg": null,
+      "reference": {
+        "combined": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "hip": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "shoulder": {
+          "angle_deg": null,
+          "reason": "TORSO_MISSING",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.6197473409737485,
+        null
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 786,
+      "time_s": 13.113100000000001,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29075,
+        28196,
+        29735,
+        30388
+      ],
+      "source_rows": [
+        8255,
+        4734,
+        3957,
+        -1
+      ],
+      "published_front_deg": -112.0865446905363,
+      "replay_front_deg": -112.08670886566186,
+      "d0_reference_deg": null,
+      "reference": {
+        "combined": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "hip": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "shoulder": {
+          "angle_deg": null,
+          "reason": "TORSO_MISSING",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.6560671122664433,
+        null
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 787,
+      "time_s": 13.129783333333334,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29076,
+        28197,
+        29736,
+        30389
+      ],
+      "source_rows": [
+        8266,
+        4740,
+        3962,
+        -1
+      ],
+      "published_front_deg": -109.9411939068901,
+      "replay_front_deg": -109.94134165700302,
+      "d0_reference_deg": -73.05812109785428,
+      "reference": {
+        "combined": {
+          "angle_deg": -73.05812109785428,
+          "reason": "VALID",
+          "support_views": 3,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.6712239583333334,
+            0.7314453125,
+            0.7542317708333334
+          ]
+        },
+        "hip": {
+          "angle_deg": -71.40693925043176,
+          "reason": "VALID",
+          "support_views": 3,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.6712239583333334,
+            0.7314453125,
+            0.7542317708333334
+          ]
+        },
+        "shoulder": {
+          "angle_deg": -74.70930294527679,
+          "reason": "VALID",
+          "support_views": 3,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.6712239583333334,
+            0.7314453125,
+            0.7542317708333334
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.21556371099311342,
+        0.27081288565775286
+      ],
+      "id_ambiguous": true,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 788,
+      "time_s": 13.146466666666667,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29077,
+        28198,
+        29737,
+        30390
+      ],
+      "source_rows": [
+        8277,
+        4746,
+        3967,
+        -1
+      ],
+      "published_front_deg": -107.56568289284711,
+      "replay_front_deg": -107.56581496520126,
+      "d0_reference_deg": null,
+      "reference": {
+        "combined": {
+          "angle_deg": null,
+          "reason": "TORSO_DISAGREEMENT",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "hip": {
+          "angle_deg": -51.15184074317776,
+          "reason": "VALID",
+          "support_views": 3,
+          "face_coco17": [
+            0,
+            3,
+            4
+          ],
+          "face_confidence": [
+            0.6207682291666666,
+            0.65478515625,
+            0.68212890625
+          ]
+        },
+        "shoulder": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.21815236613958058,
+        0.4510802657773568
+      ],
+      "id_ambiguous": false,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    },
+    {
+      "frame": 789,
+      "time_s": 13.16315,
+      "raw_player_id": 3,
+      "body_segment_id": 1,
+      "original_camera_frames": [
+        29078,
+        28199,
+        29738,
+        30391
+      ],
+      "source_rows": [
+        8288,
+        4752,
+        3972,
+        -1
+      ],
+      "published_front_deg": -105.62224686088918,
+      "replay_front_deg": -105.622362681479,
+      "d0_reference_deg": null,
+      "reference": {
+        "combined": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "hip": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        },
+        "shoulder": {
+          "angle_deg": null,
+          "reason": "FACE_INDETERMINATE",
+          "support_views": 0,
+          "face_coco17": [
+            -1,
+            -1,
+            -1
+          ],
+          "face_confidence": [
+            null,
+            null,
+            null
+          ]
+        }
+      },
+      "hip_shoulder_width_m": [
+        0.34714755480107135,
+        0.8495491236943554
+      ],
+      "id_ambiguous": true,
+      "frame_ambiguous": false,
+      "reference_strong": false,
+      "score_mask": false,
+      "swap_pairs_tested": 0,
+      "swaps": []
+    }
+  ],
+  "from_frame": 781,
+  "to_frame": 787,
+  "published_heading_step_deg": 157.48828944878375,
+  "replay_heading_step_deg": 157.48838174826875,
+  "published_so3_step_deg": 157.31516289724846
+}

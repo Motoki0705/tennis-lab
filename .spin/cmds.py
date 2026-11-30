@@ -144,19 +144,24 @@ def setup(arguments: tuple[str, ...]) -> None:
     _run(["bash", ".spin/bootstrap.sh", *arguments])
 
 
+def _launch(entry: str, arguments: Sequence[str]) -> None:
+    """Run an ops entry from the active runtime generation through ``tl``."""
+    launcher = shutil.which("tl")
+    if launcher is None:
+        raise click.ClickException(
+            "tl is not installed; see .agents/ops/native/README.md#初回移行"
+        )
+    result = subprocess.run([launcher, entry, *arguments], cwd=REPO_ROOT, check=False)
+    raise click.exceptions.Exit(result.returncode)
+
+
 @click.command(
     context_settings={"ignore_unknown_options": True, "help_option_names": []}
 )
 @click.argument("arguments", nargs=-1, type=click.UNPROCESSED)
 def ops(arguments: tuple[str, ...]) -> None:
     """Control operational jobs: status/install/on/off/run/logs [target]."""
-    result = subprocess.run(
-        [sys.executable, "-m", "ops_control", *arguments],
-        cwd=REPO_ROOT,
-        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / ".agents/ops")},
-        check=False,
-    )
-    raise click.exceptions.Exit(result.returncode)
+    _launch("ops", arguments)
 
 
 @click.command(
@@ -165,23 +170,7 @@ def ops(arguments: tuple[str, ...]) -> None:
 @click.argument("arguments", nargs=-1, type=click.UNPROCESSED)
 def worktrees(arguments: tuple[str, ...]) -> None:
     """Scan or forcibly expire worktrees: scan/cleanup [--dry-run]."""
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / ".agents/ops/checkout_job.py"),
-            "--repo",
-            str(REPO_ROOT),
-            "--",
-            sys.executable,
-            "-m",
-            "worktree_cleanup",
-            *arguments,
-        ],
-        cwd=REPO_ROOT,
-        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / ".agents/ops")},
-        check=False,
-    )
-    raise click.exceptions.Exit(result.returncode)
+    _launch("worktree-cleanup", arguments)
 
 
 def _uv_tool_bin_directory() -> Path | None:

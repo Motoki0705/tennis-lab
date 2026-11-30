@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from functools import partial
@@ -13,13 +14,17 @@ from typing import Any
 import numpy as np
 import pytest
 from sqlalchemy import Engine, insert, select, update
+from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
+from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
@@ -173,13 +178,13 @@ def _observation_clip(
 
 def _observations(
     tmp_path: Path, *, overlapping: bool = False, windowed: bool = False,
-    include_held: bool = False,
+    include_held: bool = False, held_opening: bool = False,
 ) -> tuple[Path, str, dict[str, str], Path, str, Path]:
     root = tmp_path / "release"
     names = ["clip_000", "clip_001"] if overlapping else ["clip_000"]
     if windowed:
         names = [name.replace("clip_", "window_") for name in names]
-    clips = [_observation_clip(root, name) for name in names]
+    clips = [_observation_clip(root, name, held=held_opening) for name in names]
     if include_held:
         clips.append(_observation_clip(root, "clip_001", start=20.0, held=True))
     ids = [record["clip_id"] for record, _, _, _ in clips]
@@ -275,6 +280,12 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     _call(capsys, "db", "upgrade")
     owner = _owner(postgres_db)
     root, pin, assemblies, links, links_pin, settings = _observations(tmp_path, include_held=True)
+    operator_settings = json.loads(settings.read_bytes())
+    # The video starts on a break point. A's ace saves it.
+    before = {"games": [0, 0], "points": [0, 3]}
+    after = {"games": [0, 0], "points": [1, 3]}
+    operator_settings["initial_score"] = before
+    write_json(settings, {**operator_settings, "score_anchor_policy": "P2"})
     ingest = [
         "ingest",
         "--mode",
@@ -292,11 +303,13 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--identity-links-sha256",
         links_pin,
         "--clip-boundaries",
-        "oracle",
+        "observed",
     ]
     assert "rejects projects.json" in _call(
         capsys, *ingest, "--projects", "missing.json", expected=1
     )
+    assert "Match settings accept only" in _call(capsys, *ingest, expected=1)
+    write_json(settings, operator_settings)
     annotated = links / "player_identity_links.json"
     original = annotated.read_bytes()
     write_json(annotated, {**json.loads(original), "source": "annotation"})
@@ -306,8 +319,9 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
 
     run = _call(capsys, *ingest)
     assert _call(capsys, *ingest) == run
-    assert run["point_inference"]["boundaries"] == "oracle_clip"
+    assert run["point_inference"]["boundaries"] == "observed"
     assert run["point_inference"]["missing_reason"] is None
+    assert run["score_reconstruction"]["anchor_policy"] == "P0"
     where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
     sql_statements.clear()
     saved = _call(capsys, "export", *where)
@@ -351,16 +365,30 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     )
     assert (prediction["terminal_cause"], prediction["winner_side"]) == ("unreturned", 1)
     assert prediction["terminal_frame"] == SECOND_BOUNCE
-    assert prediction["provenance_json"]["boundaries"] == "oracle_clip"
+    assert prediction["provenance_json"]["boundaries"] == "observed"
     assert point["outcome_prediction_id"] == prediction["id"]
-    assert point["match_point_key"] == "auto:video_000/clip_000:point"
+    assert point["match_point_key"] == "auto:video_000/clip_000:segment:0"
     assert (point["start_frame"], point["end_frame"]) == (0, SECOND_BOUNCE)
-    assert (point["score_status"], point["score_source"]) == ("unknown", None)
+    assert (point["score_status"], point["score_source"]) == ("auto", "auto_score")
+    assert (point["score_before_json"], point["score_after_json"]) == (before, after)
+    score = point["evidence_json"]["score_reconstruction"]
+    [transition] = score["transitions"]
+    assert (transition["server"], transition["before"]["team_a_court_side"]) == ("A", 1)
+    assert score["game_counts"]["after"] == {"estimate_kind": "reference", "value": [0, 0]}
+    assert score["hold_reason"] is None
     assert (point["terminal_cause"], point["terminal_cause_source"]) == (
         "unreturned",
         "point_rule",
     )
     assert (point["server_team"], point["winner_team"]) == ("A", "A")
+    assert point["evidence_json"]["segment"] == {
+        "start": 0,
+        "end": 120,
+        "opening": "clip_start",
+        "opening_frame": SERVE,
+        "opening_side": 1,
+        "merged_segments": 1,
+    }
     assert point["evidence_json"]["cause_detail"] == "serve_ace"
     assert point["evidence_json"]["deciding_contact_ball_event_id"] == shot["id"]
     assert point["evidence_json"]["winner_pair_assignment_id"] is not None
@@ -370,7 +398,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "in",
         "point_rule",
     )
-    assert attempt["evidence_json"]["number_reason"] == "rule_first_serve_after_oracle_clip"
+    assert attempt["evidence_json"]["number_reason"] == "rule_first_serve_after_clip_start"
     assert all(event["point_id"] == point["id"] for event in clip_events)
     assert shot["in_point"]
 
@@ -385,7 +413,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
             mode="auto",
         )
     persisted = read_persisted_run(records)
-    assert persisted.boundaries == "oracle_clip"
+    assert persisted.boundaries == "observed"
     [stored] = persisted.clips["video_000/clip_000"].points
     assert stored.outcome == stored_outcome(prediction)
     assert (stored.outcome.cause_detail, stored.outcome.winner_side) == ("serve_ace", 1)
@@ -393,17 +421,25 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         (SERVE, "in")
     ]
     assert (stored.server_team, stored.winner_team) == ("A", "A")
-    policy = InputPolicy.for_mode("auto", event_source="rule")
+    policy = InputPolicy.for_mode("auto", event_source="rule", oracle=False)
     for table, change, error in (
         ("event_streams", {"coverage": [[8, SERVE]]}, "outside stream coverage"),
-        ("points", {"outcome_prediction_id": None}, "rejects score source"),
+        ("points", {"outcome_prediction_id": None}, "must belong to a state-machine point"),
         ("points", {"winner_team": "B"}, "disagrees with the court pair"),
+        ("points", {"score_after_json": before}, "score disagrees with the stored rule point"),
+        ("points", {"score_source": "projects_json"}, "rejects score source"),
+        ("match_contexts", {"first_server": "B"}, "match settings disagree with the ingest"),
         ("serve_attempts", {"serve_number": 2}, "differ from the cited prediction"),
     ):
         tampered = deepcopy(records)
         tampered[table][0].update(change)
         with pytest.raises(ValueError, match=error):
             validate_inputs(tampered, policy)
+    with postgres_db.begin() as connection, pytest.raises(IntegrityError, match="ck_points_rule_point"):
+        connection.execute(
+            update(_TABLES["points"]).where(_TABLES["points"].c.id == point["id"])
+            .values(score_source="projects_json")
+        )
 
     generate = [
         "metrics",
@@ -428,10 +464,11 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
     sql_statements.clear()
     report = _call(capsys, *generate, "--mode", "auto")
-    assert report["input_policy"]["oracle_clip_boundaries"] is True
+    assert report["input_policy"]["oracle_clip_boundaries"] is False
     assert report["input_policy"]["outcome_gt"] is None
     sources = report["input_policy"]["sources"]
-    assert sources["score"] == []
+    assert sources["score"] == ["auto_score"]
+    assert report["input_policy"]["score_anchor_policy"] == "P0"
     assert sources["events"] == ["rule"]
     assert sources["point_winner"] == sources["terminal_cause"] == ["point_rule"]
     assert sources["serve_attempt"] == ["point_rule"]
@@ -474,10 +511,27 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         assert held[str(point["id"])]["route"] == used, metric
         assert held[str(point["id"])]["reason"] == "outcome_dependent_confirmation"
         assert str(held_point["id"]) not in held
-    # Score, error assessment and contact-level results remain unavailable.
+    for metric, subject, first_outcome in (
+        ("score.break_point_saved_rate", "A", "won"),
+        ("score.break_point_conversion_rate", "B", "lost"),
+    ):
+        cell = cells[metric, subject, None]
+        assert (cell["estimate_kind"], cell["value"], cell["denominator"]) == ("bounds", None, 0)
+        assert (cell["lower_bound"], cell["upper_bound"]) == (0, 1)
+        assert set(cell["source_ids"]["excluded_point_ids"]) == {point["id"], held_point["id"]}
+        held = cell["filters"]["confirmation_evidence"]["excluded_units"]
+        assert held == {
+            str(p["id"]): {
+                "route": "auto_pre_point_score",
+                "reason": "outcome_dependent_confirmation",
+                "score_candidate_outcomes": outcomes,
+            }
+            for p, outcomes in ((point, [first_outcome]), (held_point, ["lost", "won"]))
+        }
+
+    # A full game and reviewed error assessment are unavailable in this fixture.
     for metric, subject, reason in (
-        ("score.break_point_conversion_rate", "B", "score_reconstruction_unavailable"),
-        ("game.service_win_rate", "A", "score_reconstruction_unavailable"),
+        ("game.service_win_rate", "A", "game_boundaries_unresolved"),
         ("point.forced_error_count", "B", "error_assessment_undetermined"),
         ("shot.terminal_error_rate", "A", None),
     ):
@@ -499,12 +553,22 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert views
     assert all(view["outcome_prediction"]["id"] == prediction["id"] for view in views)
     assert all(view["event_stream"]["id"] == stream["id"] for view in views)
-    refusal = _call(capsys, "db", "downgrade", "0005", expected=1)
-    assert "Cannot downgrade analytics to 0005 without losing data" in refusal
-    assert "rule point rows: 2" in refusal
-    assert "stream-linked point predictions: 2" in refusal
-    assert "rule serve attempts: 2" in refusal
-    assert "snapshots using rule evidence or new definitions:" in refusal
+    saved_break = cells["score.break_point_saved_rate", "A", None]
+    evidence = _call(
+        capsys, "metrics", "evidence", "--owner-team", owner, "--id", str(saved_break["id"])
+    )
+    [view] = next(
+        row["record"]["views"]
+        for row in evidence["evidence"]
+        if row["group"] == "excluded_point_ids" and row["id"] == point["id"]
+    )
+    assert view["point"]["score_source"] == "auto_score"
+    assert view["point"]["evidence_json"]["score_reconstruction"] == score
+    refusal = _call(capsys, "db", "downgrade", "0006", expected=1)
+    assert "Cannot downgrade analytics to 0006 without losing data" in refusal
+    assert "Auto score ingests: 1" in refusal
+    assert "automatic scores: 1" in refusal
+    assert "snapshots using Auto scores or new definitions:" in refusal
     assert _call(capsys, *generate, "--mode", "auto") == report
     _call(capsys, "db", "check")
     replay = partial(
@@ -522,30 +586,29 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
             for result in pool.map(lambda _: replay(), range(2))
         ] == [report, report]
 
-    # Without oracle boundaries, the serve after the clip start opens the segment.
-    observed = [*ingest[:-1], "observed"]
-    segmented = _call(capsys, *observed)
-    assert segmented["ingest_run_id"] != run["ingest_run_id"]
-    assert segmented["point_inference"]["boundaries"] == "observed"
+    # Oracle evaluation has its own scope and also holds a conflicting server.
+    oracle = [*ingest[:-1], "oracle"]
+    write_json(settings, {**operator_settings, "first_server": "B"})
+    evaluation = _call(capsys, *oracle)
+    assert evaluation["ingest_run_id"] != run["ingest_run_id"]
+    assert evaluation["point_inference"]["boundaries"] == "oracle_clip"
     found = _call(
         capsys,
         "export",
         "--owner-team",
         owner,
         "--match-context",
-        str(segmented["match_context_id"]),
+        str(evaluation["match_context_id"]),
     )
-    point = next(row for row in found["points"] if row["match_point_key"] == "auto:video_000/clip_000:segment:0")
-    assert point["match_point_key"] == "auto:video_000/clip_000:segment:0"
-    assert point["evidence_json"]["segment"] == {
-        "start": 0,
-        "end": 120,
-        "opening": "clip_start",
-        "opening_frame": SERVE,
-        "opening_side": 1,
-        "merged_segments": 1,
-    }
+    point = next(row for row in found["points"] if row["match_point_key"] == "auto:video_000/clip_000:point")
+    held_point = next(row for row in found["points"] if row["match_point_key"] == "auto:video_000/clip_001:point")
+    assert held_point["evidence_json"]["score_reconstruction"]["hold_reason"] == "score_chain_interrupted"
     assert (point["terminal_cause"], point["winner_team"]) == ("unreturned", "A")
+    assert point["score_status"] == "unknown" and point["score_after_json"] is None
+    score = point["evidence_json"]["score_reconstruction"]
+    assert (score["observations"]["service"]["team"], score["hold_reason"]) == (
+        "A", "score_server_conflict",
+    )
 
     # Even a row inserted directly in the correct scope must carry permitted provenance.
     with postgres_db.begin() as conn:
@@ -578,6 +641,115 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     assert "Identity features do not bind the active scene_assembly" in _call(
         capsys, *changed_release, expected=1
     )
+
+
+def test_held_rule_winner_produces_a_score_rate_interval_without_gt(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    sql_statements: list[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = _owner(postgres_db)
+    root, pin, _, links, links_pin, settings = _observations(tmp_path, held_opening=True)
+    write_json(settings, {
+        **json.loads(settings.read_bytes()),
+        "initial_score": {"games": [0, 0], "points": [0, 3]},
+    })
+    auto = _call(
+        capsys, "ingest", "--mode", "auto", "--owner-team", owner,
+        "--release-root", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings), "--auto-identity-dir", str(links),
+        "--identity-links-sha256", links_pin, "--clip-boundaries", "observed",
+    )
+    sql_statements.clear()
+    run = _call(
+        capsys, "metrics", "generate", "--mode", "auto", "--owner-team", owner,
+        "--match-context", str(auto["match_context_id"]), "--manifest-sha256", pin,
+        "--identity-manifest-sha256", pin,
+    )
+    bound = next(
+        row for row in run["metric_snapshots"]
+        if (row["metric_id"], row["subject_type"], row["subject_id"])
+        == ("score.break_point_conversion_rate", "team", "B")
+    )
+    assert (bound["estimate_kind"], bound["value"], bound["lower_bound"], bound["upper_bound"]) == (
+        "bounds", None, 0.0, 1.0,
+    )
+    assert bound["excluded_by_reason"] == {"outcome_dependent_confirmation": 1}
+    report = _call(capsys, "metrics", "evidence", "--owner-team", owner, "--id", str(bound["id"]))
+    [view] = next(item["record"]["views"] for item in report["evidence"] if item["group"] == "excluded_point_ids")
+    row = view["point"]
+    assert row["winner_team"] is None and row["score_status"] == "unknown"
+    score = row["evidence_json"]["score_reconstruction"]
+    assert {edge["winner"] for edge in score["transitions"]} == {"A", "B"}
+    assert score["game_counts"]["after"] == {
+        "estimate_kind": "bounds", "lower_bound": [0, 0], "upper_bound": [0, 1],
+    }
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+
+
+def test_observed_rule_point_conflict_interrupts_auto_score_ledger(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = _owner(postgres_db)
+    root, pin, _, links, links_pin, settings = _observations(tmp_path, include_held=True)
+    predict = auto_point.predict_point
+
+    def predict_with_conflict(
+        trajectory: BallTrajectory, events: Sequence[GeometryEvent], **kwargs: Any,
+    ) -> PointOutcome:
+        outcome = predict(trajectory, events, **kwargs)
+        if outcome.winner_side is None:
+            return outcome
+        # Replace the first segment's outcome at the C3 boundary, keeping its
+        # detected serve and cited contact for production persistence.
+        return PointOutcome(
+            server_side=outcome.server_side,
+            serve_attempts=outcome.serve_attempts,
+            evidence_event_ids=outcome.evidence_event_ids,
+            hold_reason="multiple_points_or_server_conflict",
+        )
+
+    monkeypatch.setattr(auto_point, "predict_point", predict_with_conflict)
+    auto = _call(
+        capsys, "ingest", "--mode", "auto", "--owner-team", owner,
+        "--release-root", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings), "--auto-identity-dir", str(links),
+        "--identity-links-sha256", links_pin, "--clip-boundaries", "observed",
+    )
+    assert auto["point_inference"]["boundaries"] == "observed"
+    scope = ["--owner-team", owner, "--match-context", str(auto["match_context_id"])]
+    saved = _call(capsys, "export", *scope)
+    by_key = {row["match_point_key"]: row for row in saved["points"]}
+    first = by_key["auto:video_000/clip_000:segment:0"]
+    later = by_key["auto:video_000/clip_001:segment:0"]
+    assert first["evidence_json"]["hold_reason"] == "multiple_points_or_server_conflict"
+    assert (first["server_team"], later["server_team"]) == ("A", "A")
+    for point, reason in (
+        (first, "multiple_points_or_server_conflict"), (later, "score_chain_interrupted"),
+    ):
+        score = point["evidence_json"]["score_reconstruction"]
+        assert (score["hold_reason"], score["transitions"]) == (reason, [])
+        assert point["score_status"] == "unknown"
+        assert point["score_before_json"] is point["score_after_json"] is None
+    report = _call(
+        capsys, "metrics", "generate", "--mode", "auto", *scope,
+        "--manifest-sha256", pin, "--identity-manifest-sha256", pin,
+    )
+    cell = next(
+        row for row in report["metric_snapshots"]
+        if (row["metric_id"], row["subject_type"], row["subject_id"])
+        == ("score.break_point_conversion_rate", "team", "B")
+    )
+    assert cell["estimate_kind"] == "unavailable"
+    assert cell["unknown_by_reason"] == {
+        "multiple_points_or_server_conflict": 1, "score_chain_interrupted": 1,
+    }
 
 
 def test_model_stream_is_registered_in_its_own_input_scope(
@@ -669,6 +841,10 @@ def test_model_stream_is_registered_in_its_own_input_scope(
     assert run["point_inference"]["missing_reason"] == missing
     assert not saved["points"] and not saved["point_outcome_predictions"]
     assert saved["clips"][0]["metadata_json"]["point_inference"]["missing_reason"] == missing
+    assert [
+        clip["metadata_json"]["score_reconstruction"]["hold_reason"]
+        for clip in saved["clips"]
+    ] == [missing, "score_chain_interrupted"]
     report = _call(
         capsys,
         "metrics",

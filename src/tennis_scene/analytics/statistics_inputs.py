@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MatchPointId
+from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
     Row,
@@ -189,6 +190,7 @@ class CanonicalPoint:
     unreturned: bool | None = None
     rally_contact_ids: tuple[int, ...] | None = None
     rally_completed_ids: tuple[int, ...] | None = None
+    score_hold_reason: str | None = None
 
     @property
     def id(self) -> int | None:
@@ -574,6 +576,10 @@ def _canonical(
         unreturned,
         _agreed_ids((point.rally_contact_ids for point in local), aliases),
         _agreed_ids((point.rally_completed_ids for point in local), aliases),
+        score_hold_reason=only_known(
+            point.row.get("evidence_json", {}).get(SCORE_EVIDENCE, {}).get("hold_reason")
+            for point in local
+        ),
     )
 
 
@@ -657,7 +663,12 @@ def statistics_input(
                 if "scene_assembly" in clip["metadata_json"]
                 else f"score_{status}" if status else "score_missing"
             )
-            placeholders.append(CanonicalPoint((), None, clip["id"], reason))
+            placeholders.append(
+                CanonicalPoint(
+                    (), None, clip["id"], reason,
+                    score_hold_reason=clip["metadata_json"].get(SCORE_EVIDENCE, {}).get("hold_reason"),
+                )
+            )
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None, clips, geometry, line_sources

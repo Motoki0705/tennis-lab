@@ -10,7 +10,6 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -109,6 +108,14 @@ def test_endpoint_template_maps_each_request_to_a_fixed_route(
             "python merge_gate.py",
         ),
         ([sys.executable, "/tmp/private-tool.py"], "python other"),
+        # Children of a tl launch: the entry name from the running tree's table.
+        (
+            ["/private/runtime/bin/tl", "--generation", "000001-0123456789ab",
+             "parent-worker-monitor", "/private/run"],
+            "tl parent-worker-monitor",
+        ),
+        (["/x/bin/tl", "--dev", "/private/src", "merge-gate", "--x"], "tl merge-gate"),
+        (["tl", "private-entry"], "tl other"),
         ([sys.executable, "-c", "print('private')"], "python -c"),
         (["/opt/tools/systemd-run", "--user", "--unit=private"], "systemd-run"),
         (["/tmp/bench-session-23456"], "other"),
@@ -130,7 +137,8 @@ def test_program_name_maps_each_child_to_a_fixed_category(
     [
         ("registry", "registry"),
         ("registry.lock", "registry"),
-        ("ops-code.lock", "ops-code"),
+        # The checkout lock is gone; a file of that name is not a lock kind.
+        ("ops-code.lock", "other"),
         ("ownership-0123abcd.lock", "ownership"),
         ("controller", "controller"),
         ("pr-lease", "pr-lease"),
@@ -207,29 +215,6 @@ def test_pr_lease_is_a_measured_lock_held_until_the_lease_ends(
     assert "private" not in text
 
 
-def test_checkout_lock_records_fold_into_lock_kinds(
-    metrics: Any, tmp_path: Path
-) -> None:
-    checkout = importlib.import_module("lib.checkout_lock")
-    path = tmp_path / "metrics.jsonl"
-    with ExitStack() as still_held, metrics.command("status", path):
-        with checkout._file_lock(tmp_path / "ops-code.lock"):
-            busy(0.01)
-        still_held.enter_context(
-            checkout._file_lock(tmp_path / "registry.lock", exclusive=True)
-        )
-    locks = recorded(path)["locks"]
-    assert set(locks) == {"ops-code:sh", "registry:ex"}
-    assert locks["ops-code:sh"]["acquisitions"] == 1
-    assert locks["ops-code:sh"]["hold_seconds"] >= 0.01
-    assert (
-        locks["ops-code:sh"]["held_at_exit"],
-        locks["registry:ex"]["held_at_exit"],
-    ) == (0, 1)
-    # The direct command drops its records when it ends.
-    assert checkout.lock_records() == [] and checkout._lock_records is None
-
-
 def test_begin_keeps_the_entry_marks_in_order(
     metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -237,16 +222,16 @@ def test_begin_keeps_the_entry_marks_in_order(
     monkeypatch.delenv(metrics.LAUNCH_ENV, raising=False)
     started = time.monotonic_ns(), time.thread_time()
     busy(0.01)
-    guarded = time.monotonic_ns(), time.thread_time()
+    validated = time.monotonic_ns(), time.thread_time()
     try:
-        metrics.begin(started, (("checkout_guard", *guarded),))
+        metrics.begin(started, (("runtime_validate", *validated),))
         with pytest.raises(ValueError, match="already started"):
             metrics.begin(started, ())
         phases = metrics._process.phases
     finally:
         metrics._disable()
-    assert list(phases) == ["checkout_guard", "metrics_import"]
-    assert phases["checkout_guard"]["cpu_seconds"] >= 0.01
+    assert list(phases) == ["runtime_validate", "metrics_import"]
+    assert phases["runtime_validate"]["cpu_seconds"] >= 0.01
     assert 0 <= phases["metrics_import"]["wall_seconds"] < 1
 
 
@@ -287,17 +272,14 @@ def test_disabled_metrics_leave_no_hooks_or_rows(metrics: Any, tmp_path: Path) -
 def test_disabled_reads_and_locks_read_no_clock(
     metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    checkout = importlib.import_module("lib.checkout_lock")
     files = importlib.import_module("lib.state_files")
-    assert checkout._lock_records is None and files._read_observer is None
+    assert files._read_observer is None
     state = tmp_path / "state.json"
     state.write_text('{"a": 1}')
-    for module in (checkout, files, metrics):
+    for module in (files, metrics):
         monkeypatch.setattr(module, "time", NoClock())
     assert files.read_state_text(state) == '{"a": 1}'
     assert files.read_observed_text(state) == '{"a": 1}'
-    with checkout._file_lock(tmp_path / "ops-code.lock") as held:
-        assert held is not None
     # Outside a command, as in a controller service.
     with (tmp_path / "controller.lock").open("a") as lock:
         metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="controller")
@@ -347,7 +329,8 @@ def test_launch_time_comes_from_the_launcher_or_the_process_start(
     finally:
         metrics._disable()
     assert launch == (pytest.approx(0.25), "tl_runtime")
-    # Without it (a checkout start), T0 is the kernel's process start time.
+    # Without it (a launch environment passed on without tl, as in the tests'
+    # development launches), T0 is the kernel's process start time.
     monkeypatch.delenv(metrics.LAUNCH_ENV)
     try:
         metrics.begin((time.monotonic_ns(), time.thread_time()), ())

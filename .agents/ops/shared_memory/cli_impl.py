@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from types import FrameType
 
-from runtime.context import git_cwd
+from runtime.context import repo_root
 
 from .operations import load_json
 from .publish import publish_index_repair, publish_operations
@@ -72,7 +72,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--repo",
             type=Path,
-            default=git_cwd(),
+            default=repo_root(),
             help="repository root (default: current directory)",
         )
     sync.add_argument(

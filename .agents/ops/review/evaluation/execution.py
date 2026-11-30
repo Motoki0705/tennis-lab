@@ -9,11 +9,10 @@ import sys
 import time
 import uuid
 from pathlib import Path
-
-from runtime.context import ops_root, runner_command
 from typing import Any
 
 from lib.review_settings import choose, load_policy
+from runtime.context import ops_root, runner_command
 from worker_logs.journal import atomic, locked, private_directory
 
 from .catalog import (

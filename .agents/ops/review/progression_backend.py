@@ -12,13 +12,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from lib.git_environment import git_environment
-
 from issues.cli import GitHubHTTPError
 from issues.polling import JobLog
 from lib import knowledge_ci
 from lib.ci_log import MIN_EXCERPT_CHARS, failure_excerpt
 from lib.d_capacity import CapacityError
+from lib.git_environment import git_environment
 from lib.ops_review import knowledge_evidence, knowledge_records
 from lib.ops_review.merge_gate_policy import (
     REQUIRED_CHECK,
@@ -883,6 +882,11 @@ class LiveBackend:
                     "unavailable_reason": "review or current head not yet observed",
                 }
         return result
+
+    def kick_runtime_update(self) -> dict[str, Any]:
+        from runtime.update_kick import kick
+
+        return kick()
 
     def notify(self, state: dict[str, Any], event: dict[str, Any]) -> None:
         from decision_logs.review_capture import progression_event

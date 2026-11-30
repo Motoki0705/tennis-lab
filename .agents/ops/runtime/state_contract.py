@@ -16,9 +16,8 @@ from board.storage import Store as BoardStore
 from board.storage import directory as board_directory
 from dispatcher.schedule import Schedule
 from dispatcher.supervisor import managed
-from lib.checkout_lock import state_root
 from lib.ops_review.progression import read_controller_state
-from lib.state_files import read_state_lock
+from lib.state_files import read_state_lock, state_root
 from parent.state import Store, state_directory
 from shared_memory.autodream_state import STATE_FILE, read_state
 

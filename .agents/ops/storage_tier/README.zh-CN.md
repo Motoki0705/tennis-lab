@@ -150,26 +150,21 @@ installer更新/opt helper/config及system unit对tennis-data-mount.service的�
 
 ## CLI
 
-在包含所需实现的 checkout 中运行，dry-run 也必须通过有限
-[checkout launcher](../lib/README.md#既存cliと新規jobの接続)。
+包括 dry-run 在内，所有 subcommand 都通过 `tl storage-tier` 启动（[运维入口的启动](../lib/README.md#運用入口の起動)）。
+`tl` 针对已配置的 main checkout 运行当前有效的 runtime 世代。
 
-可从linked worktree加载代码/config，用 `--repo` 选择main，无需更新main checkout。
+要用 linked worktree 的代码/config 对 main checkout 试运行时，使用显式的开发模式。两者都不会被更新。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops" PYTHONDONTWRITEBYTECODE=1
-R="$(git rev-parse --path-format=absolute --git-common-dir)"
-R="$(dirname "$R")"
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier --repo "$R")
+S=(tl --dev "$PWD" storage-tier)
 "${S[@]}" scan
 ```
 
-user service仍从main导入；启用前main必须具有已review的常驻/引用配置及实现。
-worktree CLI成功不表示service已更新。不修改他人的dirty文件，与所有者协调部署。
+user service 运行由 `origin/main` 构建的有效世代。启用前须将已 review 的常驻/引用配置合并到 main。
+开发模式下 CLI 成功不表示 service 已更新。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops"
-export PYTHONDONTWRITEBYTECODE=1
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier)
+S=(tl storage-tier)
 "${S[@]}" scan
 "${S[@]}" mirror data/ball_detection/example-v1 --dry-run
 "${S[@]}" mirror data/ball_detection/example-v1
@@ -186,7 +181,7 @@ S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/pytho
 报告 regular file 逻辑字节数、包含目录和 symlink 的分配量。类似 du，在每个顶层内按 inode 去重，不跟随链接目标或嵌套挂载。
 目录用 O_NOATIME 读取，计量失败明确报错，不视为零字节；这些资产仍不清理。`index --dry-run` 仅对所选 E: 单位计算哈希，
 报告字节数、文件数、tree digest 与 atime 保持结果。dry-run 不创建锁、manifest、目录、审计或副本。
-退出码为 0=成功或保留、1=安全或校验失败、2=参数语法、75=没有 launcher。E: 未挂载时 dry-run 也失败。
+退出码为 0=成功或保留、1=安全或校验失败、2=参数语法、78=未通过 `tl` 启动。E: 未挂载时 dry-run 也失败。
 
 迁移后执行 `activate`，建立本地 `.storage-tier/active.json`。未显式选择单位的实际日常 `cycle` 必须先激活。
 公共 `PathResolver` 与非 Hydra 输入边界会对

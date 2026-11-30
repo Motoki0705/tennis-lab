@@ -12,21 +12,17 @@ case ${1-} in
         ;;
 esac
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
-python="$repo/.venv/bin/python"
-if [ ! -x "$python" ]; then
-    printf '%s\n' 'agy parent: .venv/bin/python is required in this checkout; set up its virtual environment' >&2
-    exit 1
+launcher="$HOME/.local/bin/tl"
+if [ ! -x "$launcher" ]; then
+    printf '%s\n' 'agy parent: ~/.local/bin/tl is required; see .agents/ops/native/README.md' >&2
+    exit 78
 fi
 
 case ${1-} in
     --hook=pre-invocation|--hook=status-line)
-        exec "$python" -I "$script_dir/agy_hook.py" "${1#--hook=}"
+        exec "$launcher" herdr-agy-hook "${1#--hook=}"
         ;;
     *)
-        cd "$repo"
-        export PYTHONPATH="$repo/.agents/ops"
-        exec "$python" -m herdr_labels.agy_tui "$@"
+        exec "$launcher" herdr-agy-tui "$@"
         ;;
 esac

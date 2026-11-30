@@ -15,7 +15,7 @@ from typing import Any
 
 from lib.agent_events import runtime_errors_failed
 from lib.git_environment import git_environment
-from runtime.context import current, repo_root
+from runtime.context import current
 
 from . import journal, schema
 from .journal import PublicationError, require
@@ -79,7 +79,10 @@ def location(
 
 
 def standard_reference(raw: bytes) -> dict[str, str]:
-    root = repo_root()
+    context = current()
+    # A generation is an archive of its source SHA in the configured repository;
+    # a development launch reads the standard from its own Git tree.
+    root = context.repo_root if context.generation else context.code_root
     name = ".agents/ops/parent/worker_prompt.md"
 
     def git(*args: str) -> bytes:
@@ -89,7 +92,7 @@ def standard_reference(raw: bytes) -> dict[str, str]:
         require(result.returncode == 0, "standard_unverifiable")
         return result.stdout
 
-    commit = current().source_sha or git("rev-parse", "HEAD").decode().strip()
+    commit = context.source_sha or git("rev-parse", "HEAD").decode().strip()
     require(git("show", f"{commit}:{name}") == raw, "standard_unverifiable")
     blob = git("rev-parse", f"{commit}:{name}").decode().strip()
     return {"commit": commit, "path": name, "blob": blob}

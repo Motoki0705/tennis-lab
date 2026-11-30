@@ -32,6 +32,10 @@ from src.tennis_scene.analytics.input_policy import (
     validate_inputs,
 )
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    SCORE_EVIDENCE,
+    available_score,
+)
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
@@ -44,7 +48,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v9"
+STATISTICS_VERSION = "analytics_statistics.v10"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -287,11 +291,12 @@ def _point_result(point: PointFacts) -> Row:
         "score_status": point.row["score_status"],
         "score_source": point.row["score_source"],
         "score_before": point.row["score_before_json"]
-        if point.row["score_status"] == "confirmed"
+        if available_score(point.row)
         else None,
         "score_after": point.row["score_after_json"]
-        if point.row["score_status"] == "confirmed"
+        if available_score(point.row)
         else None,
+        SCORE_EVIDENCE: point.row["evidence_json"].get(SCORE_EVIDENCE),
         "server_team": point.server,
         "winner_team": point.winner,
         "terminal_cause": point.cause,
@@ -410,7 +415,10 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
                 (
                     point.clip["id"],
                     point.row[name]
-                    if point.row["score_status"] == "confirmed"
+                    if (
+                        point.row["score_status"] == "confirmed"
+                        or (name != "end_frame" and available_score(point.row))
+                    )
                     else None,
                 )
                 for point in data.local_points.values()

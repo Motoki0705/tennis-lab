@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 
 pub const SCHEMA: u32 = 1;
 pub const LAUNCH_PROTOCOL: u32 = 1;
+/// The generation preparation this Supervisor performs. Level 1 ships the
+/// level-0 bytecode in the frozen tree. A manifest without the field was
+/// prepared before that (level 0), and the same source is prepared again.
+pub const PREPARATION: u32 = 1;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -61,6 +65,8 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_sha256: Option<String>,
     pub launch_protocol: u32,
+    #[serde(default)]
+    pub preparation: u32,
     pub created_at: u64,
     pub verification: Verification,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

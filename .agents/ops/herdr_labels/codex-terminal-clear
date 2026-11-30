@@ -1,0 +1,4 @@
+#!/bin/sh
+# CODEX_TUI_SESSION_CLEAR_COMMAND takes one absolute executable without arguments.
+# Run the clear callback from the active runtime generation.
+exec "$HOME/.local/bin/tl" herdr-codex-terminal-clear "$@"

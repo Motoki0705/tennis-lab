@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tests.e2e.agents_ops.test_agent_runtime import Harness
 from tests.e2e.agents_ops.test_agent_runtime import h as h
+from tests.support.agents_ops.runtime_dev import INJECTED
 
 
 def test_common_runner_can_exist_before_result_and_stop_cannot_confirm_it(
@@ -20,8 +21,9 @@ def test_common_runner_can_exist_before_result_and_stop_cannot_confirm_it(
         os.mkfifo(path)
     hook = h.root / "startup-hook"
     hook.mkdir()
-    # agent_exec.sh really execs agent_runtime.py. Intercept only its first atomic
-    # result save, before capture() can launch even the offline Codex fixture.
+    # agent_exec.sh really execs the agent-runtime entry through tl. Intercept only
+    # its first atomic result save, before capture() can launch even the offline
+    # Codex fixture. The launcher drops PYTHONPATH, so the hook is injected.
     (hook / "sitecustomize.py").write_text("""import os
 original = os.replace
 def before_first_result(source, target, *args, **kwargs):
@@ -38,7 +40,7 @@ os.replace = before_first_result
         h.cmd(),
         env={
             **h.env,
-            "PYTHONPATH": str(hook),
+            INJECTED: str(hook),
             "REVIEW_RESULT_PATH": str(h.root / "initial/result.json"),
             "REVIEW_READY_PIPE": str(ready),
             "REVIEW_RELEASE_PIPE": str(release),
