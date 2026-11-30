@@ -118,6 +118,9 @@ def install_cli(repo: Path, entry: Entry = PARENT, project: str = PROJECT_WAIT) 
         "runtime/context.py",
         entry.source,
     ]
+    if entry.source.startswith("parent/"):
+        # run_cli imports the parent metrics module once its guard holds.
+        sources.append("parent/metrics.py")
     if entry.source.endswith(".sh"):
         sources.append("lib/agent_runtime.py")
     if entry.dependency.startswith("review/"):

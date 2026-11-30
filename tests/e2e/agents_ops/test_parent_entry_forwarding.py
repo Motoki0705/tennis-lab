@@ -278,9 +278,10 @@ def test_public_entries_pass_through_exactly_the_forwarded_operations(
         for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "run_cli"
     ]
-    keywords = {item.arg: ast.literal_eval(item.value) for item in call.keywords}
+    keywords = {item.arg: item.value for item in call.keywords}
     forwarding = importlib.import_module("parent.forwarding")
-    assert keywords["passthrough_commands"] == tuple(forwarding.OWNERS)
+    passthrough = ast.literal_eval(keywords["passthrough_commands"])
+    assert passthrough == tuple(forwarding.OWNERS)
 
 
 @pytest.fixture

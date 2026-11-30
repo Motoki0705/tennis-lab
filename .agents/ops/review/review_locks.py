@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.ops_review.progression import KNOWLEDGE_MERGE, read, save
+from parent import metrics
 from parent.policy import digest
 
 
@@ -34,12 +35,15 @@ def pr_lease(directory: Path, repo: str, number: int) -> Iterator[Path]:
     with (leases / (name + ".lock")).open("a") as lock:
         os.chmod(lock.name, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="pr-lease")
         except BlockingIOError as exc:
             raise PRLeaseConflict(
                 number, "PR already has an active progression"
             ) from exc
-        yield leases / (name + ".json")
+        try:
+            yield leases / (name + ".json")
+        finally:
+            metrics.closed(lock)
 
 
 @contextmanager
