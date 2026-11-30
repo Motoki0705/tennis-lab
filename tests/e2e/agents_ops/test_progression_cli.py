@@ -424,19 +424,24 @@ def test_partial_continue_reports_a_sibling_pr_lease_conflict(
         # The ordinary CLI admits the continuation. Interpose only at launch
         # so the sibling's lease is acquired after saving "running".
         entry = """
+import json
 import subprocess
 import sys
-from pathlib import Path
 from lib.ops_review import merge_gate_impl as gate, review_locks
 from parent.cli_impl import main
+from runtime.context import child_command
 
 def start(path):
     assert gate.read(path)["status"] == "running"
     with review_locks.pr_lease(path.parents[2], "o/r", int(sys.argv[1])):
-        subprocess.run(
-            [sys.executable, str(Path(gate.__file__).with_name("merge_gate.py")), "--state", str(path)],
-            capture_output=True, check=False, timeout=5,
+        # The entry, not its file path (refused with 78): the controller
+        # itself stops at the sibling's lease and reports parent_wait.
+        controller = subprocess.run(
+            child_command("merge-gate", "--state", str(path)).argv,
+            capture_output=True, text=True, check=False, timeout=5,
         )
+        assert controller.returncode == 1, controller.stderr
+        assert json.loads(controller.stdout)["status"] == "parent_wait"
 
 gate.start = start
 sys.exit(main(sys.argv[2:]))
