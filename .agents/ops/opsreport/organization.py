@@ -8,8 +8,6 @@ import re
 import tempfile
 from copy import deepcopy
 from pathlib import Path
-
-from runtime.context import ops_root, runner_command
 from typing import Any, cast
 
 from dispatcher import collect as inputs
@@ -42,6 +40,7 @@ from parent.policy import (
     phase,
 )
 from parent.state import Store, unique_object
+from runtime.context import ops_root, runner_command
 
 from .proposals import ParsedProposal, parse_report
 

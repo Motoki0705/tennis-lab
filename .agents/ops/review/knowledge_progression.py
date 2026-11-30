@@ -7,8 +7,6 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from runtime.context import git_cwd
-
 from lib.ops_review import knowledge_evidence, knowledge_records
 from lib.ops_review.merge_gate_impl import (
     controller_lock,
@@ -22,6 +20,7 @@ from parent.execution import authorization
 from parent.policy import closing_issues, dependencies, object_value
 from parent.review_handoff import require_followup_ended, runner_ended
 from parent.work_targets import require_separate_self_prs
+from runtime.context import repo_root
 
 if TYPE_CHECKING:
     from lib.ops_review.progression_backend import LiveBackend
@@ -127,7 +126,7 @@ def transfer_parked(session: ParentSession, entries: list[dict[str, Any]]) -> No
                         raise ValueError(
                             f"PR #{n}: open unmerged PR changed during transfer"
                         )
-                    scope, _ = knowledge_records.assess(git_cwd(), repo, pr)
+                    scope, _ = knowledge_records.assess(repo_root(), repo, pr)
                     if scope.records_only:
                         raise ValueError(
                             f"PR #{n}: knowledge records only; continue its dedicated merge"
@@ -158,7 +157,7 @@ def register(
     if previous := registered(session, numbers, kind=KNOWLEDGE_MERGE):
         return previous
     repo = session.gh.repo
-    root = git_cwd()
+    root = repo_root()
     gh = session.gh.detached()
     parent, items = session.work_items()
     work = set(items)

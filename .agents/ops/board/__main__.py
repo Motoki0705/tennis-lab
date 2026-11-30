@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import os
 import sys
 from pathlib import Path
 from typing import NoReturn
-
-from runtime.context import current, launcher_active
 
 from . import messages
 from .errors import BoardError
@@ -98,17 +105,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "web":
             if not 1 <= args.port <= 65535:
                 raise BoardError("board web port must be between 1 and 65535")
-            if launcher_active():
-                from .web import serve
+            from .web import serve
 
-                current()
-                serve(env, port=args.port)
-                return 0
-            print(
-                "board web: use checkout_job.py --repo <main> --board-web-port PORT",
-                file=sys.stderr,
-            )
-            return 75
+            return serve(env, port=args.port)
         if args.command in {"post", "reply"}:
             with Path(args.body_file).open(encoding="utf-8") as source:
                 body = source.read(60001)
@@ -166,4 +165,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

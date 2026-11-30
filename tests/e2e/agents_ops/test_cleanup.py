@@ -24,6 +24,12 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import (
+    dev_command,
+    unmanaged_launch,
+    use_repository,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 CLEANUP_DIR = ROOT / ".agents/ops/cleanup"
 CLEANUP = CLEANUP_DIR / "cleanup.py"
@@ -204,16 +210,7 @@ class Lab:
         self, *args: str, cwd: Path | None = None
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / ".agents/ops/checkout_job.py"),
-                "--repo",
-                str(self.repo),
-                "--",
-                sys.executable,
-                str(CLEANUP),
-                *self.argv(*args),
-            ],
+            dev_command("cleanup", *self.argv(*args)),
             cwd=cwd or self.repo,
             env=self.env,
             text=True,
@@ -311,22 +308,23 @@ def _import_cleanup(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> Any:
     assert cleanup.build_inventory is inventory.build_inventory
     for key, value in lab.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(lab.repo)
+    use_repository(monkeypatch, lab.repo)
     return cleanup
 
 
 def test_direct_cleanup_is_refused_before_inventory(lab: Lab) -> None:
+    command, env = unmanaged_launch("cleanup.cleanup", *lab.argv("scan"), env=lab.env)
     result = subprocess.run(
-        [sys.executable, str(CLEANUP), *lab.argv("scan")],
+        command,
         cwd=lab.repo,
-        env=lab.env,
+        env=env,
         text=True,
         capture_output=True,
         check=False,
         timeout=10,
     )
-    assert result.returncode == 75, result.stdout + result.stderr
-    assert "checkout_job.py" in result.stderr
+    assert result.returncode == 78, result.stdout + result.stderr
+    assert json.loads(result.stderr)["error"] == "runtime_launch_refused"
     assert not Path(lab.env["FAKE_GH_ARGS"]).exists()
 
 

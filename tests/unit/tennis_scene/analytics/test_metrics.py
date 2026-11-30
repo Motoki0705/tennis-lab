@@ -67,20 +67,30 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         )
     )
     revised = {
-        "serve.first_in_rate": "4",
-        "serve.first_point_win_rate": "4",
-        "serve.second_point_win_rate": "4",
-        "point.terminal_cause_count": "3",
+        "serve.first_in_rate": "5",
+        "serve.first_point_win_rate": "5",
+        "serve.second_point_win_rate": "5",
+        "point.terminal_cause_count": "4",
         "conditional.point_win_rate": "2",
-        "conditional.shot_error_rate": "4",
-        "conditional.landing_out_rate": "4",
+        "conditional.shot_error_rate": "5",
+        "conditional.landing_out_rate": "5",
         "conditional.landing_point_win_rate": "3",
-        "shot.terminal_error_rate": "3",
+        "shot.terminal_error_rate": "4",
         "shot.count": "3",
         "shot.type_share": "3",
-        "return.in_play_rate": "3",
-        "serve.ace_rate": "3",
-        "serve.double_fault_rate": "3",
+        "return.in_play_rate": "4",
+        "serve.ace_rate": "4",
+        "serve.double_fault_rate": "4",
+        "point.played_count": "2",
+        "point.win_rate": "2",
+        "serve.point_win_rate": "2",
+        "return.point_win_rate": "2",
+        "game.service_win_rate": "2",
+        "game.return_win_rate": "2",
+        "score.break_point_conversion_rate": "2",
+        "score.break_point_saved_rate": "2",
+        "score.game_point_conversion_rate": "2",
+        "score.match_point_conversion_rate": "2",
     }
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]
@@ -206,7 +216,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.shot_error_rate",
-            definition_version="4",
+            definition_version="5",
             filters={"shot_role": "rally", **filters},
             bin_version="bins-v1",
         )
@@ -214,7 +224,7 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
         replace(
             record,
             metric_id="conditional.landing_out_rate",
-            definition_version="4",
+            definition_version="5",
             filters=filters,
         )
 
@@ -247,7 +257,7 @@ def test_unconfirmed_terminal_causes_cannot_be_counted_as_derived(
 def _partial_win_rate() -> MetricRecord:
     return MetricRecord(
         metric_id="point.win_rate",
-        definition_version="1",
+        definition_version="2",
         subject_type="team",
         subject_id="A",
         filters={},
@@ -304,10 +314,43 @@ def test_bounds_use_only_the_documented_outcome_dependent_exclusions() -> None:
         MetricRecord.from_record({**row, "excluded_by_reason": {"not_point": 2}})
 
 
+def test_score_candidate_bounds_count_singletons_as_result_dependent() -> None:
+    row = _partial_win_rate().to_record()
+    excluded = {
+        str(key): {
+            "route": "auto_pre_point_score",
+            "reason": "outcome_dependent_confirmation",
+            "score_candidate_outcomes": options,
+        }
+        for key, options in ((5, ["won"]), (6, ["lost", "outside"]))
+    }
+    row.update(
+        metric_id="score.break_point_conversion_rate",
+        definition_version="2",
+        candidate_count=8,
+        excluded_by_reason={"outcome_dependent_confirmation": 2},
+        estimate_kind="bounds",
+        value=None,
+        lower_bound=1 / 6,
+        upper_bound=3 / 6,
+        filters={"confirmation_evidence": {"excluded_units": excluded}},
+        source_ids={**row["source_ids"], "excluded_point_ids": [5, 6]},
+    )
+    assert MetricRecord.from_record(row).upper_bound == pytest.approx(3 / 6)
+    with pytest.raises(ValueError, match="endpoints.*excluded units"):
+        MetricRecord.from_record({**row, "upper_bound": 2 / 5})
+    with pytest.raises(ValueError, match="excluded units.*evidence"):
+        MetricRecord.from_record({**row, "source_ids": {**row["source_ids"], "excluded_point_ids": [5]}})
+    excluded["5"]["score_candidate_outcomes"] = ["outside"]
+    with pytest.raises(ValueError, match="requires a feasible outcome"):
+        MetricRecord.from_record(row)
+
+
 def test_saved_terminal_cause_v1_requires_regeneration() -> None:
     row = _partial_win_rate().to_record()
     row.update(
         metric_id="point.terminal_cause_count",
+        definition_version="1",
         value=1.0,
         filters={"terminal_cause": "net_error"},
     )
@@ -318,7 +361,7 @@ def test_saved_terminal_cause_v1_requires_regeneration() -> None:
 def test_metric_record_preserves_raw_counts_and_source_ids() -> None:
     assert json.loads(json.dumps(_partial_win_rate().to_record())) == {
         "metric_id": "point.win_rate",
-        "definition_version": "1",
+        "definition_version": "2",
         "subject_type": "team",
         "subject_id": "A",
         "filters": {},
@@ -345,6 +388,7 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
     unavailable = replace(
         _partial_win_rate(),
         metric_id="point.unforced_error_count",
+        definition_version="1",
         numerator=0,
         denominator=0,
         resolved_count=0,
@@ -409,13 +453,13 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
             "definition version.*Regenerate",
         ),
         (
-            {"metric_id": "point.terminal_cause_count", "definition_version": "3"},
+            {"metric_id": "point.terminal_cause_count", "definition_version": "4"},
             "Missing required metric filter",
         ),
         (
             {
                 "metric_id": "point.terminal_cause_count",
-                "definition_version": "3",
+                "definition_version": "4",
                 "filters": {"terminal_cause": "unknown"},
             },
             "requires a known terminal cause",
@@ -451,7 +495,7 @@ def test_count_metrics_distinguish_unassessed_from_confirmed_zero() -> None:
         ({"source_ids": {"numerator_point_ids": [True]}}, "must contain valid IDs"),
         ({"metric_id": "point.played_count"}, "Exact count"),
         (
-            {"metric_id": "point.unforced_error_count", "numerator": 5},
+            {"metric_id": "point.unforced_error_count", "definition_version": "1", "numerator": 5},
             "exceeds denominator",
         ),
     ],

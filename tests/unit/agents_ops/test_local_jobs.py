@@ -286,9 +286,12 @@ def test_start_invokes_systemd_run_and_validates_inputs(
     assert "--property=UMask=0077" in args
     assert f"--property=WorkingDirectory={tmp_path.resolve()}" in args
     assert any(flag.startswith("--setenv=PYTHONPATH=") for flag in args)
-    assert args[args.index("--") + 2 :] == [
-        "-m",
-        "parent.local_jobs",
+    # The detached runner is the same development launch as this test.
+    assert args[args.index("--") + 1 :] == [
+        str(Path(os.environ["TL_RUNTIME_HOME"]) / "bin/tl"),
+        "--dev",
+        os.environ["TL_RUNTIME_ROOT"],
+        "parent-local-jobs",
         "_run",
         str(root),
         job_id,

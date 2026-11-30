@@ -14,6 +14,10 @@ import pytest
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.evaluation.body_placement.heading import (
+    HeadingReason,
+    player_frame_keys,
+)
 from src.tennis_scene.evaluation.body_placement.metrics import input_support
 from src.tennis_scene.evaluation.body_placement.replay import PlacementClip
 from src.tennis_scene.evaluation.body_placement.stages import StageRecorder
@@ -688,9 +692,7 @@ def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
     assert str(IDENTITY) not in players.diagnostics["players"]
 
 
-def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
-    case = _build_case()
-    expected = _reconstruct(case)
+def _stage_recorder(case: _Case) -> StageRecorder:
     observed = case.grouped.raw_indices
     ambiguous = np.zeros_like(observed[:, 0], dtype=bool)
     clip = cast(
@@ -705,14 +707,20 @@ def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
                 interpolated_joints=np.zeros_like(case.skeleton.valid),
                 frame_ambiguous=ambiguous,
                 id_ambiguous=ambiguous,
-                sides=(0,),
+                sides=(0,) * len(observed),
             ),
             cameras=case.cameras,
             recovered=case.recovered,
             resolved_config=lambda config: config,
         ),
     )
-    recorder = StageRecorder(clip, input_support(clip, case.config), case.config)
+    return StageRecorder(clip, input_support(clip, case.config), case.config)
+
+
+def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
+    case = _build_case()
+    expected = _reconstruct(case)
+    recorder = _stage_recorder(case)
 
     def edit_snapshot(player: int, snapshot: PlacementTrace) -> None:
         assert type(snapshot) is PlacementTrace
@@ -729,6 +737,16 @@ def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
 
     placed = _reconstruct(case, trace_sink=edit_snapshot)
     stages = recorder.finish(placed)
+    keys = player_frame_keys(stages)
+    assert keys[0, 0].item() == (0, 0.0, IDENTITY, 0)
+    assert keys[0, 8].item() == (8, pytest.approx(8 / 30), IDENTITY, 1)
+    assert stages["reference_heading_rad"][0, 0] == pytest.approx(0.0)
+    assert stages["heading_score_mask"][0, 0]
+    assert stages["reference_heading_reason"][0, 3] == HeadingReason.TORSO_MISSING
+    assert np.isnan(stages["reference_heading_rad"][0, 3])
+    assert np.isnan(
+        stages["final_heading_rad"][0, 0]
+    )  # The fitted SMPL +Z stays vertical.
     for name, original in (
         ("root_valid", expected.root_valid),
         ("heading_valid", expected.heading_valid),
@@ -744,3 +762,111 @@ def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
             np.testing.assert_array_equal(
                 getattr(placed, field.name), original, err_msg=field.name
             )
+
+
+def _two_player_heading_case() -> _Case:
+    case = _build_case()
+    ids = np.array([83, IDENTITY], np.int64)
+    tilt = Rotation.from_euler("x", 30, degrees=True)
+    final = (
+        Rotation.from_euler("z", [[90], [-30]], degrees=True).as_matrix()
+        @ tilt.as_matrix()
+    )
+    hip_local = np.array([0, 0, 1])
+    hips = np.array([[1.5, -2, 1.25], [-2, 1.5, 1.25]])
+    joints = (
+        1.25 * ((JOINTS - hip_local) @ final.transpose(0, 2, 1)) + hips[:, None]
+    ).astype(np.float32)
+    target = np.repeat(joints[:, None], FRAMES, axis=1)
+    uv = np.stack(
+        [camera.project(target)[0] for camera in case.cameras], axis=1
+    ).astype(np.float32)
+    inliers = np.ones(uv.shape[:-1], bool)
+    raw_indices = np.broadcast_to(
+        np.arange(2, dtype=np.int64)[:, None, None], uv.shape[:3]
+    ).copy()
+    confidence = np.full(inliers.shape, 0.9, np.float32)
+    grouped = GroupedObservations(ids, uv, confidence, inliers.copy(), raw_indices)
+    raw = replace(
+        case.raw,
+        uv_px=uv.transpose(1, 2, 0, 3, 4),
+        confidence=confidence.transpose(1, 2, 0, 3),
+        observed=np.ones((2, FRAMES, 2), bool),
+        local_track_ids=np.tile(ids, (2, 1)),
+        boxes_xys=np.zeros((2, FRAMES, 2, 3), np.float32),
+    )
+    skeleton = PlayerSkeleton(
+        target,
+        np.ones(target.shape[:-1], bool),
+        np.zeros(target.shape[:-1], np.uint8),
+        inliers,
+        np.full(inliers.shape, 2, np.float32),
+    )
+    (source,) = case.recovered.bodies
+    timelines = (([0, 5], [8, 11, 13]), ([0, 1], [2, 7, 12]))
+    bodies = []
+    for raw_id, timeline in zip(ids, timelines, strict=True):
+        segments = tuple(
+            replace(
+                segment,
+                source_frames=np.asarray(samples, dtype=np.int64),
+                parameters=replace(
+                    segment.parameters,
+                    global_orient=np.tile(tilt.as_rotvec(), (len(samples), 1)).astype(
+                        np.float32
+                    ),
+                ),
+            )
+            for segment, samples in zip(source.segments, timeline, strict=True)
+        )
+        bodies.append(replace(source, person_id=int(raw_id), segments=segments))
+    return replace(
+        case,
+        skeleton=skeleton,
+        grouped=grouped,
+        raw=raw,
+        recovered=GVHMROutput(tuple(bodies)),
+    )
+
+
+def test_stage_reference_rows_join_to_final_rotation_on_native_keys() -> None:
+    case = _two_player_heading_case()
+    recorder = _stage_recorder(case)
+    stages = recorder.finish(_reconstruct(case, trace_sink=recorder))
+    keys = player_frame_keys(stages)
+    assert keys.dtype.names == ("frame", "time_s", "raw_player_id", "body_segment_id")
+    angles = np.column_stack(
+        [
+            stages[name].ravel()
+            for name in (
+                "reference_heading_rad",
+                "reference_hip_heading_rad",
+                "reference_shoulder_heading_rad",
+            )
+        ]
+    )
+    reference_rows = {
+        key.item(): angle for key, angle in zip(keys.ravel(), angles, strict=True)
+    }
+    assert len(reference_rows) == 2 * FRAMES
+
+    # Build the rotation-side keys from the fixture timeline, independently of
+    # the keys emitted with the reference rows. Frame 2 spans two segment IDs.
+    for player, frame, raw_id, segment, expected_deg in (
+        (0, 2, 83, 0, 0),
+        (1, 2, IDENTITY, 1, -120),
+        (0, 9, 83, 1, 0),
+        (1, 9, IDENTITY, 1, -120),
+    ):
+        key = (frame, frame / 30, raw_id, segment)
+        assert stages["root_valid"][player, frame]
+        rotation = stages["final_root_body_to_court"][player, frame]
+        final_deg = np.rad2deg(np.arctan2(rotation[1, 2], rotation[0, 2]))
+        assert final_deg == pytest.approx(expected_deg, abs=1e-4), key
+        np.testing.assert_allclose(
+            np.rad2deg(reference_rows[key]),
+            [final_deg] * 3,
+            atol=1e-4,
+            rtol=0,
+            err_msg=str(key),
+        )

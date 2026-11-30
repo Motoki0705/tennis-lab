@@ -14,6 +14,7 @@ from tests.support.agents_ops.decision_publication import (
     navigation,
     publication,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_logs import journal
 
 capture: Any = importlib.import_module("decision_logs.capture")
@@ -34,7 +35,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DecisionEnv:
             root, log, github or value.github, **kw
         ),
     )
-    monkeypatch.chdir(value.root)
+    use_repository(monkeypatch, value.root)
     return value
 
 

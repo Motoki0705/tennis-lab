@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from lib.git_environment import git_environment
-from runtime.context import child_command, git_cwd, launcher_active, ops_root
+from runtime.context import child_command, repo_root
 
 
 def git(
@@ -20,7 +18,7 @@ def git(
 ) -> bytes:
     result = subprocess.run(
         ["git", *args],
-        cwd=git_cwd() if cwd is None else cwd,
+        cwd=repo_root() if cwd is None else cwd,
         env=git_environment(env),
         capture_output=True,
         timeout=60,
@@ -81,30 +79,11 @@ def prepare_worker_tree(
         or git("status", "--porcelain", cwd=tree).strip()
     ):
         raise ValueError("worker setup checkout differs from its reserved base")
-    ops = ops_root()
     main = tree.parents[2]
     command = child_command(
-        "storage-tier",
-        "--repo",
-        str(main),
-        "prepare-worktree",
-        str(tree),
-        checkout=[
-            sys.executable,
-            str(ops / "checkout_job.py"),
-            "--repo",
-            str(main),
-            "--",
-            sys.executable,
-            "-m",
-            "storage_tier",
-        ],
+        "storage-tier", "--repo", str(main), "prepare-worktree", str(tree)
     )
-    prepared = command.run(
-        env=None if launcher_active() else {**os.environ, "PYTHONPATH": str(ops)},
-        check=False,
-        stdout=subprocess.DEVNULL,
-    )
+    prepared = command.run(check=False, stdout=subprocess.DEVNULL)
     if prepared.returncode:
         raise ValueError(
             "storage preparation failed; fix the reported cause and retry the same --from"
@@ -139,12 +118,7 @@ def validate_worktree(worktree: Path, branch: str) -> None:
         or git("branch", "--show-current", cwd=resolved).decode().strip() != branch
     ):
         raise ValueError("worker must belong to this repository and requested branch")
-    same_worktree = (
-        Path.cwd().resolve().is_relative_to(resolved)
-        if launcher_active()
-        else resolved == Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()
-    )
-    if same_worktree:
+    if Path.cwd().resolve().is_relative_to(resolved):
         raise ValueError("a child requires its own worktree, separate from the parent")
 
 
@@ -158,7 +132,7 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     for sha in (head, base):
         available = subprocess.run(
             ["git", "cat-file", "-e", sha + "^{commit}"],
-            cwd=git_cwd(),
+            cwd=repo_root(),
             env=git_environment(),
             capture_output=True,
             timeout=60,

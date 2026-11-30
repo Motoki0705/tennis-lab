@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MatchPointId
+from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
     Row,
@@ -189,10 +190,18 @@ class CanonicalPoint:
     unreturned: bool | None = None
     rally_contact_ids: tuple[int, ...] | None = None
     rally_completed_ids: tuple[int, ...] | None = None
+    score_hold_reason: str | None = None
 
     @property
     def id(self) -> int | None:
         return self.local[0].id if self.local else None
+
+    @property
+    def inferred(self) -> bool:
+        """Whether the point state machine, not a score ledger, produced it."""
+        return any(
+            point.row["outcome_prediction_id"] is not None for point in self.local
+        )
 
     @property
     def winner(self) -> Side | None:
@@ -451,15 +460,30 @@ def _contact(
 
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
-    if not any(point.row["score_status"] == "confirmed" for point in local):
+    inferred = all(point.row["outcome_prediction_id"] is not None for point in local)
+    if not inferred and not any(
+        point.row["score_status"] == "confirmed" for point in local
+    ):
         return "score_not_confirmed"
     if key is None:
         return "point_identity_unknown"
     for name in ("winner", "server"):
         values = {getattr(point, name) for point in local} - {None}
         if len(values) > 1:
-            return "conflicting_confirmed_scores"
+            return (
+                "conflicting_inferred_outcomes"
+                if inferred
+                else "conflicting_confirmed_scores"
+            )
     return None
+
+
+def _inference_reason(clip: Row) -> str:
+    """Explain why an automatic contact belongs to no inferred point."""
+    inference = clip["metadata_json"].get("point_inference")
+    if inference is None:
+        return "point_inference_unavailable"
+    return str(inference["missing_reason"] or "outside_inferred_points")
 
 
 def _agreed_ids(
@@ -552,6 +576,10 @@ def _canonical(
         unreturned,
         _agreed_ids((point.rally_contact_ids for point in local), aliases),
         _agreed_ids((point.rally_completed_ids for point in local), aliases),
+        score_hold_reason=only_known(
+            point.row.get("evidence_json", {}).get(SCORE_EVIDENCE, {}).get("hold_reason")
+            for point in local
+        ),
     )
 
 
@@ -631,11 +659,16 @@ def statistics_input(
                 "status"
             )
             reason = (
-                "point_inference_unavailable"
+                _inference_reason(clip)
                 if "scene_assembly" in clip["metadata_json"]
                 else f"score_{status}" if status else "score_missing"
             )
-            placeholders.append(CanonicalPoint((), None, clip["id"], reason))
+            placeholders.append(
+                CanonicalPoint(
+                    (), None, clip["id"], reason,
+                    score_hold_reason=clip["metadata_json"].get(SCORE_EVIDENCE, {}).get("hold_reason"),
+                )
+            )
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None, clips, geometry, line_sources
@@ -662,7 +695,7 @@ def statistics_input(
                 clips,
                 geometry,
                 None,
-                "point_inference_unavailable"
+                _inference_reason(clips[event["clip_id"]])
                 if event.get("event_source", "annotation") != "annotation"
                 else "point_assignment_unknown",
                 line_sources,

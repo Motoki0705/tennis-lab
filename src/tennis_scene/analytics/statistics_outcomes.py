@@ -9,6 +9,7 @@ from typing import Any
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
+    POINT_RULE_SOURCE,
     ErrorAssessment,
     TerminalCause,
     counted_error_assessment,
@@ -373,7 +374,16 @@ def _terminal_contact(
     if end_frame is None:
         return None, None, "point_end_unresolved"
 
-    shot = shots[-1]
+    inferred = point["outcome_prediction_id"] is not None
+    if inferred:
+        # The state machine names its deciding contact. Detected contacts are
+        # probable, so the certain tail below cannot apply to them.
+        deciding = point["evidence_json"].get("deciding_contact_ball_event_id")
+        shot = next((item for item in shots if item.id == deciding), None)
+        if shot is None:
+            return None, end_frame, "terminal_contact_unresolved"
+    else:
+        shot = shots[-1]
     if shot.excluded is not None or shot.context_hold is not None:
         return None, end_frame, "terminal_contact_unresolved"
     expected = winner if cause == "unreturned" else other_side(winner)
@@ -395,7 +405,7 @@ def _terminal_contact(
             else "terminal_contact_team_conflict",
         )
     tail = [event for event in events if event["frame"] >= shot.event["frame"]]
-    if not _certain_sequence(clip, tail, end_frame=end_frame):
+    if not inferred and not _certain_sequence(clip, tail, end_frame=end_frame):
         return None, end_frame, "terminal_contact_coverage_gap"
     return shot.id, end_frame, None
 
@@ -543,6 +553,8 @@ def _cause_route(
         )
     if source == OUTCOME_GT_CAUSE_SOURCE:
         return ConfirmationRoute.GT_TERMINAL
+    if source == POINT_RULE_SOURCE:
+        return ConfirmationRoute.RULE_TERMINAL
     raise ValueError(f"Unknown confirmed terminal source {source!r}")
 
 
@@ -568,6 +580,12 @@ def _service_routes(
     return_result: bool | None,
     return_evidence: tuple[int, ...],
 ) -> tuple[ConfirmationRoute | None, ConfirmationRoute | None]:
+    if cause_route == ConfirmationRoute.RULE_TERMINAL:
+        # One two-sided classification of the point ending decides both.
+        return (
+            cause_route if ace is not None else None,
+            cause_route if return_result is not None else None,
+        )
     if df is True:
         return ConfirmationRoute.DF_RULES_OUT_ACE, None
     if legal_shot is None or (ace is None and return_result is None):
@@ -616,11 +634,14 @@ def bind_point(
     outcome_gt: PointOutcomeGt | None = None,
 ) -> PointFacts:
     confirmed = point["score_status"] == "confirmed"
-    winner: Side | None = point["winner_team"] if confirmed else None
-    server: Side | None = point["server_team"] if confirmed else None
+    # A state-machine point carries its own winner, cause and attempts.
+    # Error assessment still requires a review.
+    adjudicated = confirmed or point["outcome_prediction_id"] is not None
+    winner: Side | None = point["winner_team"] if adjudicated else None
+    server: Side | None = point["server_team"] if adjudicated else None
     cause = (
         counted_terminal_cause(point["terminal_cause"], point["terminal_cause_source"])
-        if confirmed
+        if adjudicated
         else None
     )
     assessment = (
@@ -630,9 +651,9 @@ def bind_point(
         if confirmed
         else None
     )
-    attempts = tuple(attempts) if confirmed else ()
+    attempts = tuple(attempts) if adjudicated else ()
     shots, links = _sequence_shots(
-        clip, events, attempts_by_event if confirmed else {}, reader
+        clip, events, attempts_by_event if adjudicated else {}, reader
     )
     pair_teams, pair_ids = reader.point_pairs(
         point, [shot.event["frame"] for shot in shots if shot.excluded is None]
@@ -708,6 +729,8 @@ def bind_point(
         elif cause_route is not None:
             double_fault_route = cause_route
         elif legal is not None:
+            # This in call only rules out a double fault. Keep its own serve
+            # evidence route so the rate policy can exclude dependent calls.
             double_fault_route = serve_outcome_route(legal)
 
     terminal_id, end, terminal_reason = _terminal_contact(
@@ -759,6 +782,14 @@ def bind_point(
     ace, return_result, return_evidence = _return_result(
         shots, links, legal_shot, terminal_id, cause, df, server, winner
     )
+    if cause_route == ConfirmationRoute.RULE_TERMINAL and ace is None:
+        # The state machine classifies every ending, and only an unreturned
+        # serve is an ace. A named serve that S2 contradicts stays unknown.
+        deciding = point["evidence_json"].get("deciding_contact_ball_event_id")
+        if cause != "unreturned" or not any(
+            shot.id == deciding and shot.role == "serve" for shot in shots
+        ):
+            ace = False
     ace_route, return_route = _service_routes(
         point,
         clip,

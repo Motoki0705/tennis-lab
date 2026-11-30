@@ -258,13 +258,26 @@ def test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff(
     git("clone", "--depth=2", repo.as_uri(), str(checkout))
     event_path, output = tmp_path / "event.json", tmp_path / "output"
     event_path.write_text(json.dumps(payload))
-    command = shlex.split(workflow["jobs"]["scope"]["steps"][1]["run"])
+    step = workflow["jobs"]["scope"]["steps"][1]
+    command = shlex.split(step["run"])
+    # The step is an explicit development launch of the workspace checkout.
+    # Here the code comes from this repository and the diff from the clone.
+    assert step["env"]["TL_RUNTIME_ROOT"] == "${{ github.workspace }}"
+    assert step["env"]["TL_REPO_ROOT"] == "${{ github.workspace }}"
+    inherited = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("TL_RUNTIME_") and key != "TL_REPO_ROOT"
+    }
     result = subprocess.run(
         [sys.executable, *command[1:]],
         cwd=checkout,
         env={
-            **os.environ,
+            **inherited,
             "PYTHONPATH": str(REPO_ROOT / ".agents/ops"),
+            "TL_RUNTIME_ROOT": str(REPO_ROOT),
+            "TL_REPO_ROOT": str(checkout),
+            "TL_RUNTIME_HOME": str(tmp_path / "tl-runtime"),
             "GITHUB_EVENT_NAME": event,
             "GITHUB_SHA": revision,
             "GITHUB_EVENT_PATH": str(event_path),

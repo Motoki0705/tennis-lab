@@ -28,10 +28,9 @@ from tests.e2e.agents_ops.test_board_messages import board as board
 from tests.e2e.agents_ops.test_board_messages import labels as labels
 from tests.e2e.agents_ops.test_board_messages import message_world as message_world
 from tests.e2e.agents_ops.test_board_messages import world as world
-from tests.e2e.agents_ops.test_git_sync import wait_for_flock
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.support.agents_ops.locks import available
+from tests.support.agents_ops.locks import available, wait_for_flock
 
 
 def lock_paths(w: World) -> tuple[Path, Path]:

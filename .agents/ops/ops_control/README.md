@@ -19,6 +19,7 @@ spin ops off report
 spin ops run triage                      # timerの有効化を変えずoneshotを単発実行
 spin ops logs dispatcher --lines 100
 spin ops logs agents --follow
+spin ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
 ```
 
 `status` / `install` の対象省略は全対象。`on` / `off` / `run` / `logs` は対象を必須とする。
@@ -59,6 +60,31 @@ dispatcherは先に既存CLIの `enable` を実行する。初回だけ [dispatc
 回復待ちの判定や子については [dispatcher README](../dispatcher/README.md) の既存の復旧契約に従う。
 終了を確認できない記録を削除・初期化しない。状態が `failed` のserviceは終了済みとして扱い、最終失敗をstatusに残す。
 
+## 旧コードの検出
+
+`legacy`（[legacy.py](legacy.py)）は、`tl` への切替の後も `tl` の外で ops のコードを動かしているものを `/proc` と worktree の設定から一覧する。
+[初回移行](../native/README.md#初回移行)では `processes` と `sessions` を確認する。対象を取らない読取専用の操作。
+
+| キー | 対象 |
+|---|---|
+| `processes` | 同じユーザーの Python で、`TL_RUNTIME_ROOT` が無く（`tl` も `tl --dev` も通っていない）、世代の外の ops を動かすもの。`.agents/ops/` 配下のファイルのパス起動と、cwd か `PYTHONPATH` の `.agents/ops` から ops の package を `-m` で起動したもの。training queue がパスで起動する `lib/d_capacity.py` は除く |
+| `sessions` | 現行の設定に旧 hook がある Claude Code（`old_hooks`）、または設定・実行先を確認できない Claude Code（下記の理由コード）。`CODEX_TUI_SESSION_CLEAR_COMMAND` が ops の `.py` を指す Codex の session（`old_clear_callback`、子は除く） |
+| `stale_worktrees` | 旧 hook の設定が残る、現在は Claude Code から利用されていない worktree の警告 |
+| `hook_warnings` | 未使用の worktree で設定が読取不能（`settings_unreadable`）か不正（`settings_invalid`）、または command hook が解決不能（`hook_command_unverified`）。稼働中の session では、切替前の両 hook が現在の実行先で拒否される場合の `refused_by_target`（PID、確認した `targets` 付き） |
+| `unreadable_processes` | 判定に必要な情報を読めなかったプロセスの警告 |
+
+`processes` と `sessions` が空なら `outcome: "clean"` と終了0、そうでなければ `legacy_found` と終了1。
+
+worktree の `.claude/settings.json` の command hook を `shlex` で分け、`CLAUDE_PROJECT_DIR` と `HOME` の既知の値を使って実行先を調べる。
+`.agents/ops/` 内の Python ファイルへの起動と、cwd や `PYTHONPATH` から同ディレクトリの package を選ぶ `-m` 起動が旧 hook に当たる。
+`cd … &&` と `env PYTHONPATH=…` を解釈する。未知の変数、解析対象外のシェル構文やコマンドは、旧入口を起動しうるため稼働中の session を `hook_command_unverified` で終了1にする。設定自体の読取や解析に失敗した場合も、稼働中なら `sessions` に理由を出す。
+
+初回移行で観察した `UserPromptSubmit` は設定変更後に新しい hook を実行した。`ConfigChange` が変更の適用を拒否する場合もあり、実行中の session が以前の `SessionStart` を保持しうる。
+設定の最終更新より後に開始した session は現在の設定で判定する。それより前に開始し、旧設定を保持しうる場合は `session_start_reload_unverified` で終了1にする。
+切替前に配布した board と Herdr の両 hook の実行先を該当 worktree で読み、直接起動を副作用の前に終了78で拒否する C5 のガードを確認できた場合は `refused_by_target` を警告に出す。
+起動時のディレクトリ情報と現在の cwd が異なる worktree を示す場合は、実行先を確定できないため `hook_project_unverified` で終了1にする。
+[Claude Code の ConfigChange](https://code.claude.com/docs/en/hooks#configchange-decision-control)
+
 ## 導入と接続エラー
 
 merge後にメインcheckoutから導入する。unitはメインcheckoutを参照し、worktreeからのinstallは
@@ -84,12 +110,12 @@ user managerへの接続を操作前に確認する。bus接続不能・manager�
 | `unit_file_state` | 次回起動の有効化状態。`enabled`、`disabled`、`linked`、`static`などをそのまま区別 |
 | `active_state` / `sub_state` | 現在の稼働状態 |
 | `last_result` / `exec_main_status` | serviceの最終結果と終了status |
-| `last_outcome` | 延期の終了statusを宣言した対象の判定。git-syncの75は `deferred`、通常終了は `success`、他の異常終了は `failed`。生のsystemd状態も保持する |
+| `last_outcome` | 見送りの終了statusを宣言した対象の判定。git-syncの75（checkoutのGit状態による見送り）は `skipped`、通常終了は `success`、他の異常終了は `failed`。生のsystemd状態も保持する |
 | `next_elapse_realtime` / `next_elapse_monotonic` | timerの次回予定。それぞれの時計系を保持 |
 | `last_trigger` | timerの最終発火 |
 | `fragment_path` | user managerが読んだunitソース |
 | `main_pid` | 現在のservice main process。常駐supervisorの保守signal対応を照合する |
-| `exec_start` | managerが保持する実行入口。checkout更新時に共通launcherの利用を照合する |
+| `exec_start` | managerが保持する実行入口。`tl <entry>` を使っているかを確認できる |
 
 適用されない値・空の値はnull。必須propertyの欠落をinactive/disabledで補わない。
 reportのtimer予定は予定確認の時刻で、実際のレポート生成slotは
@@ -109,8 +135,9 @@ Windowsで失敗通知を出すtimer対象は、serviceに `OnFailure=tennis-lab
 `logs` は通知unitのjournalも含める。`status` と `on` はuser managerの `OnFailure` と通知unitの
 `LoadState=loaded` を確認する。確認できない場合は非0を返し、`on` は有効化の前に停止する。
 
-有限の運用jobは [checkout_job.py](../checkout_job.py) を経由し、対象コードを読む前から
-終了まで [checkout lock](../lib/README.md#メインcheckoutと運用jobの排他) を保持する。
+serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代のコードを実行する
+（[Launcher](../native/README.md#launcher)）。常駐serviceは `Restart=always` で、世代の切替時に
+処理の区切りで正常終了して新しい世代から起動し直す（[常駐serviceの入替え](../native/README.md#常駐serviceの入替え)）。
 `Target.status_file` を指定すると、state rootからの相対パスにあるjob固有JSONを
 `last_run` として状態に含める。未実行はnull、読込失敗はエラーとなる。
 

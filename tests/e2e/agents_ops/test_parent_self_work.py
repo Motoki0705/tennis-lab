@@ -19,6 +19,7 @@ from tests.e2e.agents_ops.test_merge_gate import gate_env as gate_env
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.improvements import finish_for
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def completion_spec(p: ParentEnv, *, accepted: bool = False) -> str:
@@ -212,7 +213,7 @@ def test_relation_change_during_admission_never_saves_self_claim(
     tree = p.worktree("self")
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     snapshot = importlib.import_module("parent.snapshot")
     original = snapshot.validate_worktree
 

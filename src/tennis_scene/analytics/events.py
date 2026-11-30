@@ -121,6 +121,14 @@ def coverage_status(coverage: Sequence[Sequence[int]], frames: int) -> str:
     return "partial" if covered else "unavailable"
 
 
+def stream_coverage(stream: EventStream) -> BoolArray:
+    """Decode a stream's half-open coverage intervals as a frame mask."""
+    coverage: BoolArray = np.zeros(stream.frames, dtype=np.bool_)
+    for start, end in stream.coverage:
+        coverage[start:end] = True
+    return coverage
+
+
 def coverage_intervals(mask: BoolArray) -> tuple[tuple[int, int], ...]:
     """Encode a frame mask as half-open intervals."""
     endpoints = np.flatnonzero(np.diff(mask, prepend=False, append=False))

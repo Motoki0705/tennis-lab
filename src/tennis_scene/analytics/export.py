@@ -210,10 +210,11 @@ def export_records(
     )
     clip_ids = select(clips.c.id).where(clips.c.match_context_id.in_(match_ids))
     point_ids = select(points.c.id).where(points.c.clip_id.in_(clip_ids))
-    if auto_scope and connection.scalar(
-        point_ids.where(points.c.owner_team_id == owner_team_id).limit(1)
-    ) is not None:
-        raise ValueError("Auto point ledger inputs require the state-machine integration")
+    predictions = tables["point_outcome_predictions"]
+    # A generation reads only the predictions that its point rows cite.
+    cited_predictions = select(points.c.outcome_prediction_id).where(
+        points.c.clip_id.in_(clip_ids), points.c.outcome_prediction_id.is_not(None)
+    )
     event_ids = select(events.c.id).where(events.c.clip_id.in_(clip_ids))
     arc_ids = select(arcs.c.id).where(arcs.c.clip_id.in_(clip_ids))
     crossings = tables["net_plane_crossings"]
@@ -230,9 +231,9 @@ def export_records(
         "match_contexts": match_scope,
         "clips": clips.c.match_context_id.in_(match_ids),
         "points": points.c.clip_id.in_(clip_ids),
-        "point_outcome_predictions": tables["point_outcome_predictions"].c.clip_id.in_(
-            clip_ids
-        ),
+        "point_outcome_predictions": predictions.c.clip_id.in_(clip_ids)
+        if mode is None
+        else predictions.c.id.in_(cited_predictions),
         "point_score_predictions": tables["point_score_predictions"].c.clip_id.in_(
             clip_ids
         ),
@@ -253,12 +254,10 @@ def export_records(
             match_ids
         ),
     }
-    withheld = {"points", "serve_attempts"} if auto_scope else set()
     records = {
         name: root_rows
         if name == root.name
         else ingest_rows if name == "ingest_runs"
-        else [] if name in withheld
         else _rows(
             connection,
             table,
@@ -268,7 +267,7 @@ def export_records(
         )
         for name, table in tables.items()
         if (include_metric_snapshots or name != "metric_snapshots")
-        and (mode is None or name not in ("point_outcome_predictions", "point_score_predictions"))
+        and (mode is None or name != "point_score_predictions")
         and name not in OUTCOME_GT_TABLES
     }
     if include_outcome_gt and not auto_scope:

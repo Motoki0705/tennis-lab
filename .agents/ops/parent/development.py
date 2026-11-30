@@ -48,6 +48,7 @@ from .session import ParentSession
 from .state import RegistryConflict, Store
 from .worker_instruction import prepare_instruction
 
+
 def workflow_store(directory: Path, dispatcher_directory: Path | None) -> DispatchStore:
     return DispatchStore(
         directory, Schedule(dispatcher_directory or directory.parent / "dispatcher")

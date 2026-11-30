@@ -137,6 +137,14 @@ def _created(env: Mapping[str, str], post_id: str) -> dict[str, Any]:
         return result
 
 
+def _active_owners(parents: Mapping[str, Any]) -> dict[str, tuple[str, int]]:
+    return {
+        key: (row["session"], row["generation"])
+        for key, row in parents.items()
+        if row["status"] == "active"
+    }
+
+
 def _create(
     env: Mapping[str, str],
     *,
@@ -152,24 +160,19 @@ def _create(
     if notifiers is not None and set(notifiers) - {"claude", "codex"}:
         raise BoardError("unknown board notification engine")
     destinations = [*to, *_mentions(body)]
-    observed_parents = None
+    observed_owners = None
     live_sessions = None
     if any(value.casefold() == "all" for value in destinations):
         # Herdr subprocesses must run before taking the registry/SQLite locks.
-        observed_parents = registry(env)
+        observed_owners = _active_owners(registry(env))
         states = _runtime_states(
-            env,
-            [
-                row["session"]
-                for row in observed_parents.values()
-                if row["status"] == "active"
-            ],
+            env, [session for session, _ in observed_owners.values()]
         )
         live_sessions = {
             identity for identity, state in states.items() if state != "unknown"
         }
     with as_participant(env, human=human, write=True) as (connection, sender, parents):
-        if observed_parents is not None and parents != observed_parents:
+        if observed_owners is not None and _active_owners(parents) != observed_owners:
             raise BoardError("parent registry changed during recipient lookup; retry")
         original = (
             post_row(connection, original_id) if original_id is not None else None

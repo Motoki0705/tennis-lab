@@ -41,8 +41,11 @@
 - 記録専用PRを開き直しても同じbaseのtest merge SHAがずれる場合がある。比較の修復が必要ならmainを取り込み、新HEADで実行証拠を更新する。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
 - pre-commitのmypyは対象のstagedファイルをfollow-imports=skipで検査する。全体検査と違う型エラーは同じ対象で再現する。
+- kg_repro_paths は行頭の PYTHONPATH="$PWD..." \ をrepo rootと解釈せずERRORにする。export PYTHONPATH=... の独立した行にする。
+- run-workerはワーカーのターン終了まで戻らない。timeoutで切るとワーカーがSIGTERMで止まり、再開が follow-up is active で拒否される。手動親はstop-workerで閉じてから再開する。
 - spin setup-nhtは実行したcheckoutのNHTに共通コマンドを結び付ける。作業用worktreeでは専用の実行パスで試す。
 - 共有メモリのJST検証日がUTCのCIでは翌日だと、そのentryが未来日扱いで除外され、SUMMARYと層の索引も不一致になる。
-- 共有.venvの依存はgit-syncでは更新されない。統合レビューの起動前に共有環境でjsonschemaをimportできるか確かめる。
+- 共有.venvの依存はgit-syncでは更新されない。jsonschemaやanalyticsのsqlalchemy等が無ければ、同期せず別dirのoverlayで補う。
 - 共有.venvで使われるsrcは実行時のカレントディレクトリで決まる。試すworktreeから実行・enqueueする。
+- 依存先がopenの子は、依存先PRのheadがbranchの祖先であることを再開時に検査する。依存先の修正後は、親がそのheadを子のbranchへmergeしてから再開する。
 - 共有venvのstandalone Pythonではimport testsがsite-packagesを指す場合がある。pytestと同じimport解決を前提にしない。

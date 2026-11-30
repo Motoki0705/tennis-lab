@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from dispatcher.runtime import INSPECT_TIMEOUT, Runtime, alive
-from lib.checkout_lock import checkout_wait
 
 from . import manual_workers, worker_followup, worker_slots
 from .policy import object_value
@@ -213,8 +212,7 @@ def wait_worker(
     current = pinned
 
     def pause(remaining: float | None) -> None:
-        with checkout_wait():
-            sleep(1.0 if remaining is None else min(1.0, remaining))
+        sleep(1.0 if remaining is None else min(1.0, remaining))
 
     def read_bound() -> Target:
         observed = target(

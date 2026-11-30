@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from issues.cli import GitHubHTTPError, GitHubTransportError, repo_name
-from lib.checkout_lock import CheckoutRefused, checkout_wait
 from lib.d_capacity import CapacityError
 from lib.review_settings import run_id, validate_selection
 from lib.state_files import read_observed_text
@@ -89,6 +88,7 @@ class Backend(Protocol):
         self, state: dict[str, Any], pr: int | None
     ) -> dict[str, Any]: ...
     def notify(self, state: dict[str, Any], event: dict[str, Any]) -> None: ...
+    def kick_runtime_update(self) -> dict[str, Any]: ...
 
 
 def read(path: Path) -> dict[str, Any]:
@@ -403,23 +403,7 @@ class Engine:
         self.state["status"] = "parent_wait"
 
     def _wait(self, delay: float) -> None:
-        try:
-            with checkout_wait():
-                self.sleep(min(POLL_SECONDS, delay))
-        except CheckoutRefused as exc:
-            # The checkout may now hold incompatible code. Commit only the
-            # interruption and its outbox event using the in-memory state.
-            reason = f"checkout_interrupted: {exc.reason}"
-            self._park_active_targets(reason)
-            self.state["checkout_interrupted"] = True
-            try:
-                self._record_event("parent_wait", None, reason, {})
-            except (OSError, ValueError) as failure:
-                print(
-                    f"checkout interruption could not be saved: {failure}",
-                    file=sys.stderr,
-                )
-            raise
+        self.sleep(min(POLL_SECONDS, delay))
 
     def continue_run(
         self,
@@ -497,6 +481,8 @@ class Engine:
         if self.state["status"] == "transferred":
             return self.state
         self.deliver()
+        # checkout_interrupted was persisted by pre-tl controllers; it waits
+        # for the parent's continuation like before.
         if self.state["status"] == "completed" or self.state.get(
             "checkout_interrupted"
         ):
@@ -921,6 +907,16 @@ class Engine:
             merged_at=self.clock(),
             next_poll=0,
         )
+        self.save()
+        # The merge result is saved first: a failed request only delays the
+        # runtime's adoption of the merge until its next timer cycle.
+        kick = self.backend.kick_runtime_update()
+        target["runtime_update"] = {**kick, "at": self.clock()}
+        if kick["status"] == "failed":
+            print(
+                f"PR #{target['number']}: runtime update request failed: {kick['detail']}",
+                file=sys.stderr,
+            )
         self.save()
 
     def post_merge(self, target: dict[str, Any]) -> None:

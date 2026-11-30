@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PROBE = """
@@ -28,3 +29,27 @@ def available(path: Path) -> bool:
     )
     assert result.stdout.strip() in {"held", "free"}
     return result.stdout.strip() == "free"
+
+
+def wait_for_flock(process: subprocess.Popen[str] | subprocess.Popen[bytes]) -> None:
+    """Wait until ``process`` or one of its descendants blocks in flock."""
+    deadline = time.monotonic() + 8
+    while True:
+        assert process.poll() is None, "process ran before the lock was released"
+        pids = [process.pid]
+        for pid in pids:
+            try:
+                if "lock" in Path(f"/proc/{pid}/wchan").read_text():
+                    return
+                pids.extend(
+                    int(child)
+                    for child in Path(f"/proc/{pid}/task/{pid}/children")
+                    .read_text()
+                    .split()
+                )
+            except ProcessLookupError:
+                continue
+            except FileNotFoundError:
+                continue
+        assert time.monotonic() < deadline, "process did not reach the lock"
+        time.sleep(0.02)

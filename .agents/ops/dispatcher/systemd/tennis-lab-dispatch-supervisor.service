@@ -7,11 +7,12 @@ Type=simple
 WorkingDirectory=%h/projects/tennis-lab
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 UMask=0077
-ExecStart=%h/projects/tennis-lab/.venv/bin/python %h/projects/tennis-lab/.agents/ops/checkout_job.py --repo %h/projects/tennis-lab --supervisor
+ExecStart=%h/.local/bin/tl dispatcher supervise
 TimeoutStopSec=30
 KillMode=control-group
 # Restart does not override local disable/shutdown or create new agent sessions.
-Restart=on-failure
+# A runtime handover exits 0 between cycles; workers run in their own scopes.
+Restart=always
 RestartSec=5
 
 [Install]
