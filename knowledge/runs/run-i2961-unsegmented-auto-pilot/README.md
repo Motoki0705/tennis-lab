@@ -2,7 +2,7 @@
 
 `meiji_4cam/video_000` の同期済み150〜450秒を対象に、未分割の映像から9窓を作り、共有コート、ボール・選手の3D、auto_link、observed境界のAuto ingest、統計v10まで実行した。Autoへの入力は映像、同期値、共有校正、検出モデル、明示した試合設定。統計を保存してから、C3のクリップ時刻と終了原因GTを使って採点した。試験区間にはtrain 10本・val 1本・test 1本があり、主に開発標本の結果である。
 
-WASB top-8と12 m/sの飛行基準は、固定train/valで選んだ。9窓の合計は231.247秒で、区間の77.08%。C3の79.6%から2.52ポイント下がり、正解12本の必須区間をすべて覆った。GPU時間から求めた窓割合の目安61.2%は上回った。固定testの孤立クリップの被覆は11/11、試験区間のtestは1/1だった。 [窓の設定と選定結果](../run-i2961-window-selection/README.md)
+WASB top-8と12 m/sの飛行基準は、留保testの区間とその前後の余白を除いて再選定しても同じだった。9窓の合計は231.247秒で、区間の77.08%。C3の79.6%から2.52ポイント下がり、正解12本の必須区間をすべて覆った。GPU時間から求めた窓割合の目安61.2%は上回った。固定testの孤立クリップの被覆は11/11、試験区間のtestは1/1だった。 [窓の設定と選定結果](../run-i2961-window-selection/README.md)
 
 ## 試験区間の評価
 
@@ -69,3 +69,41 @@ TENNIS_REPO="$PWD" PILOT="$pilot" C3_CHUNKS="$chunks" OUT=outputs/i2961-repro \
 ```
 
 再現は3.49秒で終了値0。採点JSONはバイト一致し、外挿JSONは実行時に取得する空き容量を除く全項目が一致した。
+
+## チャンク境界の監査
+
+上の試験と外挿には共通フレーム軸の修正前に書き出した5チャンクを使った。
+隣接する元フレーム番号を各カメラの `clip.json` で照合すると、境界で6フレーム欠け、
+重複は0件だった。番号は元のカメラ映像の0始まり。時刻は
+`source_frame / source_fps - offset_sec` で同期済みの共通時刻に戻した。
+
+| カメラ | 境界秒 | 欠けた元フレーム | 同期時刻の秒 | 試験の窓 | oracle |
+| --- | ---: | ---: | ---: | --- | --- |
+| cam2 | 210 | 14145 | 209.985750 | window_0196298 | clip_002 |
+| cam0 | 270 | 17082 | 269.987099 | — | — |
+| cam1 | 270 | 16203 | 269.988660 | — | — |
+| cam2 | 330 | 21338 | 329.988967 | window_0323839 | clip_007 |
+| cam3 | 330 | 21991 | 329.986367 | window_0323839 | clip_007 |
+| cam0 | 390 | 24275 | 389.991326 | — | — |
+
+窓内の3フレームは、元映像から独立に書き出した2段目の窓にはすべて含まれていた。
+欠けの直接の影響は1段目の窓選択の入力にある。A2で比較した窓内のボール3Dの欠測を、
+この6フレームの脱落で説明することはできない。修正した軸で4カメラ×4境界を再計算すると、
+すべての隣接元フレームの差は1だった。出力のフレーム数は17,980から17,982になる。
+修正後の窓選択・GPU観測は #2992 の実データ実行に残る。
+[境界と採点対象の照合](chunk-grid-audit.json)
+
+新しいフレーム軸を備えた実装 checkout から、保存済みのメディア記述子で監査を再現できる。
+
+```bash
+export PYTHONPATH="$PWD"
+audit="$record_checkout/knowledge/runs/run-i2961-unsegmented-auto-pilot"
+.venv/bin/python -B "$audit/audit_chunk_grid.py" \
+  --chunks "$chunks" --reference knowledge/runs/run-i2937-b2-ball-first-pilot/reference.json \
+  --windows "$pilot/windows.json" --window-media "$pilot/window-media" \
+  --output "$out/chunk-grid-audit.json"
+cmp -- "$audit/chunk-grid-audit.json" "$out/chunk-grid-audit.json"
+```
+
+実装 `6135eb0dd83bbb1870d595104931a389c9f1c10c` での監査は0.49秒、終了値0。
+監査 JSON はバイト一致した。

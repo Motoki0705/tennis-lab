@@ -36,6 +36,7 @@ artifacts:
   selection: knowledge/runs/run-i2961-window-selection/selection.json
   grid: knowledge/runs/run-i2961-window-selection/grid.csv
   test: knowledge/runs/run-i2961-window-selection/test-coverage.json
+  review_selection: knowledge/runs/run-i2961-window-selection/review-selection.json
 parents:
 - run-i2741-meiji-ball-evidence
 relations: []
@@ -51,7 +52,8 @@ recorded_at: '2026-11-30'
 
 ## 考察 / Findings
 
-固定 split の train/val で選択した WASB top-8 と12 m/sの飛行基準は、試験区間の
+固定 test の区間と前後3秒を順位付けから外しても、WASB top-8 と12 m/sの飛行基準が選ばれた。
+固定後の評価では、試験区間の
 正解12本を覆い、窓の割合を C3 の79.6%から77.08%へ減らした。留保 test の
 孤立クリップは11/11。3D有効率は27.76%から25.54%に下がった。試験区間の
 12本中11本は開発標本であり、この窓を使う推薦は試験実行に限る。
