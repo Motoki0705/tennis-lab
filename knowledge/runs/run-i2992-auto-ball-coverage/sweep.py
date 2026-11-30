@@ -42,6 +42,7 @@ from src.utils.io import load_json, write_json_atomic
 IMPLEMENTATION_HEADS = (
     "d77c27dda1d9fc59a244a57e3792d6924fe8b59a",
     "96d286ef7230a5bdc1fb55fabb0d1ae6c1ffbdd8",
+    "e7220a07a8fb8606105a59317710efc77c64b579",
 )
 DETECTOR_PIN = "dc2f1a6c52cd2afe08e92147892b6e4e6bd2899eafbf0ee56b9297b5da8343e2"
 MEDIA_PIN = "6a4328cdac9619b0692575d703705b1c07086d69c0a431c05332118645f8c62c"
