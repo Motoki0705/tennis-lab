@@ -6,9 +6,10 @@ import argparse
 from pathlib import Path
 from typing import Any
 
+from src.tennis_scene.player_identity.frozen_release import tracked_release_descriptors
+
 from src.tennis_scene.analytics.point_outcome.inputs import read_unlabeled_observations
 from src.tennis_scene.player_identity.export import write_identity_outputs
-from src.tennis_scene.player_identity.frozen_release import tracked_release_descriptors
 from src.tennis_scene.player_identity.linking import ClipDescriptors, link_players
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
 from src.utils.inference_benchmark_inputs import read_pinned_json

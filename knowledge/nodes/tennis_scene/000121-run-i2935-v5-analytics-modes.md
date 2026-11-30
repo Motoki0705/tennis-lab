@@ -25,9 +25,11 @@ metrics:
   gt_exact_cells: 356
   gt_bounds_cells: 454
   gt_unavailable_cells: 548
+  gt_adopted_annotations_in_coverage_gaps: {certain: 3, uncertain: 1}
   gt_player_attribution: {resolved: 321, candidate: 330}
   auto_reference_cells: 8
   auto_unavailable_cells: 1252
+  auto_rule_coverage: {partial_clips: 69, covered_frames: 45814, total_frames: 46228}
   auto_player_attribution: {resolved: 361, candidate: 425}
   auto_accepted_links: 276
   gt_shot_attribution_by_team: {A: 141, B: 161, unresolved: 28}
@@ -38,7 +40,7 @@ artifacts:
   report: knowledge/runs/run-i2935-v5-analytics-modes/README.md
   metrics: knowledge/runs/run-i2935-v5-analytics-modes/metrics.json
 repro:
-  commit: 790dbf78a26e5bb0c1c2fa3871faec376448d8eb
+  commit: b480a3c359e94cf3726fdd1f1761034990134ab5
   branch: codex/parent-2748-issue-2935-primary
   command: 'bash "$RUN_DIR/repro.sh" "$DATA_ROOT" "$TRACKING_ROOT" "$OUTPUT_DIR" "$OWNER_TEAM_ID"'
 parents:

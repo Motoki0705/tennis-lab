@@ -75,6 +75,15 @@
       "not_applicable": 72,
       "unknown_gap": 99
     },
+    "predicted_shot_coverage": {
+      "clips_by_status": {
+        "partial": 69
+      },
+      "covered_frames": 45814,
+      "population": "covered_clip_local_predicted_contacts_with_attribution",
+      "source": "rule",
+      "total_frames": 46228
+    },
     "shot_attribution_by_team": {
       "A": 157,
       "B": 181,
@@ -91,6 +100,10 @@
     "tracking_inputs_sha256": "261144f0d576b0e22b6dcaa8f86996b5b9cbcba1a984bcf8819a431bd08e5576"
   },
   "gt": {
+    "adopted_annotations_in_coverage_gaps": {
+      "certain": 3,
+      "uncertain": 1
+    },
     "availability": {
       "points.terminal_cause": {
         "available": 17,

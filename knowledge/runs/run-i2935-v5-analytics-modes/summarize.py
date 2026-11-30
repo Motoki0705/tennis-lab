@@ -66,6 +66,40 @@ def shot_team_counts(report: dict[str, Any], scope: dict[str, Any]) -> dict[str,
     return {"A": teams["A"], "B": teams["B"], "unresolved": teams[None]}
 
 
+def annotation_gap_events(scope: dict[str, Any]) -> dict[str, int]:
+    gaps = {
+        row["id"]: row["metadata_json"]["unlabelable_intervals"]
+        for row in scope["clips"]
+    }
+    events = [
+        event
+        for event in scope["ball_events"]
+        if event["adopted_in_v4"] and any(
+            span["start"] <= event["frame"] <= span["end"]
+            for span in gaps[event["clip_id"]]
+        )
+    ]
+    if any(not event["statistical_eligible"] for event in events):
+        raise ValueError("A V4 contact was lost inside a completeness gap")
+    return dict(Counter(event["status"] for event in events))
+
+
+def predicted_shot_coverage(report: dict[str, Any]) -> dict[str, Any]:
+    row = next(
+        snapshot for snapshot in report["metric_snapshots"]
+        if (snapshot["metric_id"], snapshot["subject_type"], snapshot["subject_id"])
+        == ("shot.count", "team", "A")
+    )
+    evidence = row["filters"]["confirmation_evidence"]
+    return {
+        "population": evidence["population"],
+        **{
+            key: value for key, value in evidence["stream_coverage"].items()
+            if key != "event_stream_ids"
+        },
+    }
+
+
 def court_team_labels(scope: dict[str, Any]) -> dict[tuple[str, int, int], str]:
     clips = {row["id"]: row["clip_id"] for row in scope["clips"]}
     labels: dict[tuple[str, int, int], str] = {}
@@ -134,6 +168,8 @@ def main() -> None:
         results[mode]["shot_attribution_by_team"] = shot_team_counts(
             report, scopes[mode]
         )
+    results["gt"]["adopted_annotations_in_coverage_gaps"] = annotation_gap_events(scopes["gt"])
+    results["auto"]["predicted_shot_coverage"] = predicted_shot_coverage(reports["auto"])
     gt_labels = court_team_labels(scopes["gt"])
     auto_labels = court_team_labels(scopes["auto"])
     shared = gt_labels.keys() & auto_labels.keys()
