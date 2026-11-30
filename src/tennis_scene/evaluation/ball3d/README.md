@@ -184,3 +184,17 @@ near. `measure_stages` attributes each absent observed 3D point to the first
 stage without two supporting views. This attribution requires valid 3D truth
 and at least two usable 2D references. It reports position errors in meters for
 the intersection of observed 3D and valid 3D truth.
+
+[acceptance.py](acceptance.py) attributes each near candidate view to the first
+failed 2D acceptance stage among top score, score threshold, linear gate,
+consensus and LOESS. It also identifies the first stage where a frame loses
+two-view support. The caller supplies the stage masks on the same camera and
+time axes.
+
+To evaluate fixed-camera candidate selection, use
+[selection/multiview.py](../../pipeline/components/ball/selection/multiview.py).
+It ranks two-camera DLT hypotheses by their view support, reprojection residual
+and detector scores, with optional support from nearby timestamps. It returns
+saved candidate slot indices and can gather those observations for the existing
+3D reconstructor. Inputs are the synchronized pre-threshold peaks, calibration
+and timestamps for a continuous range.
