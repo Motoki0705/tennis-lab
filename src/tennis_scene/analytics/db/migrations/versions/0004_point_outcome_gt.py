@@ -63,6 +63,7 @@ def upgrade() -> None:
         sa.Column("protocol", sa.Text(), nullable=False),
         sa.Column("annotation_manifest_sha256", sa.Text(), nullable=False),
         sa.Column("projects_json_sha256", sa.Text(), nullable=False),
+        sa.Column("serve_observations_sha256", sa.Text()),
         sa.Column("release_manifest_sha256", sa.Text(), nullable=False),
         sa.Column("release_lineage", sa.Text(), nullable=False),
         sa.Column("adapter_version", sa.Text(), nullable=False),
@@ -94,6 +95,7 @@ def upgrade() -> None:
         _sha256(_RELEASES, "gt_sha256"),
         _sha256(_RELEASES, "annotation_manifest_sha256"),
         _sha256(_RELEASES, "projects_json_sha256"),
+        _sha256(_RELEASES, "serve_observations_sha256"),
         _sha256(_RELEASES, "release_manifest_sha256"),
     )
     op.create_index(
@@ -203,6 +205,8 @@ def upgrade() -> None:
         sa.Column("replay_index", sa.Integer()),
         sa.Column("result", sa.Text(), nullable=False),
         sa.Column("fault_cause", sa.Text()),
+        sa.Column("result_basis", sa.Text(), nullable=False),
+        sa.Column("result_evidence_json", postgresql.JSONB(none_as_null=True), nullable=False),
         sa.ForeignKeyConstraint(
             ["owner_team_id", "clip_id", "label_id"],
             [f"{_LABELS}.owner_team_id", f"{_LABELS}.clip_id", f"{_LABELS}.id"],
@@ -214,6 +218,18 @@ def upgrade() -> None:
         sa.UniqueConstraint("owner_team_id", "label_id", "attempt_index"),
         _check(_ATTEMPTS, "serve_number", "serve_number IN (1, 2)"),
         _check(_ATTEMPTS, "result", "result IN ('in', 'fault', 'let', 'unknown')"),
+        _check(
+            _ATTEMPTS,
+            "result_basis",
+            "result_basis IN ('returned_after_bounce', 'visual_ace', 'selected_visual_observation', 'unknown')",
+        ),
+        _check(
+            _ATTEMPTS,
+            "result_evidence",
+            "jsonb_typeof(result_evidence_json) = 'object' AND "
+            "(result_basis <> 'unknown' OR "
+            "coalesce(jsonb_typeof(result_evidence_json->'reason') = 'string', false))",
+        ),
         _check(
             _ATTEMPTS,
             "fault_cause",

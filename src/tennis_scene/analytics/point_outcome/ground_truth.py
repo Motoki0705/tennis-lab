@@ -51,6 +51,9 @@ class TimelineEvent(Protocol):
     @property
     def in_point(self) -> bool: ...
 
+    @property
+    def court_side(self) -> int | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class ClipTimeline:

@@ -323,6 +323,8 @@ class MatchFixture:
         *,
         replay: int | None = 0,
         fault: str | None = None,
+        result_basis: str = "selected_visual_observation",
+        result_reason: str | None = None,
     ) -> Row:
         index = sum(
             row["label_id"] == label["id"]
@@ -338,6 +340,8 @@ class MatchFixture:
             replay_index=replay if number is not None else None,
             result=result,
             fault_cause=fault,
+            result_basis=result_basis,
+            result_evidence_json={"reason": result_reason} if result_reason else {},
         )
 
     def aggregate(self) -> tuple[StatisticsInput, list[Cell]]:

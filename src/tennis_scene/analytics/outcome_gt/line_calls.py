@@ -6,8 +6,8 @@ The references cover different shots, so each one is reported separately:
 * ``gt_terminal_in``: the GT's deciding contact of an unreturned point, which
   the opponent never touched and therefore landed in.
 * ``gt_serve``: GT serve attempts called in or out long, wide or both.
-* ``returned_in``: a contact the opponent returned, whose first landing is an
-  in reference. Interceptions before a bounce are tracked separately.
+* ``returned_in``: an opponent's return after a V4-annotated first bounce.
+  Pre-bounce replies and unresolved order are tracked separately.
 
 Statistics bind contacts without an outcome GT policy. The evaluator uses the
 policy to select GT labels as comparison references.
@@ -20,15 +20,20 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables
-from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
-from src.tennis_scene.analytics.statistics_inputs import Contact, statistics_input
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
+from src.tennis_scene.analytics.statistics_inputs import (
+    Contact,
+    events_for_point,
+    statistics_input,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     OutcomeGtPolicy,
+    gt_attempt_unknown_reason,
     select_outcome_gt,
 )
+from src.tennis_scene.analytics.statistics_outcomes import v4_return_orders
 
-EVALUATION_VERSION = "geometry_line_call_eval.v1"
+EVALUATION_VERSION = "geometry_line_call_eval.v2"
 OUT_CALLS = ("out_long", "out_wide", "out_both")
 DECISIVE_CALLS = ("in", *OUT_CALLS)
 REFERENCE_SOURCES = ("gt_terminal_out", "gt_terminal_in", "gt_serve", "returned_in")
@@ -45,7 +50,6 @@ MARGIN_BANDS = (
     (0.50, "0.30-0.50m"),
 )
 _LAST_BAND = ">=0.50m"
-_INTERCEPTED = "missing:intercepted_before_bounce"
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,31 @@ def margin_band(contact: Contact) -> str | None:
         return None
     margin = abs(geometry["line_margin_m"])
     return next((name for edge, name in MARGIN_BANDS if margin < edge), _LAST_BAND)
+
+
+def _return_orders(tables: Tables, contacts: Iterable[Contact]) -> dict[int, str]:
+    events = group_rows(tables["ball_events"], "clip_id")
+    points = group_rows(tables["points"], "clip_id")
+    observations = {}
+    for clip in tables["clips"]:
+        ordered = sorted(
+            events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
+        )
+        in_clip = points.get(clip["id"], ())
+        for point in in_clip:
+            observations.update(
+                v4_return_orders(clip, events_for_point(ordered, point, len(in_clip)))
+            )
+    result = {}
+    for contact in contacts:
+        if contact.exclusion is not None:
+            continue
+        orders = {
+            observations[view.id] for view in contact.views if view.id in observations
+        }
+        if orders:
+            result[contact.id] = orders.pop() if len(orders) == 1 else "order_unknown"
+    return result
 
 
 def _references(
@@ -112,6 +141,9 @@ def _references(
                     )
                 )
         for attempt in point.attempts:
+            if (reason := gt_attempt_unknown_reason(attempt)) is not None:
+                skipped[reason] += 1
+                continue
             target = by_event.get(attempt["ball_event_id"])
             result, fault = attempt["result"], attempt["fault_cause"]
             reference = (
@@ -123,15 +155,17 @@ def _references(
                 skipped["serve_contact_unavailable"] += 1
             else:
                 references.append(
-                    Reference("gt_serve", reference, target, split(target))
+                    Reference(
+                        "gt_serve",
+                        reference,
+                        target,
+                        split(target),
+                        attempt["result_basis"],
+                    )
                 )
+    orders = _return_orders(tables, data.contacts)
     for contact in data.contacts:
-        if contact.exclusion is not None or contact.immediate not in ("in", "legal"):
-            continue
-        routes = contact.immediate_routes
-        if (contact.role != "serve" and ConfirmationRoute.CONTINUED_PLAY in routes) or (
-            contact.role == "serve" and ConfirmationRoute.SERVE_BY_RETURN in routes
-        ):
+        if orders.get(contact.id) == "after_bounce":
             references.append(
                 Reference(
                     "returned_in",
@@ -143,6 +177,7 @@ def _references(
             )
     return references, {
         "gt_labels_skipped_by_reason": dict(sorted(skipped.items())),
+        "returned_contact_order": dict(sorted(Counter(orders.values()).items())),
         "selection_bias": _selection_bias(data.contacts, references),
         "observed_landings_by_margin_band": _observed_landings(data.contacts),
     }
@@ -178,14 +213,10 @@ def _source_report(references: list[Reference]) -> dict[str, Any]:
         for call, count in row.items()
         if call in DECISIVE_CALLS
     )
-    # A volleyed shot has no first landing, so it cannot be called either way.
-    intercepted = sum(row[_INTERCEPTED] for row in confusion.values())
     return {
         "references": len(references),
         "decisive_calls": decisive,
         "coverage": _ratio(decisive, len(references)),
-        "intercepted_before_bounce": intercepted,
-        "coverage_of_bounced": _ratio(decisive, len(references) - intercepted),
         **_out_call_summary(confusion),
         "confusion": {
             key: dict(sorted(row.items())) for key, row in sorted(confusion.items())
@@ -269,28 +300,14 @@ def _selection_bias(
         if reference.source == "returned_in" and reference.contact.role != "serve"
     }
     groups: dict[str, list[Contact]] = defaultdict(list)
-    continued = []
     for contact in contacts:
         if contact.exclusion is not None or contact.role == "serve":
             continue
-        if ConfirmationRoute.CONTINUED_PLAY in contact.immediate_routes:
-            continued.append(contact)
         if geometry_call(contact) in (*DECISIVE_CALLS, "uncertain"):
             groups[
                 "returned_in" if contact.id in returned else "other_observed"
             ].append(contact)
-    report: dict[str, Any] = {
-        "continued_play_geometry": dict(
-            sorted(
-                Counter(
-                    "observed"
-                    if geometry_call(contact) in (*DECISIVE_CALLS, "uncertain")
-                    else geometry_call(contact)
-                    for contact in continued
-                ).items()
-            )
-        )
-    }
+    report: dict[str, Any] = {}
     for name, members in sorted(groups.items()):
         calls = Counter(geometry_call(contact) for contact in members)
         report[name] = {

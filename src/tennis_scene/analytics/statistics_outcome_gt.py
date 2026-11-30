@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     TERMINAL_GT_SHA256,
     GroundTruthConfidence,
     GroundTruthSource,
+    ServeEvidenceBasis,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 
@@ -145,14 +146,11 @@ class PointOutcomeGt:
 
     @property
     def ace(self) -> bool | None:
-        """Whether an admitted GT point is an ace, defined only after a legal serve."""
-        if self.cause is None:
+        """The terminal GT classifies the point as an ace or another known ending."""
+        cause = self.cause
+        if cause is None:
             return None
-        if self.cause == "unreturned" and self.label["cause_detail"] == "serve_ace":
-            return True
-        if any(attempt["result"] == "in" for attempt in self.attempts):
-            return False
-        return None
+        return bool(cause == "unreturned" and self.label["cause_detail"] == "serve_ace")
 
 
 def select_outcome_gt(
@@ -193,6 +191,12 @@ def _known(value: object) -> bool:
     return value is not None and value != "unknown"
 
 
+def gt_attempt_unknown_reason(attempt: Row) -> str | None:
+    if attempt["result_basis"] == ServeEvidenceBasis.UNKNOWN:
+        return str(attempt["result_evidence_json"]["reason"])
+    return None
+
+
 def overlay_serve_attempts(
     attempts: Iterable[Row], outcome_gt: dict[int, PointOutcomeGt]
 ) -> tuple[list[Row], list[dict[str, Any]]]:
@@ -201,16 +205,27 @@ def overlay_serve_attempts(
     The GT result replaces S3's result. The GT number replaces S3's number only
     when the GT numbers the attempt; otherwise S3's number and basis stay.
     """
-    gt_by_event = {
-        attempt["ball_event_id"]: (point, attempt)
-        for point in outcome_gt.values()
-        if point.hold is None
-        for attempt in point.attempts
-        if attempt["ball_event_id"] is not None and attempt["result"] != "unknown"
-    }
+    gt_by_event = {}
+    diagnostics = []
+    for point in outcome_gt.values():
+        if point.hold is not None:
+            continue
+        for attempt in point.attempts:
+            if (reason := gt_attempt_unknown_reason(attempt)) is not None:
+                diagnostics.append(
+                    {
+                        "reason": reason,
+                        "label_id": point.label["id"],
+                        "serve_attempt_id": attempt["id"],
+                        "ball_event_id": attempt["ball_event_id"],
+                    }
+                )
+            elif (
+                attempt["ball_event_id"] is not None and attempt["result"] != "unknown"
+            ):
+                gt_by_event[attempt["ball_event_id"]] = (point, attempt)
     matched: set[int] = set()
     rows = []
-    diagnostics = []
     for row in attempts:
         found = gt_by_event.get(row["ball_event_id"])
         if found is None or row["ball_event_id"] is None:
@@ -225,6 +240,7 @@ def overlay_serve_attempts(
             "label_source_kind": point.label["label_source_kind"],
             "confidence": point.label["confidence"],
             "numbered": numbered,
+            "result_basis": attempt["result_basis"],
         }
         conflicts = [
             field

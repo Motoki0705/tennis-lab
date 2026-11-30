@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import (
+    BallEvent,
     Organization,
     PointOutcomeGtLabel,
     PointOutcomeGtRelease,
@@ -55,6 +56,7 @@ class _Stored:
     ids: dict[str, Any]
     document: dict[str, Any]
     gt: Path
+    serve_observations: Path
 
     def store_args(
         self, gt: Path | None = None, overrides: dict[str, str] | None = None
@@ -63,6 +65,8 @@ class _Stored:
         values = {
             "--terminal-gt": str(gt),
             "--terminal-gt-sha256": digest(gt),
+            "--serve-observations": str(self.serve_observations),
+            "--serve-observations-sha256": digest(self.serve_observations),
             "--benchmark": str(self.inputs.root),
             "--manifest-sha256": self.inputs.manifest_sha256,
             "--ingest-run": str(self.ids["ingest_run_id"]),
@@ -127,7 +131,12 @@ def stored(
     )
     gt = tmp_path / "terminal_cause_gt.v1.json"
     write_json(gt, document)
-    return _Stored(inputs, owner, ids, document, gt)
+    serve_observations = tmp_path / "serves.tsv"
+    clip = document["points"][0]["clip_id"].rsplit("_", 1)[1]
+    serve_observations.write_text(
+        f"clip\tevent\tresult\tfault_cause\n{clip}\t001\tlet\t-\n"
+    )
+    return _Stored(inputs, owner, ids, document, gt, serve_observations)
 
 
 def _counts(db: Engine) -> tuple[int, ...]:
@@ -172,6 +181,11 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     clips = len(stored.document["points"])
     assert first["created"] is True
     assert first["lineage"] == "same_release"
+    assert first["serve_observations_sha256"] == digest(stored.serve_observations)
+    assert first["serve_result_bases"] == {
+        "selected_visual_observation": 1,
+        "returned_after_bounce": 1,
+    }
     assert _counts(postgres_db) == (1, clips, 2)
     again = _cli(capsys, *stored.store_args())
     assert (again["created"], again["point_outcome_gt_release_id"]) == (
@@ -191,6 +205,23 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert label is not None
     assert (label.label_source_kind, label.reviewer) == ("ai_draft", "ai:fixture")
 
+    wrong_observations = stored.gt.parent / "wrong-serves.tsv"
+    wrong_observations.write_text(
+        stored.serve_observations.read_text().replace("let\t-", "fault\tnet")
+    )
+    assert "Serve observations SHA-256 differs" in _fails(
+        capsys,
+        *stored.store_args(overrides={"--serve-observations": str(wrong_observations)}),
+    )
+    assert "visual observation and GT differ" in _fails(
+        capsys,
+        *stored.store_args(
+            overrides={
+                "--serve-observations": str(wrong_observations),
+                "--serve-observations-sha256": digest(wrong_observations),
+            }
+        ),
+    )
     tampered = stored.gt.parent / "tampered.json"
     tampered.write_bytes(stored.gt.read_bytes() + b"\n")
     assert "differs from --terminal-gt-sha256" in _fails(
@@ -321,6 +352,18 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
         "let",
         "in",
     ]
+    visual, returned = labels[0]["record"]["serve_attempts"]
+    assert visual["result_basis"] == "selected_visual_observation"
+    assert returned["result_basis"] == "returned_after_bounce"
+    with postgres_db.connect() as connection:
+        event_ids = returned["result_evidence_json"]["ball_event_ids"]
+        assert list(
+            connection.scalars(
+                select(BallEvent.source_event_id)
+                .where(BallEvent.id.in_(event_ids))
+                .order_by(BallEvent.frame)
+            )
+        ) == ["e005", "e006"]
     # Only the run that read the GT depends on the GT rows.
     with postgres_db.begin() as connection:
         connection.execute(

@@ -43,6 +43,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SCHEMA,
     GT_VERSION,
+    ServeEvidenceBasis,
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SERVE_RESULTS as OUTCOME_GT_SERVE_RESULTS,
@@ -827,6 +828,7 @@ class PointOutcomeGtRelease(_OwnedRecord, Base):
         _sha256("gt_sha256"),
         _sha256("annotation_manifest_sha256"),
         _sha256("projects_json_sha256"),
+        _sha256("serve_observations_sha256"),
         _sha256("release_manifest_sha256"),
     )
 
@@ -839,6 +841,7 @@ class PointOutcomeGtRelease(_OwnedRecord, Base):
     protocol: Mapped[str] = mapped_column(Text)
     annotation_manifest_sha256: Mapped[str] = mapped_column(Text)
     projects_json_sha256: Mapped[str] = mapped_column(Text)
+    serve_observations_sha256: Mapped[str | None] = mapped_column(Text)
     release_manifest_sha256: Mapped[str] = mapped_column(Text)
     release_lineage: Mapped[str] = mapped_column(Text)
     adapter_version: Mapped[str] = mapped_column(Text)
@@ -922,6 +925,13 @@ class PointOutcomeGtServeAttempt(_OwnedRecord, Base):
         _choices("serve_number", (1, 2)),
         _choices("result", OUTCOME_GT_SERVE_RESULTS),
         _choices("fault_cause", OUTCOME_GT_FAULT_CAUSES),
+        _choices("result_basis", tuple(basis.value for basis in ServeEvidenceBasis)),
+        CheckConstraint(
+            "jsonb_typeof(result_evidence_json) = 'object' AND "
+            "(result_basis <> 'unknown' OR "
+            "coalesce(jsonb_typeof(result_evidence_json->'reason') = 'string', false))",
+            name="result_evidence",
+        ),
         CheckConstraint(
             "result = 'fault' OR fault_cause IS NULL", name="fault_cause_result"
         ),
@@ -940,6 +950,8 @@ class PointOutcomeGtServeAttempt(_OwnedRecord, Base):
     replay_index: Mapped[int | None]
     result: Mapped[str] = mapped_column(Text)
     fault_cause: Mapped[str | None] = mapped_column(Text)
+    result_basis: Mapped[str] = mapped_column(Text)
+    result_evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
 def _metric_count_relation() -> CheckConstraint:

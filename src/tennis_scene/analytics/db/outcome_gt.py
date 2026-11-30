@@ -18,6 +18,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
+from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
+    ServeObservation,
+    classify_serve_attempts,
+    read_serve_observations,
+)
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_FAULT_CAUSES,
     GT_SCHEMA,
@@ -31,7 +36,7 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
     parse_ground_truth,
 )
 
-ADAPTER_VERSION = "point_outcome_gt_store.v1"
+ADAPTER_VERSION = "point_outcome_gt_store.v2"
 _TABLES = Base.metadata.tables
 _LABEL_FIELDS = (
     "point_id",
@@ -61,6 +66,8 @@ _ATTEMPT_FIELDS = (
     "result",
     "fault_cause",
     "ball_event_id",
+    "result_basis",
+    "result_evidence_json",
 )
 
 
@@ -72,6 +79,7 @@ class _StoredEvent:
     kind: str
     subtype: str | None
     in_point: bool
+    court_side: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +161,7 @@ def _stored_clips(
             row["kind"],
             row["subtype"],
             row["in_point"],
+            row["court_side"],
         )
     stored = {}
     for clip in clip_rows:
@@ -211,7 +220,11 @@ def _label_values(point: GroundTruthPoint, clip: _StoredClip) -> dict[str, Any]:
     }
 
 
-def _attempt_values(point: GroundTruthPoint, clip: _StoredClip) -> list[dict[str, Any]]:
+def _attempt_values(
+    point: GroundTruthPoint,
+    clip: _StoredClip,
+    observed: dict[str, ServeObservation] | None,
+) -> list[dict[str, Any]]:
     return [
         {
             "attempt_index": index,
@@ -222,8 +235,21 @@ def _attempt_values(point: GroundTruthPoint, clip: _StoredClip) -> list[dict[str
             if attempt.fault_cause is not None
             else None,
             "ball_event_id": _event_id(clip, attempt.source_event_id),
+            "result_basis": evidence.basis.value,
+            "result_evidence_json": {
+                "ball_event_ids": [
+                    clip.events[event_id].id for event_id in evidence.event_ids
+                ],
+                **({"reason": evidence.reason} if evidence.reason else {}),
+            },
         }
-        for index, attempt in enumerate(point.serve_attempts)
+        for index, (attempt, evidence) in enumerate(
+            zip(
+                point.serve_attempts,
+                classify_serve_attempts(point, clip.timeline, observed),
+                strict=True,
+            )
+        )
     ]
 
 
@@ -314,6 +340,8 @@ def store_outcome_gt(
     manifest_sha256: str,
     ingest_run_id: int,
     owner_team_id: int,
+    serve_observations: Path | None = None,
+    serve_observations_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Store one row per ingested clip once, or confirm that the stored copy matches."""
     expected_gt = sha256_value(gt_sha256, "terminal-gt-sha256")
@@ -348,14 +376,35 @@ def store_outcome_gt(
     if reference.projects_sha256 != run["projects_json_sha256"]:
         raise ValueError("Outcome GT projects.json pin differs from the ingest run")
     lineage = _release_lineage(benchmark, pin, reference.annotation_manifest_sha256)
+    observations, observations_pin = read_serve_observations(
+        serve_observations,
+        serve_observations_sha256,
+        gt_sha256=digest,
+        video_id=reference.video_id,
+    )
+    if observations is not None and not observations.keys() <= clips.keys():
+        raise ValueError("Serve observations contain an unknown GT clip")
     expected = {
         clips[clip_id].point["id"]: (
             _label_values(point, clips[clip_id]),
-            _attempt_values(point, clips[clip_id]),
+            _attempt_values(
+                point,
+                clips[clip_id],
+                observations.get(clip_id, {}) if observations is not None else None,
+            ),
         )
         for clip_id, point in reference.reference.points.items()
     }
     summary = _summary(reference, lineage)
+    summary["serve_result_bases"] = dict(
+        sorted(
+            Counter(
+                attempt["result_basis"]
+                for _, attempts in expected.values()
+                for attempt in attempts
+            ).items()
+        )
+    )
     identity = {
         "owner_team_id": owner_team_id,
         "ingest_run_id": ingest_run_id,
@@ -369,6 +418,7 @@ def store_outcome_gt(
         "protocol": reference.reference.protocol,
         "annotation_manifest_sha256": reference.annotation_manifest_sha256,
         "projects_json_sha256": reference.projects_sha256,
+        "serve_observations_sha256": observations_pin,
         "release_manifest_sha256": pin,
         "release_lineage": lineage,
         "adapter_version": ADAPTER_VERSION,
@@ -434,6 +484,7 @@ def store_outcome_gt(
         "release_manifest_sha256": pin,
         "annotation_manifest_sha256": reference.annotation_manifest_sha256,
         "projects_json_sha256": reference.projects_sha256,
+        "serve_observations_sha256": observations_pin,
         "adapter_version": ADAPTER_VERSION,
         **summary,
     }

@@ -165,6 +165,8 @@ def _gt_point(
                 "replay_index": 0 if number is not None else None,
                 "result": result,
                 "fault_cause": fault,
+                "result_basis": "selected_visual_observation",
+                "result_evidence_json": {},
             }
             for index, (event_id, number, result, fault) in enumerate(attempts)
         ),
@@ -276,12 +278,12 @@ _EXPECTED: dict[str, dict[str, tuple[int, int, dict[str, int]]]] = {
     "default": {
         "long": (1, 1, {}),
         "net": (0, 1, {BELOW_MIN_CONFIDENCE: 1}),
-        "first_in": (1, 1, {"serve_number_independence_unresolved": 1}),
+        "first_in": (0, 0, {"serve_number_independence_unresolved": 1}),
     },
     "low": {
         "long": (1, 1, {}),
         "net": (1, 2, {}),
-        "first_in": (2, 2, {}),
+        "first_in": (0, 0, {}),
     },
     "no_drafts": {
         "long": (0, 0, {SOURCE_NOT_SELECTED: 1}),
@@ -320,12 +322,15 @@ def test_each_run_applies_its_own_policy_and_marks_draft_units(name: str) -> Non
         for key, record, route in (
             ("long", records["long"], "outcome_gt_terminal_cause"),
             ("net", records["net"], "outcome_gt_terminal_cause"),
-            ("first_in", records["first_in"], "outcome_gt_serve_result"),
+            ("first_in", records["first_in"], "outcome_gt_visual_serve_result"),
         )
     }
     if name in ("none", "no_drafts"):
         assert gt_cells["long"] is None and gt_cells["first_in"] is None
     else:
+        assert gt_cells["first_in"]["excluded_by_reason"] == {
+            "outcome_dependent_confirmation": 1 if name == "default" else 2
+        }
         assert gt_cells["long"]["outcome_gt_sources"] == {
             "ai_draft": {"candidates": 1, "adopted": 1}
         }
@@ -349,7 +354,81 @@ def test_each_run_applies_its_own_policy_and_marks_draft_units(name: str) -> Non
     assert data.outcome_gt_diagnostics == ()
 
 
-def test_gt_terminal_shots_are_outcome_dependent_but_gt_serves_are_not() -> None:
+@pytest.mark.parametrize(
+    ("basis", "result", "fault", "route"),
+    [
+        ("returned_after_bounce", "in", None, "outcome_gt_serve_by_return"),
+        ("visual_ace", "in", None, "outcome_gt_serve_by_ace"),
+        (
+            "selected_visual_observation",
+            "fault",
+            "net_fault",
+            "outcome_gt_serve_net_fault",
+        ),
+        (
+            "selected_visual_observation",
+            "fault",
+            "out_long",
+            "outcome_gt_visual_serve_result",
+        ),
+    ],
+    ids=["returned_in", "ace", "visual_net_fault", "visual_line_fault"],
+)
+def test_gt_serve_confirmation_excludes_result_selected_evidence(
+    basis: str, result: str, fault: str | None, route: str
+) -> None:
+    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture.gt_release()
+    point = fixture.point(fixture.clip())
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attribute_to(serve, "A")
+    _derived(fixture.attempt(point, serve, 1, "unknown"))
+    label = fixture.gt_label(point, "net_error")
+    fixture.gt_attempt(label, serve, 1, result, fault=fault, result_basis=basis)
+    fixture.geometry(
+        serve,
+        bins_json={"landing_lane": "center"},
+        landing_source_kind="observed",
+        landing_result="in",
+        landing_missing_reason=None,
+    )
+    _, cells = fixture.aggregate()
+    first_in = _cell(cells, "serve.first_in_rate", "A")
+    assert (first_in.value, first_in.denominator) == (None, 0)
+    assert _routes(first_in)[route]["excluded_by_reason"] == {
+        "outcome_dependent_confirmation": 1
+    }
+    assert first_in.source_ids["excluded_support_outcome_gt_label_ids"] == [label["id"]]
+    if fault != "net_fault":
+        landing = _cell(
+            cells, "conditional.landing_out_rate", "A", bins={"landing_lane": "center"}
+        )
+        assert (landing.value, landing.denominator) == (None, 0)
+        assert _routes(landing)[route]["excluded_by_reason"] == {
+            "outcome_dependent_confirmation": 1
+        }
+
+
+def test_unclassified_gt_serve_preserves_s3_and_reports_its_unknown_reason() -> None:
+    gt = _gt_point(1, [(101, 1, "in", None)])
+    gt.attempts[0].update(
+        result_basis="unknown",
+        result_evidence_json={"reason": "terminal_gt_serve_observations_missing"},
+    )
+    s3 = _s3_attempt(1, 101, 1, "unknown")
+    attempts, diagnostics = overlay_serve_attempts([s3], {1: gt})
+    assert attempts == [s3]
+    assert diagnostics == [
+        {
+            "reason": "terminal_gt_serve_observations_missing",
+            "label_id": 1,
+            "serve_attempt_id": 10,
+            "ball_event_id": 101,
+        }
+    ]
+
+
+def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> None:
     fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
     serve = rows["long_serve"]
     landing = {
@@ -377,8 +456,8 @@ def test_gt_terminal_shots_are_outcome_dependent_but_gt_serves_are_not() -> None
     landing_rate = _cell(
         cells, "conditional.landing_out_rate", "A", bins={"landing_lane": "center"}
     )
-    assert (landing_rate.numerator, landing_rate.denominator) == (0, 1)
-    assert _routes(landing_rate)["outcome_gt_serve_result"]["adopted"] == 1
+    assert (landing_rate.numerator, landing_rate.denominator) == (0, 0)
+    assert landing_rate.excluded_by_reason["outcome_dependent_confirmation"] == 1
     returned = _cell(
         cells, "conditional.landing_out_rate", "B", bins={"landing_lane": "center"}
     )
@@ -453,15 +532,16 @@ def test_gt_terminal_event_window_bounds_the_rally_like_the_derived_path(
 def test_a_gt_attempt_that_releases_an_s3_hold_marks_the_contact_on_fixed_routes(
     policy: str,
 ) -> None:
-    """Fixed routes never read the GT, but the GT admitted the held serve.
-
-    A's serve is held by S3 (``serve_restart_interrupted``) and B's is not. GT
-    attempts call both in. Only A's serve enters through the GT.
-    """
+    """GT resolves a held serve and the opponent's return role."""
     fixture = MatchFixture(outcome_gt=POLICIES[policy])
     fixture.gt_release()
     serves = {}
-    for server, side, reason in (("A", -1, "serve_restart_interrupted"), ("B", 1, None)):
+    returned = None
+    return_label = None
+    for server, side, reason in (
+        ("A", -1, "serve_restart_interrupted"),
+        ("B", 1, None),
+    ):
         point = fixture.point(fixture.clip(), server=server, winner=server)
         serve = fixture.event(point, 8, "serve_overhead", side)
         fixture.attribute_to(serve, server)
@@ -477,10 +557,20 @@ def test_a_gt_attempt_that_releases_an_s3_hold_marks_the_contact_on_fixed_routes
             source_kind="derived_v4_score",
             evidence_json={"point_context_reason": reason} if reason else {},
         )
-        label = fixture.gt_label(point, "unreturned", serve, detail="serve_ace")
+        if server == "A":
+            fixture.event(point, 16, None, 1, kind="bounce")
+            returned = fixture.event(point, 25, "groundstroke_forehand", 1)
+            fixture.attribute_to(returned, "B")
+            label = fixture.gt_label(point, "net_error", returned)
+            return_label = label
+        else:
+            label = fixture.gt_label(point, "unreturned", serve, detail="serve_ace")
         fixture.gt_attempt(label, serve, 1, "in")
         serves[server] = serve
-    _, cells = fixture.aggregate()
+    assert returned is not None and return_label is not None
+    data, cells = fixture.aggregate()
+    contact = next(shot for shot in data.contacts if shot.id == returned["id"])
+    assert contact.role == ("return" if policy == "default" else None)
     for server, released in (("A", policy == "default"), ("B", False)):
         count = _cell(cells, "shot.count", server)
         candidate = _cell(
@@ -497,6 +587,13 @@ def test_a_gt_attempt_that_releases_an_s3_hold_marks_the_contact_on_fixed_routes
             if server == "A" and policy == "none":
                 assert record.denominator == 0
                 assert group == {}
+                continue
+            if server == "B" and policy == "default" and route == "confirmed_contact":
+                assert record.denominator == 2
+                assert group["draft_unit_ids"] == [returned["id"]]
+                assert record.source_ids[
+                    "denominator_support_outcome_gt_label_ids"
+                ] == [return_label["id"]]
                 continue
             assert record.denominator == 1
             if released:

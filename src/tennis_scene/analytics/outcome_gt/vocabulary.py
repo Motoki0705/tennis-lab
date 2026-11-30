@@ -6,6 +6,7 @@ This module has no heavy imports so the store schema can use its vocabularies.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal, get_args
 
@@ -15,6 +16,14 @@ GT_SCHEMA = "tennis_point_outcome_gt"
 GT_VERSION = 1
 # Raw-byte SHA-256 of the frozen Meiji v1 reference (run-i2753-terminal-cause-gt).
 TERMINAL_GT_SHA256 = "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02"
+MEIJI_SERVE_OBSERVATIONS_SHA256 = "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1"
+
+
+class ServeEvidenceBasis(StrEnum):
+    RETURNED = "returned_after_bounce"
+    ACE = "visual_ace"
+    VISUAL = "selected_visual_observation"
+    UNKNOWN = "unknown"
 
 GroundTruthSource = Literal["ai_draft", "human_reviewed", "human_corrected"]
 GroundTruthConfidence = Literal["high", "low"]

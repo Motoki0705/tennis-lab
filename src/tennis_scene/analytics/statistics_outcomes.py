@@ -25,8 +25,10 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     OUTCOME_GT_CAUSE_SOURCE,
     GtRef,
     PointOutcomeGt,
+    attempt_gt_ref,
 )
 from src.tennis_scene.analytics.statistics_serves import (
+    gt_released_context_hold,
     serve_context_hold,
     serve_outcome_route,
 )
@@ -48,6 +50,7 @@ class ShotFacts:
     context_hold: str | None = None
     immediate_route: ConfirmationRoute | None = None
     outcome_gt: GtRef | None = None
+    role_outcome_gt: GtRef | None = None
 
     @property
     def id(self) -> int:
@@ -137,6 +140,32 @@ def _certain_sequence(
         _bounds(first)[1] < _bounds(second)[0]
         for first, second in zip(events, events[1:], strict=False)
     )
+
+
+def v4_return_orders(clip: Row, events: Sequence[Row]) -> dict[int, str]:
+    """Classify opponent replies from the adopted V4 event sequence alone."""
+    shots = [
+        index for index, event in enumerate(events)
+        if event["kind"] == "shot" and event["adopted_in_v4"] and event["in_point"]
+    ]
+    orders = {}
+    for start, end in zip(shots, shots[1:], strict=False):
+        shot, reply = events[start], events[end]
+        if reply["subtype"] in SERVE_SUBTYPES:
+            continue
+        side, reply_side = shot["court_side"], reply["court_side"]
+        known_sides = side in (-1, 1) and reply_side in (-1, 1)
+        if known_sides and side == reply_side:
+            continue
+        path = events[start : end + 1]
+        if not known_sides or not _certain_sequence(clip, path):
+            orders[shot["id"]] = "order_unknown"
+            continue
+        bounces = sum(event["kind"] == "bounce" for event in path)
+        if bounces > 1 or any(event["subtype"] in ("net_fault", "service_let") for event in path):
+            continue
+        orders[shot["id"]] = "after_bounce" if bounces == 1 else "before_bounce"
+    return orders
 
 
 def _point_contact_coverage(point: Row, clip: Row, events: Sequence[Row]) -> str | None:
@@ -259,7 +288,14 @@ def _sequence_shots(
                     )
                     links.append((previous.id, shot.id))
                 elif previous.immediate == "in":
-                    shot = replace(shot, role="return")
+                    attempt = previous.attempt
+                    ref = attempt_gt_ref(attempt) if attempt is not None else None
+                    if ref is not None and attempt is not None and (
+                        attempt["evidence_json"]["s3_observation"]["result"] == "in"
+                        and gt_released_context_hold(attempt) is None
+                    ):
+                        ref = None
+                    shot = replace(shot, role="return", role_outcome_gt=ref)
                     links.append((previous.id, shot.id))
         shots.append(shot)
         locations.append(position)
@@ -526,10 +562,7 @@ def _service_routes(
         return ConfirmationRoute.DF_RULES_OUT_ACE, None
     if legal_shot is None or (ace is None and return_result is None):
         return None, None
-    if legal_shot.immediate_route not in (
-        ConfirmationRoute.REVIEWED_SERVE,
-        ConfirmationRoute.GT_SERVE,
-    ):
+    if legal_shot.immediate_route != ConfirmationRoute.REVIEWED_SERVE:
         route = legal_shot.immediate_route
         return (
             route if ace is not None else None,

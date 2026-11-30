@@ -415,6 +415,8 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         replay_index=0,
         result="fault",
         fault_cause="net_fault",
+        result_basis="selected_visual_observation",
+        result_evidence_json={"ball_event_ids": []},
     )
     return {
         "court_net_profiles": profile,

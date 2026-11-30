@@ -230,6 +230,11 @@ def _parser() -> argparse.ArgumentParser:
         default=TERMINAL_GT_SHA256,
         help="expected GT file SHA-256 (defaults to the frozen v1 reference)",
     )
+    store.add_argument("--serve-observations", type=Path, help="v1 visual serve observations TSV")
+    store.add_argument(
+        "--serve-observations-sha256",
+        help="expected TSV SHA-256 (optional with the frozen Meiji GT pin)",
+    )
     store.add_argument(
         "--benchmark",
         required=True,
@@ -396,6 +401,8 @@ def _run(args: argparse.Namespace) -> None:
                     manifest_sha256=args.manifest_sha256,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
+                    serve_observations=args.serve_observations,
+                    serve_observations_sha256=args.serve_observations_sha256,
                 )
             write_json(sys.stdout, report)
             return

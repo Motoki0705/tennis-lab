@@ -68,6 +68,7 @@ class Contact:
     def outcome_gt(self) -> tuple[GtRef, ...]:
         """GT labels behind this contact's terminal or serve result."""
         refs = {view.outcome_gt for view in self.views if view.outcome_gt}
+        refs.update(self.role_gt)
         refs.update(
             ref for attempt in self.attempts if (ref := attempt_gt_ref(attempt))
         )
@@ -82,6 +83,12 @@ class Contact:
             if gt_released_context_hold(attempt) is not None
             and (ref := attempt_gt_ref(attempt)) is not None
         }
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def role_gt(self) -> tuple[GtRef, ...]:
+        """GT labels that established a preceding legal serve for this return."""
+        refs = {view.role_outcome_gt for view in self.views if view.role_outcome_gt}
         return tuple(sorted(refs, key=lambda ref: ref.label_id))
 
     @property
@@ -287,6 +294,16 @@ def _belongs(event: Row, point: Row, clip_point_count: int) -> bool:
             and event["provenance_json"].get("v4_point_eligibility") is True
         )
     )
+
+
+def events_for_point(ordered: Iterable[Row], point: Row, clip_point_count: int) -> list[Row]:
+    relevant = []
+    for event in ordered:
+        if _belongs(event, point, clip_point_count):
+            if event["kind"] == "shot" and event["point_id"] is None:
+                event = {**event, "in_point": False}
+            relevant.append(event)
+    return relevant
 
 
 def _source_order(shot: ShotFacts, clips: dict[int, Row]) -> tuple[float, int]:
@@ -543,16 +560,10 @@ def statistics_input(
             events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
         )
         for point in in_clip:
-            relevant = []
-            for event in ordered:
-                if _belongs(event, point, len(in_clip)):
-                    if event["kind"] == "shot" and event["point_id"] is None:
-                        event = {**event, "in_point": False}
-                    relevant.append(event)
             bound = bind_point(
                 point,
                 clip,
-                relevant,
+                events_for_point(ordered, point, len(in_clip)),
                 attempts.get(point["id"], ()),
                 attempts_by_event,
                 reader,

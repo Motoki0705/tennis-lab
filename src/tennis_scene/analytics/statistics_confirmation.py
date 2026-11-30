@@ -37,7 +37,10 @@ class ConfirmationRoute(StrEnum):
     DF_RULES_OUT_ACE = "double_fault_rules_out_ace"
     OWN_FAULT_NUMBERING = "first_serve_number_established_by_its_fault"
     GT_TERMINAL = "outcome_gt_terminal_cause"
-    GT_SERVE = "outcome_gt_serve_result"
+    GT_SERVE_RETURN = "outcome_gt_serve_by_return"
+    GT_SERVE_ACE = "outcome_gt_serve_by_ace"
+    GT_SERVE_NET_FAULT = "outcome_gt_serve_net_fault"
+    GT_SERVE_VISUAL = "outcome_gt_visual_serve_result"
     GEOMETRY_LINE_CALL = "geometry_line_call_candidate"
 
 
@@ -90,13 +93,21 @@ _RALLY = _fixed(
 )
 _SERVE_RESULT = {
     R.REVIEWED_SERVE: "The same attempt review can call either in or fault.",
-    R.GT_SERVE: "The outcome GT reviews every serve attempt of the point and can call either in or fault.",
 }
+GT_SERVE_ROUTE_REASONS: Mapping[ConfirmationRoute, str] = MappingProxyType(
+    {
+        R.GT_SERVE_RETURN: "The v1 GT assigns in when an opponent returns the serve after a bounce.",
+        R.GT_SERVE_ACE: "The v1 GT can infer a legal serve from the visually confirmed ace outcome.",
+        R.GT_SERVE_NET_FAULT: "A GT observation selected for a visible net fault identifies only one kind of serve failure.",
+        R.GT_SERVE_VISUAL: "The v1 GT's visual overrides are selected observations of individual outcomes. The protocol does not record a two-sided review of all attempts.",
+    }
+)
 _ONE_SIDED_SERVES = {
     R.SERVE_BY_RETURN: "A receiver contact can establish in only and selects against no-contact serves.",
     R.NET_SERVE_FAULT: "The net event identifies only one kind of fault.",
     R.OTHER_DERIVED_SERVE: "No two-sided confirmation is recorded for this derived attempt result.",
     R.OWN_FAULT_NUMBERING: "The first serve is numbered because that very attempt faulted.",
+    **GT_SERVE_ROUTE_REASONS,
 }
 _REVIEWED_TERMINATION = {
     R.REVIEWED_TERMINAL: "Explicit terminal review allows either a successful terminal shot or a failure, and all terminal categories.",
@@ -235,7 +246,6 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             "subject_observed_landings_in_the_selected_bin_with_adjudicated_line_calls",
             {
                 R.REVIEWED_LINE: "A reviewed line decision can record in or any out subtype.",
-                R.GT_SERVE: "The outcome GT calls every reviewed serve in or a long, wide or both fault.",
             },
             {
                 R.CONTINUED_PLAY: "The next contact can confirm in only.",

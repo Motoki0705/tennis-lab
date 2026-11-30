@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
+    GT_SERVE_ROUTE_REASONS,
     OUTCOME_DEPENDENT_CONFIRMATION,
     ConfirmationPolicy,
     ConfirmationRoute,
@@ -56,11 +57,16 @@ SHOT_SUBTYPES = tuple(
 )
 SHOT_ROLES = ("serve", "return", "rally")
 CAUSES = (*SHOT_ERRORS, "double_fault", "unreturned", "other")
-_GT_ROUTES = frozenset({ConfirmationRoute.GT_TERMINAL, ConfirmationRoute.GT_SERVE})
+_GT_ROUTES = frozenset({ConfirmationRoute.GT_TERMINAL, *GT_SERVE_ROUTE_REASONS})
 _LANDING_CALL_METRICS = (
     "conditional.landing_out_rate",
     "conditional.landing_geometry_out_rate",
 )
+_ROLE_OPTIONAL_METRICS = {
+    "conditional.point_win_rate",
+    "conditional.landing_point_win_rate",
+    *_LANDING_CALL_METRICS,
+}
 _NUMBERED_POINT_METRICS = {
     "serve.first_in_rate",
     "serve.first_point_win_rate",
@@ -663,7 +669,7 @@ def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
     if result is None:
         return _unknown(attempt_id, "return_result_unknown")
     assert point.id is not None
-    return _with_outcome_gt(
+    sample = _with_outcome_gt(
         _result(
             attempt_id,
             result,
@@ -677,6 +683,13 @@ def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
         ),
         point.outcome_gt,
     )
+    refs = tuple(
+        ref
+        for shot in point.shots
+        if any(view.id in point.return_evidence_ids for view in shot.views)
+        for ref in shot.role_gt
+    )
+    return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True) if refs else sample
 
 
 def _game_sample(
@@ -711,9 +724,14 @@ def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:
     )
     if values is None:
         return _unknown(point.id, "rally_boundaries_or_contacts_unknown")
-    return _with_outcome_gt(
-        Sample(point.id, values), point.outcome_gt, used=point.terminal_from_gt
+    refs = [*point.outcome_gt] if point.terminal_from_gt else []
+    refs.extend(
+        ref
+        for shot in point.shots
+        if shot.id in (point.rally_contact_ids or ())
+        for ref in (*shot.context_gt, *shot.role_gt)
     )
+    return _with_outcome_gt(Sample(point.id, values), refs, used=bool(refs))
 
 
 def _shot_bins(shot: Contact) -> dict[str, str]:
@@ -807,12 +825,7 @@ def _shot_population(
         return _excluded(shot.id, "other_shot_subject")
     if (reason := shot.eligibility_reason) is not None:
         return _unknown(shot.id, reason)
-    requires_role = metric_id not in (
-        "conditional.point_win_rate",
-        "conditional.landing_point_win_rate",
-        *_LANDING_CALL_METRICS,
-    )
-    if role is None and requires_role:
+    if role is None and metric_id not in _ROLE_OPTIONAL_METRICS:
         return _unknown(shot.id, "shot_role_unknown")
     for axis in bins:
         if axis not in actual:
@@ -825,6 +838,17 @@ def _shot_population(
         )
         return _unknown(shot.id, reason or f"shot_{subject.kind}_unknown")
     return None
+
+
+def _shot_population_gt(
+    shot: Contact, metric_id: str, filters: dict[str, Any]
+) -> tuple[GtRef, ...]:
+    uses_role = (
+        metric_id not in _ROLE_OPTIONAL_METRICS
+        or "shot_role" in filters
+        or "shot_role" in filters.get("bins", {})
+    )
+    return (*shot.context_gt, *(shot.role_gt if uses_role else ()))
 
 
 def _shot_sample(
@@ -846,10 +870,8 @@ def _shot_sample(
         sample = _with_outcome_gt(
             _shot_result(metric_id, shot, filters, attempts, policy), shot.outcome_gt
         )
-    if shot.context_gt:
-        # S3 held this serve's context and a GT attempt released it, so the
-        # contact reached the population through the GT on any route.
-        return _with_outcome_gt(sample, (*sample.outcome_gt, *shot.context_gt), used=True)
+    if refs := _shot_population_gt(shot, metric_id, filters):
+        return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True)
     return sample
 
 
@@ -969,6 +991,9 @@ def _shot_point_sample(
             point.id, excluded[0] if len(excluded) == 1 else "no_qualifying_shot"
         )
     assert point.id is not None
+    refs = tuple(
+        ref for shot in eligible for ref in _shot_population_gt(shot, metric_id, filters)
+    )
     if metric_id == "shot.unreturned_point_count":
         if only_known(view.double_fault for view in point.local) is True:
             return _excluded(point.id, "double_fault")
@@ -980,14 +1005,17 @@ def _shot_point_sample(
         actor, _ = _shot_owner(credit, subject)
         if actor is None or credit.eligibility_reason is not None:
             return _unknown(point.id, "unreturned_attribution_unknown")
+        refs = (*refs, *_shot_population_gt(credit, metric_id, filters))
+        if point.terminal_from_gt:
+            refs = (*refs, *point.outcome_gt)
         return _with_outcome_gt(
             _result(
                 point.id,
                 actor == subject.id,
                 shots=tuple(sorted({credit.id, *(shot.id for shot in eligible)})),
             ),
-            point.outcome_gt,
-            used=point.terminal_from_gt,
+            refs,
+            used=bool(refs),
         )
     sides = {_shot_owner(shot, subject)[1] for shot in eligible} - {None}
     if point.winner is None:
@@ -995,12 +1023,16 @@ def _shot_point_sample(
     if len(sides) != 1:
         return _unknown(point.id, "shot_scoring_team_unknown")
     side = next(iter(sides))
-    return _result(
-        point.id,
-        point.winner == side,
-        shots=tuple(
-            shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
+    return _with_outcome_gt(
+        _result(
+            point.id,
+            point.winner == side,
+            shots=tuple(
+                shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
+            ),
         ),
+        refs,
+        used=bool(refs),
     )
 
 

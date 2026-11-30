@@ -101,7 +101,7 @@ def _evaluation_fixture() -> tuple[MatchFixture, dict[str, Row]]:
 
     * ``long``: B's return lands long and the GT says out_long (high).
     * ``wide``: geometry calls B's return in, the GT says out_wide (low).
-    * ``rally``: B's return is volleyed back by A, who nets (high). The serve
+    * ``rally``: B's return bounces and A nets the next shot (high). The serve
       call is uncertain.
     * ``ace``: B's serve is unreturned (high, human corrected).
     """
@@ -118,12 +118,14 @@ def _evaluation_fixture() -> tuple[MatchFixture, dict[str, Row]]:
         fixture.attribute_to(serve, "A")
         fixture.geometry(serve, **_observed(*serve_call))
         _s3_attempt(fixture, point, serve, returned=True)
+        fixture.event(point, 15, None, 1, kind="bounce")
         returned = fixture.event(point, 25, "groundstroke_forehand", 1)
         fixture.attribute_to(returned, "B")
         fixture.geometry(returned, **_observed(*return_call))
         deciding = returned
         if name == "rally":
-            deciding = fixture.event(point, 45, "volley_forehand", -1)
+            fixture.event(point, 35, None, -1, kind="bounce")
+            deciding = fixture.event(point, 45, "groundstroke_forehand", -1)
             fixture.attribute_to(deciding, "A")
         label = fixture.gt_label(point, cause, deciding, confidence=confidence)
         fixture.gt_attempt(label, serve, 1, "in")
@@ -221,12 +223,56 @@ def test_out_f1_is_zero_when_an_out_reference_is_called_in() -> None:
         )
 
 
+def test_returned_in_reference_membership_depends_on_v4_order() -> None:
+    fixture = MatchFixture()
+    fixture.gt_release()
+    contacts = {}
+    for order in ("after_bounce", "before_bounce", "order_unknown"):
+        point = fixture.point(fixture.clip())
+        shot = fixture.event(point, 10, "groundstroke_forehand", -1)
+        fixture.attribute_to(shot, "A")
+        if order != "before_bounce":
+            fixture.event(
+                point,
+                19,
+                None,
+                1,
+                kind="bounce",
+                frame_uncertainty=2 if order == "order_unknown" else 0,
+            )
+        reply = fixture.event(point, 20, "volley_forehand", 1)
+        fixture.attribute_to(reply, "B")
+        fixture.geometry(shot, **_observed("in", 0.7))
+        contacts[order] = shot["id"]
+
+    def run() -> Row:
+        return evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)
+
+    first = run()
+    expected = {"after_bounce": 1, "before_bounce": 1, "order_unknown": 1}
+    assert first["returned_contact_order"] == expected
+    assert first["sources"]["returned_in"]["confusion"] == {"in": {"in": 1}}
+
+    s4 = fixture.tables["shot_geometry_features"]
+    s4[1]["landing_result"] = "out_long"
+    assert run()["sources"]["returned_in"] == first["sources"]["returned_in"]
+
+    # Withhold S4's output for the known bounce. Coverage, not membership, changes.
+    fixture.tables["shot_geometry_features"] = [
+        row for row in s4 if row["ball_event_id"] != contacts["after_bounce"]
+    ]
+    second = run()
+    assert second["returned_contact_order"] == expected
+    returned = second["sources"]["returned_in"]
+    assert (returned["references"], returned["coverage"]) == (1, 0.0)
+    assert returned["confusion"] == {"in": {"geometry_missing": 1}}
+
+
 def test_selection_bias_separates_returned_landings_from_other_observed_ones() -> None:
     fixture, _ = _evaluation_fixture()
     bias = evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)[
         "selection_bias"
     ]
-    assert bias["continued_play_geometry"] == {"observed": 1}
     assert (bias["returned_in"]["landings"], bias["returned_in"]["out_call_rate"]) == (
         1,
         0.0,

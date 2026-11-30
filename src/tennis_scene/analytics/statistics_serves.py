@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_outcome_gt import (
@@ -51,7 +52,17 @@ def serve_outcome_route(attempt: Row) -> ConfirmationRoute:
     if attempt["source_kind"] == "manual_confirmed":
         return ConfirmationRoute.REVIEWED_SERVE
     if attempt["source_kind"] == OUTCOME_GT_ATTEMPT_SOURCE:
-        return ConfirmationRoute.GT_SERVE
+        basis = attempt["evidence_json"]["outcome_gt"]["result_basis"]
+        if basis == ServeEvidenceBasis.VISUAL:
+            return (
+                ConfirmationRoute.GT_SERVE_NET_FAULT
+                if attempt["fault_cause"] == "net_fault"
+                else ConfirmationRoute.GT_SERVE_VISUAL
+            )
+        return {
+            ServeEvidenceBasis.RETURNED: ConfirmationRoute.GT_SERVE_RETURN,
+            ServeEvidenceBasis.ACE: ConfirmationRoute.GT_SERVE_ACE,
+        }[basis]
     if attempt["evidence_json"].get("result_reason") == "certain_in_point_return":
         return ConfirmationRoute.SERVE_BY_RETURN
     if attempt["result"] == "fault" and attempt["fault_cause"] in (
