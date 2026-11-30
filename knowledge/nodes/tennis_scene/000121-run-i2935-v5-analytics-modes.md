@@ -38,7 +38,7 @@ artifacts:
   report: knowledge/runs/run-i2935-v5-analytics-modes/README.md
   metrics: knowledge/runs/run-i2935-v5-analytics-modes/metrics.json
 repro:
-  commit: 5d93c2d8c177714ed8ff47c7123315cbc29c5b8d
+  commit: 790dbf78a26e5bb0c1c2fa3871faec376448d8eb
   branch: codex/parent-2748-issue-2935-primary
   command: 'bash "$RUN_DIR/repro.sh" "$DATA_ROOT" "$TRACKING_ROOT" "$OUTPUT_DIR" "$OWNER_TEAM_ID"'
 parents:

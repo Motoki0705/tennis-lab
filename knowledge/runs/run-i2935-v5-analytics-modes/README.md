@@ -1,6 +1,6 @@
 # multiview-v5 の統計経路を全69クリップで確認
 
-[実装 5d93c2d8c177714ed8ff47c7123315cbc29c5b8d](https://github.com/Motoki0705/tennis-lab/commit/5d93c2d8c177714ed8ff47c7123315cbc29c5b8d) で、meiji_4cam の固定 split（train 47、val 11、test 11）を同じ PostgreSQL 17 の別々の match context に入れた。両モードは manifest `50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7` を指定した。`metrics.json` に入力方針、セル状態、帰属件数を保存した。
+[実装 790dbf78a26e5bb0c1c2fa3871faec376448d8eb](https://github.com/Motoki0705/tennis-lab/commit/790dbf78a26e5bb0c1c2fa3871faec376448d8eb) で、meiji_4cam の固定 split（train 47、val 11、test 11）を同じ PostgreSQL 17 の別々の match context に入れた。両モードは manifest `50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7` を指定した。`metrics.json` に入力方針、セル状態、帰属件数を保存した。
 
 | 出力 | GT | Auto |
 | --- | ---: | ---: |
@@ -16,7 +16,7 @@
 
 GT は確認済みスコアと V4 注釈を使用した。勝者を持つ69行のうち17行に、既存の V4 とスコアから得た終了原因があった。C1 で接続する終了原因 GT はこの集計の対象外。454件の区間を出したセルは、いずれも独立した分母が空だった。区間は結果依存で除外した単位に限る。
 
-Auto はラベル付け前の `scene_assembly` の球と人物を読み、V3の3クラス規則を実行した。v5 の追跡が記録した検出行を、#2363 の観測ストアにある検出箱、姿勢、CLIP 特徴と照合した。最大4件の等間隔サンプリングと本番の箱重みを使い、#2775 の `match_default` で連結した。アンカーは既定の入力品質により `clip_002` を選び、276行を受理した。入力記述子のハッシュを `tracking-inputs.json` に出力する。元の v5 リリースは読み取り専用で扱い、別ディレクトリに `source=auto_link` を保存した。
+Auto はラベル付け前の `scene_assembly` の球と人物を読み、V3の3クラス規則を実行した。v5 の追跡が記録した検出行を、#2363 の観測ストアにある検出箱、姿勢、CLIP 特徴と照合した。凍結リリースのアダプターが本番と共通の特徴抽出を呼び、最大4件の等間隔サンプリングと箱重みを使い、#2775 の `match_default` で連結した。アンカーは既定の入力品質により `clip_002` を選び、276行を受理した。入力記述子のハッシュを `tracking-inputs.json` に出力する。元の v5 リリースは読み取り専用で扱い、別ディレクトリに `source=auto_link` を保存した。
 
 ## 初期コート側の確認
 
