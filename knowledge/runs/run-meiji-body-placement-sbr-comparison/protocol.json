@@ -79,5 +79,23 @@
     "cohort": "all_pinned_clips_except_test",
     "clip_count": 65,
     "detailed_cohorts": ["validation", "orientation_diagnostic_windows"]
+  },
+  "amendment_before_heading_scoring": {
+    "s1_orientation_evidence_commit": "65ab87d108d839e440d127b82993e9f324fe3f5d",
+    "examined_results": ["non_heading_metrics_on_65_non_test_clips", "validation_non_heading_metrics"],
+    "reference_heading_scored": false,
+    "fixed_test_opened": false,
+    "candidate_under_previous_rules_pending_heading_scoring": "R1",
+    "reason": "The validation-only rules allow R1 to advance despite a 626-frame nonconvergence on clip_008 and 690 new missing mesh player-frames across the non-test cohort. A default candidate must preserve coverage and convergence on that cohort."
+  },
+  "orientation_selection": {
+    "cohort": "all_pinned_clips_except_test",
+    "clip_count": 65,
+    "solver": "S1",
+    "baseline": "B0",
+    "candidates": ["R1", "R2"],
+    "max_newly_missing_player_frames_for_each_of_root_heading_mesh": 0,
+    "max_new_speed_rejected_player_frames": 0,
+    "max_baseline_converged_intervals_lost": 0
   }
 }
