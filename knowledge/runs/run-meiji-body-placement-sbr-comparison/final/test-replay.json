@@ -1,0 +1,93 @@
+{
+  "code_commit": "7765cb00dc787baeb30ac1fc88aae81844de9644",
+  "reporting_commit": "4919a40b3708cc49105d78bb4a95594e0f92748a",
+  "identity": {
+    "decision_commit": "00b6e5df244677226c485a9756a5cc72dab638b1",
+    "decision_sha256": "612cbbaff7a2f00e82024908d5ab9f1f1d1415b1451965f7eef9f1552f32a48a",
+    "protocol_sha256": "69714894ecab3fd24ec907dc64accb595c656f87d2d92cdc71af2f9f9238ba04",
+    "input_receipt_sha256": "da11b024b3cfc55addf669f3d7d13ae1b9d24b5de891586d8f811b35f67a5131",
+    "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "src_tree": "a1dcf64faf12f11d810d9b2fcab8348e3759cfb2",
+    "scripts_sha256": {
+      "fixed_inputs.py": "42195f1d1a929665571cbba7b0ce8eb8ed784e6f2fbc1e5c0066f4aaa6b21f1e",
+      "measure.py": "8205854598a7eefe8b513e6d7835cafa223e067529d68057021959213d8e9ebc",
+      "record_phase1.py": "88b52f01e3fb4ce0c963110c9c9efe2304d2aecbf6ad824bc0e3f1c5977b95ce",
+      "record_s1_orientation.py": "a3c9e27461f42fb85da05de58dd445c6f2c1ac8d94d5763859bd0cf3821e6494",
+      "render_comparison.py": "fc70ba4533d4297c48b064392cc122188072029ad3901cd8da8df1912335a7fe",
+      "render_recovery.py": "370db958338d941bb74c5692ceaafe077f22e4560015f0f5d7ce3457cf912626",
+      "replay_comparison.py": "31024862d7b419b833a550e2e21a955a92324636a7514b20f0636c9d27c1cc29",
+      "replay_holdout.py": "12805bfd5e5c952c2089f81173aa436ae09a14327b8b38469bc690517ad7f278",
+      "replay_s1_orientation.py": "b8516e3556e02c02fd539a23609c8c19abe94244cb222b66381b97659c27db85",
+      "score_heading.py": "e235d39be26f9449a062d7b2ec59088b977643c6f01aecacd48ab432cc75fb41",
+      "summarize.py": "787d998f7ad8bcf74fdb268f9a6abe186aee87b9652a7ecd0eec4128ce7f36c2",
+      "validation_decision.py": "4b18fb995b81a7b24ae52391a9415b6c2e51e85f84d2df175083d7a5571a2492"
+    },
+    "python": "3.11.15",
+    "numpy": "2.3.5",
+    "scipy": "1.17.1",
+    "torch": "2.13.0+cu130",
+    "blas_threads": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    },
+    "torch_threads": 1
+  },
+  "opened_sha256": "ef19e7353aaa3198ceff2d98723f92fe4a2ecd16729fbfb6c3e61cf41db329da",
+  "selected_before_test": {
+    "solver": "S1",
+    "orientation": "B0"
+  },
+  "clips": [
+    "clip_028",
+    "clip_040",
+    "clip_048",
+    "clip_056"
+  ],
+  "conditions": {
+    "S0_B0": [
+      "S0",
+      "B0"
+    ],
+    "S0_B1": [
+      "S0",
+      "B1"
+    ],
+    "S0_B2": [
+      "S0",
+      "B2"
+    ],
+    "S0_R1": [
+      "S0",
+      "R1"
+    ],
+    "S0_R2": [
+      "S0",
+      "R2"
+    ],
+    "S1_B0": [
+      "S1",
+      "B0"
+    ],
+    "S1_R1": [
+      "S1",
+      "R1"
+    ],
+    "S1_R2": [
+      "S1",
+      "R2"
+    ]
+  },
+  "clip_reports_sha256": {
+    "clip_028": "b147ee99a6c0eab34feae95bb193507226c115878df9458011cf4e5513ffdcb2",
+    "clip_040": "ccc5e24634261afd2ec2398d9aeb53f05d64be1a09a34bb2d9645c4f606a2b31",
+    "clip_048": "835c78fa8efd3f1e42095f4c6492b54cd0d3acddff288e2acc350921e44624cd",
+    "clip_056": "e250fc2380f190f27c48ccf14e854f29fab56b2e90c745d86817ca0a47c673fa"
+  },
+  "metrics_sha256": {
+    "test-heading.json": "f8be48247514037330718d95cd68d6359b086b4d6a24b793f3776f79f88e1ba8",
+    "test-metrics.json": "457142a052647c10c1a14ba15ee8de23213c817002659bb7f7a4f4f1e724d47b"
+  },
+  "worker_cpu_seconds": 1084.602989637,
+  "aggregation_wall_seconds": 1.966788067977177
+}
