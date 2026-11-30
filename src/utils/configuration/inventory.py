@@ -574,6 +574,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.analytics",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.analytics.comparison.__main__": (
+        "tennis_scene.analytics.comparison",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.analytics.ingest.cli": (
         "tennis_scene.analytics.ingest",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -900,6 +904,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         domain="tennis_scene",
         executable_module=True,
         optional_policy="an explicit new output directory is required only for a scoped CSV export",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.comparison.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
     ),
     _non_hydra_boundary(
         "src.tennis_scene.analytics.ingest.cli",

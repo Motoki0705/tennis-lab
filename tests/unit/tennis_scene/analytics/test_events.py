@@ -91,6 +91,22 @@ def test_hybrid_rejects_an_auto_score_ledger() -> None:
         InputPolicy.for_mode("hybrid", sources=sources)
 
 
+def test_geometry_line_call_reference_is_an_explicit_gt_source_policy() -> None:
+    default = InputPolicy.for_mode("gt")
+    assert "geometry_line_call_reference" not in default.to_record()
+    geometry = InputPolicy.for_mode("gt", geometry_line_call_reference=True)
+    record = geometry.to_record()
+    assert record["geometry_line_call_reference"] is True
+    assert InputPolicy.from_record(record) == geometry
+    sources = {**default.sources, "line_call": ("manual_confirmed",)}
+    with pytest.raises(ValueError, match="require geometry in line_call"):
+        InputPolicy.for_mode("gt", sources=sources, geometry_line_call_reference=True)
+    with pytest.raises(ValueError, match="require GT mode"):
+        InputPolicy.for_mode("auto", event_source="rule", geometry_line_call_reference=True)
+    with pytest.raises(ValueError, match="must be a boolean"):
+        InputPolicy.from_record({**record, "geometry_line_call_reference": "true"})
+
+
 @pytest.mark.parametrize("mode", ["gt", "hybrid"])
 def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> None:
     default = InputPolicy.for_mode("gt")

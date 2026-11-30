@@ -10,7 +10,7 @@ from typing import Any, Literal
 from herdr_labels.coordination import locked
 from lib.identity import PARENT_ENGINES, session_identity
 
-from .access import ownership_fence, parent_state
+from .access import ownership_fence, parent_registry, parent_state
 from .errors import BoardError
 from .names import for_parent, resolve_name, timestamp
 from .records import REASONS, post_row, recipient_views
@@ -315,14 +315,14 @@ def dispatch(
                             target_id,
                         ),
                     )
-        with parent_state(env) as parents, store.read() as connection:
+        with parent_registry(env) as registry, store.read() as connection:
             result = [
                 dict(post_id=p, **row, **(reports[p, a] if retry_only else {}))
                 for p, a in items
                 for row in recipient_views(connection, p)
                 if row["assignment_id"] == a
             ]
-            public(result, parents, env)
+            public(result, registry.ownership_index(), env)
             return result
 
 

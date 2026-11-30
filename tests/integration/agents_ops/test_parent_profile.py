@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.native_registry import REGISTRY_BINARY
+
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tests/benchmarks/agents_ops/parent_profile.py"
 COMMANDS = (
@@ -105,6 +107,8 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
             str(ROOT),
             "--output",
             str(output),
+            "--registry-binary",
+            str(REGISTRY_BINARY),
             "--state-scale",
             "0.002",
             "--concurrency",

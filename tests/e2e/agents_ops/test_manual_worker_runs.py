@@ -26,6 +26,7 @@ from tests.support.agents_ops.model_pins import (
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import (
     create_home,
     dev_source,
@@ -1542,7 +1543,8 @@ def test_from_commit_prepares_and_starts_separate_manual_workers(
     # The CLI loads storage config from its own runtime. Point a private copy
     # at the test mirror and run the CLI as a development launch of that tree.
     ops = p.repo / ".agents/ops"
-    shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(OPS, ops, ignore=shutil.ignore_patterns("__pycache__", "target"))
+    place_registry(p.repo)
     mount = p.root / "E"
     config = ops / "storage_tier/config.toml"
     config.write_text(

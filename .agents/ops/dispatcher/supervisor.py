@@ -9,7 +9,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
@@ -146,7 +146,9 @@ def occupies(row: dict[str, Any]) -> bool:
     )
 
 
-def check_handoff_capacity(rows: dict[str, Any], schedule: Schedule, key: str) -> None:
+def check_handoff_capacity(
+    rows: Mapping[str, Any], schedule: Schedule, key: str
+) -> None:
     """An idle handed-off owner must reacquire the parent execution slot."""
     dispatch = managed(rows[key])
     if dispatch and dispatch.get("controller_mode") == "handoff":
@@ -1097,7 +1099,7 @@ class Supervisor:
                 k != key
                 and r["session"] == identity
                 and r["status"] in {"active", "handoff_pending"}
-                for k, r in self.store.parents.items()
+                for k, r in self.store.ownership_index().items()
             ):
                 raise ValueError("runtime already owns another parent")
             row["session"] = dispatch["session"] = identity
@@ -1606,9 +1608,9 @@ class Supervisor:
         with self.store.locked():
             keys = [
                 key
-                for key, row in self.store.parents.items()
-                if managed(row)
-                and (parent is None or key == f"{self.gh.repo.casefold()}#{parent}")
+                for key in self.store.parents
+                if (parent is None or key == f"{self.gh.repo.casefold()}#{parent}")
+                and managed(self.store.parents[key])
             ]
             if stop:
                 for key in keys:

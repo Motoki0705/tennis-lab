@@ -348,9 +348,11 @@ class MatchFixture:
             result_evidence_json={"reason": result_reason} if result_reason else {},
         )
 
-    def aggregate(self) -> tuple[StatisticsInput, list[Cell]]:
+    def aggregate(self, *, geometry_line_call_reference: bool = False) -> tuple[StatisticsInput, list[Cell]]:
         data: tuple[StatisticsInput, list[Cell]] = aggregate_statistics(
             self.tables, generation="fixture",
-            input_policy=InputPolicy.for_mode("gt", outcome_gt=self.outcome_gt),
+            input_policy=InputPolicy.for_mode(
+                "gt", outcome_gt=self.outcome_gt, geometry_line_call_reference=geometry_line_call_reference,
+            ),
         )
         return data

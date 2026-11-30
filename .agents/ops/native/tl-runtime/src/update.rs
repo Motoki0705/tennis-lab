@@ -213,7 +213,10 @@ fn select_and_update(
         let checked_at = record
             .checked_at
             .context("held candidate check time is missing; run tl-runtime repair")?;
-        if !recheck && now().saturating_sub(checked_at) < RECHECK_SECONDS {
+        if !recheck
+            && reason != verify::REGISTRY_LOCK_BUSY
+            && now().saturating_sub(checked_at) < RECHECK_SECONDS
+        {
             cycle.pending(
                 "held",
                 reason,
