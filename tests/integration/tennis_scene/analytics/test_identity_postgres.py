@@ -69,6 +69,7 @@ def _seed_hitters(engine: Engine) -> None:
         ).mappings():
             index, track_id = track[row["source_event_id"]]
             evidence = {
+                "source": "rule",
                 "event_component_sha256": row["metadata_json"]["event_detection"][
                     "sha256"
                 ],
