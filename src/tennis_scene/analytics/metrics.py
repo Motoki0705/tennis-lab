@@ -12,7 +12,7 @@ from typing import Any, Literal, Self, TypeAlias, get_args
 DEFINITION_VERSION = "1"
 
 MetricStatus = Literal["complete", "partial", "unavailable"]
-SubjectType = Literal["team", "player", "point"]
+SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
 TerminalCause = Literal[
@@ -63,8 +63,8 @@ class MatchPointId:
 
 PointBinKey: TypeAlias = tuple[MatchPointId, SourceId, str]
 
-_TEAM: tuple[SubjectType, ...] = ("team",)
-_PLAYER_TEAM: tuple[SubjectType, ...] = ("player", "team")
+_TEAM: tuple[SubjectType, ...] = ("team", "pair")
+_PLAYER_TEAM: tuple[SubjectType, ...] = ("player", "team", "pair")
 _POINT: tuple[SubjectType, ...] = ("point",)
 _SHOT_AXES = (
     "contact_height",
@@ -268,26 +268,29 @@ _DEFINITIONS = (
     MetricDefinition(
         "serve.first_in_rate",
         "Points started with a legal first serve.",
-        "Points with a known in/fault result on the first serve after any replays.",
+        "Points with an independently numbered first serve and a reviewed in/fault decision.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="3",
     ),
     MetricDefinition(
         "serve.first_point_win_rate",
         "Points won after a legal first serve.",
-        "Points with a legal first serve and a known winner.",
+        "Points with an independently numbered and reviewed legal first serve, with known winners.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="3",
     ),
     MetricDefinition(
         "serve.second_point_win_rate",
         "Points won when a second serve was required.",
-        "Points requiring a second serve with a known winner, including double faults.",
+        "Points with a known winner and independently confirmed second-serve opportunity.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="3",
     ),
     MetricDefinition(
         "serve.double_fault_count",
@@ -301,10 +304,11 @@ _DEFINITIONS = (
     MetricDefinition(
         "serve.double_fault_rate",
         "Confirmed double faults.",
-        "Service points with known double fault status.",
+        "Service points with double-fault status available from an independent confirmation route.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "serve_attempts"),
+        definition_version="2",
     ),
     MetricDefinition(
         "serve.ace_count",
@@ -318,10 +322,11 @@ _DEFINITIONS = (
     MetricDefinition(
         "serve.ace_rate",
         "Confirmed aces.",
-        "Service points with known ace status.",
+        "Service points with ace status established by a reviewed legal serve and covered point end.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "ace"),
+        definition_version="2",
     ),
     MetricDefinition(
         "return.point_win_rate",
@@ -334,10 +339,11 @@ _DEFINITIONS = (
     MetricDefinition(
         "return.in_play_rate",
         "Legal returns put in play.",
-        "Legal serve opportunities with a known return result, including aces as failed returns.",
+        "Independently adjudicated legal serve opportunities and return results, including adjudicated aces as failed returns.",
         "serve_attempt",
         _PLAYER_TEAM,
         rules=("serve_attempts", "ace"),
+        definition_version="2",
     ),
     MetricDefinition(
         "shot.count",
@@ -360,10 +366,11 @@ _DEFINITIONS = (
     MetricDefinition(
         "shot.terminal_error_rate",
         "Non-serve shots that immediately lost the point by net or out.",
-        "Non-serve shots with known immediate legal or failed outcome.",
+        "Non-serve shots with independently adjudicated legal or failed outcomes.",
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("shot_attempts", "shot_error"),
+        definition_version="2",
     ),
     MetricDefinition(
         "shot.unreturned_point_count",
@@ -400,6 +407,7 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("point", "conditional_points"),
         bin_axes=_SHOT_AXES,
+        definition_version="2",
     ),
     MetricDefinition(
         "game.service_win_rate",
@@ -451,13 +459,14 @@ _DEFINITIONS = (
     ),
     MetricDefinition(
         "point.terminal_cause_count",
-        "Points that ended with the selected confirmed or derived terminal cause.",
-        "Points with a known terminal cause.",
+        "Points lost by the scoring side with the selected independently reviewed terminal cause.",
+        "Points lost by the scoring side with a reviewed terminal classification.",
         "point",
         _TEAM,
         count_relation="subset_count",
         rules=("point", "terminal_cause"),
         required_filters=("terminal_cause",),
+        definition_version="3",
     ),
     MetricDefinition(
         "point.forced_error_count",
@@ -480,30 +489,33 @@ _DEFINITIONS = (
     MetricDefinition(
         "conditional.shot_error_rate",
         "Immediate terminal net/out errors in non-serve bins, or faults in serve-attempt bins.",
-        "Actual shot attempts in the selected bins with a known immediate outcome.",
+        "Actual shots in the selected bins with independently adjudicated outcomes. Serve numbers must be independent of the attempt's own result.",
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("shot_attempts", "shot_error", "shot_error_role"),
         bin_axes=tuple(axis for axis in _SHOT_AXES if axis != "shot_role"),
         required_filters=("shot_role",),
+        definition_version="3",
     ),
     MetricDefinition(
         "conditional.landing_out_rate",
-        "Observed landings judged out, optionally for a selected out subtype.",
-        "Shots with an observed landing in the selected zone and a known line decision.",
+        "Observed landings with a confirmed out decision, optionally for a selected out subtype.",
+        "Shots with an observed landing in the selected zone and an independently reviewed line decision.",
         "shot_attempt",
         _PLAYER_TEAM,
         rules=("observed_landing",),
         bin_axes=_LANDING_AXES,
+        definition_version="3",
     ),
     MetricDefinition(
         "conditional.landing_point_win_rate",
         "Unique points won that contain a qualifying shot with an observed landing in the selected zone.",
-        "Unique points containing a qualifying observed landing in the selected zone, with known winners.",
+        "Unique points containing a qualifying observed landing in the selected zone, with known winners. Unobserved possible landings leave membership unknown.",
         "point",
         _PLAYER_TEAM,
         rules=("point", "conditional_points", "observed_landing"),
         bin_axes=_LANDING_AXES,
+        definition_version="3",
     ),
 )
 
@@ -581,11 +593,13 @@ class MetricRecord:
 
     def validate(self) -> None:
         definition = METRIC_DEFINITIONS.get(self.metric_id)
-        if (
-            definition is None
-            or self.definition_version != definition.definition_version
-        ):
-            raise ValueError("Unknown metric ID or definition version")
+        if definition is None:
+            raise ValueError(f"Unknown metric ID {self.metric_id}")
+        if self.definition_version != definition.definition_version:
+            raise ValueError(
+                f"{self.metric_id} definition version {self.definition_version} differs from "
+                f"the current version {definition.definition_version}. Regenerate with metrics generate."
+            )
         if self.subject_type not in definition.subject_types or not self.subject_id:
             raise ValueError("Invalid metric subject")
 

@@ -32,14 +32,14 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.geometry_v4 import (
     MEIJI_V4_MANIFEST_SHA256,
-    V4GeometryClip,
+    GeometryClip,
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
-def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, V4GeometryClip]:
+def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
     events = (
         GeometryEvent(
             "e1", 1, "shot", "groundstroke_forehand", court_side=-1, status="certain"
@@ -97,7 +97,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, V4GeometryClip]:
         axis=1,
     )
     track[9, 2] = 0.033
-    clip = V4GeometryClip(
+    clip = GeometryClip(
         "video_000/clip_000",
         "train",
         "a" * 64,
