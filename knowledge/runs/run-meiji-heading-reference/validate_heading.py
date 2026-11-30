@@ -14,21 +14,19 @@ from study import BENCHMARK_SHA, dump, git_head, read_json
 from src.tennis_scene.evaluation.body_placement.heading import (
     FaceRule,
     HeadingReason,
+    face_signed_heading,
     heading_difference_rad,
     heading_reference_columns,
     physical_heading_rad,
     player_frame_keys,
+    torso_direction,
 )
 from src.tennis_scene.evaluation.body_placement.metrics import distribution
 from src.tennis_scene.evaluation.body_placement.replay import (
     PlacementClip,
     open_placement_clip,
 )
-from src.tennis_scene.evaluation.body_placement.stages import (
-    face_signed_heading,
-    rotation_distance,
-    torso_direction,
-)
+from src.tennis_scene.evaluation.body_placement.stages import rotation_distance
 from src.utils.checksum import dual_sha256
 
 REPLAY_HEAD = "3f81fda3a8c7055cfe440226a5e155e47cf00cda"
