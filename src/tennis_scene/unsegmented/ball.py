@@ -40,6 +40,7 @@ def load_alignment(path: Path, pin: str) -> CameraAlignmentOutput:
         document["output_schema"] != "aligned_cameras"
         or document["output_version"] != 1
         or document["status"] != "complete"
+        or document["provenance"].get("origin") != "component"
     ):
         raise ValueError("Expected a complete aligned_cameras v1 descriptor")
     output = ArtifactCodec(CameraAlignmentOutput).load(
@@ -58,6 +59,8 @@ def load_component(
     output_type: type[_T],
     schema: str,
     version: int,
+    *,
+    dependencies: Mapping[str, Any] | None = None,
 ) -> _T:
     if (ref["schema"], ref["version"]) != (schema, version):
         raise ValueError(f"{source.clip_id}: unexpected {node} schema")
@@ -67,8 +70,15 @@ def load_component(
     if (
         descriptor["status"] != "complete"
         or descriptor["execution_key"] != ref["execution_key"]
+        or descriptor["provenance"].get("origin") != "component"
     ):
-        raise ValueError(f"{source.clip_id}: {node} is incomplete")
+        raise ValueError(
+            f"{source.clip_id}: {node} is not a complete executed component"
+        )
+    if dependencies is not None and descriptor["dependencies"] != dependencies:
+        raise ValueError(
+            f"{source.clip_id}: {node} refers to different detector inputs"
+        )
     value: _T = ArtifactCodec(output_type).load(
         descriptor["payload"], (root / ref["path"]).parent, descriptor["arrays"]
     )
@@ -112,8 +122,12 @@ def triangulate_chunks(
 ) -> tuple[BallTrack, float, float, list[dict[str, Any]]]:
     dataset = dataset.resolve()
     progress = load_json(receipt)
-    if progress["status"] != "complete" or progress["dataset_sha256"] != dual_sha256(
-        dataset / "dataset.json"
+    if (
+        progress.get("schema") != "unsegmented_components_v1"
+        or progress.get("status") != "complete"
+        or progress.get("targets") != ["ball_detection", "ball_points"]
+        or progress.get("video_id") != video_id
+        or progress.get("dataset_sha256") != dual_sha256(dataset / "dataset.json")
     ):
         raise ValueError("Ball receipt must be complete and pin the chunk dataset")
     _, prepared = prepare_video_inputs(dataset, video_id)
@@ -132,6 +146,8 @@ def triangulate_chunks(
     start = previous_end = float(clips[0][0]["global_start_sec"])
     for manifest, clip in clips:
         source = clip.media.source
+        if not clip.inputs.record.clip_name.startswith("chunk_"):
+            raise ValueError(f"{source.clip_id}: expected exported continuous chunks")
         left, right = (
             float(manifest["global_start_sec"]),
             float(manifest["global_end_sec"]),
@@ -155,6 +171,7 @@ def triangulate_chunks(
                 BallPointsOutput,
                 "ball_points",
                 5,
+                dependencies={"detections": refs[f"ball_detection/{cam}"]["reference"]},
             )
             for cam in source.camera_ids
         }

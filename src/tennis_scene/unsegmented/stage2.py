@@ -46,12 +46,13 @@ from src.tennis_scene.pipeline.provenance.source_identity import (
     source_digests,
 )
 from src.tennis_scene.pipeline.provenance.video_artifact import store_lock
-from src.tennis_scene.pipeline.runtime.batching import BatchConfig
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig, BatchSizes
 from src.tennis_scene.pipeline.runtime.execution_plan import ExecutionPlan
 from src.tennis_scene.pipeline.runtime.model_assets import BodyModelConfig
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.video_court.drift_build import rebind_fixed_video_court
+from src.tennis_scene.pipeline.video_court.policy import apply_drift_policy
 from src.tennis_scene.pipeline.video_court.store import (
     VideoCourtArtifact,
     VideoCourtStore,
@@ -163,7 +164,16 @@ def prepare_court(inputs: WindowInputs, base: Path, pin: str, workers: int) -> N
         artifact_digest=court.digest,
         base_digest=pin,
         drift={
-            cam: {key: report["status"] for key, report in value["clips"].items()}
+            cam: {
+                key: {
+                    "measurement_status": report["status"],
+                    "reason": report["reason"],
+                    "execution_status": apply_drift_policy(
+                        report, "warn", common_status=value["status"]
+                    )["status"],
+                }
+                for key, report in value["clips"].items()
+            }
             for cam, value in court.cameras.items()
         },
     )
@@ -209,6 +219,11 @@ def observe(
         raise ValueError(
             "Window observations require the standard raw-row people and ball detector recipe"
         )
+    sizes = BatchSizes(
+        dino=cfg.people.detector_runtime.batch_size,
+        vitpose=cfg.people.pose_runtime.batch_size,
+        clip=cfg.people.runtime.clip_reid.batch_size,
+    )
     execute_components(
         inputs.dataset,
         inputs.video_id,
@@ -217,7 +232,11 @@ def observe(
         cfg,
         _OBSERVATION_STAGES,
         court=court,
-        batching=BatchConfig(enabled=True),
+        batching=BatchConfig(
+            enabled=True,
+            sizes=sizes,
+            max_pending_items=max(32, sizes.dino, sizes.vitpose, sizes.clip),
+        ),
     )
 
 
