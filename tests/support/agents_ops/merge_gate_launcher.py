@@ -9,6 +9,8 @@ from types import ModuleType
 def install(gate: ModuleType) -> None:
     assert gate.__file__ is not None
     script = Path(gate.__file__).with_name("merge_gate.py")
+    if not script.is_file():
+        raise ValueError(f"test controller entrypoint is missing: {script}")
 
     def start(path: Path) -> None:
         state = gate.read(path)

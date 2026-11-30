@@ -307,6 +307,7 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
     assert again == {
         "review_run_id": confirmed["review_run_id"],
         "reused": True,
+        "runtime": {"mode": "checkout"},
         "status": "completed",
     }
 

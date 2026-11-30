@@ -1246,7 +1246,8 @@ def test_completed_parent_distinguishes_confirmed_cancellation_from_success(
     assert result.returncode == (0 if change == "none" else 2), result.stderr
     if change == "none":
         report = json.loads(result.stdout)
-        assert set(report) == {"schema_version", "state", "reason", "resume_condition"}
+        assert set(report) == {"schema_version", "state", "reason", "resume_condition", "runtime"}
+        assert report["runtime"] == {"mode": "checkout"}
         assert report["state"] == "completed"
         row = json.loads((directory / "registry.json").read_text())["parents"]["o/r#1"]
         assert row["development_result"]["cancelled"] == [11]
@@ -1344,6 +1345,7 @@ def test_explicit_state_path_and_report_keep_owner_and_use_note(
         "state": state,
         "reason": reason,
         "resume_condition": "CI完了の証拠で明示resume",
+        "runtime": {"mode": "checkout"},
     }
     assert not (p.root / "unused-state").exists()
     row = json.loads((alternate / "registry.json").read_text())["parents"]["o/r#1"]

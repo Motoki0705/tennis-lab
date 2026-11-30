@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from pathlib import Path
+
+from runtime.context import git_cwd
 
 from .git import Git, diff_changes, is_sha
 
@@ -53,6 +56,7 @@ def memory_only(
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__).parse_args()
     event = os.environ["GITHUB_EVENT_NAME"]
     exempt = False
     if event in {"push", "pull_request"}:
@@ -61,7 +65,7 @@ def main() -> None:
             if not isinstance(payload, dict):
                 raise ValueError("event payload is not an object")
             exempt = memory_only(
-                Git(Path.cwd()), event, os.environ["GITHUB_SHA"], payload
+                Git(git_cwd()), event, os.environ["GITHUB_SHA"], payload
             )
         except (KeyError, OSError, TypeError, ValueError) as exc:
             print(

@@ -608,7 +608,7 @@ def test_audit_mcp_arguments_are_after_exec_on_read_only_scout_profile(
                 "ops_report": {
                     "command": sys.executable,
                     "args": ["-B", "-m", "opsreport.mcp_server"],
-                    "env": {"PYTHONPATH": str(ROOT / ".agents/ops/ops-report")},
+                    "env": {"PYTHONPATH": str(ROOT / ".agents/ops")},
                 }
             }
         )

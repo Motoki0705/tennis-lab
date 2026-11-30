@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from decision_logs.capture import CaptureInputError, runtime_environment
+from runtime.context import ChildCommand
 from dispatcher.runtime import Runtime, alive, process_identity
 from issues.improvement import human_state
 
@@ -60,7 +61,7 @@ def execute_manual(
     parent: int,
     identity: str,
     child: int,
-    command: list[str],
+    launch: ChildCommand,
     instruction: str,
     delegation: str,
     *,
@@ -81,6 +82,7 @@ def execute_manual(
         worker_runs,
     )
 
+    command = launch.argv
     directory = Path(command[command.index("--run-dir") + 1])
     process: subprocess.Popen[bytes] | None = None
     repair_claim = None
@@ -170,15 +172,14 @@ def execute_manual(
                 )
                 store.save()
                 require_repair_labels(session, child, attempt["request"]["pr"])
-            process = subprocess.Popen(
-                command,
+            process = launch.popen(
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=runtime_environment(
                     directory,
                     actual_operation="continue_ai"
-                    if command[1] == "resume"
+                    if "--resume-from" in command
                     else "start_ai",
                 ),
             )

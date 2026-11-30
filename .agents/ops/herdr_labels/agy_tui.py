@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -150,6 +151,11 @@ def launch(args: Sequence[str], env: dict[str, str]) -> int:
 
 
 def main() -> int:
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argparse.ArgumentParser(
+            description=__doc__, usage="%(prog)s [agy arguments]"
+        ).print_help()
+        return 0
     try:
         return launch(sys.argv[1:], dict(os.environ))
     except (AgyExcluded, AgyVerificationError) as exc:

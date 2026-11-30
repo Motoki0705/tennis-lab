@@ -14,6 +14,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+
 from .storage import CleanupError
 
 TOKEN_FILE = "tennis-lab-expiry-id"
@@ -27,6 +29,7 @@ def git(repo: Path, *arguments: str, timeout: float = 60) -> str:
     try:
         proc = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(repo), *arguments],
+            env=git_environment(),
             capture_output=True,
             check=False,
             timeout=timeout,

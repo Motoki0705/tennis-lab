@@ -14,12 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from lib.agent_events import runtime_errors_failed
+from lib.git_environment import git_environment
+from runtime.context import current, repo_root
 
 from . import journal, schema
 from .journal import PublicationError, require
 from .safety import Guard
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "parent/worker_prompt.md"
 IDENTITIES = (
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_PARENT_SESSION_ID",
@@ -78,17 +79,17 @@ def location(
 
 
 def standard_reference(raw: bytes) -> dict[str, str]:
-    root = TEMPLATE.parents[3]
+    root = repo_root()
     name = ".agents/ops/parent/worker_prompt.md"
 
     def git(*args: str) -> bytes:
         result = subprocess.run(
-            ["git", *args], cwd=root, capture_output=True, check=False, timeout=30
+            ["git", *args], cwd=root, env=git_environment(), capture_output=True, check=False, timeout=30
         )
         require(result.returncode == 0, "standard_unverifiable")
         return result.stdout
 
-    commit = git("rev-parse", "HEAD").decode().strip()
+    commit = current().source_sha or git("rev-parse", "HEAD").decode().strip()
     require(git("show", f"{commit}:{name}") == raw, "standard_unverifiable")
     blob = git("rev-parse", f"{commit}:{name}").decode().strip()
     return {"commit": commit, "path": name, "blob": blob}
@@ -180,6 +181,7 @@ def freeze(session: Any, child: int, prompt: str, standard: bytes) -> Path:
             source["private"].append(repair_id)
     result = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        env=git_environment(),
         cwd=task["worktree"],
         capture_output=True,
         check=False,
@@ -311,6 +313,7 @@ def receive(path: Path, proof: dict[str, Any]) -> dict[str, Any]:
             }
             head = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
+                env=git_environment(),
                 cwd=source["worktree"],
                 capture_output=True,
                 check=False,

@@ -218,7 +218,7 @@ class LogEnv:
         git(self.root, "fetch", "origin")
         self.state = root / "state"
         self.github = FakeGitHub(self.root, self.upstream)
-        monkeypatch.setattr(sources, "TEMPLATE", template)
+        monkeypatch.setattr(sources, "repo_root", lambda: self.root)
         self.sessions: list[Any] = []
 
     def turn(
