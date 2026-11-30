@@ -1,0 +1,3804 @@
+{
+  "candidates": {
+    "baseline": {
+      "eligibility": "baseline",
+      "rank": [
+        0,
+        0.0,
+        15,
+        0,
+        0
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "36250eef4dc806f12a4768fb8b1d9e934b7de0bc32f24a97ed80af6d2646a5a1"
+    },
+    "gate-off": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.0,
+        13,
+        -1,
+        -3
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": false,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "c9d7ab44b0cf1cdbb187ac0c873085717361dc0b3cdd3b2e7ef0e1a285f4b5ae"
+    },
+    "linear-3": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.0,
+        15,
+        -1,
+        -7
+      ],
+      "setting": {
+        "gap_frames": 3,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "24ab0ec5a365cd264b0b0b3aef4e6fef56646203cf0dcdfa1380c16b2028d8e6"
+    },
+    "linear-6": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.0,
+        15,
+        -1,
+        -8
+      ],
+      "setting": {
+        "gap_frames": 6,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "9e33e5fed5c9c241209a958190ef0ad5a3ffe7379f2536d52592d5772ab9f004"
+    },
+    "pair-30": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.014285714285714285,
+        14,
+        -1,
+        -4
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": true,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "e508c2646444fb000c53f7a86f18970534e2d84c67be9e4f4cd6a28020a3a2a4"
+    },
+    "refiner-coordinates": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.0,
+        17,
+        -1,
+        -9
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "coordinates",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "d36d5e8f7c5bb70918878e632786e1d363228c1d8a344614f4056a3a618f7ff6"
+    },
+    "refiner-gap-3": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.0,
+        14,
+        -2,
+        -10
+      ],
+      "setting": {
+        "gap_frames": 3,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "gap",
+        "reprojection_px": 20.0,
+        "score": 0.5
+      },
+      "track_sha256": "525e5175c0a871abf3e91dabf65c47801a9b88df9b5de6950f9c7592e80c7f88"
+    },
+    "reproj-30": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.014285714285714285,
+        13,
+        -1,
+        -5
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 30.0,
+        "score": 0.5
+      },
+      "track_sha256": "98810966498d5cab689f27e73fd6b8dbcd37942a57f8253f01a7de562b67483b"
+    },
+    "reproj-40": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.04285714285714286,
+        11,
+        -1,
+        -6
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 40.0,
+        "score": 0.5
+      },
+      "track_sha256": "5c46545e8118739358323d48470a88d8afffb4264e458f85c1b9903fc5ae6353"
+    },
+    "score-020": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.05714285714285714,
+        4,
+        -1,
+        -2
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.2
+      },
+      "track_sha256": "b126d99612a227a9c272edff0536bee5dab86b7676d1fd3c8b477c832bbea2f2"
+    },
+    "score-035": {
+      "eligibility": "no_correct_count_gain",
+      "rank": [
+        0,
+        0.05714285714285714,
+        6,
+        -1,
+        -1
+      ],
+      "setting": {
+        "gap_frames": 0,
+        "gate": true,
+        "pair_30": false,
+        "refiner": "off",
+        "reprojection_px": 20.0,
+        "score": 0.35
+      },
+      "track_sha256": "a52b9f609527cc66b32f96b1f6e8535704e75347bcacd25af92bbb43230f4510"
+    }
+  },
+  "conditions": {
+    "annotation_ball": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 29603,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 29603
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 29603,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 29603
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 53,
+            "number": {
+              "correct": 47,
+              "decided": 52,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.020833333333333332,
+              "references": 50,
+              "unverifiable": 4
+            },
+            "predicted": 53,
+            "references": 60,
+            "result": {
+              "correct": 37,
+              "decided": 46,
+              "false_confirmed": 3,
+              "false_confirmed_rate": 0.075,
+              "references": 51,
+              "unverifiable": 6
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 42,
+            "decided": 46,
+            "false_confirmed": 1,
+            "false_confirmed_rate": 0.023255813953488372,
+            "references": 84,
+            "unverifiable": 3
+          },
+          "terminal_cause": {
+            "correct": 20,
+            "decided": 24,
+            "false_confirmed": 1,
+            "false_confirmed_rate": 0.047619047619047616,
+            "references": 37,
+            "unverifiable": 3
+          },
+          "winner_team": {
+            "correct": 22,
+            "decided": 22,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 56,
+            "frames": 2849,
+            "longest_gap_frames": 0,
+            "observed_frames": 2849,
+            "observed_rate": 1.0,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 49,
+            "frames": 3998,
+            "longest_gap_frames": 0,
+            "observed_frames": 3998,
+            "observed_rate": 1.0,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 38698,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 38698
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 38698,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 38698
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 66,
+            "number": {
+              "correct": 58,
+              "decided": 65,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.01694915254237288,
+              "references": 65,
+              "unverifiable": 6
+            },
+            "predicted": 66,
+            "references": 78,
+            "result": {
+              "correct": 44,
+              "decided": 56,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.08333333333333333,
+              "references": 66,
+              "unverifiable": 8
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 53,
+            "decided": 57,
+            "false_confirmed": 1,
+            "false_confirmed_rate": 0.018518518518518517,
+            "references": 106,
+            "unverifiable": 3
+          },
+          "terminal_cause": {
+            "correct": 26,
+            "decided": 30,
+            "false_confirmed": 1,
+            "false_confirmed_rate": 0.037037037037037035,
+            "references": 48,
+            "unverifiable": 3
+          },
+          "winner_team": {
+            "correct": 27,
+            "decided": 27,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 70,
+            "frames": 3493,
+            "longest_gap_frames": 0,
+            "observed_frames": 3493,
+            "observed_rate": 1.0,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 59,
+            "frames": 4791,
+            "longest_gap_frames": 0,
+            "observed_frames": 4791,
+            "observed_rate": 1.0,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 9095,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 9095
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 9095,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 9095
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 11,
+              "decided": 13,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 15,
+              "unverifiable": 2
+            },
+            "predicted": 13,
+            "references": 18,
+            "result": {
+              "correct": 7,
+              "decided": 10,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.125,
+              "references": 15,
+              "unverifiable": 2
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 11,
+            "decided": 11,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 6,
+            "decided": 6,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 5,
+            "decided": 5,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 14,
+            "frames": 644,
+            "longest_gap_frames": 0,
+            "observed_frames": 644,
+            "observed_rate": 1.0,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 10,
+            "frames": 793,
+            "longest_gap_frames": 0,
+            "observed_frames": 793,
+            "observed_rate": 1.0,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "baseline": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12179,
+            "position_error_median_m": 0.24884811992308742,
+            "position_error_p90_m": 1.197411312083676,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12179,
+            "position_error_median_m": 0.24884811992308742,
+            "position_error_p90_m": 1.197411312083676,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 14,
+            "number": {
+              "correct": 14,
+              "decided": 18,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.2222222222222222,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 19,
+            "references": 60,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 5
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 48,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 2849,
+            "longest_gap_frames": 32,
+            "observed_frames": 1952,
+            "observed_rate": 0.6851526851526851,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2322,
+            "observed_rate": 0.5807903951975988,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 15865,
+            "position_error_median_m": 0.23880203134222544,
+            "position_error_p90_m": 1.159826884050035,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 15865,
+            "position_error_median_m": 0.23880203134222544,
+            "position_error_p90_m": 1.159826884050035,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 15,
+            "number": {
+              "correct": 15,
+              "decided": 20,
+              "false_confirmed": 5,
+              "false_confirmed_rate": 0.25,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 21,
+            "references": 78,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 6
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 59,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3493,
+            "longest_gap_frames": 32,
+            "observed_frames": 2486,
+            "observed_rate": 0.7117091325508159,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2858,
+            "observed_rate": 0.5965351701106241,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3686,
+            "position_error_median_m": 0.21247111174940964,
+            "position_error_p90_m": 0.9959050279423698,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3686,
+            "position_error_median_m": 0.21247111174940964,
+            "position_error_p90_m": 0.9959050279423698,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 534,
+            "observed_rate": 0.8291925465838509,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 536,
+            "observed_rate": 0.6759142496847415,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "gate-off": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12228,
+            "position_error_median_m": 0.24892915577390662,
+            "position_error_p90_m": 1.2121184718956604,
+            "recall": 0.41306624328615343,
+            "recalled_frames": 12228
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12228,
+            "position_error_median_m": 0.24892915577390662,
+            "position_error_p90_m": 1.2121184718956604,
+            "recall": 0.41306624328615343,
+            "recalled_frames": 12228
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 13,
+              "decided": 18,
+              "false_confirmed": 5,
+              "false_confirmed_rate": 0.2777777777777778,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 19,
+            "references": 60,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 6
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 2849,
+            "longest_gap_frames": 32,
+            "observed_frames": 1955,
+            "observed_rate": 0.6862056862056862,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2335,
+            "observed_rate": 0.5840420210105053,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 15908,
+            "position_error_median_m": 0.2392934597622237,
+            "position_error_p90_m": 1.1693267206969822,
+            "recall": 0.41108067600392784,
+            "recalled_frames": 15908
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 15908,
+            "position_error_median_m": 0.2392934597622237,
+            "position_error_p90_m": 1.1693267206969822,
+            "recall": 0.41108067600392784,
+            "recalled_frames": 15908
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 13,
+              "decided": 20,
+              "false_confirmed": 7,
+              "false_confirmed_rate": 0.35,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 21,
+            "references": 78,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 8
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3493,
+            "longest_gap_frames": 32,
+            "observed_frames": 2490,
+            "observed_rate": 0.7128542799885486,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2866,
+            "observed_rate": 0.5982049676476727,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3680,
+            "position_error_median_m": 0.21235641250957243,
+            "position_error_p90_m": 0.9768262471208362,
+            "recall": 0.4046179219351292,
+            "recalled_frames": 3680
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3680,
+            "position_error_median_m": 0.21235641250957243,
+            "position_error_p90_m": 0.9768262471208362,
+            "recall": 0.4046179219351292,
+            "recalled_frames": 3680
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 0,
+            "number": {
+              "correct": 0,
+              "decided": 2,
+              "false_confirmed": 2,
+              "false_confirmed_rate": 1.0,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 2
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 535,
+            "observed_rate": 0.8307453416149069,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 531,
+            "observed_rate": 0.669609079445145,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "linear-3": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12316,
+            "position_error_median_m": 0.2501793601511837,
+            "position_error_p90_m": 1.191748944281545,
+            "recall": 0.41603891497483364,
+            "recalled_frames": 12316
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12179,
+            "position_error_median_m": 0.24884811992308742,
+            "position_error_p90_m": 1.197411312083676,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 14,
+            "number": {
+              "correct": 14,
+              "decided": 18,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.2222222222222222,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 19,
+            "references": 60,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 5
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 48,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 2849,
+            "longest_gap_frames": 32,
+            "observed_frames": 1952,
+            "observed_rate": 0.6851526851526851,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2322,
+            "observed_rate": 0.5807903951975988,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 16049,
+            "position_error_median_m": 0.23972557999808244,
+            "position_error_p90_m": 1.1520446552235013,
+            "recall": 0.4147242751563388,
+            "recalled_frames": 16049
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 15865,
+            "position_error_median_m": 0.23880203134222544,
+            "position_error_p90_m": 1.159826884050035,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 15,
+            "number": {
+              "correct": 15,
+              "decided": 20,
+              "false_confirmed": 5,
+              "false_confirmed_rate": 0.25,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 21,
+            "references": 78,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 6
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 59,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3493,
+            "longest_gap_frames": 32,
+            "observed_frames": 2486,
+            "observed_rate": 0.7117091325508159,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2858,
+            "observed_rate": 0.5965351701106241,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3733,
+            "position_error_median_m": 0.2125036104540894,
+            "position_error_p90_m": 0.9854348446522335,
+            "recall": 0.4104452996151732,
+            "recalled_frames": 3733
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3686,
+            "position_error_median_m": 0.21247111174940964,
+            "position_error_p90_m": 0.9959050279423698,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 534,
+            "observed_rate": 0.8291925465838509,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 536,
+            "observed_rate": 0.6759142496847415,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "linear-6": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12433,
+            "position_error_median_m": 0.24986056017459454,
+            "position_error_p90_m": 1.1909092752015735,
+            "recall": 0.4199912171063744,
+            "recalled_frames": 12433
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12179,
+            "position_error_median_m": 0.24884811992308742,
+            "position_error_p90_m": 1.197411312083676,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 14,
+            "number": {
+              "correct": 14,
+              "decided": 18,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.2222222222222222,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 19,
+            "references": 60,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 5
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 48,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 2849,
+            "longest_gap_frames": 32,
+            "observed_frames": 1952,
+            "observed_rate": 0.6851526851526851,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2322,
+            "observed_rate": 0.5807903951975988,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 16202,
+            "position_error_median_m": 0.23943443907047385,
+            "position_error_p90_m": 1.1493153823672753,
+            "recall": 0.41867796785363587,
+            "recalled_frames": 16202
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 15865,
+            "position_error_median_m": 0.23880203134222544,
+            "position_error_p90_m": 1.159826884050035,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 15,
+            "number": {
+              "correct": 15,
+              "decided": 20,
+              "false_confirmed": 5,
+              "false_confirmed_rate": 0.25,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 21,
+            "references": 78,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 6
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 59,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3493,
+            "longest_gap_frames": 32,
+            "observed_frames": 2486,
+            "observed_rate": 0.7117091325508159,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2858,
+            "observed_rate": 0.5965351701106241,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3769,
+            "position_error_median_m": 0.2121927788480222,
+            "position_error_p90_m": 0.9771075233350779,
+            "recall": 0.41440351841671247,
+            "recalled_frames": 3769
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3686,
+            "position_error_median_m": 0.21247111174940964,
+            "position_error_p90_m": 0.9959050279423698,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 534,
+            "observed_rate": 0.8291925465838509,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 536,
+            "observed_rate": 0.6759142496847415,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "pair-30": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12481,
+            "position_error_median_m": 0.25351251277675363,
+            "position_error_p90_m": 1.326958344045428,
+            "recall": 0.421612674391109,
+            "recalled_frames": 12481
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12481,
+            "position_error_median_m": 0.25351251277675363,
+            "position_error_p90_m": 1.326958344045428,
+            "recall": 0.421612674391109,
+            "recalled_frames": 12481
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 13,
+              "decided": 16,
+              "false_confirmed": 3,
+              "false_confirmed_rate": 0.1875,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 17,
+            "references": 60,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 4
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.017857142857142856,
+            "continuous_spans": 1,
+            "frames": 2849,
+            "longest_gap_frames": 33,
+            "observed_frames": 1974,
+            "observed_rate": 0.6928746928746928,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2357,
+            "observed_rate": 0.5895447723861931,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 16302,
+            "position_error_median_m": 0.24658981377328332,
+            "position_error_p90_m": 1.313950954492506,
+            "recall": 0.4212620807276862,
+            "recalled_frames": 16302
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 16302,
+            "position_error_median_m": 0.24658981377328332,
+            "position_error_p90_m": 1.313950954492506,
+            "recall": 0.4212620807276862,
+            "recalled_frames": 16302
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 14,
+            "number": {
+              "correct": 14,
+              "decided": 18,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.2222222222222222,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 19,
+            "references": 78,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 5
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.014285714285714285,
+            "continuous_spans": 1,
+            "frames": 3493,
+            "longest_gap_frames": 33,
+            "observed_frames": 2508,
+            "observed_rate": 0.7180074434583452,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2895,
+            "observed_rate": 0.604257983719474,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3821,
+            "position_error_median_m": 0.22308155441010452,
+            "position_error_p90_m": 1.2706663451516098,
+            "recall": 0.4201209455744915,
+            "recalled_frames": 3821
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3821,
+            "position_error_median_m": 0.22308155441010452,
+            "position_error_p90_m": 1.2706663451516098,
+            "recall": 0.4201209455744915,
+            "recalled_frames": 3821
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 534,
+            "observed_rate": 0.8291925465838509,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 538,
+            "observed_rate": 0.6784363177805801,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "refiner-coordinates": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12179,
+            "position_error_median_m": 0.3457909497340071,
+            "position_error_p90_m": 1.2457879163800816,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12179,
+            "position_error_median_m": 0.3457909497340071,
+            "position_error_p90_m": 1.2457879163800816,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 14,
+            "number": {
+              "correct": 14,
+              "decided": 16,
+              "false_confirmed": 2,
+              "false_confirmed_rate": 0.125,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 16,
+            "references": 60,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 2
+          },
+          "points": {
+            "matched": 46,
+            "predicted": 46,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 2849,
+            "longest_gap_frames": 32,
+            "observed_frames": 1952,
+            "observed_rate": 0.6851526851526851,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2322,
+            "observed_rate": 0.5807903951975988,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 15865,
+            "position_error_median_m": 0.3471084565814618,
+            "position_error_p90_m": 1.2647215925686819,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 15865,
+            "position_error_median_m": 0.3471084565814618,
+            "position_error_p90_m": 1.2647215925686819,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 17,
+            "number": {
+              "correct": 17,
+              "decided": 20,
+              "false_confirmed": 3,
+              "false_confirmed_rate": 0.15,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 20,
+            "references": 78,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 3
+          },
+          "points": {
+            "matched": 57,
+            "predicted": 57,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3493,
+            "longest_gap_frames": 32,
+            "observed_frames": 2486,
+            "observed_rate": 0.7117091325508159,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2858,
+            "observed_rate": 0.5965351701106241,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3686,
+            "position_error_median_m": 0.35251223953716976,
+            "position_error_p90_m": 1.3296555794780454,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3686,
+            "position_error_median_m": 0.35251223953716976,
+            "position_error_p90_m": 1.3296555794780454,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 3,
+            "number": {
+              "correct": 3,
+              "decided": 4,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.25,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 4,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 534,
+            "observed_rate": 0.8291925465838509,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 536,
+            "observed_rate": 0.6759142496847415,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "refiner-gap-3": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12276,
+            "position_error_median_m": 0.2510066907410027,
+            "position_error_p90_m": 1.1958489039853482,
+            "recall": 0.4146877005708881,
+            "recalled_frames": 12276
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12179,
+            "position_error_median_m": 0.24884811992308742,
+            "position_error_p90_m": 1.197411312083676,
+            "recall": 0.41141100564132016,
+            "recalled_frames": 12179
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 13,
+              "decided": 18,
+              "false_confirmed": 5,
+              "false_confirmed_rate": 0.2777777777777778,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 19,
+            "references": 60,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 6
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 48,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 2849,
+            "longest_gap_frames": 32,
+            "observed_frames": 1952,
+            "observed_rate": 0.6851526851526851,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2322,
+            "observed_rate": 0.5807903951975988,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 16007,
+            "position_error_median_m": 0.24086510618816986,
+            "position_error_p90_m": 1.1556862930127647,
+            "recall": 0.4136389477492377,
+            "recalled_frames": 16007
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 15865,
+            "position_error_median_m": 0.23880203134222544,
+            "position_error_p90_m": 1.159826884050035,
+            "recall": 0.4099695074680862,
+            "recalled_frames": 15865
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 14,
+            "number": {
+              "correct": 14,
+              "decided": 20,
+              "false_confirmed": 6,
+              "false_confirmed_rate": 0.3,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 21,
+            "references": 78,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 7
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 59,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3493,
+            "longest_gap_frames": 32,
+            "observed_frames": 2486,
+            "observed_rate": 0.7117091325508159,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2858,
+            "observed_rate": 0.5965351701106241,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3731,
+            "position_error_median_m": 0.21489229231979998,
+            "position_error_p90_m": 0.9855319906049775,
+            "recall": 0.4102253985706432,
+            "recalled_frames": 3731
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3686,
+            "position_error_median_m": 0.21247111174940964,
+            "position_error_p90_m": 0.9959050279423698,
+            "recall": 0.40527762506871906,
+            "recalled_frames": 3686
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 534,
+            "observed_rate": 0.8291925465838509,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 536,
+            "observed_rate": 0.6759142496847415,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "reproj-30": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 12720,
+            "position_error_median_m": 0.21990891652109573,
+            "position_error_p90_m": 1.2215693619009846,
+            "recall": 0.42968618045468365,
+            "recalled_frames": 12720
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 12720,
+            "position_error_median_m": 0.21990891652109573,
+            "position_error_p90_m": 1.2215693619009846,
+            "recall": 0.42968618045468365,
+            "recalled_frames": 12720
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 12,
+            "number": {
+              "correct": 12,
+              "decided": 15,
+              "false_confirmed": 3,
+              "false_confirmed_rate": 0.2,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 16,
+            "references": 60,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 4
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.017857142857142856,
+            "continuous_spans": 1,
+            "frames": 2849,
+            "longest_gap_frames": 33,
+            "observed_frames": 2080,
+            "observed_rate": 0.73008073008073,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2453,
+            "observed_rate": 0.6135567783891946,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 16590,
+            "position_error_median_m": 0.2164416268103549,
+            "position_error_p90_m": 1.2186116627900547,
+            "recall": 0.42870432580495116,
+            "recalled_frames": 16590
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 16590,
+            "position_error_median_m": 0.2164416268103549,
+            "position_error_p90_m": 1.2186116627900547,
+            "recall": 0.42870432580495116,
+            "recalled_frames": 16590
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 13,
+              "decided": 17,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.23529411764705882,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 18,
+            "references": 78,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 5
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.014285714285714285,
+            "continuous_spans": 1,
+            "frames": 3493,
+            "longest_gap_frames": 33,
+            "observed_frames": 2617,
+            "observed_rate": 0.7492127111365589,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 2993,
+            "observed_rate": 0.6247130035483197,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3870,
+            "position_error_median_m": 0.20843182937120164,
+            "position_error_p90_m": 1.1977510227886181,
+            "recall": 0.42550852116547555,
+            "recalled_frames": 3870
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3870,
+            "position_error_median_m": 0.20843182937120164,
+            "position_error_p90_m": 1.1977510227886181,
+            "recall": 0.42550852116547555,
+            "recalled_frames": 3870
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 537,
+            "observed_rate": 0.8338509316770186,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 540,
+            "observed_rate": 0.6809583858764187,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "reproj-40": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 13133,
+            "position_error_median_m": 0.2150963910443739,
+            "position_error_p90_m": 1.391257345393861,
+            "recall": 0.4436374691754214,
+            "recalled_frames": 13133
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 13133,
+            "position_error_median_m": 0.2150963910443739,
+            "position_error_p90_m": 1.391257345393861,
+            "recall": 0.4436374691754214,
+            "recalled_frames": 13133
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 10,
+            "number": {
+              "correct": 10,
+              "decided": 14,
+              "false_confirmed": 4,
+              "false_confirmed_rate": 0.2857142857142857,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 15,
+            "references": 60,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 5
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.017857142857142856,
+            "continuous_spans": 1,
+            "frames": 2849,
+            "longest_gap_frames": 33,
+            "observed_frames": 2096,
+            "observed_rate": 0.7356967356967357,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 3998,
+            "longest_gap_frames": 51,
+            "observed_frames": 2493,
+            "observed_rate": 0.6235617808904452,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 17119,
+            "position_error_median_m": 0.21335803706725792,
+            "position_error_p90_m": 1.4325436697861567,
+            "recall": 0.4423742829086775,
+            "recalled_frames": 17119
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 17119,
+            "position_error_median_m": 0.21335803706725792,
+            "position_error_p90_m": 1.4325436697861567,
+            "recall": 0.4423742829086775,
+            "recalled_frames": 17119
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 11,
+            "number": {
+              "correct": 11,
+              "decided": 16,
+              "false_confirmed": 5,
+              "false_confirmed_rate": 0.3125,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 17,
+            "references": 78,
+            "result": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 6
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.04285714285714286,
+            "continuous_spans": 3,
+            "frames": 3493,
+            "longest_gap_frames": 33,
+            "observed_frames": 2635,
+            "observed_rate": 0.7543658746063555,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 4791,
+            "longest_gap_frames": 51,
+            "observed_frames": 3039,
+            "observed_rate": 0.6343143393863494,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3986,
+            "position_error_median_m": 0.2094315622575248,
+            "position_error_p90_m": 1.6579649798477896,
+            "recall": 0.4382627817482133,
+            "recalled_frames": 3986
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 3986,
+            "position_error_median_m": 0.2094315622575248,
+            "position_error_p90_m": 1.6579649798477896,
+            "recall": 0.4382627817482133,
+            "recalled_frames": 3986
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.5,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.14285714285714285,
+            "continuous_spans": 2,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 539,
+            "observed_rate": 0.8369565217391305,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 36,
+            "observed_frames": 546,
+            "observed_rate": 0.6885245901639344,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "score-020": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 18218,
+            "position_error_median_m": 0.3137541112890951,
+            "position_error_p90_m": 9.598138029173844,
+            "recall": 0.6154106002769989,
+            "recalled_frames": 18218
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 18218,
+            "position_error_median_m": 0.3137541112890951,
+            "position_error_p90_m": 9.598138029173844,
+            "recall": 0.6154106002769989,
+            "recalled_frames": 18218
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 3,
+            "number": {
+              "correct": 3,
+              "decided": 3,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 5,
+            "references": 60,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 2
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.07142857142857142,
+            "continuous_spans": 4,
+            "frames": 2849,
+            "longest_gap_frames": 17,
+            "observed_frames": 2247,
+            "observed_rate": 0.7886977886977887,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.02040816326530612,
+            "continuous_spans": 1,
+            "frames": 3998,
+            "longest_gap_frames": 18,
+            "observed_frames": 2991,
+            "observed_rate": 0.7481240620310156,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 23886,
+            "position_error_median_m": 0.3079840039154107,
+            "position_error_p90_m": 11.393408728423626,
+            "recall": 0.6172412010956638,
+            "recalled_frames": 23886
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 23886,
+            "position_error_median_m": 0.3079840039154107,
+            "position_error_p90_m": 11.393408728423626,
+            "recall": 0.6172412010956638,
+            "recalled_frames": 23886
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 4,
+            "number": {
+              "correct": 4,
+              "decided": 4,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 7,
+            "references": 78,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 3
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.05714285714285714,
+            "continuous_spans": 4,
+            "frames": 3493,
+            "longest_gap_frames": 17,
+            "observed_frames": 2771,
+            "observed_rate": 0.7933008874892642,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.01694915254237288,
+            "continuous_spans": 1,
+            "frames": 4791,
+            "longest_gap_frames": 18,
+            "observed_frames": 3605,
+            "observed_rate": 0.7524525151325402,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 5668,
+            "position_error_median_m": 0.28677868786438,
+            "position_error_p90_m": 14.322860716964685,
+            "recall": 0.6231995601979109,
+            "recalled_frames": 5668
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 5668,
+            "position_error_median_m": 0.28677868786438,
+            "position_error_p90_m": 14.322860716964685,
+            "recall": 0.6231995601979109,
+            "recalled_frames": 5668
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 2,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 524,
+            "observed_rate": 0.8136645962732919,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 12,
+            "observed_frames": 614,
+            "observed_rate": 0.7742749054224464,
+            "spans": 10
+          }
+        }
+      }
+    },
+    "score-035": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 16006,
+            "position_error_median_m": 0.27288215903632357,
+            "position_error_p90_m": 3.0605774816494877,
+            "recall": 0.5406884437388103,
+            "recalled_frames": 16006
+          },
+          "frames": 29603,
+          "observed": {
+            "frames": 16006,
+            "position_error_median_m": 0.27288215903632357,
+            "position_error_p90_m": 3.0605774816494877,
+            "recall": 0.5406884437388103,
+            "recalled_frames": 16006
+          },
+          "reference_frames": 29603
+        },
+        "clips": 47,
+        "rules": {
+          "attempts": {
+            "matched": 5,
+            "number": {
+              "correct": 5,
+              "decided": 5,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 50,
+              "unverifiable": 0
+            },
+            "predicted": 8,
+            "references": 60,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 51,
+              "unverifiable": 0
+            },
+            "timed_references": 60,
+            "unmatched_predictions": 3
+          },
+          "points": {
+            "matched": 47,
+            "predicted": 47,
+            "references": 47
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 84,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 37,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 47,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.07142857142857142,
+            "continuous_spans": 4,
+            "frames": 2849,
+            "longest_gap_frames": 19,
+            "observed_frames": 2168,
+            "observed_rate": 0.760968760968761,
+            "spans": 56
+          },
+          "reply": {
+            "continuous_rate": 0.02040816326530612,
+            "continuous_spans": 1,
+            "frames": 3998,
+            "longest_gap_frames": 37,
+            "observed_frames": 2801,
+            "observed_rate": 0.700600300150075,
+            "spans": 49
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 20877,
+            "position_error_median_m": 0.26263773059291873,
+            "position_error_p90_m": 3.968221503216406,
+            "recall": 0.5394852447154892,
+            "recalled_frames": 20877
+          },
+          "frames": 38698,
+          "observed": {
+            "frames": 20877,
+            "position_error_median_m": 0.26263773059291873,
+            "position_error_p90_m": 3.968221503216406,
+            "recall": 0.5394852447154892,
+            "recalled_frames": 20877
+          },
+          "reference_frames": 38698
+        },
+        "clips": 58,
+        "rules": {
+          "attempts": {
+            "matched": 6,
+            "number": {
+              "correct": 6,
+              "decided": 6,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 65,
+              "unverifiable": 0
+            },
+            "predicted": 9,
+            "references": 78,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 66,
+              "unverifiable": 0
+            },
+            "timed_references": 78,
+            "unmatched_predictions": 3
+          },
+          "points": {
+            "matched": 58,
+            "predicted": 58,
+            "references": 58
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 106,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 48,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 58,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.05714285714285714,
+            "continuous_spans": 4,
+            "frames": 3493,
+            "longest_gap_frames": 19,
+            "observed_frames": 2692,
+            "observed_rate": 0.7706842255940453,
+            "spans": 70
+          },
+          "reply": {
+            "continuous_rate": 0.01694915254237288,
+            "continuous_spans": 1,
+            "frames": 4791,
+            "longest_gap_frames": 37,
+            "observed_frames": 3408,
+            "observed_rate": 0.7113337507827175,
+            "spans": 59
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 4871,
+            "position_error_median_m": 0.23574202820685636,
+            "position_error_p90_m": 10.824569468476646,
+            "recall": 0.5355689939527213,
+            "recalled_frames": 4871
+          },
+          "frames": 9095,
+          "observed": {
+            "frames": 4871,
+            "position_error_median_m": 0.23574202820685636,
+            "position_error_p90_m": 10.824569468476646,
+            "recall": 0.5355689939527213,
+            "recalled_frames": 4871
+          },
+          "reference_frames": 9095
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 1,
+            "number": {
+              "correct": 1,
+              "decided": 1,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "predicted": 1,
+            "references": 18,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 15,
+              "unverifiable": 0
+            },
+            "timed_references": 18,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 22,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 644,
+            "longest_gap_frames": 9,
+            "observed_frames": 524,
+            "observed_rate": 0.8136645962732919,
+            "spans": 14
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 793,
+            "longest_gap_frames": 12,
+            "observed_frames": 607,
+            "observed_rate": 0.7654476670870114,
+            "spans": 10
+          }
+        }
+      }
+    }
+  },
+  "cpu_job_wall_seconds_with_smoke": 1260.417,
+  "diagnostics": {
+    "paired_position_errors": {
+      "reproj-40": {
+        "common_baseline": {
+          "frames": 15629,
+          "median_m": 0.23489307131211998,
+          "p90_m": 1.112715030765366
+        },
+        "common_candidate": {
+          "frames": 15629,
+          "median_m": 0.20184177297441067,
+          "p90_m": 0.9975743812316149
+        },
+        "lost_frames": 236,
+        "newly_observed": {
+          "frames": 1490,
+          "median_m": 0.7442754561759456,
+          "p90_m": 16.70417246130745
+        }
+      },
+      "score-020": {
+        "common_baseline": {
+          "frames": 14513,
+          "median_m": 0.22594083446887098,
+          "p90_m": 1.001188785488173
+        },
+        "common_candidate": {
+          "frames": 14513,
+          "median_m": 0.20474912300582654,
+          "p90_m": 0.9139925900413005
+        },
+        "lost_frames": 1352,
+        "newly_observed": {
+          "frames": 9373,
+          "median_m": 1.0266875483427538,
+          "p90_m": 15.651884560902072
+        }
+      },
+      "score-035": {
+        "common_baseline": {
+          "frames": 14854,
+          "median_m": 0.22843377286723088,
+          "p90_m": 1.0204989736786139
+        },
+        "common_candidate": {
+          "frames": 14854,
+          "median_m": 0.21014073851365142,
+          "p90_m": 0.9457602261209324
+        },
+        "lost_frames": 1011,
+        "newly_observed": {
+          "frames": 6023,
+          "median_m": 0.6191265576291161,
+          "p90_m": 14.199909648568575
+        }
+      }
+    },
+    "point_holds": {
+      "baseline": {
+        "contact_side_unknown": 31,
+        "intercepted_before_bounce": 2,
+        "serve_not_observed": 7,
+        "tracking_gap": 19
+      },
+      "refiner-coordinates": {
+        "contact_side_unknown": 35,
+        "intercepted_before_bounce": 2,
+        "serve_not_observed": 2,
+        "tracking_gap": 17,
+        "uncertain_contact": 1
+      },
+      "reproj-40": {
+        "contact_side_unknown": 36,
+        "intercepted_before_bounce": 2,
+        "serve_not_observed": 6,
+        "tracking_gap": 14
+      },
+      "score-020": {
+        "contact_side_unknown": 33,
+        "serve_not_observed": 18,
+        "tracking_gap": 7
+      }
+    },
+    "score_replays_matched": [
+      "annotation_ball",
+      "baseline",
+      "score-020",
+      "reproj-40",
+      "refiner-coordinates"
+    ]
+  },
+  "implementation_head": "d77c27dda1d9fc59a244a57e3792d6924fe8b59a",
+  "inputs_sha256": {
+    "alignment": "3b10d430436f7730dcac678a4741a5d1b9905ad6f9f56052f60bb16427b547c2",
+    "ball_receipt": "dc2f1a6c52cd2afe08e92147892b6e4e6bd2899eafbf0ee56b9297b5da8343e2",
+    "c3_oracle_export": "9442ffc9646aff282b5e7d4d464472226c616f4f608af2a3ef5bed9ce1768918",
+    "candidate_tracks": "241b6ddcd2326bc2c6de671f324b85a8cce9eabcefc107ea9c61bfc5f1b29a2c",
+    "evaluate": "9100e99aeef5407eb40000add108d4fb54910f0b6d31b91a21b8a3f11c006f2d",
+    "evaluation_plan": "b3fdf8f08cb5eed977e3ba845c7bea12295d8c2a21f3da326a42f252ab564e50",
+    "match_settings": "9e0ffdabf7bd9e112ee0f3c6526a46a5c1309e96e4c2394696ab6e9c9e369607",
+    "media": "6a4328cdac9619b0692575d703705b1c07086d69c0a431c05332118645f8c62c",
+    "reference_timeline": "72edbb7d12e4dd248447f16d2970a5c97ca0c3acc0e5f8f4cc10af2d21cfec06",
+    "refiner": "b0d4399c23bf77bac115f46027cee545f99a41e9957c4e605f0eeb73ed16bde0",
+    "replay_inputs": "1156649cbabffe3b7f48d1e37e2cdf955c3e1d6f0b3986f013e284284f3e36f0",
+    "serve_observations": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "sweep": "1cef437e92bf2f9bd6d2d5aafc0d25547ab1d75c408d22c4d85daa1c6fe9fde9",
+    "sweep_protocol": "487d2c07f31779509fe294ab6eb8eb73f0aea4b64652911f5e7020ebcb327266",
+    "terminal_gt": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "v5_manifest": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "v5_sha256sums": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b"
+  },
+  "point_rule": "analytics.point_rule.v3",
+  "schema": "auto_ball_coverage_sweep.v1",
+  "scope": "train_val",
+  "seconds": 1143.3384973680077,
+  "selection": {
+    "comparison_sha256": "e96096d59e039f93e957c22e2630984e425b4ba5f59eddf3a75839848483e51a",
+    "implementation_head": "d77c27dda1d9fc59a244a57e3792d6924fe8b59a",
+    "inputs_sha256": {
+      "alignment": "3b10d430436f7730dcac678a4741a5d1b9905ad6f9f56052f60bb16427b547c2",
+      "ball_receipt": "dc2f1a6c52cd2afe08e92147892b6e4e6bd2899eafbf0ee56b9297b5da8343e2",
+      "c3_oracle_export": "9442ffc9646aff282b5e7d4d464472226c616f4f608af2a3ef5bed9ce1768918",
+      "candidate_tracks": "241b6ddcd2326bc2c6de671f324b85a8cce9eabcefc107ea9c61bfc5f1b29a2c",
+      "evaluate": "9100e99aeef5407eb40000add108d4fb54910f0b6d31b91a21b8a3f11c006f2d",
+      "evaluation_plan": "b3fdf8f08cb5eed977e3ba845c7bea12295d8c2a21f3da326a42f252ab564e50",
+      "match_settings": "9e0ffdabf7bd9e112ee0f3c6526a46a5c1309e96e4c2394696ab6e9c9e369607",
+      "media": "6a4328cdac9619b0692575d703705b1c07086d69c0a431c05332118645f8c62c",
+      "reference_timeline": "72edbb7d12e4dd248447f16d2970a5c97ca0c3acc0e5f8f4cc10af2d21cfec06",
+      "refiner": "b0d4399c23bf77bac115f46027cee545f99a41e9957c4e605f0eeb73ed16bde0",
+      "replay_inputs": "1156649cbabffe3b7f48d1e37e2cdf955c3e1d6f0b3986f013e284284f3e36f0",
+      "serve_observations": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+      "sweep": "1cef437e92bf2f9bd6d2d5aafc0d25547ab1d75c408d22c4d85daa1c6fe9fde9",
+      "sweep_protocol": "487d2c07f31779509fe294ab6eb8eb73f0aea4b64652911f5e7020ebcb327266",
+      "terminal_gt": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+      "v5_manifest": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+      "v5_sha256sums": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b"
+    },
+    "receipt_sha256": "9d724686b5d7b8ad2407130df3dce3e9da2855255fb649cbca738d79424fda24",
+    "schema": "auto_ball_coverage_selection.v1",
+    "scope": "train_val",
+    "selected": null,
+    "setting": null,
+    "track_sha256": null
+  }
+}
