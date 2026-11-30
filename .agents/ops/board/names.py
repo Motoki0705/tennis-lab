@@ -18,30 +18,25 @@ PendingCheck = Callable[[sqlite3.Connection, int], bool]
 CATALOG = Path(__file__).with_name("names.txt")
 
 
-def one_edit_apart(left: str, right: str) -> bool:
-    if len(left) == len(right):
-        return sum(a != b for a, b in zip(left, right, strict=True)) == 1
-    if len(left) > len(right):
-        left, right = right, left
-    if len(right) - len(left) != 1:
-        return False
-    index = next(
-        (i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b),
-        len(left),
-    )
-    return left[index:] == right[index + 1 :]
-
-
 def validate_names(values: Sequence[str]) -> tuple[str, ...]:
     if not values or any(not re.fullmatch(r"[A-Z][a-zA-Z]*", name) for name in values):
         raise BoardError("name set requires ASCII letters and initial capitals")
     folded = [name.casefold() for name in values]
-    if {"all", "human"} & set(folded):
+    names = set(folded)
+    if {"all", "human"} & names:
         raise BoardError("name set contains a reserved name")
-    if len(set(folded)) != len(folded):
+    if len(names) != len(folded):
         raise BoardError("name set contains a duplicate")
-    if any(one_edit_apart(a, b) for i, a in enumerate(folded) for b in folded[i + 1 :]):
-        raise BoardError("name set contains spellings one edit apart")
+    # A deletion may yield another name. For substitutions, the remaining
+    # letters and the position of the deleted letter must both match.
+    shortened_at: set[tuple[int, str]] = set()
+    for name in folded:
+        for index in range(len(name)):
+            shortened = name[:index] + name[index + 1 :]
+            signature = (index, shortened)
+            if shortened in names or signature in shortened_at:
+                raise BoardError("name set contains spellings one edit apart")
+            shortened_at.add(signature)
     return tuple(values)
 
 
