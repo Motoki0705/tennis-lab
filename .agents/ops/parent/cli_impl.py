@@ -1402,8 +1402,10 @@ def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if arguments and arguments[0] in forwarding.OWNERS:
         return forwarding.forward(arguments[0], arguments[1:])
-    root = parser()
-    args, extras = root.parse_known_args(argv)
+    with metrics.phase("parser_build"):
+        root = parser()
+    with metrics.phase("argument_parse"):
+        args, extras = root.parse_known_args(argv)
     if args.command in forwarding.OWNERS:
         return forwarding.reject_common_options(args.command)
     if extras:
