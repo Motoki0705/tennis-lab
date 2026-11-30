@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,27 @@ CELL_FIELDS = (
     "candidate_count",
     "unknown_count",
 )
+CellKey = tuple[str, str, str, str, str | None]
+RouteEvidence = tuple[str, str, str, str]
+
+
+def compact(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_csv(path: Path, columns: list[str], rows: Iterable[Iterable[Any]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file, lineterminator="\n")
+        writer.writerow(columns)
+        writer.writerows(rows)
+
+
+def write_chunks(
+    output: Path, prefix: str, header: list[str], rows: list[list[Any]], per_file: int
+) -> None:
+    for start in range(0, len(rows), per_file):
+        path = output / f"{prefix}-{start // per_file + 1:02}.csv"
+        write_csv(path, header, rows[start : start + per_file])
 
 
 def write_tables(
@@ -47,7 +69,7 @@ def write_tables(
                 definition["unit"],
                 cell["subject_type"],
                 cell["subject_id"],
-                json.dumps(cell["filters"], ensure_ascii=False, separators=(",", ":")),
+                compact(cell["filters"]),
                 cell["bin_version"],
             ]
             for case in cases:
@@ -55,13 +77,64 @@ def write_tables(
                 values.extend(selected.get(field) for field in CELL_FIELDS)
             rows.append(values)
     # Chunk wide CSVs for the run artifact size limit.
-    per_file = 400
-    for start in range(0, len(rows), per_file):
-        path = output / f"{prefix}-{start // per_file + 1:02}.csv"
-        with path.open("w", encoding="utf-8", newline="") as file:
-            writer = csv.writer(file, lineterminator="\n")
-            writer.writerow(header)
-            writer.writerows(rows[start : start + per_file])
+    write_chunks(output, prefix, header, rows, 400)
+
+
+def outcome_gt_evidence(
+    cells: Iterable[tuple[str, dict[str, Any]]], *, prefix: str = ""
+) -> Iterable[tuple[CellKey, str, RouteEvidence]]:
+    for metric, cell in cells:
+        identity = (
+            metric, cell["subject_type"], cell["subject_id"], compact(cell["filters"]),
+            cell["bin_version"],
+        )
+        for case, value in cell["cells"].items():
+            evidence = value["confirmation_evidence"]
+            for name, route in evidence["by_route"].items():
+                if "outcome_gt_sources" not in route:
+                    continue
+                yield identity, f"{prefix}{case}", (
+                    evidence["unit"],
+                    name,
+                    compact(route["outcome_gt_sources"]),
+                    compact(route["draft_unit_ids"]),
+                )
+
+
+def write_outcome_gt_evidence(
+    output: Path, entries: Iterable[tuple[CellKey, str, RouteEvidence]]
+) -> None:
+    cases: dict[str, int] = {}
+    routes: dict[RouteEvidence, int] = {}
+    by_cell: dict[CellKey, dict[int, set[int]]] = defaultdict(lambda: defaultdict(set))
+    for cell, case, evidence in entries:
+        case_id = cases.setdefault(case, len(cases) + 1)
+        route_id = routes.setdefault(evidence, len(routes) + 1)
+        by_cell[cell][route_id].add(case_id)
+    write_csv(
+        output / "outcome-gt-cells.csv",
+        ["metric", "subject_type", "subject_id", "filters", "bin_version", "cases_by_route_id"],
+        (
+            (*cell, compact({route: sorted(ids) for route, ids in assigned.items()}))
+            for cell, assigned in by_cell.items()
+        ),
+    )
+    write_csv(
+        output / "outcome-gt-routes.csv",
+        ["id", "unit", "route", "outcome_gt_sources", "draft_unit_ids"],
+        ((route_id, *evidence) for evidence, route_id in routes.items()),
+    )
+    write_csv(
+        output / "outcome-gt-cases.csv",
+        ["id", "case"],
+        ((case_id, case) for case, case_id in cases.items()),
+    )
+
+
+def compared_cells(sections: dict[str, Any]) -> Iterable[tuple[str, dict[str, Any]]]:
+    for metric, section in sections.items():
+        for cell in section["cells"]:
+            yield metric, cell
 
 
 def write_population(
@@ -84,7 +157,7 @@ def write_population(
         for row in rows:
             writer.writerow(
                 [
-                    json.dumps(row[name], ensure_ascii=False, separators=(",", ":"))
+                    compact(row[name])
                     if isinstance(row[name], (dict, list))
                     else row[name]
                     for name in columns
@@ -100,15 +173,15 @@ def main() -> None:
     report = json.loads(args.report.read_bytes())
     oracle = report["oracle"]
     args.output.mkdir(parents=True, exist_ok=True)
-    write_tables(args.output, "modes", oracle.pop("metrics"), ["gt", "hybrid", "auto"])
-    write_tables(
-        args.output,
-        "geometry",
-        oracle.pop("diagnostic_metrics"),
-        ["gt", "hybrid", "auto"],
-    )
+    modes = oracle.pop("metrics")
+    geometry = oracle.pop("diagnostic_metrics")
+    mode_cases = ["gt", "hybrid", "auto"]
+    write_tables(args.output, "modes", modes, mode_cases)
+    write_tables(args.output, "geometry", geometry, mode_cases)
     extra = oracle.pop("non_common_cells")
     write_population(args.output / "modes-non-common.csv", extra)
+    evidence = list(outcome_gt_evidence(compared_cells({**modes, **geometry})))
+    evidence.extend(outcome_gt_evidence((row["metric_id"], row) for row in extra))
     oracle["non_common_cell_counts"] = dict(
         sorted(Counter("+".join(row["present_in"]) for row in extra).items())
     )
@@ -117,10 +190,10 @@ def main() -> None:
         **substitutions.pop("metrics"),
         **substitutions.pop("diagnostic_metrics"),
     }
-    write_population(
-        args.output / "substitutions-non-common.csv",
-        substitutions.pop("non_common_cells"),
-    )
+    extra = substitutions.pop("non_common_cells")
+    write_population(args.output / "substitutions-non-common.csv", extra)
+    evidence.extend(outcome_gt_evidence(compared_cells(metrics)))
+    evidence.extend(outcome_gt_evidence((row["metric_id"], row) for row in extra))
     transitions = []
     for direction, steps in substitutions["paths"].items():
         write_tables(args.output, direction, metrics, [step["case"] for step in steps])
@@ -134,6 +207,12 @@ def main() -> None:
         transitions,
         transitions=True,
     )
+    for direction in ("gt_to_auto", "auto_to_gt"):
+        hitter = substitutions["hitter"][direction]
+        sections = hitter.pop("metrics")
+        write_tables(args.output, f"hitter-{direction}", sections, ["before", "after"])
+        evidence.extend(outcome_gt_evidence(compared_cells(sections), prefix=f"hitter.{direction}."))
+    write_outcome_gt_evidence(args.output, evidence)
     (args.output / "metrics.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
