@@ -14,7 +14,8 @@ import json
 import os
 import sys
 import threading
-import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -108,25 +109,29 @@ def test_board_web_has_one_owner_and_drains_on_handover(
     env = world.env()
     lock = web.state_root(env) / "board/web.lock"
     exits: list[int] = []
+    acquired = threading.Event()
+
+    @contextmanager
+    def signal_ownership(path: Path) -> Iterator[bool]:
+        with resident.single_owner(path) as owner:
+            if owner:
+                acquired.set()
+            yield owner
+
+    monkeypatch.setattr(web, "single_owner", signal_ownership)
     # A daemon, so a server that never drains fails the join below, not the worker.
     serving = threading.Thread(
         target=lambda: exits.append(web.serve(env, port=0)), daemon=True
     )
     serving.start()
     try:
-        deadline = time.monotonic() + 10
-        while True:
-            with resident.single_owner(lock) as free:
-                if not free:
-                    break
-            assert time.monotonic() < deadline, "the web resident did not start"
-            time.sleep(0.01)
+        assert acquired.wait(timeout=10), "the web resident did not acquire its lock"
         # A second resident, e.g. a restarted unit racing the old one, refuses.
         with pytest.raises(errors.BoardError, match="another board web resident"):
             web.serve(env, port=0)
         assert serving.is_alive()
-        activate(generation, NEW)
     finally:
+        activate(generation, NEW)
         serving.join(timeout=20)
     assert not serving.is_alive() and exits == [0]
     assert handovers(capsys.readouterr().err) == [

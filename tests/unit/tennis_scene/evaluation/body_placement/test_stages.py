@@ -3,6 +3,10 @@ import pytest
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
+from src.tennis_scene.evaluation.body_placement.heading import (
+    heading_difference_rad,
+    physical_heading_rad,
+)
 from src.tennis_scene.evaluation.body_placement.stages import (
     angular_motion,
     face_signed_heading,
@@ -12,8 +16,11 @@ from src.tennis_scene.evaluation.body_placement.stages import (
 
 
 def test_principal_rotation_ignores_wrap_and_quaternion_sign() -> None:
-    angles = np.array([[179], [-179], [-177]])
-    quaternion = Rotation.from_euler("z", angles, degrees=True).as_quat()
+    angles = np.array([179, -179, -177])
+    upright = Rotation.from_euler("x", 90, degrees=True)
+    quaternion = (
+        Rotation.from_euler("z", angles[:, None] + 90, degrees=True) * upright
+    ).as_quat()
     quaternion[1] *= -1
     matrices = Rotation.from_quat(quaternion).as_matrix()
     motion = angular_motion(matrices, np.ones(3, bool), np.zeros(3, np.int64), 60.0)
@@ -22,6 +29,13 @@ def test_principal_rotation_ignores_wrap_and_quaternion_sign() -> None:
         np.rad2deg(motion.velocity_rad_s[1:, 2]), [120, 120], atol=1e-10
     )
     np.testing.assert_allclose(motion.acceleration_rad_s2[1], 0.0, atol=1e-10)
+    heading = physical_heading_rad(matrices, np.ones(3, bool))
+    np.testing.assert_allclose(np.rad2deg(heading), angles, atol=1e-10)
+    np.testing.assert_allclose(
+        np.rad2deg(heading_difference_rad(heading[1:], heading[:-1])),
+        [2, 2],
+        atol=1e-10,
+    )
 
 
 def test_motion_in_court_basis_preserves_fast_turn_and_boundaries() -> None:
