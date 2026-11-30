@@ -33,7 +33,7 @@ export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRIT
     --benchmark "$benchmarks/multiview-v5" --v1 "$benchmarks/multiview-v1" \
     --split knowledge/runs/run-meiji-body-placement-diagnosis/split.json \
     --verified-log "$verified_log" \
-    --raw-sums "$replay/recording-sha256.txt" --body-models "$body_models" \
+    --raw-sums "$replay/original-sha256.txt" --body-models "$body_models" \
     --output "$output/input-pin.json"
 .venv/bin/python knowledge/runs/run-meiji-heading-reference/validate_heading.py \
     "$benchmarks/multiview-v5" "$output/input-pin.json" "$replay/s0-69" \

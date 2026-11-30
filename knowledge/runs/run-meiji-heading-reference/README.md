@@ -49,7 +49,15 @@ f781→787の公開正面の円周差は157.49°、SO(3)相対角は157.32°、�
 bash knowledge/runs/run-meiji-heading-reference/repro.sh verify
 ```
 
-`B` は `multiview-v1` と `multiview-v5` があるbenchmarksディレクトリ、`R` は #2857 の `body-placement-study` 出力、`D0` は #2743 の `player-frames.npz`。`RECEIPT` は `multiview-v5` をカレントディレクトリとして実行した `sha256sum --strict -c SHA256SUMS` の標準出力。`OUTPUT` には新規ディレクトリを指定する。既存の入力は読み取り専用。
+`B` は `multiview-v1` と `multiview-v5` があるbenchmarksディレクトリ、`R` は診断の `repro.sh run` が `original-sha256.txt` と `s0-69/` を出力したディレクトリ、`D0` は #2743 の `player-frames.npz`。`RECEIPT` は `multiview-v5` をカレントディレクトリとして実行した `sha256sum --strict -c SHA256SUMS` の標準出力。`OUTPUT` には新規ディレクトリを指定する。S0の各 `stages.npz` は診断の `s0-audit.json` に記録されたSHA-256を照合してから読み込む。
+
+既存の #2857 実測出力 `body-placement-study` を使う場合は、そのパスを `HISTORICAL_REPLAY`、新規の入力ディレクトリを `R` に設定し、上流と同じ配置を作る。元のファイルは読み取り専用で使う。
+
+```bash
+mkdir "$R"
+ln -s "$(realpath "$HISTORICAL_REPLAY/s0-69")" "$R/s0-69"
+ln -s "$(realpath "$HISTORICAL_REPLAY/recording-sha256.txt")" "$R/original-sha256.txt"
+```
 
 ```bash
 bash knowledge/runs/run-meiji-heading-reference/repro.sh \
