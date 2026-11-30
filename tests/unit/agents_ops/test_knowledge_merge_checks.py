@@ -19,6 +19,7 @@ from tests.unit.agents_ops.test_knowledge_ci import workflow_run as workflow_run
 
 EXECUTION_HEADING = "## 実行証拠\n\n"
 EXECUTION_BLOCK = f'```json\n{{"head_sha": "{HEAD}", "status": "not_required"}}\n```'
+TILDE_EXECUTION_BLOCK = EXECUTION_BLOCK.replace("```", "~~~~")
 
 
 @pytest.fixture
@@ -75,6 +76,26 @@ def pr() -> dict[str, Any]:
             f"{EXECUTION_HEADING}{EXECUTION_BLOCK}\n\n{EXECUTION_BLOCK}",
             "has content outside the JSON code block",
             id="second-block",
+        ),
+        pytest.param(
+            f"{EXECUTION_HEADING}補足の段落。\n\n  {EXECUTION_BLOCK}",
+            "has content outside the JSON code block",
+            id="notes-before-indented-block",
+        ),
+        pytest.param(
+            f"{EXECUTION_HEADING}````markdown\n{EXECUTION_BLOCK}\n````",
+            "requires a fenced 'json' code block",
+            id="json-example-in-markdown-fence",
+        ),
+        pytest.param(
+            f"{EXECUTION_HEADING}{TILDE_EXECUTION_BLOCK}\n\n補足の段落。",
+            "has content outside the JSON code block",
+            id="notes-after-tilde-block",
+        ),
+        pytest.param(
+            EXECUTION_HEADING + TILDE_EXECUTION_BLOCK,
+            "requires a fenced 'json' code block",
+            id="tilde-block-only",
         ),
     ],
 )

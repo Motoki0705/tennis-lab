@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from issues.format import section_span
+from markdown_it import MarkdownIt
 from parent.policy import digest, nonempty, number, object_value
 from parent.snapshot import git
 from parent.state import unique_object
@@ -17,6 +18,7 @@ from .knowledge_records import Comparison, commit_sha
 
 _PR_FIELDS = {"pr_number", "head_sha", "acceptance", "summary", "execution"}
 _EXECUTION_FIELDS = {"head_sha", "status", "command", "exit_code", "result"}
+_MARKDOWN = MarkdownIt("commonmark")
 _UNVERIFIED = re.compile(
     r"未着手|未確認|未完了|未実施|未検証|未実行|"
     r"\b(?:unverified|incomplete|not (?:yet )?(?:started|verified|run|executed|completed))\b",
@@ -98,24 +100,40 @@ def read_evidence(text: str, prs: list[int]) -> dict[int, dict[str, Any]]:
     return proof
 
 
+def _has_content_outside_json_block(section: str) -> bool:
+    section = section.replace("\r\n", "\n").replace("\r", "\n")
+    lines = section.split("\n")
+    for token in _MARKDOWN.parse(section):
+        if (
+            token.type == "fence"
+            and token.level == 0
+            and token.info.strip(" \t") == "json"
+        ):
+            assert token.map is not None
+            start, end = token.map
+            return any(line.strip() for line in lines[:start] + lines[end:])
+    return False
+
+
 def _execution_body(body: str, head: str) -> dict[str, Any]:
     body = body.replace("\r\n", "\n")
     span = section_span(body, "実行証拠")
     if span is None:
         raise ValueError("PR body is missing the '## 実行証拠' section")
-    section = body[span[0] : span[1]].strip()
+    raw_section = body[span[0] : span[1]]
+    section = raw_section.strip()
     match = re.search(
         r"^```json[ \t]*\n(.*?)^```[ \t]*$", section, re.MULTILINE | re.DOTALL
     )
-    if match is None:
+    if match is None or match.span() != (0, len(section)):
+        if _has_content_outside_json_block(raw_section):
+            raise ValueError(
+                "PR body section '## 実行証拠' has content outside the JSON code block. "
+                "Keep exactly one block here and put any notes under a separate '##' heading."
+            )
         raise ValueError(
             "PR body section '## 実行証拠' requires a fenced 'json' code block "
             "opened with '```json' and closed with '```'"
-        )
-    if match.span() != (0, len(section)):
-        raise ValueError(
-            "PR body section '## 実行証拠' has content outside the JSON code block. "
-            "Keep exactly one block here and put any notes under a separate '##' heading."
         )
     proof = _json_object(match[1], "PR execution evidence")
     if proof.get("head_sha") != head:
