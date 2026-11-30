@@ -4,14 +4,14 @@ from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
 from src.tennis_scene.evaluation.body_placement.heading import (
-    face_signed_heading,
     heading_difference_rad,
     physical_heading_rad,
-    torso_direction,
 )
 from src.tennis_scene.evaluation.body_placement.stages import (
     angular_motion,
+    face_signed_heading,
     renderer_rotation,
+    torso_direction,
 )
 
 
