@@ -11,6 +11,7 @@ AUTO_ENTRIES = (
     "src.tennis_scene.pipeline",
     "src.tennis_scene.analytics.point_outcome.inputs",
     "src.tennis_scene.analytics.point_outcome.rules",
+    "src.tennis_scene.analytics.point_outcome.auto_score",
 )
 GT_MODULES = (
     "src.tennis_scene.analytics.outcome_gt",

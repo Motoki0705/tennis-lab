@@ -20,8 +20,18 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_ANCHOR_POLICY,
+    AUTO_SCORE_SOURCE,
+    SCORE_EVIDENCE,
+    reconstruct_auto_ledger,
+    score_columns,
+    score_configuration,
+    score_evidence,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
 from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
+from src.tennis_scene.analytics.point_outcome.scoring import POLICIES, AnchorPolicy
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 MODES = ("gt", "hybrid", "auto")
@@ -48,7 +58,7 @@ _AUTO: dict[str, tuple[str, ...]] = {
     "events": ("rule", "model"),
     "hitter": ("rule", "model"),
     "player_id": ("auto_link",),
-    "score": (),
+    "score": (AUTO_SCORE_SOURCE,),
     "point_winner": (POINT_RULE_SOURCE,),
     "terminal_cause": (POINT_RULE_SOURCE,),
     "line_call": ("geometry",),
@@ -62,6 +72,7 @@ class InputPolicy:
     sources: Mapping[str, tuple[str, ...]]
     oracle_clip_boundaries: bool
     outcome_gt: OutcomeGtPolicy | None = None
+    score_anchor_policy: AnchorPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in MODES or type(self.oracle_clip_boundaries) is not bool:
@@ -91,6 +102,12 @@ class InputPolicy:
             sources[fact] = tuple(sorted(values))
         if len(sources["events"]) != 1:
             raise ValueError("Select one contact stream source for each generation")
+        if self.score_anchor_policy not in (*POLICIES, None):
+            raise ValueError("Unknown score anchor policy")
+        if self.mode == "auto" and self.score_anchor_policy in ("P1", "P2"):
+            raise ValueError("Auto input policy rejects confirmed score anchors (P1/P2)")
+        if AUTO_SCORE_SOURCE in sources["score"] and self.score_anchor_policy != AUTO_ANCHOR_POLICY:
+            raise ValueError("The auto_score source requires an explicit P0 policy")
         if self.outcome_gt is not None:
             if self.mode == "auto":
                 raise ValueError("Auto input policy rejects outcome GT")
@@ -110,6 +127,7 @@ class InputPolicy:
         oracle: bool = True,
         sources: Mapping[str, tuple[str, ...]] | None = None,
         outcome_gt: OutcomeGtPolicy | None = None,
+        score_anchor_policy: AnchorPolicy | None = None,
     ) -> InputPolicy:
         if sources is None:
             if mode == "hybrid":
@@ -125,7 +143,9 @@ class InputPolicy:
                 }
             else:
                 sources = {**_AUTO, "events": (event_source,)}
-        return cls(mode, sources, oracle, outcome_gt)
+        if mode == "auto" and score_anchor_policy is None and AUTO_SCORE_SOURCE in sources.get("score", ()):
+            score_anchor_policy = AUTO_ANCHOR_POLICY
+        return cls(mode, sources, oracle, outcome_gt, score_anchor_policy)
 
     def require(self, fact: str, source: object) -> None:
         if source not in self.sources[fact]:
@@ -134,18 +154,22 @@ class InputPolicy:
             )
 
     def to_record(self) -> dict[str, Any]:
-        return {
+        record = {
             "mode": self.mode,
             "sources": {fact: list(sources) for fact, sources in self.sources.items()},
             "oracle_clip_boundaries": self.oracle_clip_boundaries,
             "outcome_gt": self.outcome_gt.to_json() if self.outcome_gt else None,
         }
+        if self.score_anchor_policy is not None:
+            record["score_anchor_policy"] = self.score_anchor_policy
+        return record
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> InputPolicy:
         return cls(
             record["mode"], record["sources"], record["oracle_clip_boundaries"],
             OutcomeGtPolicy.from_json(record["outcome_gt"]),
+            record.get("score_anchor_policy"),
         )
 
 
@@ -314,6 +338,45 @@ def _validate_rule_attempts(
             raise ValueError(message)
 
 
+def _validate_auto_scores(
+    tables: Mapping[str, Sequence[dict[str, Any]]], policy: InputPolicy
+) -> None:
+    run = tables["ingest_runs"][0]
+    summary = run["summary_json"]
+    config = summary.get(SCORE_EVIDENCE)
+    if config is None:
+        if any(
+            point["score_source"] == AUTO_SCORE_SOURCE or SCORE_EVIDENCE in point["evidence_json"]
+            for point in tables["points"]
+        ) or any(SCORE_EVIDENCE in clip["metadata_json"] for clip in tables["clips"]):
+            raise ValueError("Automatic scores require a versioned reconstruction")
+        # Earlier Auto ingests retain their point outcomes without a score.
+        return
+    policy.require("score", AUTO_SCORE_SOURCE)
+    [match] = tables["match_contexts"]
+    if (
+        policy.mode != "auto"
+        or config != score_configuration(match["rules_json"], match["first_server"])
+        or policy.score_anchor_policy != config["anchor_policy"]
+        or run["derived_inputs_sha256"] != digest_json(summary)
+    ):
+        raise ValueError("Score reconstruction policy or match settings disagree with the ingest")
+    ledger = reconstruct_auto_ledger(summary, tables["clips"], tables["points"])
+    for point in tables["points"]:
+        state = ledger.points[point["id"]]
+        if (
+            any(point[key] != value for key, value in score_columns(state).items())
+            or point["evidence_json"].get(SCORE_EVIDENCE) != score_evidence(state)
+        ):
+            raise ValueError("Automatic score disagrees with the stored rule point sequence")
+    for clip in tables["clips"]:
+        missing = ledger.empty_clips.get(clip["id"])
+        if clip["metadata_json"].get(SCORE_EVIDENCE) != (
+            score_evidence(missing) if missing is not None else None
+        ):
+            raise ValueError("Missing point score evidence disagrees with the Auto timeline")
+
+
 def validate_inputs(
     tables: Mapping[str, Sequence[dict[str, Any]]], policy: InputPolicy
 ) -> None:
@@ -385,11 +448,15 @@ def validate_inputs(
         attempts = attempts_by_point[point["id"]]
         if point["outcome_prediction_id"] is None:
             policy.require("score", point["score_source"])
+            if point["score_source"] == AUTO_SCORE_SOURCE:
+                raise ValueError("An automatic score must belong to a state-machine point")
             if point["winner_team"] is not None:
                 policy.require("point_winner", point["score_source"])
             if any(attempt["source_kind"] == POINT_RULE_SOURCE for attempt in attempts):
                 raise ValueError("A rule serve attempt must belong to a state-machine point")
         else:
+            if point["score_source"] is not None:
+                policy.require("score", point["score_source"])
             prediction = predictions.get(point["outcome_prediction_id"])
             cited = (
                 streams.get(prediction["event_stream_id"])
@@ -435,3 +502,4 @@ def validate_inputs(
             for anchor in evidence.get("anchors", ()):
                 if anchor.get("projects_json_sha256") is not None:
                     policy.require("score", "projects_json")
+    _validate_auto_scores(tables, policy)

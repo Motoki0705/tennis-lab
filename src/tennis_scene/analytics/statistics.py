@@ -358,6 +358,13 @@ def _cell(
         kind = "bounds"
     elif d:
         value = n / d if definition.value_kind == "rate" else float(n)
+        reference |= any(
+            sample.route in (
+                ConfirmationRoute.AUTO_SCORE_OPPORTUNITY,
+                ConfirmationRoute.AUTO_GAME_LEDGER,
+            )
+            for sample in resolved
+        )
         kind = "reference" if reference else "exact"
     return Cell(
         MetricRecord(
@@ -444,7 +451,12 @@ def _point_opportunity(
         return _excluded(point.id, "not_a_played_opportunity")
     if point.winner is None:
         return _unknown(point.id, "winner_unknown")
-    return _result(point.id, point.winner == side, points=score.point_ids)
+    return _result(
+        point.id,
+        point.winner == side,
+        points=score.point_ids,
+        route=ConfirmationRoute.AUTO_SCORE_OPPORTUNITY if score.reconstructed else None,
+    )
 
 
 def _numbered_point(metric_id: str, point: CanonicalPoint, side: Side) -> Sample:
@@ -537,6 +549,8 @@ def _point_result(
     filters: dict[str, Any],
     opportunities: dict[int, ScoreOpportunity],
 ) -> Sample:
+    if metric_id.startswith("score.") and point.score_hold_reason is not None:
+        return _unknown(point.id, point.score_hold_reason)
     if (hold := _point_base(point)) is not None:
         return hold
     event_id = point.id
@@ -752,7 +766,12 @@ def _game_sample(
     )
     if eligible != side:
         return _excluded(event_id, "other_game_role")
-    return _result(event_id, game.winner == side, points=game.point_ids)
+    return _result(
+        event_id,
+        game.winner == side,
+        points=game.point_ids,
+        route=ConfirmationRoute.AUTO_GAME_LEDGER if game.reconstructed else None,
+    )
 
 
 def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from math import ceil
 from typing import Any
 
-from sqlalchemy import Connection, Engine, RowMapping, insert, select
+from sqlalchemy import Connection, Engine, RowMapping, insert, select, update
 
 from src.tennis_scene.analytics.db.auto_points import (
     assign_rule_teams,
@@ -35,12 +36,19 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     infer_points,
     point_inference_settings,
 )
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    SCORE_EVIDENCE,
+    reconstruct_auto_ledger,
+    score_columns,
+    score_configuration,
+    score_evidence,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 
 _TABLES = Base.metadata.tables
-_AUTO_INGEST_VERSION = "analytics.auto_ingest.v2"
+_AUTO_INGEST_VERSION = "analytics.auto_ingest.v3"
 
 
 def _infer_clip_points(
@@ -216,6 +224,36 @@ def _store_auto_clip(
     return row
 
 
+def _store_scores(
+    connection: Connection, summary: dict[str, Any], clips: Sequence[RowMapping], match_id: int
+) -> None:
+    points = _TABLES["points"]
+    rows = connection.execute(
+        select(points).where(points.c.match_context_id == match_id)
+    ).mappings().all()
+    ledger = reconstruct_auto_ledger(summary, clips, rows)
+    for row in rows:
+        state = ledger.points[row["id"]]
+        connection.execute(
+            update(points).where(points.c.id == row["id"]).values(
+                **score_columns(state),
+                evidence_json={
+                    **row["evidence_json"], SCORE_EVIDENCE: score_evidence(state)
+                },
+            )
+        )
+    table = _TABLES["clips"]
+    for clip in clips:
+        if (clip_state := ledger.empty_clips.get(clip["id"])) is not None:
+            connection.execute(
+                update(table).where(table.c.id == clip["id"]).values(
+                    metadata_json={
+                        **clip["metadata_json"], SCORE_EVIDENCE: score_evidence(clip_state)
+                    },
+                )
+            )
+
+
 def persist_auto_ingest(
     engine: Engine,
     owner: int,
@@ -254,14 +292,13 @@ def persist_auto_ingest(
             if rule_streams
             else "point_inference_requires_rule_stream",
         },
-        # Point inference reads only the format and the A-side anchor. Score
-        # reconstruction will use the rules, initial score and first server.
+        SCORE_EVIDENCE: score_configuration(raw_match["rules"], settings.match.first_server),
         "match_settings_use": {
             "match_format": "point_state_machine_geometry",
-            "team_a_court_side": "pair_team_anchor",
-            "rules": "match_context_only",
-            "initial_score": "unused_without_score_reconstruction",
-            "first_server": "match_context_only",
+            "team_a_court_side": "pair_team_anchor_and_score_reconstruction",
+            "rules": "score_reconstruction",
+            "initial_score": "score_reconstruction",
+            "first_server": "score_reconstruction",
         },
         "streams": [
             {
@@ -334,7 +371,9 @@ def persist_auto_ingest(
                 manifest_sha256=release.manifest_sha256,
                 team_a_court_side=settings.team_a_court_side,
             )
-            assign_rule_teams(connection, [row["id"] for row, _ in loaded])
+            clips = [row for row, _ in loaded]
+            assign_rule_teams(connection, [row["id"] for row in clips])
+            _store_scores(connection, summary, clips, match_id)
         else:
             match_id = connection.execute(
                 select(matches.c.id).filter_by(
@@ -347,4 +386,5 @@ def persist_auto_ingest(
         "event_source": summary["event_source"],
         "identity_links_sha256": sidecars.links_sha256,
         "point_inference": summary["point_inference"],
+        SCORE_EVIDENCE: summary[SCORE_EVIDENCE],
     }

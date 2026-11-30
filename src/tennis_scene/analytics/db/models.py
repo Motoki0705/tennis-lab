@@ -57,6 +57,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     STORED_FAULT_CAUSES as OUTCOME_GT_FAULT_CAUSES,
 )
+from src.tennis_scene.analytics.point_outcome.auto_score import AUTO_SCORE_SOURCE
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_SOURCES,
@@ -329,10 +330,14 @@ _TERMINAL_CAUSE_SOURCE_PAIRS = ", ".join(
 # A state-machine point keeps the stored prediction it was derived from. Its
 # score is reconstructed separately, and it has no manual review fields.
 _RULE_POINT = (
-    "(terminal_cause_source <> 'point_rule' OR outcome_prediction_id IS NOT NULL) "
+    f"((terminal_cause_source <> 'point_rule' AND score_source IS DISTINCT FROM '{AUTO_SCORE_SOURCE}') "
+    "OR outcome_prediction_id IS NOT NULL) "
     "AND (outcome_prediction_id IS NULL OR (terminal_cause_source IN ('point_rule', 'unknown') "
-    "AND score_status = 'unknown' AND score_source IS NULL "
-    "AND score_before_json IS NULL AND score_after_json IS NULL "
+    "AND ((score_status = 'unknown' AND score_source IS NULL "
+    "AND score_before_json IS NULL AND score_after_json IS NULL) "
+    f"OR (score_status = 'auto' AND score_source IS NOT DISTINCT FROM '{AUTO_SCORE_SOURCE}' "
+    "AND score_before_json IS NOT NULL AND score_after_json IS NOT NULL "
+    "AND server_team IS NOT NULL AND winner_team IS NOT NULL AND match_point_key IS NOT NULL)) "
     "AND error_assessment = 'undetermined' AND error_assessment_source IS NULL))"
 )
 

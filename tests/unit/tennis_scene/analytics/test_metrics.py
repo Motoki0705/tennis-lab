@@ -85,6 +85,12 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         "point.win_rate": "2",
         "serve.point_win_rate": "2",
         "return.point_win_rate": "2",
+        "game.service_win_rate": "2",
+        "game.return_win_rate": "2",
+        "score.break_point_conversion_rate": "2",
+        "score.break_point_saved_rate": "2",
+        "score.game_point_conversion_rate": "2",
+        "score.match_point_conversion_rate": "2",
     }
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]

@@ -1,10 +1,11 @@
-"""Confirmed score-ledger game and opportunity populations."""
+"""Game and opportunity populations from supported score ledgers."""
 
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from src.tennis_scene.analytics.point_outcome.auto_score import available_score
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.clip_studio.project import count_from_dict
@@ -22,7 +23,6 @@ from src.utils.tennis_scoring import (
 )
 
 GameKey = tuple[tuple[int, int] | None, tuple[int, int]]
-# Inferred points carry no score. Reconstructing it is a separate stage.
 SCORE_RECONSTRUCTION_UNAVAILABLE = "score_reconstruction_unavailable"
 
 
@@ -33,6 +33,7 @@ class ScoreOpportunity:
     break_point: Side | None
     regular_game: bool
     point_ids: tuple[int, ...]
+    reconstructed: bool
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Game:
     winner: Side | None
     regular: bool
     reason: str | None
+    reconstructed: bool = False
 
     @property
     def id(self) -> int | None:
@@ -67,7 +69,7 @@ def _counts(
         return None
     transitions = []
     for view in point.local:
-        if view.row["score_status"] != "confirmed":
+        if not available_score(view.row):
             continue
         raw_before, raw_after = (
             view.row["score_before_json"],
@@ -99,14 +101,17 @@ def score_populations(
     groups: dict[GameKey, list[tuple[int, CanonicalPoint, ScoreCount, ScoreCount]]] = (
         defaultdict(list)
     )
-    missing_score = inferred = False
+    missing_score = legacy_inferred = False
+    stop_reason: str | None = None
     for index, point in enumerate(points):
         if point.reason == "score_not_point":
             continue
         transition = _counts(point, rules)
         if transition is None:
-            if point.inferred:
-                inferred = True
+            if point.score_hold_reason is not None:
+                stop_reason = stop_reason or point.score_hold_reason
+            elif point.inferred:
+                legacy_inferred = True
             else:
                 missing_score = True
             continue
@@ -115,13 +120,16 @@ def score_populations(
 
     games = []
     opportunities = {}
+    open_auto_game = False
     for group in groups.values():
         point_ids = tuple(point.id for _, point, _, _ in group if point.id is not None)
         regular = _point_target(rules, group[0][2]) == 4
         opening, closing = group[0][2], group[-1]
+        reconstructed = all(point.inferred for _, point, _, _ in group)
+        closed = _game_changed(closing[2], closing[3])
         complete = (
             opening.points == ZERO
-            and _game_changed(closing[2], closing[3])
+            and closed
             and all(
                 left[3] == right[2]
                 and all(
@@ -131,6 +139,7 @@ def score_populations(
                 for left, right in zip(group, group[1:], strict=False)
             )
         )
+        open_auto_game = reconstructed and regular and not closed
         server = only_known(point.server for _, point, _, _ in group)
         if regular and (
             server is None or any(point.server != server for _, point, _, _ in group)
@@ -143,9 +152,12 @@ def score_populations(
                 closing[1].winner if complete else None,
                 regular,
                 None if complete else "game_boundaries_unresolved",
+                reconstructed,
             )
         )
-        if not complete:
+        # A restored before/after pair defines a played opportunity even if
+        # the movie ends or reconstruction stops before the game closes.
+        if not (complete or reconstructed):
             continue
         for _, point, before, _ in group:
             assert point.id is not None
@@ -165,9 +177,15 @@ def score_populations(
                 if regular and server is not None and receiver in game_points
                 else None,
                 regular,
-                point_ids,
+                (point.id,) if reconstructed else point_ids,
+                reconstructed,
             )
-    if inferred:
+    if stop_reason is not None:
+        if open_auto_game:
+            games[-1] = replace(games[-1], reason=stop_reason)
+        else:
+            games.append(Game((), None, None, True, stop_reason))
+    if legacy_inferred:
         games.append(Game((), None, None, True, SCORE_RECONSTRUCTION_UNAVAILABLE))
     if missing_score:
         games.append(Game((), None, None, True, "score_ledger_gap"))

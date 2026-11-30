@@ -12,6 +12,8 @@ class ConfirmationRoute(StrEnum):
     SCORE = "confirmed_score"
     SCORE_OPPORTUNITY = "confirmed_pre_point_score"
     GAME_LEDGER = "confirmed_game_ledger"
+    AUTO_SCORE_OPPORTUNITY = "auto_pre_point_score"
+    AUTO_GAME_LEDGER = "auto_game_ledger"
     CONTACT = "confirmed_contact"
     SUBTYPE = "annotated_subtype"
     PREDICTED_CONTACT = "predicted_contact"
@@ -97,15 +99,21 @@ def _scored(population: str, rationale: str) -> ConfirmationPolicy:
     )
 
 
-_GAME = _fixed(
+_GAME = ConfirmationPolicy(
     "completed_regular_games_in_the_subject_role",
-    R.GAME_LEDGER,
-    "The complete game ledger establishes either winner, and the role is assigned before play.",
+    {
+        R.GAME_LEDGER: "The complete game ledger establishes either winner, and the role is assigned before play.",
+        R.AUTO_GAME_LEDGER: "The uninterrupted estimated ledger covers the full game. The service order determines the role and the same scoring rules allow either winner.",
+    },
+    fixed_route=R.GAME_LEDGER,
 )
-_OPPORTUNITY = _fixed(
+_OPPORTUNITY = ConfirmationPolicy(
     "played_opportunities_for_the_subject",
-    R.SCORE_OPPORTUNITY,
-    "Confirmed scores before the point define the opportunity, independently of the point winner.",
+    {
+        R.SCORE_OPPORTUNITY: "Confirmed scores before the point define the opportunity, independently of the point winner.",
+        R.AUTO_SCORE_OPPORTUNITY: "Previous reconstructed points define the opportunity before this point. Its rule winner decides the result. A held transition supplies neither a numerator nor a denominator.",
+    },
+    fixed_route=R.SCORE_OPPORTUNITY,
 )
 _ASSESSMENT = _fixed(
     "subject_losses_with_reviewed_error_assessment",

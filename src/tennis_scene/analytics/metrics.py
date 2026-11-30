@@ -112,7 +112,7 @@ _RULES: dict[str, dict[str, Any]] = {
         "partial": "Evaluable candidates and unknown candidates both exist.",
         "estimation": {
             "exact": "Value for the resolved observations under the metric definition.",
-            "reference": "The same calculation on allowed predicted contacts or identities. Its input evidence is estimated.",
+            "reference": "The same calculation on permitted estimated evidence such as contacts, identities, point outcomes or scores.",
             "bounds": "Vary the outcome-dependent exclusions from all zero to all one and add them to the independent denominator. Other unknown and excluded units are outside this interval.",
             "unavailable": "There is no admissible scalar value or interval.",
         },
@@ -186,11 +186,9 @@ _RULES: dict[str, dict[str, Any]] = {
         "excludes": ["earlier_serve_fault", "let_replay", "dead_ball"],
     },
     "score": {
-        "requires": [
-            "confirmed_game_boundaries",
-            "confirmed_score_before",
-            "scoring_rules",
-        ],
+        "requires": ["scoring_rules", "eligible_score_ledger"],
+        "confirmed": "Require a complete game from the confirmed ledger.",
+        "auto": "Use restored transitions for played opportunities and only fully covered regular games for game rates. Hold the score from the first unresolved or conflicting point onward.",
         "eligibility": "Evaluate actual played opportunities under the recorded rules. Separate regular games from tiebreaks or final games. Repeated break points after deuce count as separate played points.",
     },
     "conditional_points": {
@@ -453,6 +451,7 @@ _DEFINITIONS = (
         "game",
         _TEAM,
         rules=("score",),
+        definition_version="2",
     ),
     MetricDefinition(
         "game.return_win_rate",
@@ -461,6 +460,7 @@ _DEFINITIONS = (
         "game",
         _TEAM,
         rules=("score",),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.break_point_conversion_rate",
@@ -469,6 +469,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.break_point_saved_rate",
@@ -477,6 +478,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.game_point_conversion_rate",
@@ -485,6 +487,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "score.match_point_conversion_rate",
@@ -493,6 +496,7 @@ _DEFINITIONS = (
         "point",
         _TEAM,
         rules=("point", "score"),
+        definition_version="2",
     ),
     MetricDefinition(
         "point.terminal_cause_count",

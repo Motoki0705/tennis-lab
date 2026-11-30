@@ -740,6 +740,37 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
         )
 
 
+def test_revision_0007_archives_and_restores_a_0006_score_snapshot(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _cli(capsys, "db", "upgrade", "0006")
+    owner, _ = _owners(postgres_db)
+    inputs = make_ingest_fixture(tmp_path)
+    scope = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
+    table = Base.metadata.tables["metric_snapshots"]
+    filters = {"mode": "gt", "input_policy": InputPolicy.for_mode("gt").to_record()}
+    with postgres_db.begin() as conn:
+        snapshot = conn.execute(
+            table.insert().values(
+                owner_team_id=owner, match_context_id=scope["match_context_id"],
+                metric_id="score.break_point_saved_rate", definition_version="1",
+                subject_type="team", subject_id="A", filters=filters,
+                numerator=0, denominator=0, candidate_count=0, resolved_count=0,
+                unknown_count=0, excluded_by_reason={}, status="unavailable",
+                estimate_kind="unavailable", source_ids={},
+            ).returning(table.c.id)
+        ).scalar_one()
+
+    _cli(capsys, "db", "upgrade")
+    [archived] = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(snapshot)))
+    assert archived["archived"]
+    assert archived["filters"] == {**filters, "archived_by_revision": "0007"}
+    _cli(capsys, "db", "downgrade", "0006")
+    with postgres_db.connect() as conn:
+        restored = conn.execute(select(table).where(table.c.id == snapshot)).mappings().one()
+    assert not restored["archived"] and restored["filters"] == filters
+
+
 def test_unprovable_legacy_events_require_a_new_ingest(
     postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:

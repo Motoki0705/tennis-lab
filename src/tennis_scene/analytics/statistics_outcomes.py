@@ -634,8 +634,8 @@ def bind_point(
     outcome_gt: PointOutcomeGt | None = None,
 ) -> PointFacts:
     confirmed = point["score_status"] == "confirmed"
-    # A state-machine point carries its own winner, cause and attempts. Its
-    # score stays unknown, and only a review can assess the error.
+    # A state-machine point carries its own winner, cause and attempts.
+    # Error assessment still requires a review.
     adjudicated = confirmed or point["outcome_prediction_id"] is not None
     winner: Side | None = point["winner_team"] if adjudicated else None
     server: Side | None = point["server_team"] if adjudicated else None
