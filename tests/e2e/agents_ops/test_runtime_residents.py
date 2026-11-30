@@ -108,7 +108,10 @@ def test_board_web_has_one_owner_and_drains_on_handover(
     env = world.env()
     lock = web.state_root(env) / "board/web.lock"
     exits: list[int] = []
-    serving = threading.Thread(target=lambda: exits.append(web.serve(env, port=0)))
+    # A daemon, so a server that never drains fails the join below, not the worker.
+    serving = threading.Thread(
+        target=lambda: exits.append(web.serve(env, port=0)), daemon=True
+    )
     serving.start()
     try:
         deadline = time.monotonic() + 10

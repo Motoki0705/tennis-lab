@@ -7,6 +7,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -30,6 +31,7 @@ from tests.e2e.agents_ops.test_board_messages import world as world
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.time_limit import time_limit
 
 
 @pytest.fixture
@@ -1849,17 +1851,78 @@ def test_private_sources_and_corrupt_database_never_leak_or_become_empty(
 
 
 def test_web_binds_only_loopback_and_cli_imports_web_lazily(
-    world: World, web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    world: World,
+    web: SimpleNamespace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     uvicorn = importlib.import_module("uvicorn")
-    calls = []
-    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: calls.append(kwargs))
-    web.app.serve(world.env())
-    web.app.serve(world.env(), port=8791)
-    assert calls == [
-        {"host": "127.0.0.1", "port": 8790, "access_log": False},
-        {"host": "127.0.0.1", "port": 8791, "access_log": False},
+    resident = importlib.import_module("runtime.resident")
+    errors = importlib.import_module("board.errors")
+    # A generation launch, so the handover watcher runs (development launches
+    # never hand over); moving ``active`` is what tl-runtime update does.
+    home = tmp_path / "tl-runtime"
+    home.mkdir()
+    old, new = "000001-aaaaaaaaaaaa", "000002-bbbbbbbbbbbb"
+
+    def activate(generation: str) -> None:
+        (home / "active.next").symlink_to(f"generations/{generation}")
+        (home / "active.next").replace(home / "active")
+
+    activate(old)
+    monkeypatch.setenv("TL_RUNTIME_HOME", str(home))
+    monkeypatch.setenv("TL_RUNTIME_GENERATION", old)
+    monkeypatch.setenv("TL_RUNTIME_SOURCE_SHA", "a" * 40)
+    monkeypatch.delenv("TL_RUNTIME_GENERATION_FD", raising=False)
+    monkeypatch.setattr(web.app, "HANDOVER_POLL_SECONDS", 0.01)
+    env = world.env()
+    lock = web.app.state_root(env) / "board/web.lock"
+    served: list[dict[str, Any]] = []
+
+    class Config:
+        def __init__(self, app: Any, **options: Any) -> None:
+            self.app = app
+            self.options = options
+
+    class Server:
+        """Stands in for uvicorn's server: no port is opened."""
+
+        def __init__(self, config: Config) -> None:
+            self.config = config
+            self.should_exit = False
+
+        def run(self) -> None:
+            served.append(
+                {"app": type(self.config.app).__name__, **self.config.options}
+            )
+            # serve() holds the single-owner lock while it serves.
+            with resident.single_owner(lock) as free:
+                assert not free
+            with pytest.raises(errors.BoardError, match="another board web resident"):
+                web.app.serve(env)
+            # A new active generation: the watcher drains this server.
+            assert not self.should_exit
+            activate(new)
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    def run(*args: object, **kwargs: object) -> None:
+        raise AssertionError("serve() starts uvicorn.Server, not uvicorn.run")
+
+    monkeypatch.setattr(uvicorn, "Config", Config)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+    monkeypatch.setattr(uvicorn, "run", run)
+    with time_limit(20):
+        assert web.app.serve(env) == 0
+        activate(old)
+        assert web.app.serve(env, port=8791) == 0
+    assert served == [
+        {"app": "FastAPI", "host": "127.0.0.1", "port": 8790, "access_log": False},
+        {"app": "FastAPI", "host": "127.0.0.1", "port": 8791, "access_log": False},
     ]
+    # The lock ends with the resident, so a restarted unit can serve.
+    with resident.single_owner(lock) as free:
+        assert free
     code = """
 import builtins, runpy, sys
 original = builtins.__import__
