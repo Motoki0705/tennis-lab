@@ -23,7 +23,7 @@ config:
   unsegmented_pilot:
     interval_sec: [150, 450]
     reference_splits: {train: 10, val: 1, test: 1}
-    evidence_commit: 0a54edc99d8217956fe4f798e89474a60f1b6c41
+    evidence_commit: 5c4810a94548966ecb8a09115d17deb352dac15c
 metrics:
   metric_definitions: 31
   clips: 69
