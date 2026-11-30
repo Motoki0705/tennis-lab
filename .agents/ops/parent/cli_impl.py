@@ -21,7 +21,7 @@ from lib.identity import session_identity
 from runtime.context import git_cwd, response as runtime_response
 from worker_logs.sources import read_original
 
-from . import metrics
+from . import forwarding, metrics
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
@@ -461,6 +461,12 @@ def parser() -> argparse.ArgumentParser:
         help="旧Astraからの引継ぎ理由・成果と未処理指摘の記録",
     )
     decision_capture.add_parsers(commands)
+    for name in forwarding.OWNERS:
+        # main() forwards these before parsing; reaching the parser means that
+        # common options preceded the operation name.
+        commands.add_parser(name, add_help=False).add_argument(
+            "arguments", nargs=argparse.REMAINDER
+        )
     configure(root, commands.choices)
     return root
 
@@ -1330,16 +1336,16 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 destination_repair = (
                     "専用ランチャーで同じ会話を開き、parent register を再実行してから、"
                     if identity is not None and identity.startswith("agy:")
-                    else "自分のpaneを確認して herdr_labels bind を行ってから、"
+                    else "自分のpaneを確認して parent display bind を行ってから、"
                 )
                 display = {
                     "status": "error",
                     "error": str(exc),
                     "repair": (
                         "担当操作は適用済みです。表示同期の失敗原因を解消してください。"
-                        "表示先が未確認の場合は .agents/ops/herdr_labels/README.md の手順で "
+                        "表示先が未確認の場合は .agents/skills/parent-session/references/display.md の手順で "
                         f"{destination_repair}"
-                        "PYTHONPATH=.agents/ops .venv/bin/python -m herdr_labels sync "
+                        "PYTHONPATH=.agents/ops .venv/bin/python -m parent display sync "
                         "で表示だけを再試行してください。"
                     ),
                 }
@@ -1393,7 +1399,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] in forwarding.OWNERS:
+        return forwarding.forward(arguments[0], arguments[1:])
+    root = parser()
+    args, extras = root.parse_known_args(argv)
+    if args.command in forwarding.OWNERS:
+        return forwarding.reject_common_options(args.command)
+    if extras:
+        root.error(f"unrecognized arguments: {' '.join(extras)}")
     destination = os.environ.get("PARENT_METRICS_FILE")
     with metrics.command(
         args.command, Path(destination) if destination else None

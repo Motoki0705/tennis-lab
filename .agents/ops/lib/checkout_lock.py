@@ -294,15 +294,37 @@ def checkout_wait() -> Iterator[None]:
             )
 
 
+def _command_index(arguments: list[str], root_options: tuple[str, ...]) -> int | None:
+    """Position of the operation name, skipping root options and their values."""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            return None
+        if argument == "-" or not argument.startswith("-"):
+            return index
+        # A root option (or argparse's abbreviation of one) takes the next value.
+        takes_value = "=" not in argument and any(
+            option.startswith(argument) for option in root_options
+        )
+        index += 2 if takes_value else 1
+    return None
+
+
 def run_cli(
     module: str,
     *,
     root_options: tuple[str, ...] = (),
     finite_commands: tuple[str, ...] = (),
     maintenance_commands: tuple[str, ...] = (),
+    passthrough_commands: tuple[str, ...] = (),
     release_before_main: bool = False,
 ) -> None:
-    """Thin entries load all operational implementation only after the guard."""
+    """Thin entries load all operational implementation only after the guard.
+
+    Arguments after a passthrough command belong to the CLI it forwards to, so
+    only the root options before it are parsed here.
+    """
     if launcher_active():
         _validate_runtime()
         raise SystemExit(importlib.import_module(module).main())
@@ -310,8 +332,14 @@ def run_cli(
     parser = argparse.ArgumentParser(add_help=False)
     for option in root_options:
         parser.add_argument(option)
-    _, remaining = parser.parse_known_args()
-    command = remaining[0] if remaining else ""
+    arguments = sys.argv[1:]
+    index = _command_index(arguments, root_options)
+    if index is not None and arguments[index] in passthrough_commands:
+        parser.parse_known_args(arguments[:index])
+        command = arguments[index]
+    else:
+        _, remaining = parser.parse_known_args(arguments)
+        command = remaining[0] if remaining else ""
     guard_interactive_cli(
         allow_exclusive=command in maintenance_commands,
         recovery_owner=release_before_main,

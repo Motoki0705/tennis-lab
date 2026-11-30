@@ -810,7 +810,7 @@ def test_agy_board_routes_unread_without_sending_or_reading_it(
         notice = _pre_invocation(tui, env, p.repo)["injectSteps"][0]["systemMessage"][
             "systemMessage"
         ]
-        assert "未読:1" in notice and "board inbox --unread" in notice
+        assert "未読:1" in notice and "parent board inbox --unread" in notice
         assert "通知に載せない本文" not in notice
         assert tui.lock(OTHER)
         assert (
