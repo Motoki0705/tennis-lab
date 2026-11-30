@@ -394,9 +394,9 @@ actor/sessionの所有権を表さない。既存作業をreuseするときは�
 ## CLIと整合検査
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m issues check --issue 1216
-PYTHONPATH=.agents/ops .venv/bin/python -m issues check --repo Motoki0705/tennis-lab --issue 1225
-PYTHONPATH=.agents/ops .venv/bin/python -m issues render --spec tmp/1225.spec.json > tmp/1225.draft.json
+tl issues check --issue 1216
+tl issues check --repo Motoki0705/tennis-lab --issue 1225
+tl issues render --spec tmp/1225.spec.json > tmp/1225.draft.json
 ```
 
 `render` は常にdry-runで、`title` / `body` / `labels` / `dry_run: true` のJSONを標準出力へ返すだけ。
@@ -525,6 +525,7 @@ API上限なら `rate_limit` も返す。期限切れ・権限不足・空body�
 受信status別の `github_get_200` / `github_get_304`（他statusも同形式）、
 ETagなしの200件数 `github_get_without_etag` を追加する。
 既存GETの再試行と署名付きログのGETも実送信数に含む。本文・URL・認証情報は記録しない。
+endpoint別の内訳とrate limitの待ちは [親CLIの計測](../parent/README.md#計測parent_metrics_file) を参照する。
 親・dispatcher等の共有reader利用先にも同じGET契約が適用される。
 `parent.github.GitHub.rows()` の最大3回の取り直しはページ重複の整合対策であり、接続断の再試行とは別である。
 

@@ -1,0 +1,5720 @@
+{
+  "auto_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "boundaries": "observed",
+  "code_commit": "1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9",
+  "components": {
+    "overall": {
+      "boundaries": {
+        "clip_count": 69,
+        "clips_without_primary_point": 0,
+        "kind": "observed",
+        "merged_points": 9,
+        "opening_serve": {
+          "absolute_error_frames": {
+            "max": 5.0,
+            "median": 1.0,
+            "p90": 2.0
+          },
+          "detected": 66,
+          "reference_count": 69,
+          "signed_mean_frames": -0.07575757575757576
+        },
+        "points_per_clip": {
+          "1": 69
+        },
+        "reference_terminal_inside_point": {
+          "inside": 49,
+          "reference_count": 56
+        }
+      },
+      "point_count": 69,
+      "serve_attempts": {
+        "absolute_error_frames": {
+          "max": 5.0,
+          "median": 1.0,
+          "p90": 2.0
+        },
+        "fault_cause": {
+          "accuracy_all": 0.8333333333333334,
+          "accuracy_decided": 1.0,
+          "correct": 5,
+          "coverage": 0.8333333333333334,
+          "decided": 5,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 6,
+          "wrong": 0
+        },
+        "matched": 80,
+        "precision": 1.0,
+        "predicted_count": 80,
+        "recall": 0.851063829787234,
+        "reference_count": 94,
+        "reference_missing_frame_count": 0,
+        "result": {
+          "accuracy_all": 0.6708860759493671,
+          "accuracy_decided": 0.9298245614035088,
+          "correct": 53,
+          "coverage": 0.7215189873417721,
+          "decided": 57,
+          "false_decision_rate": 0.07017543859649122,
+          "false_decision_rate_all": 0.05063291139240506,
+          "reference_count": 79,
+          "wrong": 4
+        },
+        "result_by_label": {
+          "fault": {
+            "f1": 0.7692307692307693,
+            "fn": 1,
+            "fp": 2,
+            "precision": 0.7142857142857143,
+            "recall": 0.8333333333333334,
+            "support": 6,
+            "tp": 5
+          },
+          "in": {
+            "f1": 0.8067226890756303,
+            "fn": 21,
+            "fp": 2,
+            "precision": 0.96,
+            "recall": 0.6956521739130435,
+            "support": 69,
+            "tp": 48
+          },
+          "let": {
+            "f1": 0.0,
+            "fn": 4,
+            "fp": 0,
+            "precision": null,
+            "recall": 0.0,
+            "support": 4,
+            "tp": 0
+          }
+        },
+        "result_by_reference_basis": {
+          "returned_after_bounce": {
+            "accuracy_all": 0.6911764705882353,
+            "accuracy_decided": 0.9791666666666666,
+            "correct": 47,
+            "coverage": 0.7058823529411765,
+            "decided": 48,
+            "false_decision_rate": 0.020833333333333332,
+            "false_decision_rate_all": 0.014705882352941176,
+            "reference_count": 68,
+            "wrong": 1
+          },
+          "selected_visual_observation": {
+            "accuracy_all": 0.5,
+            "accuracy_decided": 0.625,
+            "correct": 5,
+            "coverage": 0.8,
+            "decided": 8,
+            "false_decision_rate": 0.375,
+            "false_decision_rate_all": 0.3,
+            "reference_count": 10,
+            "wrong": 3
+          },
+          "unknown": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          },
+          "visual_ace": {
+            "accuracy_all": 1.0,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 1.0,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 1,
+            "wrong": 0
+          }
+        },
+        "serve_number": {
+          "accuracy_all": 0.8974358974358975,
+          "accuracy_decided": 0.9859154929577465,
+          "correct": 70,
+          "coverage": 0.9102564102564102,
+          "decided": 71,
+          "false_decision_rate": 0.014084507042253521,
+          "false_decision_rate_all": 0.01282051282051282,
+          "reference_count": 78,
+          "wrong": 1
+        }
+      },
+      "server_side": {
+        "accuracy_all": 0.9565217391304348,
+        "accuracy_decided": 1.0,
+        "correct": 66,
+        "coverage": 0.9565217391304348,
+        "decided": 66,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      },
+      "teams": {
+        "server_team": {
+          "correct": 63,
+          "side_undecided": 3,
+          "team_unresolved:court_pair_unresolved": 3
+        },
+        "winner_team": {
+          "correct": 29,
+          "side_undecided": 37,
+          "team_unresolved:court_pair_unresolved": 3
+        }
+      }
+    },
+    "test": {
+      "boundaries": {
+        "clip_count": 11,
+        "clips_without_primary_point": 0,
+        "kind": "observed",
+        "merged_points": 1,
+        "opening_serve": {
+          "absolute_error_frames": {
+            "max": 2.0,
+            "median": 0.5,
+            "p90": 2.0
+          },
+          "detected": 10,
+          "reference_count": 11,
+          "signed_mean_frames": 0.1
+        },
+        "points_per_clip": {
+          "1": 11
+        },
+        "reference_terminal_inside_point": {
+          "inside": 10,
+          "reference_count": 10
+        }
+      },
+      "point_count": 11,
+      "serve_attempts": {
+        "absolute_error_frames": {
+          "max": 2.0,
+          "median": 0.5,
+          "p90": 2.0
+        },
+        "fault_cause": {
+          "accuracy_all": 1.0,
+          "accuracy_decided": 1.0,
+          "correct": 2,
+          "coverage": 1.0,
+          "decided": 2,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 2,
+          "wrong": 0
+        },
+        "matched": 14,
+        "precision": 1.0,
+        "predicted_count": 14,
+        "recall": 0.875,
+        "reference_count": 16,
+        "reference_missing_frame_count": 0,
+        "result": {
+          "accuracy_all": 0.6923076923076923,
+          "accuracy_decided": 1.0,
+          "correct": 9,
+          "coverage": 0.6923076923076923,
+          "decided": 9,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 13,
+          "wrong": 0
+        },
+        "result_by_label": {
+          "fault": {
+            "f1": 1.0,
+            "fn": 0,
+            "fp": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "support": 2,
+            "tp": 2
+          },
+          "in": {
+            "f1": 0.7777777777777778,
+            "fn": 4,
+            "fp": 0,
+            "precision": 1.0,
+            "recall": 0.6363636363636364,
+            "support": 11,
+            "tp": 7
+          },
+          "let": {
+            "f1": null,
+            "fn": 0,
+            "fp": 0,
+            "precision": null,
+            "recall": null,
+            "support": 0,
+            "tp": 0
+          }
+        },
+        "result_by_reference_basis": {
+          "returned_after_bounce": {
+            "accuracy_all": 0.6363636363636364,
+            "accuracy_decided": 1.0,
+            "correct": 7,
+            "coverage": 0.6363636363636364,
+            "decided": 7,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "selected_visual_observation": {
+            "accuracy_all": 1.0,
+            "accuracy_decided": 1.0,
+            "correct": 2,
+            "coverage": 1.0,
+            "decided": 2,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 2,
+            "wrong": 0
+          },
+          "unknown": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        },
+        "serve_number": {
+          "accuracy_all": 0.9230769230769231,
+          "accuracy_decided": 1.0,
+          "correct": 12,
+          "coverage": 0.9230769230769231,
+          "decided": 12,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 13,
+          "wrong": 0
+        }
+      },
+      "server_side": {
+        "accuracy_all": 0.9090909090909091,
+        "accuracy_decided": 1.0,
+        "correct": 10,
+        "coverage": 0.9090909090909091,
+        "decided": 10,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      },
+      "teams": {
+        "server_team": {
+          "correct": 9,
+          "side_undecided": 1,
+          "team_unresolved:court_pair_unresolved": 1
+        },
+        "winner_team": {
+          "correct": 2,
+          "side_undecided": 9
+        }
+      }
+    },
+    "train": {
+      "boundaries": {
+        "clip_count": 47,
+        "clips_without_primary_point": 0,
+        "kind": "observed",
+        "merged_points": 4,
+        "opening_serve": {
+          "absolute_error_frames": {
+            "max": 5.0,
+            "median": 1.0,
+            "p90": 2.5
+          },
+          "detected": 46,
+          "reference_count": 47,
+          "signed_mean_frames": -0.1956521739130435
+        },
+        "points_per_clip": {
+          "1": 47
+        },
+        "reference_terminal_inside_point": {
+          "inside": 34,
+          "reference_count": 37
+        }
+      },
+      "point_count": 47,
+      "serve_attempts": {
+        "absolute_error_frames": {
+          "max": 5.0,
+          "median": 1.0,
+          "p90": 3.0
+        },
+        "fault_cause": {
+          "accuracy_all": 1.0,
+          "accuracy_decided": 1.0,
+          "correct": 2,
+          "coverage": 1.0,
+          "decided": 2,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 2,
+          "wrong": 0
+        },
+        "matched": 53,
+        "precision": 1.0,
+        "predicted_count": 53,
+        "recall": 0.8833333333333333,
+        "reference_count": 60,
+        "reference_missing_frame_count": 0,
+        "result": {
+          "accuracy_all": 0.7254901960784313,
+          "accuracy_decided": 0.925,
+          "correct": 37,
+          "coverage": 0.7843137254901961,
+          "decided": 40,
+          "false_decision_rate": 0.075,
+          "false_decision_rate_all": 0.058823529411764705,
+          "reference_count": 51,
+          "wrong": 3
+        },
+        "result_by_label": {
+          "fault": {
+            "f1": 0.6666666666666666,
+            "fn": 0,
+            "fp": 2,
+            "precision": 0.5,
+            "recall": 1.0,
+            "support": 2,
+            "tp": 2
+          },
+          "in": {
+            "f1": 0.8433734939759037,
+            "fn": 12,
+            "fp": 1,
+            "precision": 0.9722222222222222,
+            "recall": 0.7446808510638298,
+            "support": 47,
+            "tp": 35
+          },
+          "let": {
+            "f1": 0.0,
+            "fn": 2,
+            "fp": 0,
+            "precision": null,
+            "recall": 0.0,
+            "support": 2,
+            "tp": 0
+          }
+        },
+        "result_by_reference_basis": {
+          "returned_after_bounce": {
+            "accuracy_all": 0.7446808510638298,
+            "accuracy_decided": 0.9722222222222222,
+            "correct": 35,
+            "coverage": 0.7659574468085106,
+            "decided": 36,
+            "false_decision_rate": 0.027777777777777776,
+            "false_decision_rate_all": 0.02127659574468085,
+            "reference_count": 47,
+            "wrong": 1
+          },
+          "selected_visual_observation": {
+            "accuracy_all": 0.5,
+            "accuracy_decided": 0.5,
+            "correct": 2,
+            "coverage": 1.0,
+            "decided": 4,
+            "false_decision_rate": 0.5,
+            "false_decision_rate_all": 0.5,
+            "reference_count": 4,
+            "wrong": 2
+          },
+          "unknown": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        },
+        "serve_number": {
+          "accuracy_all": 0.94,
+          "accuracy_decided": 0.9791666666666666,
+          "correct": 47,
+          "coverage": 0.96,
+          "decided": 48,
+          "false_decision_rate": 0.020833333333333332,
+          "false_decision_rate_all": 0.02,
+          "reference_count": 50,
+          "wrong": 1
+        }
+      },
+      "server_side": {
+        "accuracy_all": 0.9787234042553191,
+        "accuracy_decided": 1.0,
+        "correct": 46,
+        "coverage": 0.9787234042553191,
+        "decided": 46,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 47,
+        "wrong": 0
+      },
+      "teams": {
+        "server_team": {
+          "correct": 44,
+          "side_undecided": 1,
+          "team_unresolved:court_pair_unresolved": 2
+        },
+        "winner_team": {
+          "correct": 22,
+          "side_undecided": 23,
+          "team_unresolved:court_pair_unresolved": 2
+        }
+      }
+    },
+    "val": {
+      "boundaries": {
+        "clip_count": 11,
+        "clips_without_primary_point": 0,
+        "kind": "observed",
+        "merged_points": 4,
+        "opening_serve": {
+          "absolute_error_frames": {
+            "max": 1.0,
+            "median": 1.0,
+            "p90": 1.0
+          },
+          "detected": 10,
+          "reference_count": 11,
+          "signed_mean_frames": 0.3
+        },
+        "points_per_clip": {
+          "1": 11
+        },
+        "reference_terminal_inside_point": {
+          "inside": 5,
+          "reference_count": 9
+        }
+      },
+      "point_count": 11,
+      "serve_attempts": {
+        "absolute_error_frames": {
+          "max": 1.0,
+          "median": 1.0,
+          "p90": 1.0
+        },
+        "fault_cause": {
+          "accuracy_all": 0.5,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.5,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 2,
+          "wrong": 0
+        },
+        "matched": 13,
+        "precision": 1.0,
+        "predicted_count": 13,
+        "recall": 0.7222222222222222,
+        "reference_count": 18,
+        "reference_missing_frame_count": 0,
+        "result": {
+          "accuracy_all": 0.4666666666666667,
+          "accuracy_decided": 0.875,
+          "correct": 7,
+          "coverage": 0.5333333333333333,
+          "decided": 8,
+          "false_decision_rate": 0.125,
+          "false_decision_rate_all": 0.06666666666666667,
+          "reference_count": 15,
+          "wrong": 1
+        },
+        "result_by_label": {
+          "fault": {
+            "f1": 0.6666666666666666,
+            "fn": 1,
+            "fp": 0,
+            "precision": 1.0,
+            "recall": 0.5,
+            "support": 2,
+            "tp": 1
+          },
+          "in": {
+            "f1": 0.6666666666666666,
+            "fn": 5,
+            "fp": 1,
+            "precision": 0.8571428571428571,
+            "recall": 0.5454545454545454,
+            "support": 11,
+            "tp": 6
+          },
+          "let": {
+            "f1": 0.0,
+            "fn": 2,
+            "fp": 0,
+            "precision": null,
+            "recall": 0.0,
+            "support": 2,
+            "tp": 0
+          }
+        },
+        "result_by_reference_basis": {
+          "returned_after_bounce": {
+            "accuracy_all": 0.5,
+            "accuracy_decided": 1.0,
+            "correct": 5,
+            "coverage": 0.5,
+            "decided": 5,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 10,
+            "wrong": 0
+          },
+          "selected_visual_observation": {
+            "accuracy_all": 0.25,
+            "accuracy_decided": 0.5,
+            "correct": 1,
+            "coverage": 0.5,
+            "decided": 2,
+            "false_decision_rate": 0.5,
+            "false_decision_rate_all": 0.25,
+            "reference_count": 4,
+            "wrong": 1
+          },
+          "unknown": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          },
+          "visual_ace": {
+            "accuracy_all": 1.0,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 1.0,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 1,
+            "wrong": 0
+          }
+        },
+        "serve_number": {
+          "accuracy_all": 0.7333333333333333,
+          "accuracy_decided": 1.0,
+          "correct": 11,
+          "coverage": 0.7333333333333333,
+          "decided": 11,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 15,
+          "wrong": 0
+        }
+      },
+      "server_side": {
+        "accuracy_all": 0.9090909090909091,
+        "accuracy_decided": 1.0,
+        "correct": 10,
+        "coverage": 0.9090909090909091,
+        "decided": 10,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      },
+      "teams": {
+        "server_team": {
+          "correct": 10,
+          "side_undecided": 1
+        },
+        "winner_team": {
+          "correct": 5,
+          "side_undecided": 5,
+          "team_unresolved:court_pair_unresolved": 1
+        }
+      }
+    }
+  },
+  "ingest_run_id": 2,
+  "point_inference": {
+    "boundaries": "observed",
+    "missing_reason": null,
+    "settings": {
+      "boundaries": "observed",
+      "contact_time_guard_frames": 1,
+      "continuation": "undecided_point_same_end_and_service_court",
+      "estimator_version": "point-outcome-v3/s4_geometry.v2",
+      "inference_version": "analytics.point_rule.v3",
+      "line_guard_m": 0.15,
+      "net_plane_guard_m": 0.36,
+      "opening_gap_s": 4.0,
+      "point_event_settings": {
+        "baseline_tolerance_m": 1.75,
+        "hitter_rule_version": "court-hitter-v2.217835f4f9d0",
+        "netward_mps": 3.0,
+        "retry_max_incoming_mps": 8.0,
+        "retry_overhead_min_m": 1.5,
+        "retry_underhand_max_m": 0.65,
+        "serve_min_height_m": 0.25
+      },
+      "restart_gap_s": 0.85,
+      "serve_lead_in_s": 0.5
+    },
+    "source": "point_rule"
+  },
+  "point_outcome": {
+    "overall": {
+      "cause": {
+        "accuracy_all": 0.46774193548387094,
+        "accuracy_decided": 0.9666666666666667,
+        "correct": 29,
+        "coverage": 0.4838709677419355,
+        "decided": 30,
+        "false_decision_rate": 0.03333333333333333,
+        "false_decision_rate_all": 0.016129032258064516,
+        "reference_count": 62,
+        "wrong": 1
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.8235294117647058,
+          "fn": 6,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.7,
+          "support": 20,
+          "tp": 14
+        },
+        "other": {
+          "f1": 0.6666666666666666,
+          "fn": 2,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.5,
+          "support": 4,
+          "tp": 2
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.6,
+          "fn": 8,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.42857142857142855,
+          "support": 14,
+          "tp": 6
+        },
+        "out_wide": {
+          "f1": 0.4,
+          "fn": 6,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.25,
+          "support": 8,
+          "tp": 2
+        },
+        "unreturned": {
+          "f1": 0.45454545454545453,
+          "fn": 11,
+          "fp": 1,
+          "precision": 0.8333333333333334,
+          "recall": 0.3125,
+          "support": 16,
+          "tp": 5
+        }
+      },
+      "cause_hold_reasons": {
+        "out_direction_uncertain": 1
+      },
+      "cause_macro_f1": 0.5889483065953653,
+      "coverage": 0.463768115942029,
+      "decided_count": 32,
+      "hold_reasons": {
+        "contact_side_unknown": 14,
+        "intercepted_before_bounce": 7,
+        "multiple_points_or_server_conflict": 1,
+        "no_decisive_contact": 4,
+        "same_side_or_unresolved_consecutive_contacts": 3,
+        "self_court_bounce": 1,
+        "serve_not_observed": 1,
+        "serve_restart_tracking_gap": 1,
+        "service_fault_followed_by_return": 1,
+        "terminal_landing_followed_by_contact": 4
+      },
+      "point_count": 69,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 49.0,
+          "median": 1.0,
+          "p90": 2.1000000000000014
+        },
+        "absolute_error_s": {
+          "max": 0.8174833333333336,
+          "median": 0.01668333333333294,
+          "p90": 0.03503500000000017
+        },
+        "mae_s": 0.04504499999999994,
+        "missing_reference_count": 13,
+        "paired_count": 30,
+        "paired_frame_count": 30,
+        "reference_count": 56,
+        "signed_mean_s": 0.023912777777777804
+      },
+      "unknown_gt_cause_count": 7,
+      "winner_side": {
+        "accuracy_all": 0.463768115942029,
+        "accuracy_decided": 1.0,
+        "correct": 32,
+        "coverage": 0.463768115942029,
+        "decided": 32,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      }
+    },
+    "test": {
+      "cause": {
+        "accuracy_all": 0.1,
+        "accuracy_decided": 1.0,
+        "correct": 1,
+        "coverage": 0.1,
+        "decided": 1,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 10,
+        "wrong": 0
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.0,
+          "fn": 2,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 2,
+          "tp": 0
+        },
+        "other": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.0,
+          "fn": 3,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 3,
+          "tp": 0
+        },
+        "out_wide": {
+          "f1": 0.0,
+          "fn": 2,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 2,
+          "tp": 0
+        },
+        "unreturned": {
+          "f1": 0.5,
+          "fn": 2,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.3333333333333333,
+          "support": 3,
+          "tp": 1
+        }
+      },
+      "cause_hold_reasons": {
+        "out_direction_uncertain": 1
+      },
+      "cause_macro_f1": 0.125,
+      "coverage": 0.18181818181818182,
+      "decided_count": 2,
+      "hold_reasons": {
+        "contact_side_unknown": 4,
+        "intercepted_before_bounce": 3,
+        "no_decisive_contact": 1,
+        "terminal_landing_followed_by_contact": 1
+      },
+      "point_count": 11,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        },
+        "absolute_error_s": {
+          "max": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        },
+        "mae_s": 0.0,
+        "missing_reference_count": 1,
+        "paired_count": 2,
+        "paired_frame_count": 2,
+        "reference_count": 10,
+        "signed_mean_s": 0.0
+      },
+      "unknown_gt_cause_count": 1,
+      "winner_side": {
+        "accuracy_all": 0.18181818181818182,
+        "accuracy_decided": 1.0,
+        "correct": 2,
+        "coverage": 0.18181818181818182,
+        "decided": 2,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      }
+    },
+    "train": {
+      "cause": {
+        "accuracy_all": 0.5365853658536586,
+        "accuracy_decided": 0.9565217391304348,
+        "correct": 22,
+        "coverage": 0.5609756097560976,
+        "decided": 23,
+        "false_decision_rate": 0.043478260869565216,
+        "false_decision_rate_all": 0.024390243902439025,
+        "reference_count": 41,
+        "wrong": 1
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.896551724137931,
+          "fn": 3,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.8125,
+          "support": 16,
+          "tp": 13
+        },
+        "other": {
+          "f1": 0.8,
+          "fn": 1,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "support": 3,
+          "tp": 2
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.6,
+          "fn": 4,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.42857142857142855,
+          "support": 7,
+          "tp": 3
+        },
+        "out_wide": {
+          "f1": 0.3333333333333333,
+          "fn": 4,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.2,
+          "support": 5,
+          "tp": 1
+        },
+        "unreturned": {
+          "f1": 0.42857142857142855,
+          "fn": 7,
+          "fp": 1,
+          "precision": 0.75,
+          "recall": 0.3,
+          "support": 10,
+          "tp": 3
+        }
+      },
+      "cause_hold_reasons": {},
+      "cause_macro_f1": 0.6116912972085385,
+      "coverage": 0.5106382978723404,
+      "decided_count": 24,
+      "hold_reasons": {
+        "contact_side_unknown": 8,
+        "intercepted_before_bounce": 3,
+        "multiple_points_or_server_conflict": 1,
+        "no_decisive_contact": 3,
+        "same_side_or_unresolved_consecutive_contacts": 2,
+        "self_court_bounce": 1,
+        "serve_not_observed": 1,
+        "serve_restart_tracking_gap": 1,
+        "service_fault_followed_by_return": 1,
+        "terminal_landing_followed_by_contact": 2
+      },
+      "point_count": 47,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 49.0,
+          "median": 1.0,
+          "p90": 2.0
+        },
+        "absolute_error_s": {
+          "max": 0.8174833333333336,
+          "median": 0.01668333333333294,
+          "p90": 0.03336666666666677
+        },
+        "mae_s": 0.04929166666666667,
+        "missing_reference_count": 10,
+        "paired_count": 22,
+        "paired_frame_count": 22,
+        "reference_count": 37,
+        "signed_mean_s": 0.04170833333333328
+      },
+      "unknown_gt_cause_count": 6,
+      "winner_side": {
+        "accuracy_all": 0.5106382978723404,
+        "accuracy_decided": 1.0,
+        "correct": 24,
+        "coverage": 0.5106382978723404,
+        "decided": 24,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 47,
+        "wrong": 0
+      }
+    },
+    "val": {
+      "cause": {
+        "accuracy_all": 0.5454545454545454,
+        "accuracy_decided": 1.0,
+        "correct": 6,
+        "coverage": 0.5454545454545454,
+        "decided": 6,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.6666666666666666,
+          "fn": 1,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.5,
+          "support": 2,
+          "tp": 1
+        },
+        "other": {
+          "f1": 0.0,
+          "fn": 1,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 1,
+          "tp": 0
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.8571428571428571,
+          "fn": 1,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.75,
+          "support": 4,
+          "tp": 3
+        },
+        "out_wide": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 1,
+          "tp": 1
+        },
+        "unreturned": {
+          "f1": 0.5,
+          "fn": 2,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.3333333333333333,
+          "support": 3,
+          "tp": 1
+        }
+      },
+      "cause_hold_reasons": {},
+      "cause_macro_f1": 0.6047619047619047,
+      "coverage": 0.5454545454545454,
+      "decided_count": 6,
+      "hold_reasons": {
+        "contact_side_unknown": 2,
+        "intercepted_before_bounce": 1,
+        "same_side_or_unresolved_consecutive_contacts": 1,
+        "terminal_landing_followed_by_contact": 1
+      },
+      "point_count": 11,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 9.0,
+          "median": 1.5,
+          "p90": 5.5
+        },
+        "absolute_error_s": {
+          "max": 0.15015,
+          "median": 0.025024999999999853,
+          "p90": 0.09175833333333294
+        },
+        "mae_s": 0.04448888888888858,
+        "missing_reference_count": 2,
+        "paired_count": 6,
+        "paired_frame_count": 6,
+        "reference_count": 9,
+        "signed_mean_s": -0.03336666666666632
+      },
+      "unknown_gt_cause_count": 0,
+      "winner_side": {
+        "accuracy_all": 0.5454545454545454,
+        "accuracy_decided": 1.0,
+        "correct": 6,
+        "coverage": 0.5454545454545454,
+        "decided": 6,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      }
+    }
+  },
+  "point_outcome_high_confidence": {
+    "overall": {
+      "cause": {
+        "accuracy_all": 0.46551724137931033,
+        "accuracy_decided": 0.9642857142857143,
+        "correct": 27,
+        "coverage": 0.4827586206896552,
+        "decided": 28,
+        "false_decision_rate": 0.03571428571428571,
+        "false_decision_rate_all": 0.017241379310344827,
+        "reference_count": 58,
+        "wrong": 1
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.8235294117647058,
+          "fn": 6,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.7,
+          "support": 20,
+          "tp": 14
+        },
+        "other": {
+          "f1": 0.6666666666666666,
+          "fn": 2,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.5,
+          "support": 4,
+          "tp": 2
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.5,
+          "fn": 8,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.3333333333333333,
+          "support": 12,
+          "tp": 4
+        },
+        "out_wide": {
+          "f1": 0.4444444444444444,
+          "fn": 5,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.2857142857142857,
+          "support": 7,
+          "tp": 2
+        },
+        "unreturned": {
+          "f1": 0.47619047619047616,
+          "fn": 10,
+          "fp": 1,
+          "precision": 0.8333333333333334,
+          "recall": 0.3333333333333333,
+          "support": 15,
+          "tp": 5
+        }
+      },
+      "cause_hold_reasons": {
+        "out_direction_uncertain": 1
+      },
+      "cause_macro_f1": 0.5821661998132586,
+      "coverage": 0.5,
+      "decided_count": 29,
+      "hold_reasons": {
+        "contact_side_unknown": 13,
+        "intercepted_before_bounce": 7,
+        "no_decisive_contact": 2,
+        "same_side_or_unresolved_consecutive_contacts": 2,
+        "serve_restart_tracking_gap": 1,
+        "terminal_landing_followed_by_contact": 4
+      },
+      "point_count": 58,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 49.0,
+          "median": 1.0,
+          "p90": 2.3000000000000007
+        },
+        "absolute_error_s": {
+          "max": 0.8174833333333336,
+          "median": 0.01668333333333294,
+          "p90": 0.03837166666666693
+        },
+        "mae_s": 0.04826249999999994,
+        "missing_reference_count": 6,
+        "paired_count": 28,
+        "paired_frame_count": 28,
+        "reference_count": 52,
+        "signed_mean_s": 0.025620833333333363
+      },
+      "unknown_gt_cause_count": 0,
+      "winner_side": {
+        "accuracy_all": 0.5,
+        "accuracy_decided": 1.0,
+        "correct": 29,
+        "coverage": 0.5,
+        "decided": 29,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 58,
+        "wrong": 0
+      }
+    },
+    "test": {
+      "cause": {
+        "accuracy_all": 0.1,
+        "accuracy_decided": 1.0,
+        "correct": 1,
+        "coverage": 0.1,
+        "decided": 1,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 10,
+        "wrong": 0
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.0,
+          "fn": 2,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 2,
+          "tp": 0
+        },
+        "other": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.0,
+          "fn": 3,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 3,
+          "tp": 0
+        },
+        "out_wide": {
+          "f1": 0.0,
+          "fn": 2,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 2,
+          "tp": 0
+        },
+        "unreturned": {
+          "f1": 0.5,
+          "fn": 2,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.3333333333333333,
+          "support": 3,
+          "tp": 1
+        }
+      },
+      "cause_hold_reasons": {
+        "out_direction_uncertain": 1
+      },
+      "cause_macro_f1": 0.125,
+      "coverage": 0.2,
+      "decided_count": 2,
+      "hold_reasons": {
+        "contact_side_unknown": 3,
+        "intercepted_before_bounce": 3,
+        "no_decisive_contact": 1,
+        "terminal_landing_followed_by_contact": 1
+      },
+      "point_count": 10,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        },
+        "absolute_error_s": {
+          "max": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        },
+        "mae_s": 0.0,
+        "missing_reference_count": 0,
+        "paired_count": 2,
+        "paired_frame_count": 2,
+        "reference_count": 10,
+        "signed_mean_s": 0.0
+      },
+      "unknown_gt_cause_count": 0,
+      "winner_side": {
+        "accuracy_all": 0.2,
+        "accuracy_decided": 1.0,
+        "correct": 2,
+        "coverage": 0.2,
+        "decided": 2,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 10,
+        "wrong": 0
+      }
+    },
+    "train": {
+      "cause": {
+        "accuracy_all": 0.5405405405405406,
+        "accuracy_decided": 0.9523809523809523,
+        "correct": 20,
+        "coverage": 0.5675675675675675,
+        "decided": 21,
+        "false_decision_rate": 0.047619047619047616,
+        "false_decision_rate_all": 0.02702702702702703,
+        "reference_count": 37,
+        "wrong": 1
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.896551724137931,
+          "fn": 3,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.8125,
+          "support": 16,
+          "tp": 13
+        },
+        "other": {
+          "f1": 0.8,
+          "fn": 1,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "support": 3,
+          "tp": 2
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.3333333333333333,
+          "fn": 4,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.2,
+          "support": 5,
+          "tp": 1
+        },
+        "out_wide": {
+          "f1": 0.4,
+          "fn": 3,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.25,
+          "support": 4,
+          "tp": 1
+        },
+        "unreturned": {
+          "f1": 0.46153846153846156,
+          "fn": 6,
+          "fp": 1,
+          "precision": 0.75,
+          "recall": 0.3333333333333333,
+          "support": 9,
+          "tp": 3
+        }
+      },
+      "cause_hold_reasons": {},
+      "cause_macro_f1": 0.5782847038019453,
+      "coverage": 0.5675675675675675,
+      "decided_count": 21,
+      "hold_reasons": {
+        "contact_side_unknown": 8,
+        "intercepted_before_bounce": 3,
+        "no_decisive_contact": 1,
+        "same_side_or_unresolved_consecutive_contacts": 1,
+        "serve_restart_tracking_gap": 1,
+        "terminal_landing_followed_by_contact": 2
+      },
+      "point_count": 37,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 49.0,
+          "median": 1.0,
+          "p90": 2.1000000000000014
+        },
+        "absolute_error_s": {
+          "max": 0.8174833333333336,
+          "median": 0.01668333333333294,
+          "p90": 0.03503500000000017
+        },
+        "mae_s": 0.05422083333333334,
+        "missing_reference_count": 4,
+        "paired_count": 20,
+        "paired_frame_count": 20,
+        "reference_count": 33,
+        "signed_mean_s": 0.0458791666666666
+      },
+      "unknown_gt_cause_count": 0,
+      "winner_side": {
+        "accuracy_all": 0.5675675675675675,
+        "accuracy_decided": 1.0,
+        "correct": 21,
+        "coverage": 0.5675675675675675,
+        "decided": 21,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 37,
+        "wrong": 0
+      }
+    },
+    "val": {
+      "cause": {
+        "accuracy_all": 0.5454545454545454,
+        "accuracy_decided": 1.0,
+        "correct": 6,
+        "coverage": 0.5454545454545454,
+        "decided": 6,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      },
+      "cause_by_label": {
+        "double_fault": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "net_error": {
+          "f1": 0.6666666666666666,
+          "fn": 1,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.5,
+          "support": 2,
+          "tp": 1
+        },
+        "other": {
+          "f1": 0.0,
+          "fn": 1,
+          "fp": 0,
+          "precision": null,
+          "recall": 0.0,
+          "support": 1,
+          "tp": 0
+        },
+        "out_both": {
+          "f1": null,
+          "fn": 0,
+          "fp": 0,
+          "precision": null,
+          "recall": null,
+          "support": 0,
+          "tp": 0
+        },
+        "out_long": {
+          "f1": 0.8571428571428571,
+          "fn": 1,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.75,
+          "support": 4,
+          "tp": 3
+        },
+        "out_wide": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "support": 1,
+          "tp": 1
+        },
+        "unreturned": {
+          "f1": 0.5,
+          "fn": 2,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.3333333333333333,
+          "support": 3,
+          "tp": 1
+        }
+      },
+      "cause_hold_reasons": {},
+      "cause_macro_f1": 0.6047619047619047,
+      "coverage": 0.5454545454545454,
+      "decided_count": 6,
+      "hold_reasons": {
+        "contact_side_unknown": 2,
+        "intercepted_before_bounce": 1,
+        "same_side_or_unresolved_consecutive_contacts": 1,
+        "terminal_landing_followed_by_contact": 1
+      },
+      "point_count": 11,
+      "terminal_time": {
+        "absolute_error_frames": {
+          "max": 9.0,
+          "median": 1.5,
+          "p90": 5.5
+        },
+        "absolute_error_s": {
+          "max": 0.15015,
+          "median": 0.025024999999999853,
+          "p90": 0.09175833333333294
+        },
+        "mae_s": 0.04448888888888858,
+        "missing_reference_count": 2,
+        "paired_count": 6,
+        "paired_frame_count": 6,
+        "reference_count": 9,
+        "signed_mean_s": -0.03336666666666632
+      },
+      "unknown_gt_cause_count": 0,
+      "winner_side": {
+        "accuracy_all": 0.5454545454545454,
+        "accuracy_decided": 1.0,
+        "correct": 6,
+        "coverage": 0.5454545454545454,
+        "decided": 6,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      }
+    }
+  },
+  "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+  "rows": [
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 131,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 132
+        }
+      ],
+      "clip_id": "video_000/clip_000",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 131,
+      "primary_bounds": [
+        0,
+        326
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 132,
+      "reference_terminal_frame": 326,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 92,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 91
+        }
+      ],
+      "clip_id": "video_000/clip_001",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 92,
+      "primary_bounds": [
+        0,
+        560
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 91,
+      "reference_terminal_frame": null,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 78,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 78
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 659,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e016",
+              "e017"
+            ],
+            "reason": null
+          },
+          "reference_frame": 659
+        }
+      ],
+      "clip_id": "video_000/clip_002",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 78,
+      "primary_bounds": [
+        0,
+        1466
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 78,
+      "reference_terminal_frame": 1465,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "out_long",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 86,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 87
+        }
+      ],
+      "clip_id": "video_000/clip_003",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 86,
+      "primary_bounds": [
+        0,
+        300
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 87,
+      "reference_terminal_frame": 300,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 70
+        }
+      ],
+      "clip_id": "video_000/clip_004",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 0,
+      "predicted_opening_frame": null,
+      "primary_bounds": [
+        0,
+        585
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 70,
+      "reference_terminal_frame": 573,
+      "server_side": [
+        null,
+        1
+      ],
+      "server_team": "side_undecided",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 156,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 157
+        }
+      ],
+      "clip_id": "video_000/clip_005",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 156,
+      "primary_bounds": [
+        0,
+        253
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 157,
+      "reference_terminal_frame": 252,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 109,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 109
+        }
+      ],
+      "clip_id": "video_000/clip_006",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 109,
+      "primary_bounds": [
+        0,
+        866
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 109,
+      "reference_terminal_frame": null,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 158,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 159
+        }
+      ],
+      "clip_id": "video_000/clip_007",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 158,
+      "primary_bounds": [
+        0,
+        316
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 159,
+      "reference_terminal_frame": 315,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "other",
+        "other"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 64,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 64
+        }
+      ],
+      "clip_id": "video_000/clip_008",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 64,
+      "primary_bounds": [
+        0,
+        625
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 64,
+      "reference_terminal_frame": 582,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 83,
+          "reference": [
+            1,
+            0,
+            "let",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 85
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            1,
+            1,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e012",
+              "e013"
+            ],
+            "reason": null
+          },
+          "reference_frame": 606
+        }
+      ],
+      "clip_id": "video_000/clip_009",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 83,
+      "primary_bounds": [
+        0,
+        973
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 85,
+      "reference_terminal_frame": null,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 73,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 73
+        }
+      ],
+      "clip_id": "video_000/clip_010",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 73,
+      "primary_bounds": [
+        0,
+        531
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 73,
+      "reference_terminal_frame": 531,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "out_long",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "predicted_frame": 141,
+          "reference": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 142
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 440,
+          "reference": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e015",
+              "e016"
+            ],
+            "reason": null
+          },
+          "reference_frame": 442
+        }
+      ],
+      "clip_id": "video_000/clip_011",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 141,
+      "primary_bounds": [
+        0,
+        1059
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 142,
+      "reference_terminal_frame": null,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "other",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 109,
+          "reference": [
+            1,
+            0,
+            "let",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 110
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            1,
+            1,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e012",
+              "e013"
+            ],
+            "reason": null
+          },
+          "reference_frame": 615
+        }
+      ],
+      "clip_id": "video_000/clip_012",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 109,
+      "primary_bounds": [
+        0,
+        1016
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 110,
+      "reference_terminal_frame": 928,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "unknown",
+        "other"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 184,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 184
+        }
+      ],
+      "clip_id": "video_000/clip_013",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 184,
+      "primary_bounds": [
+        0,
+        468
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 184,
+      "reference_terminal_frame": 426,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 131,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 131
+        }
+      ],
+      "clip_id": "video_000/clip_014",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 131,
+      "primary_bounds": [
+        0,
+        408
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 131,
+      "reference_terminal_frame": 411,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "team_unresolved:court_pair_unresolved"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 105,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 105
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e015",
+              "e016"
+            ],
+            "reason": null
+          },
+          "reference_frame": 570
+        }
+      ],
+      "clip_id": "video_000/clip_015",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 105,
+      "primary_bounds": [
+        0,
+        827
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 105,
+      "reference_terminal_frame": 782,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 96,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 96
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 676,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e020",
+              "e021"
+            ],
+            "reason": null
+          },
+          "reference_frame": 675
+        }
+      ],
+      "clip_id": "video_000/clip_016",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 96,
+      "primary_bounds": [
+        0,
+        1213
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 96,
+      "reference_terminal_frame": 1128,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "team_unresolved:court_pair_unresolved",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 182,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 181
+        }
+      ],
+      "clip_id": "video_000/clip_017",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 182,
+      "primary_bounds": [
+        0,
+        336
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 181,
+      "reference_terminal_frame": 337,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unreturned",
+        "unreturned"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 174,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 175
+        }
+      ],
+      "clip_id": "video_000/clip_018",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 174,
+      "primary_bounds": [
+        0,
+        364
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 175,
+      "reference_terminal_frame": 365,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unreturned",
+        "unreturned"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "predicted_frame": 141,
+          "reference": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 141
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 392,
+          "reference": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e008",
+              "e009"
+            ],
+            "reason": null
+          },
+          "reference_frame": 392
+        }
+      ],
+      "clip_id": "video_000/clip_019",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 141,
+      "primary_bounds": [
+        0,
+        568
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 141,
+      "reference_terminal_frame": null,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 112,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 112
+        }
+      ],
+      "clip_id": "video_000/clip_020",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 112,
+      "primary_bounds": [
+        0,
+        650
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 112,
+      "reference_terminal_frame": 624,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 114,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 113
+        }
+      ],
+      "clip_id": "video_000/clip_021",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 114,
+      "primary_bounds": [
+        0,
+        512
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 113,
+      "reference_terminal_frame": 491,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 155
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e009",
+              "e010"
+            ],
+            "reason": null
+          },
+          "reference_frame": 598
+        }
+      ],
+      "clip_id": "video_000/clip_022",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 0,
+      "predicted_opening_frame": null,
+      "primary_bounds": [
+        0,
+        1043
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 155,
+      "reference_terminal_frame": 1015,
+      "server_side": [
+        null,
+        -1
+      ],
+      "server_team": "side_undecided",
+      "split": "val",
+      "terminal_cause": [
+        "unknown",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 127,
+          "reference": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 127
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            2,
+            0,
+            "let",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 395
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            2,
+            1,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e020",
+              "e021"
+            ],
+            "reason": null
+          },
+          "reference_frame": 916
+        }
+      ],
+      "clip_id": "video_000/clip_023",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 127,
+      "primary_bounds": [
+        0,
+        1735
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 127,
+      "reference_terminal_frame": 1660,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 237,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "visual_ace",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 238
+        }
+      ],
+      "clip_id": "video_000/clip_024",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 237,
+      "primary_bounds": [
+        0,
+        396
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 238,
+      "reference_terminal_frame": null,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 145,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 144
+        }
+      ],
+      "clip_id": "video_000/clip_025",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 145,
+      "primary_bounds": [
+        0,
+        410
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 144,
+      "reference_terminal_frame": 410,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 99,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 100
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e032",
+              "e033"
+            ],
+            "reason": null
+          },
+          "reference_frame": 852
+        }
+      ],
+      "clip_id": "video_000/clip_026",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 99,
+      "primary_bounds": [
+        0,
+        1261
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 100,
+      "reference_terminal_frame": 1119,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 65,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 64
+        }
+      ],
+      "clip_id": "video_000/clip_027",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 65,
+      "primary_bounds": [
+        0,
+        215
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 64,
+      "reference_terminal_frame": 215,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 156,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 155
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 510,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e009",
+              "e010"
+            ],
+            "reason": null
+          },
+          "reference_frame": 510
+        }
+      ],
+      "clip_id": "video_000/clip_028",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 156,
+      "primary_bounds": [
+        0,
+        1287
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 155,
+      "reference_terminal_frame": 1178,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "predicted_frame": 146,
+          "reference": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 145
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 436,
+          "reference": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e009",
+              "e010"
+            ],
+            "reason": null
+          },
+          "reference_frame": 435
+        }
+      ],
+      "clip_id": "video_000/clip_029",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 146,
+      "primary_bounds": [
+        0,
+        939
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 145,
+      "reference_terminal_frame": 948,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "unreturned",
+        "unreturned"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "team_unresolved:court_pair_unresolved"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 151,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 151
+        }
+      ],
+      "clip_id": "video_000/clip_030",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 151,
+      "primary_bounds": [
+        0,
+        514
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 151,
+      "reference_terminal_frame": null,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 147,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 147
+        }
+      ],
+      "clip_id": "video_000/clip_031",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 147,
+      "primary_bounds": [
+        0,
+        262
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 147,
+      "reference_terminal_frame": 262,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "out_long",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 135,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 135
+        }
+      ],
+      "clip_id": "video_000/clip_032",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 135,
+      "primary_bounds": [
+        0,
+        396
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 135,
+      "reference_terminal_frame": 397,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "out_long",
+        "out_long"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 107,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 106
+        }
+      ],
+      "clip_id": "video_000/clip_033",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 107,
+      "primary_bounds": [
+        0,
+        414
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 106,
+      "reference_terminal_frame": null,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "wide"
+          ],
+          "predicted_frame": 83,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 84
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 455,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e009",
+              "e010"
+            ],
+            "reason": null
+          },
+          "reference_frame": 454
+        }
+      ],
+      "clip_id": "video_000/clip_034",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 83,
+      "primary_bounds": [
+        0,
+        1056
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 84,
+      "reference_terminal_frame": 1055,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "wide"
+          ],
+          "predicted_frame": 174,
+          "reference": [
+            1,
+            0,
+            "let",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 176
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 1106,
+          "reference": [
+            1,
+            1,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 1108
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e035",
+              "e036"
+            ],
+            "reason": null
+          },
+          "reference_frame": 1741
+        }
+      ],
+      "clip_id": "video_000/clip_035",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 174,
+      "primary_bounds": [
+        0,
+        2107
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 176,
+      "reference_terminal_frame": null,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 140,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 140
+        }
+      ],
+      "clip_id": "video_000/clip_036",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 140,
+      "primary_bounds": [
+        0,
+        369
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 140,
+      "reference_terminal_frame": 367,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "out_long",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 111,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 113
+        }
+      ],
+      "clip_id": "video_000/clip_037",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 111,
+      "primary_bounds": [
+        0,
+        271
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 113,
+      "reference_terminal_frame": 271,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unreturned",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 76,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 76
+        }
+      ],
+      "clip_id": "video_000/clip_038",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 76,
+      "primary_bounds": [
+        0,
+        291
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 76,
+      "reference_terminal_frame": 291,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 0
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e015",
+              "e016"
+            ],
+            "reason": null
+          },
+          "reference_frame": 613
+        }
+      ],
+      "clip_id": "video_000/clip_039",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 0,
+      "predicted_opening_frame": null,
+      "primary_bounds": [
+        0,
+        872
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 0,
+      "reference_terminal_frame": null,
+      "server_side": [
+        null,
+        1
+      ],
+      "server_team": "side_undecided",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 87,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 87
+        }
+      ],
+      "clip_id": "video_000/clip_040",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 87,
+      "primary_bounds": [
+        0,
+        416
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 87,
+      "reference_terminal_frame": 404,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "wide"
+          ],
+          "predicted_frame": 151,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 151
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 549,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e012",
+              "e013"
+            ],
+            "reason": null
+          },
+          "reference_frame": 552
+        }
+      ],
+      "clip_id": "video_000/clip_041",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 151,
+      "primary_bounds": [
+        0,
+        780
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 151,
+      "reference_terminal_frame": 758,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 103,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 102
+        }
+      ],
+      "clip_id": "video_000/clip_042",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 103,
+      "primary_bounds": [
+        0,
+        370
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 102,
+      "reference_terminal_frame": 369,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "predicted_frame": 62,
+          "reference": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 63
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 413,
+          "reference": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e011",
+              "e012"
+            ],
+            "reason": null
+          },
+          "reference_frame": 415
+        }
+      ],
+      "clip_id": "video_000/clip_043",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 62,
+      "primary_bounds": [
+        0,
+        708
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 63,
+      "reference_terminal_frame": 640,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 76,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 75
+        }
+      ],
+      "clip_id": "video_000/clip_044",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 76,
+      "primary_bounds": [
+        0,
+        615
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 75,
+      "reference_terminal_frame": 508,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 186,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 185
+        }
+      ],
+      "clip_id": "video_000/clip_045",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 186,
+      "primary_bounds": [
+        0,
+        294
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 185,
+      "reference_terminal_frame": 293,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "out_wide",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 91,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 92
+        }
+      ],
+      "clip_id": "video_000/clip_046",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 91,
+      "primary_bounds": [
+        0,
+        419
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 92,
+      "reference_terminal_frame": 370,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unreturned",
+        "other"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 95,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 94
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 634,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e016",
+              "e017"
+            ],
+            "reason": null
+          },
+          "reference_frame": 633
+        }
+      ],
+      "clip_id": "video_000/clip_047",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 95,
+      "primary_bounds": [
+        0,
+        810
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 94,
+      "reference_terminal_frame": 812,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "out_long",
+        "out_long"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 124,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 124
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e013",
+              "e014"
+            ],
+            "reason": null
+          },
+          "reference_frame": 535
+        }
+      ],
+      "clip_id": "video_000/clip_048",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 124,
+      "primary_bounds": [
+        0,
+        872
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 124,
+      "reference_terminal_frame": 813,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 142,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 140
+        },
+        {
+          "predicted": null,
+          "predicted_frame": null,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e012",
+              "e013"
+            ],
+            "reason": null
+          },
+          "reference_frame": 853
+        }
+      ],
+      "clip_id": "video_000/clip_049",
+      "merged_points": 1,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 142,
+      "primary_bounds": [
+        0,
+        1119
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 140,
+      "reference_terminal_frame": 1053,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "team_unresolved:court_pair_unresolved",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 131,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 131
+        }
+      ],
+      "clip_id": "video_000/clip_050",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 131,
+      "primary_bounds": [
+        0,
+        752
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 131,
+      "reference_terminal_frame": 752,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 65,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 63
+        }
+      ],
+      "clip_id": "video_000/clip_051",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 65,
+      "primary_bounds": [
+        0,
+        299
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 63,
+      "reference_terminal_frame": 257,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 75,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 75
+        }
+      ],
+      "clip_id": "video_000/clip_052",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 75,
+      "primary_bounds": [
+        0,
+        424
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 75,
+      "reference_terminal_frame": null,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 144,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 142
+        }
+      ],
+      "clip_id": "video_000/clip_053",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 144,
+      "primary_bounds": [
+        0,
+        545
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 142,
+      "reference_terminal_frame": 516,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 112,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 117
+        }
+      ],
+      "clip_id": "video_000/clip_054",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 112,
+      "primary_bounds": [
+        0,
+        767
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 117,
+      "reference_terminal_frame": 747,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "predicted_frame": 73,
+          "reference": [
+            1,
+            0,
+            "fault",
+            "net"
+          ],
+          "reference_evidence": {
+            "basis": "selected_visual_observation",
+            "event_ids": [],
+            "reason": null
+          },
+          "reference_frame": 70
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 443,
+          "reference": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e012",
+              "e013"
+            ],
+            "reason": null
+          },
+          "reference_frame": 440
+        }
+      ],
+      "clip_id": "video_000/clip_055",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 73,
+      "primary_bounds": [
+        0,
+        690
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 70,
+      "reference_terminal_frame": 635,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "wide"
+          ],
+          "predicted_frame": 115,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 115
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 487,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e008",
+              "e009"
+            ],
+            "reason": null
+          },
+          "reference_frame": 488
+        }
+      ],
+      "clip_id": "video_000/clip_056",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 115,
+      "primary_bounds": [
+        0,
+        762
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 115,
+      "reference_terminal_frame": 681,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "team_unresolved:court_pair_unresolved",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 112,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 114
+        }
+      ],
+      "clip_id": "video_000/clip_057",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 112,
+      "primary_bounds": [
+        0,
+        199
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 114,
+      "reference_terminal_frame": 197,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "long"
+          ],
+          "predicted_frame": 146,
+          "reference": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "unknown",
+            "event_ids": [],
+            "reason": "terminal_gt_visual_serve_result_unknown"
+          },
+          "reference_frame": 145
+        },
+        {
+          "predicted": [
+            2,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 480,
+          "reference": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e017",
+              "e018"
+            ],
+            "reason": null
+          },
+          "reference_frame": 479
+        }
+      ],
+      "clip_id": "video_000/clip_058",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 2,
+      "predicted_opening_frame": 146,
+      "primary_bounds": [
+        0,
+        707
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 145,
+      "reference_terminal_frame": 707,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 33,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 35
+        }
+      ],
+      "clip_id": "video_000/clip_059",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 33,
+      "primary_bounds": [
+        0,
+        474
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 35,
+      "reference_terminal_frame": 449,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unreturned"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 39,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 36
+        }
+      ],
+      "clip_id": "video_000/clip_060",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 39,
+      "primary_bounds": [
+        0,
+        236
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 36,
+      "reference_terminal_frame": 236,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 154,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 152
+        }
+      ],
+      "clip_id": "video_000/clip_061",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 154,
+      "primary_bounds": [
+        0,
+        394
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 152,
+      "reference_terminal_frame": 392,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 113,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 112
+        }
+      ],
+      "clip_id": "video_000/clip_062",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 113,
+      "primary_bounds": [
+        0,
+        415
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 112,
+      "reference_terminal_frame": null,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unreturned",
+        "unreturned"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "team_unresolved:court_pair_unresolved"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 173,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 172
+        }
+      ],
+      "clip_id": "video_000/clip_063",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 173,
+      "primary_bounds": [
+        0,
+        267
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 172,
+      "reference_terminal_frame": 269,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "val",
+      "terminal_cause": [
+        "net_error",
+        "net_error"
+      ],
+      "terminal_inside_point": false,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 150,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 150
+        }
+      ],
+      "clip_id": "video_000/clip_064",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 150,
+      "primary_bounds": [
+        0,
+        1251
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 150,
+      "reference_terminal_frame": 1181,
+      "server_side": [
+        -1,
+        -1
+      ],
+      "server_team": "correct",
+      "split": "test",
+      "terminal_cause": [
+        "unknown",
+        "net_error"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "predicted_frame": 163,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 167
+        }
+      ],
+      "clip_id": "video_000/clip_065",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 163,
+      "primary_bounds": [
+        0,
+        283
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 167,
+      "reference_terminal_frame": 282,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "other",
+        "other"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "unknown",
+            null
+          ],
+          "predicted_frame": 116,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 116
+        }
+      ],
+      "clip_id": "video_000/clip_066",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 116,
+      "primary_bounds": [
+        0,
+        595
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 116,
+      "reference_terminal_frame": 595,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "out_wide",
+        "out_wide"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "correct"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            1,
+            0,
+            "fault",
+            "other"
+          ],
+          "predicted_frame": 87,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 91
+        }
+      ],
+      "clip_id": "video_000/clip_067",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 87,
+      "primary_bounds": [
+        0,
+        542
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 91,
+      "reference_terminal_frame": null,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "unknown"
+      ],
+      "terminal_inside_point": null,
+      "winner_team": "side_undecided"
+    },
+    {
+      "attempts": [
+        {
+          "predicted": [
+            null,
+            null,
+            "in",
+            null
+          ],
+          "predicted_frame": 26,
+          "reference": [
+            1,
+            0,
+            "in",
+            null
+          ],
+          "reference_evidence": {
+            "basis": "returned_after_bounce",
+            "event_ids": [
+              "e002",
+              "e003"
+            ],
+            "reason": null
+          },
+          "reference_frame": 25
+        }
+      ],
+      "clip_id": "video_000/clip_068",
+      "merged_points": 0,
+      "point_count": 1,
+      "predicted_attempt_count": 1,
+      "predicted_opening_frame": 26,
+      "primary_bounds": [
+        0,
+        461
+      ],
+      "primary_point_key": "segment:0",
+      "reference_opening_frame": 25,
+      "reference_terminal_frame": 416,
+      "server_side": [
+        1,
+        1
+      ],
+      "server_team": "correct",
+      "split": "train",
+      "terminal_cause": [
+        "unknown",
+        "out_long"
+      ],
+      "terminal_inside_point": true,
+      "winner_team": "side_undecided"
+    }
+  ],
+  "schema": "tennis_point_outcome_stored_evaluation",
+  "serve_match_window_s": 0.425,
+  "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+  "terminal_gt_protocol": "knowledge/runs/run-i2753-terminal-cause-gt/README.md",
+  "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+  "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c",
+  "version": 2
+}

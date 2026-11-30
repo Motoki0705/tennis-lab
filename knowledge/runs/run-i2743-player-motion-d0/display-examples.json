@@ -1,0 +1,157 @@
+{
+  "checks": {
+    "blender_default": {
+      "added_mesh_frames": 20,
+      "fps": 59.94005994005994,
+      "frames": 397,
+      "lost_mesh_frames": 0,
+      "manifest_sha256": "7d29b794c61948c725c81b16dce83940ec03f5d1524ccf8e33b1c931e5d1ef9c",
+      "pc2_sha256": {
+        "player_0.pc2": "9558b7ecb239843eb6006ef771f073ab57a34e25156b3c2ff3724971a5ec64d7",
+        "player_1.pc2": "1498403a9c2abe4bf8d934205befcd2915726503fd70a6b6e08a98c44dcb299e",
+        "player_2.pc2": "ce24f6e5d95ddcefc90722a4243f51f53cd18d935e8f641702f3207588adc540",
+        "player_3.pc2": "8d1512f7d048932a64d145f30c29fdaa7b3cbc6ada3a79bd1ba0bfd14546ff38"
+      },
+      "player_max_gap_frames": 12,
+      "players": 4,
+      "visibility_keys_match": true
+    },
+    "blender_no_fill": {
+      "added_mesh_frames": 0,
+      "fps": 59.94005994005994,
+      "frames": 397,
+      "lost_mesh_frames": 0,
+      "manifest_sha256": "f959b848d000adc9dfa180015fb6118e027a3c4e621c285102e780c758fe78e9",
+      "pc2_sha256": {
+        "player_0.pc2": "9558b7ecb239843eb6006ef771f073ab57a34e25156b3c2ff3724971a5ec64d7",
+        "player_1.pc2": "f39da9b5d9149d0ad5182f69d4d712057f5cb148fc4e8cf7d108c8da5b6939e7",
+        "player_2.pc2": "ce24f6e5d95ddcefc90722a4243f51f53cd18d935e8f641702f3207588adc540",
+        "player_3.pc2": "0de9e8cfd3c0ef3790e886ad782c4da46009379bafc93444e666d15a5253a272"
+      },
+      "player_max_gap_frames": 0,
+      "players": 4,
+      "visibility_keys_match": true
+    },
+    "player_view": {
+      "clip_frames_half_open": [
+        228,
+        250
+      ],
+      "fps": 59.94005994005994,
+      "manifest_sha256": "f70ccf7d571dfc7b8c96005a9d898b2daf81eed01d5de6fdd3f41acbc57da0af",
+      "missing_mesh_frames": 1,
+      "player_ids": [
+        1,
+        3
+      ],
+      "valid_mesh_frames": 43
+    }
+  },
+  "figures": [
+    {
+      "file": "clip_024-pc2-gap.png",
+      "frames": [
+        228,
+        229,
+        230
+      ],
+      "sha256": "a2d02745c988d42c3d2ecb831e1f8f83afbdbbd79147fcfcbff37c2834797723"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 48111,
+        "cam1": 47232,
+        "cam2": 48770,
+        "cam3": 49423
+      },
+      "clip_id": "video_000/clip_024",
+      "file": "clip_024-wrap-f0248.jpg",
+      "frame": 248,
+      "sha256": "7e45dc97ec1183d32157636ef0f3632eeb45f9a8106555ca87f4efa6e9b7c5b4"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 48112,
+        "cam1": 47233,
+        "cam2": 48771,
+        "cam3": 49424
+      },
+      "clip_id": "video_000/clip_024",
+      "file": "clip_024-wrap-f0249.jpg",
+      "frame": 249,
+      "sha256": "6bb9e32fc8edf41fd9322d6316cee1a6960d9fc534b74591cc3d44653b1eae0b"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 48091,
+        "cam1": 47212,
+        "cam2": 48750,
+        "cam3": 49403
+      },
+      "clip_id": "video_000/clip_024",
+      "file": "clip_024-gap-f0228.jpg",
+      "frame": 228,
+      "sha256": "300e9681e03c81c47a836e82f30e6dcec57b43fbf21d712df2c2c6feb054ecff"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 48092,
+        "cam1": 47213,
+        "cam2": 48751,
+        "cam3": 49404
+      },
+      "clip_id": "video_000/clip_024",
+      "file": "clip_024-gap-f0229.jpg",
+      "frame": 229,
+      "sha256": "ad00697aafc9ae291f8dc40499e161ae1f4f5422fd403e77d052855708431e8b"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 48093,
+        "cam1": 47214,
+        "cam2": 48752,
+        "cam3": 49405
+      },
+      "clip_id": "video_000/clip_024",
+      "file": "clip_024-gap-f0230.jpg",
+      "frame": 230,
+      "sha256": "5bf666ace45d35eaf8d4cc24fa012b4623bcde552aad523ded90872ab6d806fa"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 29068,
+        "cam1": 28189,
+        "cam2": 29728,
+        "cam3": 30381
+      },
+      "clip_id": "video_000/clip_012",
+      "file": "clip_012-rapid-turn-f0779.jpg",
+      "frame": 779,
+      "sha256": "d464f8a1beb78c6b00527e260c35a1c2784e5d4c90878dde4a997a1d489c4535"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 29070,
+        "cam1": 28191,
+        "cam2": 29730,
+        "cam3": 30383
+      },
+      "clip_id": "video_000/clip_012",
+      "file": "clip_012-rapid-turn-f0781.jpg",
+      "frame": 781,
+      "sha256": "a5a0fd1d8445913b8d4f6bdd7dd2442dddfe7b2aad5ef86e724335d16d2d988d"
+    },
+    {
+      "camera_source_frames": {
+        "cam0": 29076,
+        "cam1": 28197,
+        "cam2": 29736,
+        "cam3": 30389
+      },
+      "clip_id": "video_000/clip_012",
+      "file": "clip_012-rapid-turn-f0787.jpg",
+      "frame": 787,
+      "sha256": "8a924cb8299ae660f266320868cfe553f822bd0c93a160affbe8a8484580b6a8"
+    }
+  ]
+}

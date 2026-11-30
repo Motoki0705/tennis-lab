@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.tennis_scene.player_identity_schema import (
     PlayerIdentityRow,
     validate_identity_digest,
@@ -22,6 +25,33 @@ if TYPE_CHECKING:
 IDENTITY_REGISTRY_SCHEMA = "tennis_scene.identity_registry.v1"
 PLAYER_IDENTITY_LINKS_SCHEMA = "tennis_scene.player_identity_links.v1"
 _REGISTRY_FIELDS = ("identity_scope", "registry_version", "registry_ids")
+IDENTITY_FEATURES_NODE = "player_identity_features"
+
+
+def pipeline_identity_inputs_digest(inputs: Iterable[tuple[str, str, object]]) -> str:
+    """Pin clip manifests and identity feature references in link order."""
+    digest: str = document_digest(list(inputs))
+    return digest
+
+
+def identity_feature_reference(directory: Path, index: dict[str, Any]) -> dict[str, Any]:
+    """Verify production identity features were built from the active observations."""
+    artifacts = index["artifacts"]
+    reference = artifacts.get(IDENTITY_FEATURES_NODE)
+    if reference is None:
+        raise ValueError("Pipeline identity links require a pinned player_identity_features artifact")
+    descriptor = read_component_descriptor(
+        directory, reference, node=IDENTITY_FEATURES_NODE,
+        source_sha256=index["source_sha256"],
+    )
+    if (
+        descriptor.get("status") != "complete"
+        or descriptor["output_schema"] != "clip_player_identity_features"
+    ):
+        raise ValueError("Pipeline identity links require completed identity features")
+    if descriptor.get("dependencies", {}).get("scene") != artifacts["scene_assembly"]:
+        raise ValueError("Identity features do not bind the active scene_assembly observations")
+    return cast(dict[str, Any], reference)
 
 
 class IdentityRegistryDocument(TypedDict):
@@ -43,7 +73,7 @@ class PlayerIdentityLinksDocument(IdentityRegistryDocument):
     statuses: list[str]
     identity_registry_sha256: str
     base_manifest_sha256: str
-    annotation_sha256: str
+    annotation_sha256: NotRequired[str]
     links: list[VideoPlayerIdentityLink]
 
 
@@ -106,8 +136,9 @@ def load_player_identity_sidecars(
     links = _read_document(links_path, links_sha256, PLAYER_IDENTITY_LINKS_SCHEMA)
     validate_identity_registry_fields(links, location="player_identity_links")
     validate_identity_link_fields(links, location="player_identity_links")
-    for key in ("base_manifest_sha256", "annotation_sha256"):
-        validate_identity_digest(links.get(key), location=f"player_identity_links.{key}")
+    validate_identity_digest(links.get("base_manifest_sha256"), location="player_identity_links.base_manifest_sha256")
+    if links["source"] == "annotation" or "annotation_sha256" in links:
+        validate_identity_digest(links.get("annotation_sha256"), location="player_identity_links.annotation_sha256")
     if links.get("identity_registry_sha256") != registry_sha256 or any(
         links[key] != registry[key] for key in _REGISTRY_FIELDS
     ):

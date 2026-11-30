@@ -48,8 +48,6 @@ from .session import ParentSession
 from .state import RegistryConflict, Store
 from .worker_instruction import prepare_instruction
 
-OPS = Path(__file__).resolve().parents[1]
-
 
 def workflow_store(directory: Path, dispatcher_directory: Path | None) -> DispatchStore:
     return DispatchStore(
@@ -332,9 +330,9 @@ def start_worker(
                     planning=planning,
                     additional=additional,
                 )
-            with session.gh.io_scope():
-                turn = worker_preflight.commit_turn(task, prepared)
-            session.store.save()
+            # The instruction reads only the reserved turn's snapshot, which
+            # committing leaves unchanged. Building it first refuses an
+            # oversized instruction before the turn is saved.
             prepared_instruction = prepare_instruction(
                 session.parent,
                 child,
@@ -342,9 +340,12 @@ def start_worker(
                 branch,
                 items[child].body,
                 original(prompt),
-                turn,
+                copy.deepcopy(prepared["turns"][-1]["snapshot"]),
                 worker=session.worker,
             )
+            with session.gh.io_scope():
+                worker_preflight.commit_turn(task, prepared)
+            session.store.save()
             text = prepared_instruction.text
             worker_logs.capture(session, child, items[child].body, prepared_instruction)
             task["preflight"]["turns"][-1]["prompt_sha256"] = hashlib.sha256(

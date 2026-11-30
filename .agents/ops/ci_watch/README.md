@@ -9,14 +9,14 @@ issueの生成/再利用と修正後の回復判断は #1452、全体調査か�
 
 ```bash
 # 初回: 観測開始のmain SHAを明示する（このSHAを含む）。省略するとエラー。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch collect \
+tl ci-watch collect \
   --repo Motoki0705/tennis-lab --start-sha <full-main-SHA>
 
 # 2回目以降: 新しいSHAの発見と、既存SHAのrun/attempt/jobの更新を1回行う。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch collect --repo Motoki0705/tennis-lab
+tl ci-watch collect --repo Motoki0705/tennis-lab
 
 # workflow追加は初回に指定する。既定はci.yml。ファイル名だけ、複数指定可能。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch --state-dir <別の状態ディレクトリ> \
+tl ci-watch --state-dir <別の状態ディレクトリ> \
   collect --repo Motoki0705/tennis-lab --start-sha <full-main-SHA> \
   --workflow ci.yml --workflow cuda.yml
 ```
@@ -63,12 +63,12 @@ APIレスポンスとログのUTF-8テキスト原本は `objects/<object ID>` �
 
 ```bash
 # 追記記録をsequence順に範囲取得。next_afterを次の--afterに使う（境界はexclusive）。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch records --after 0 --limit 100
+tl ci-watch records --after 0 --limit 100
 # 特定SHAの履歴/現在の版
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch records --sha <full-SHA> --limit 10
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch show --sha <full-SHA>
+tl ci-watch records --sha <full-SHA> --limit 10
+tl ci-watch show --sha <full-SHA>
 # 原本参照のobjectから必要な行だけを取得。start-lineは1始まり。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch evidence --object <object-ID> \
+tl ci-watch evidence --object <object-ID> \
   --start-line 1 --limit 100
 ```
 

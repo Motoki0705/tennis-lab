@@ -32,6 +32,7 @@ def spec(p: ParentEnv, ignored: list[dict[str, Any]] | None = None) -> dict[str,
     policy = importlib.import_module("parent.policy")
     args = ("--ignored-comments", p.spec(ignored)) if ignored else ()
     inputs = json.loads(p.cli("basis-input", *args).stdout)
+    assert inputs.pop("runtime") == {"mode": "dev"}
     return {
         "basis": {
             "schema_version": 1,
@@ -600,7 +601,9 @@ def test_parent_cli_refuses_symlinked_state_directory(
         args = ("--state-dir", str(link), "release", "--note-file", p.note())
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(target, target_is_directory=True)
-    before = {file.name: file.read_bytes() for file in target.iterdir() if file.is_file()}
+    before = {
+        file.name: file.read_bytes() for file in target.iterdir() if file.is_file()
+    }
     entries = set(target.iterdir())
     calls = len(p.calls())
 

@@ -4,10 +4,11 @@ Documentation=file://%h/projects/tennis-lab/.agents/ops/d_capacity/README.md
 
 [Service]
 Type=simple
-WorkingDirectory=%h/projects/tennis-lab/.agents/ops
+WorkingDirectory=%h/projects/tennis-lab
 UMask=0077
-ExecStart=/usr/bin/python3 -B -m d_capacity.watchdog
-Restart=on-failure
+ExecStart=%h/.local/bin/tl d-capacity-watchdog
+# A runtime handover exits 0 between samples.
+Restart=always
 RestartSec=5
 
 [Install]

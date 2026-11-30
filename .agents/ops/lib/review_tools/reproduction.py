@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft7Validator  # type: ignore[import-untyped]
+from runtime.context import ops_root
 
 from .records import EvidenceRecorder
 from .repro_isolation import LinuxRunner, TestJob, TestRunner, clean_environment
@@ -176,7 +177,7 @@ class Reproduction:
         for nodeid in cpu_nodeids:
             self._regular_blob(node_path(nodeid))
         self.wrapper = self._regular_blob(WRAPPER)
-        trusted_wrapper = Path(__file__).resolve().parents[2] / "pytest_locked.sh"
+        trusted_wrapper = ops_root() / "pytest_locked.sh"
         if self.wrapper != trusted_wrapper.read_bytes():
             raise ValueError("pinned pytest wrapper differs from the deployed wrapper")
         self.state_dir = state_dir.resolve()

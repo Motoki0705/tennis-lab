@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.ops_review.progression import KNOWLEDGE_MERGE, read, save
+from parent import metrics
 from parent.policy import digest
 
 
@@ -34,12 +35,15 @@ def pr_lease(directory: Path, repo: str, number: int) -> Iterator[Path]:
     with (leases / (name + ".lock")).open("a") as lock:
         os.chmod(lock.name, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="pr-lease")
         except BlockingIOError as exc:
             raise PRLeaseConflict(
                 number, "PR already has an active progression"
             ) from exc
-        yield leases / (name + ".json")
+        try:
+            yield leases / (name + ".json")
+        finally:
+            metrics.closed(lock)
 
 
 @contextmanager
@@ -54,10 +58,16 @@ def targets(directory: Path, state: dict[str, Any]) -> Iterator[None]:
                 previous = read(receipt)["progression"]
                 if previous != state["id"]:
                     prior = read(directory / "progressions" / previous / "state.json")
-                    old_stage = prior["targets"][str(target["number"])]["stage"]
-                    confirmation = (
-                        state["request"].get("kind") == "post_merge_confirmation"
-                        and old_stage == "completed"
+                    old = prior["targets"][str(target["number"])]
+                    old_stage = old["stage"]
+                    confirmation = state["request"].get(
+                        "kind"
+                    ) == "post_merge_confirmation" and (
+                        old_stage == "completed"
+                        or (
+                            old_stage == "transferred"
+                            and old.get("transferred_to") == state["id"]
+                        )
                     )
                     transferred = (
                         prior["request"].get("kind") == KNOWLEDGE_MERGE

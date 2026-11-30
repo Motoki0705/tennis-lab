@@ -1,4 +1,4 @@
-"""CLI integration with the checkout launcher and real registered worktrees."""
+"""CLI integration through the development launch and real registered worktrees."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+
+from tests.support.agents_ops.runtime_dev import dev_command, unmanaged_launch
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -28,22 +30,17 @@ class Cli:
     def run(
         self, *args: str, launcher: bool = True
     ) -> subprocess.CompletedProcess[str]:
-        command = [sys.executable]
         if launcher:
-            command.extend(
-                [
-                    str(self.repo / ".agents/ops/checkout_job.py"),
-                    "--repo",
-                    str(self.repo),
-                    "--",
-                    sys.executable,
-                ]
+            command = dev_command("storage-tier", *args, source=self.repo)
+            env = self.environment
+        else:
+            command, env = unmanaged_launch(
+                "storage_tier", *args, env=self.environment, source=self.repo
             )
-        command.extend(["-m", "storage_tier", *args])
         return subprocess.run(
             command,
             cwd=self.repo,
-            env=self.environment,
+            env=env,
             capture_output=True,
             text=True,
             timeout=10,
@@ -55,8 +52,12 @@ def cli(tmp_path: Path) -> Cli:
     repo = tmp_path / "repo"
     ops = repo / ".agents/ops"
     (ops / "lib").mkdir(parents=True)
-    shutil.copy(ROOT / ".agents/ops/checkout_job.py", ops)
-    shutil.copy(ROOT / ".agents/ops/lib/checkout_lock.py", ops / "lib")
+    shutil.copy(ROOT / ".agents/ops/lib/git_environment.py", ops / "lib")
+    shutil.copytree(
+        ROOT / ".agents/ops/runtime",
+        ops / "runtime",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
     shutil.copytree(
         ROOT / ".agents/ops/storage_tier",
         ops / "storage_tier",
@@ -186,7 +187,8 @@ def test_cli_requires_launcher_and_missing_mount_fails_even_for_dry_run(
     cli: Cli,
 ) -> None:
     direct = cli.run("scan", launcher=False)
-    assert direct.returncode == 75 and "checkout_job.py" in direct.stderr
+    assert direct.returncode == 78
+    assert json.loads(direct.stderr)["error"] == "runtime_launch_refused"
     assert cli.run("hydrate").returncode == 2
     assert cli.run("index", "--dry-run").returncode == 2
     assert cli.run("--queue-dir", "/unused", "scan").returncode == 2
@@ -219,21 +221,15 @@ def test_linked_checkout_cli_uses_its_config_with_explicit_main_repo(cli: Cli) -
     before_head = cli.git("rev-parse", "HEAD")
     before = (cli.repo / "README.md").read_bytes()
     result = subprocess.run(
-        [
-            sys.executable,
-            str(ops / "checkout_job.py"),
-            "--repo",
-            str(worktree),
-            "--",
-            sys.executable,
-            "-m",
-            "storage_tier",
+        dev_command(
+            "storage-tier",
             "--repo",
             str(cli.repo),
             "prepare-worktree",
             str(worktree),
             "--dry-run",
-        ],
+            source=worktree,
+        ),
         cwd=worktree,
         env={**cli.environment, "PYTHONPATH": str(ops)},
         capture_output=True,

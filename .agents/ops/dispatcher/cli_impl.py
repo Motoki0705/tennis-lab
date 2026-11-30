@@ -13,20 +13,16 @@ import time
 from pathlib import Path
 from typing import Any
 
-from lib.checkout_lock import (
-    checkout_barrier,
-    checkout_lock,
-    registry_checkout_lock,
-    require_checkout_job,
-    source_checkout_barrier,
-)
 from lib.d_capacity import REFUSED, CapacityError
+from lib.git_environment import common_directory
 from parent.github import GitHub
 from parent.policy import nonempty
 from parent.state import state_directory
+from runtime.context import repo_root
+from runtime.resident import handover_due
 from worker_logs.sources import read_original
 
-from .agent import RUNNER
+from .agent import standard_runner
 from .diagnostics import README, DispatcherError, report_failure
 from .runtime import gate, load
 from .schedule import Schedule, local_time
@@ -44,8 +40,8 @@ def parser() -> argparse.ArgumentParser:
         "init", help="create disabled schedule; never overwrite existing state"
     )
     init.add_argument("--repo", required=True)
-    init.add_argument("--cwd", type=Path, default=Path.cwd())
-    init.add_argument("--agent-exec", type=Path, default=RUNNER)
+    init.add_argument("--cwd", type=Path, default=repo_root())
+    init.add_argument("--agent-exec", type=Path)
     init.add_argument("--max-parents", type=int, default=1)
     init.add_argument("--max-children", type=int, default=2)
     init.add_argument("--judgement-timeout", type=float, default=1800)
@@ -134,7 +130,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                 {
                     "repo": nonempty(args.repo, "repository").casefold(),
                     "cwd": str(args.cwd.resolve()),
-                    "runner": str(args.agent_exec.resolve()),
+                    "runner": str((args.agent_exec or standard_runner()).resolve()),
                     "max_parents": args.max_parents,
                     "max_children": args.max_children,
                     "judgement_timeout": args.judgement_timeout,
@@ -198,74 +194,50 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         supervisor.reconcile(stop=True)
     elif args.command == "supervise":
         stopping = False
-        pausing = False
         capacity_blocked = False
 
         def stop(signum: int, frame: object) -> None:
             nonlocal stopping
             stopping = True
 
-        def pause(signum: int, frame: object) -> None:
-            # Maintenance holds ops-code exclusively and has verified no jobs.
-            nonlocal stopping, pausing
-            pausing = stopping = True
-
         signal.signal(signal.SIGINT, stop)
         signal.signal(signal.SIGTERM, stop)
-        signal.signal(signal.SIGHUP, pause)
-        barrier = source_checkout_barrier()
-        job_barrier = checkout_barrier(Path(state["config"]["cwd"]))
+        # Jobs run in the configured checkout; refuse to supervise without it.
+        common_directory(Path(state["config"]["cwd"]))
         with gate(schedule.directory / "supervisor.lock") as fd:
             if fd is None:
                 return {"result": "busy"}
             while not stopping:
-                with checkout_lock(
-                    Path(state["config"]["cwd"]), blocking=False
-                ) as job_fd:
-                    if job_fd is not None:
-                        with registry_checkout_lock(blocking=False) as code_fd:
-                            if (
-                                code_fd is not None
-                                and not barrier.exists()
-                                and not job_barrier.exists()
-                            ):
-                                supervisor.reconcile()
-                                supervisor.assign()
-                                try:
-                                    supervisor.launch_reserved()
-                                except CapacityError as exc:
-                                    if not capacity_blocked:
-                                        print(
-                                            f"dispatcher: D: launch refused: {exc}",
-                                            file=sys.stderr,
-                                        )
-                                    if args.once:
-                                        return {
-                                            "result": "deferred",
-                                            "diagnostic": str(exc),
-                                        }
-                                    capacity_blocked = True
-                                else:
-                                    capacity_blocked = False
+                supervisor.reconcile()
+                # Workers run in their own scopes; a handover leaves them running
+                # and the next supervisor reconciles them from the saved jobs.
+                if not args.once and handover_due("dispatcher"):
+                    return {"result": "handover"}
+                supervisor.assign()
+                try:
+                    supervisor.launch_reserved()
+                except CapacityError as exc:
+                    if not capacity_blocked:
+                        print(
+                            f"dispatcher: D: launch refused: {exc}",
+                            file=sys.stderr,
+                        )
+                    if args.once:
+                        return {"result": "deferred", "diagnostic": str(exc)}
+                    capacity_blocked = True
+                else:
+                    capacity_blocked = False
                 if args.once:
                     break
                 time.sleep(1)
-            if stopping and not pausing:
+            if stopping:
                 stop_judgement(store, schedule)
                 supervisor.reconcile(stop=True)
     return {"result": args.command}
 
 
-def main(argv: list[str] | None = None, *, _supervisor_launcher: bool = False) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    if args.command == "run":
-        require_checkout_job()
-    if args.command == "supervise" and not _supervisor_launcher:
-        print(
-            "dispatcher supervise: use checkout_job.py --repo <main> --supervisor",
-            file=sys.stderr,
-        )
-        return 75
     os.umask(0o077)
     try:
         result = execute(args)

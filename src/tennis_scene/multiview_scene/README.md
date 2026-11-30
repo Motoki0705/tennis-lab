@@ -1,12 +1,12 @@
 # 保存済み3D追跡からの SceneResult
 
 `python -m src.tennis_scene.multiview_scene` は、統合済みの `multiview_pose_tracks` v1を
-選手の同一性に使う明示的なrecipeです。新経路の前段は
+選手の同一性に使う独立した入口です。前段は
 [フレーム別の3D候補](../multiview_pose/README.md) と [時間追跡・選手枠統合](../multiview_tracking/README.md) にあります。
 既定recipeは [run_video_batch と run_pipeline](../README.md#標準経路) から選べます。
 `prepare` と `run` の `--progress` には、標準recipeで実行したバッチの記録を指定します。
-保存済み設定から使うのは、パスのルート、HMR2・GVHMR・SMPLの資産と実行設定、crop拡張、
-サンプリング上限、人物可視性と身体配置の設定です。出力はSceneResult v2です。
+[`MultiviewSceneConfig`](configuration.py) は保存済み設定からパスのルート、HMR2・GVHMR・SMPLの資産と実行設定、
+crop拡張、サンプリング上限、人物可視性と身体配置の設定を解決します。出力はSceneResult v2です。
 
 選手IDと元検出行でカメラごとのcrop、COCO17関節、実観測maskを組み立てます。
 `body_view_selection` はその観測で代表カメラと区間を決め、`hmr2_features`、`gvhmr`、

@@ -8,26 +8,12 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
+from lib.git_environment import git_environment
+
 from .layout import DEDICATED_PATH, is_shared_path
 from .tree import Edits, FileKind, resolve_links
 
-_LOCAL_GIT_ENV = {
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_CONFIG",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_DIR",
-    "GIT_GRAFT_FILE",
-    "GIT_IMPLICIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_NAMESPACE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_PREFIX",
-    "GIT_REPLACE_REF_BASE",
-    "GIT_SHALLOW_FILE",
-    "GIT_WORK_TREE",
-}
+_CONFIG_ENV = {"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}
 _KINDS: dict[bytes, FileKind] = {
     b"040000": "directory",
     b"100644": "file",
@@ -66,7 +52,7 @@ class GitError(ValueError):
 class Git:
     def __init__(self, cwd: Path) -> None:
         self.cwd = cwd.resolve()
-        self.env = {k: v for k, v in os.environ.items() if k not in _LOCAL_GIT_ENV}
+        self.env = {k: v for k, v in git_environment().items() if k not in _CONFIG_ENV}
 
     def run(self, *args: str, input: bytes | None = None) -> bytes:
         try:

@@ -59,11 +59,11 @@ def v2_scene() -> SceneResult:
 
 @pytest.fixture
 def v4_scene(v2_scene: SceneResult) -> SceneResult:
-    from src.tennis_scene.ball_event_schema import (
+    from src.tennis_scene.ball_event_labels import (
         EVENT_CLASSES_V4,
         EVENT_SUBTYPES_V4,
-        ball_event_metadata,
     )
+    from src.tennis_scene.ball_event_schema import ball_event_metadata
 
 
     provenance = {

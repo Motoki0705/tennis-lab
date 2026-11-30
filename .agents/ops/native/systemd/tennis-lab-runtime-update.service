@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify and activate the tennis-lab runtime from origin/main
+Documentation=file://%h/projects/tennis-lab/.agents/ops/native/README.md
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+UMask=0077
+ExecStart=%h/.local/state/tennis-lab-agents/runtime/bin/tl-runtime update
+TimeoutStartSec=15min
+TimeoutStopSec=30
+KillMode=control-group

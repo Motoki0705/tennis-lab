@@ -60,8 +60,10 @@ def add_commands(
         ("ingest", "store checked V4 annotation and score inputs in PostgreSQL"),
     ):
         parser = commands.add_parser(name, help=help_text)
-        parser.add_argument("--v4-root", required=True, type=Path)
-        parser.add_argument("--projects", required=True, type=Path)
+        parser.add_argument(
+            "--release-root", "--v4-root", dest="v4_root", required=True, type=Path
+        )
+        parser.add_argument("--projects", required=name == "audit", type=Path)
         parser.add_argument(
             "--data-root",
             type=Path,
@@ -71,16 +73,82 @@ def add_commands(
         parser.add_argument("--manual-supplement", type=Path)
         parser.add_argument(
             "--manifest-sha256",
-            help="expected manifest SHA-256 for an alternate release (default: frozen Meiji V4)",
+            help="expected release manifest SHA-256 (required for v5, defaults to frozen Meiji V4)",
         )
         parser.add_argument("--projects-sha256", help="expected projects.json SHA-256")
         if name == "ingest":
             parser.add_argument("--owner-team", required=True, type=positive_int)
+            parser.add_argument("--mode", choices=("gt", "hybrid", "auto"), default="gt")
+            parser.add_argument("--match-settings", type=Path)
+            parser.add_argument("--clip-boundaries", choices=("oracle", "observed"))
+            parser.add_argument("--auto-identity-dir", type=Path)
+            parser.add_argument("--identity-links-sha256")
+            parser.add_argument("--model-events", type=Path)
+            parser.add_argument("--model-events-sha256")
         else:
             parser.add_argument("--format", choices=("json", "csv"), default="json")
 
 
+def _run_auto(args: argparse.Namespace) -> None:
+    from src.tennis_scene.analytics.ingest.auto import (
+        ModelEvents,
+        read_auto_identities,
+        read_auto_release,
+        read_settings,
+    )
+    from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
+
+    if any(value is not None for value in (args.projects, args.projects_sha256, args.manual_supplement)):
+        raise ValueError("Auto ingest rejects projects.json and manual supplement inputs")
+    if any(value is None for value in (
+        args.manifest_sha256, args.match_settings, args.clip_boundaries,
+        args.auto_identity_dir, args.identity_links_sha256,
+    )):
+        raise ValueError(
+            "Auto ingest requires --manifest-sha256, --match-settings, --clip-boundaries, "
+            "--auto-identity-dir and --identity-links-sha256"
+        )
+    if (args.model_events is None) != (args.model_events_sha256 is None):
+        raise ValueError("Supply both --model-events and --model-events-sha256")
+    settings = read_settings(args.match_settings)
+    identities = read_auto_identities(args.auto_identity_dir, args.identity_links_sha256)
+    model = None if args.model_events is None else ModelEvents.load(
+        args.model_events, args.model_events_sha256, args.manifest_sha256
+    )
+    release = read_auto_release(args.v4_root, args.manifest_sha256, settings, identities, model)
+    engine = analytics_engine()
+    try:
+        result = persist_auto_ingest(
+            engine, args.owner_team, release, settings, identities,
+            oracle_clip_boundaries=args.clip_boundaries == "oracle",
+        )
+    finally:
+        engine.dispose()
+    write_json(sys.stdout, result)
+
+
 def run(args: argparse.Namespace) -> None:
+    identity_pin = None
+    if args.command == "ingest":
+        if args.mode == "auto":
+            _run_auto(args)
+            return
+        if any(value is not None for value in (
+            args.match_settings, args.clip_boundaries, args.model_events, args.model_events_sha256,
+        )):
+            raise ValueError("Automatic match settings and model events require --mode auto")
+        if args.projects is None:
+            raise ValueError("GT and Hybrid ingest require --projects")
+        if args.mode == "hybrid":
+            from src.tennis_scene.analytics.ingest.auto import read_auto_identities
+
+            if any(value is None for value in (args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256)):
+                raise ValueError("Hybrid ingest requires pinned auto_link sidecars and a release manifest")
+            sidecars = read_auto_identities(args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256)
+            identity_pin = sidecars.links_sha256
+        elif args.auto_identity_dir is not None or args.identity_links_sha256 is not None:
+            raise ValueError("Detached auto_link sidecars require --mode hybrid or --mode auto")
+
     from src.tennis_scene.analytics.ingest.audit import (
         audit_report,
         prepare_ingest,
@@ -111,8 +179,12 @@ def run(args: argparse.Namespace) -> None:
         values, resolver=resolver, independent_artifact_inputs=True
     )
     release = read_v4(
-        paths.declared("v4_root").path, manifest_sha256=args.manifest_sha256
+        paths.declared("v4_root").path,
+        manifest_sha256=args.manifest_sha256,
+        allow_scene_v5=True,
     )
+    if identity_pin is not None and release.scene_schema_version != 5:
+        raise ValueError("Hybrid auto_link sidecars require a native SceneResult v5 ingest")
     video = read_scores(
         release,
         paths.declared("projects").path,
@@ -130,7 +202,7 @@ def run(args: argparse.Namespace) -> None:
         return
     engine = analytics_engine()
     try:
-        result = persist_ingest(engine, args.owner_team, batch)
+        result = persist_ingest(engine, args.owner_team, batch, identity_links_sha256=identity_pin)
     finally:
         engine.dispose()
     write_json(sys.stdout, result)

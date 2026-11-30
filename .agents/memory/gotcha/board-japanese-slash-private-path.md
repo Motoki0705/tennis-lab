@@ -1,17 +1,20 @@
 ---
-title: 掲示板の本文で日本語の語をスラッシュで区切ると私的パスとして拒否される
-summary: 掲示板の投稿で「回復/悪化」のように日本語の語をスラッシュで区切ると private path として拒否され、投稿されない。中黒などで区切る。
+title: 掲示板では日本語に英字の語をスラッシュで続けると私的パスとして拒否されることがある
+summary: boardは「回復/悪化」や「腰/肩」を受理する。「回復/悪化/coverage」は私的パスとして拒否されるため、中黒で区切る。
 applies_to: all
 source: '2026-11-29 #2743 の親が #2742 の親へ返信した際、「回復/悪化/coverage」「腰/肩」を含む本文が board text contains a private path（終了値2）で拒否された。中黒に置き換えると送信できた。'
-created: &id001 2026-11-29
-last_verified: *id001
-evidence: 日本語の語をスラッシュで区切った1行の本文で board reply を実行し、拒否されるかを確かめる（実際の投稿を作らないよう、宛先の無い検査用の呼出しやsafety.publicの単体呼出しで試す）。
+created: 2026-11-29
+last_verified: 2026-11-30
+evidence: 2026-11-30にsnapshotのboard.safety.publicへ回復/悪化、腰/肩、回復/悪化/coverageを個別に渡し、前の2件が受理され、混在例だけがboard text contains a private pathになった。
 citations:
 - path: .agents/ops/board/safety.py
-  symbol: board text contains a private path
+  symbol: ABSOLUTE_PATH = re.compile
+- path: .agents/ops/board/README.md
+  symbol: '#投稿cli'
+- path: tests/unit/agents_ops/test_board_safety.py
+  symbol: def test_public_accepts_identifier_separators
 ---
 
-掲示板CLIの公開検査は、ASCIIのコード識別子どうしの間のスラッシュだけを文中の区切りとして許す。日本語の語をスラッシュでつなぐと絶対パスに見え、`board text contains a private path` で拒否される（投稿は作られない）。
+`board.safety.public` のパス検査はスラッシュの前後が日本語文字のときに単語区切りとして扱う。`回復/悪化` と `腰/肩` は現在の検査を通る。`回復/悪化/coverage` は `悪化` と `coverage` の間のスラッシュで `board text contains a private path` になる。
 
-- 区切りには中黒（・）や読点を使う。
-- 拒否された後は、スレッドを読んで未投稿であることを確かめてから送り直す。出力をJSONとしてパイプで処理していると、拒否の標準エラーを見落としやすい。
+日本語と英字の語が混在する箇所は中黒などで区切る。パイプでJSONを処理している場合は、終了値と標準エラーで拒否を確認する。

@@ -1,4 +1,4 @@
-"""Read the pinned geometry inputs and report extraction coverage across Meiji V4."""
+"""Read pinned geometry inputs and report extraction coverage."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -20,15 +20,27 @@ from src.tennis_scene.analytics.geometry import (
     BallTrajectory,
     GeometryEvent,
     GeometryResult,
+    MatchFormat,
+)
+from src.tennis_scene.analytics.ingest.v4_reader import (
+    decode_annotation_events,
+    validate_annotation_coverage,
 )
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_STATUS,
     EVENT_SUBTYPES_V4,
 )
+from src.tennis_scene.ball_event_schema import (
+    BALL_EVENT_FIELDS,
+    validate_ball_event_columns,
+)
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.utils.inference_benchmark_inputs import read_pinned_json
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.identity.benchmark import IdentityClip
 
 MEIJI_V4_MANIFEST_SHA256 = (
     "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
@@ -37,7 +49,7 @@ SPLIT_COUNTS = {"train": 47, "val": 11, "test": 11}
 
 
 @dataclass(frozen=True, slots=True)
-class V4GeometryClip:
+class GeometryClip:
     clip_id: str
     split: str
     scene_npz_sha256: str
@@ -45,9 +57,88 @@ class V4GeometryClip:
     component_sha256: str
     trajectory: BallTrajectory
     events: tuple[GeometryEvent, ...]
+    match_format: MatchFormat = "doubles"
+    native_clip: IdentityClip | None = None
+
+    @property
+    def scene_schema_version(self) -> int:
+        return 5 if self.native_clip is not None else 4
 
 
-def _pinned_clip(root: Path, row: dict[str, Any], split: str) -> V4GeometryClip:
+def geometry_provenance(
+    clip: Mapping[str, Any], manifest_sha256: str
+) -> dict[str, int | str]:
+    metadata = clip["metadata_json"]
+    pins = {
+        "manifest_sha256": manifest_sha256,
+        "scene_schema_version": clip["scene_schema_version"],
+    }
+    if "scene_assembly" in metadata:
+        return {**pins, "scene_assembly_sha256": metadata["scene_assembly"]["sha256"]}
+    return {
+        **pins,
+        "scene_npz_sha256": clip["scene_npz_sha256"],
+        "event_detection_sha256": clip["metadata_json"]["event_detection"]["sha256"],
+    }
+
+
+def read_native_geometry(clip: IdentityClip) -> GeometryClip:
+    """Read S4 samples from the pinned v5 export and IDs from its component."""
+    metadata = clip.metadata.read_json()
+    labels = metadata["ball_events"]
+    side_size = metadata["players_per_side"]
+    if (
+        metadata["scene_schema_version"] != 5
+        or metadata["dataset_clip_id"] != clip.clip_id
+        or labels["source"] != "annotation"
+        or labels["provenance"]["annotation_sha256"] != clip.annotation_sha256
+        or type(side_size) is not int
+        or side_size not in (1, 2)
+    ):
+        raise ValueError(
+            f"{clip.clip_id}: invalid v5 geometry annotation or match format"
+        )
+    component = clip.component.read_json()
+    evidence = component["payload"]["event_evidence"]
+    with clip.open_archive() as archive:
+        positions = archive["ball_3d"]
+        valid = archive["ball_3d_valid"]
+        arrays = {
+            name: archive[name] for name in BALL_EVENT_FIELDS if name in archive.files
+        }
+    if positions.shape != (clip.frames, 3) or positions.dtype != np.float32:
+        raise ValueError(f"{clip.clip_id}: invalid v5 ball_3d geometry samples")
+    validate_ball_event_columns(metadata, clip.frames, arrays, version=5)
+    coverage = arrays["ball_event_coverage"]
+    validate_annotation_coverage(coverage, evidence["unlabelable"])
+    events = decode_annotation_events(arrays, labels, evidence, clip.frames)
+    return GeometryClip(
+        clip.clip_id,
+        clip.split,
+        clip.scene.sha256,
+        clip.annotation_sha256,
+        clip.component.sha256,
+        BallTrajectory(positions, valid, clip.fps, coverage),
+        tuple(
+            GeometryEvent(
+                event.source_event_id,
+                event.frame,
+                event.kind,
+                event.subtype,
+                event.frame_uncertainty,
+                event.court_side or 0,
+                event.status,
+                in_point=event.in_point,
+                excluded_reason=event.excluded_reason,
+            )
+            for event in events
+        ),
+        match_format="singles" if side_size == 1 else "doubles",
+        native_clip=clip,
+    )
+
+
+def _pinned_clip(root: Path, row: dict[str, Any], split: str) -> GeometryClip:
     clip_id = row["clip_id"]
     index = row["scene"]
     index_path = (root / index["path"]).resolve()
@@ -172,7 +263,7 @@ def _pinned_clip(root: Path, row: dict[str, Any], split: str) -> V4GeometryClip:
         )
         for event in excluded
     )
-    return V4GeometryClip(
+    return GeometryClip(
         clip_id,
         split,
         archive["sha256"],
@@ -191,7 +282,7 @@ def _pinned_clip(root: Path, row: dict[str, Any], split: str) -> V4GeometryClip:
 def read_frozen_v4(
     root: Path,
     manifest_sha256: str = MEIJI_V4_MANIFEST_SHA256,
-) -> tuple[V4GeometryClip, ...]:
+) -> tuple[GeometryClip, ...]:
     """Verify manifest and selected component members, then read only S4 inputs."""
     root = root.resolve(strict=True)
     document = read_pinned_json(root / "manifest.json", manifest_sha256)
@@ -412,7 +503,7 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
 
 
 def audit_geometry(
-    clips: Sequence[V4GeometryClip],
+    clips: Sequence[GeometryClip],
     results: Mapping[str, GeometryResult],
     *,
     manifest_sha256: str,
@@ -436,8 +527,10 @@ def audit_geometry(
         result.profile.profile_key: result.profile.to_record()
         for result in results.values()
     }
+    scene_version = clips[0].scene_schema_version
     return {
-        "benchmark_id": "meiji_4cam/multiview-v4",
+        **({"benchmark_id": "meiji_4cam/multiview-v4"} if scene_version == 4 else {}),
+        "scene_schema_version": scene_version,
         "manifest_sha256": manifest_sha256,
         "ingest_run_id": ingest_run_id,
         "definition_version": DEFINITION_VERSION,

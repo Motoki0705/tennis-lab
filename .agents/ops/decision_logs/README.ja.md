@@ -135,8 +135,8 @@ CLIのレビュー・CI・修正・merge・merge後確認は `machine` として
 同じparent stateを使い、担当sessionから実行する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decision-log-status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decide --spec tmp/decision.json
+tl parent --repo OWNER/REPO --parent N decision-log-status
+tl parent --repo OWNER/REPO --parent N decide --spec tmp/decision.json
 ```
 
 specは `inputs`（複数可の結果ID）・`evaluation`・`reason` と、任意の
@@ -177,8 +177,8 @@ journal配送より先に、親journal横の非公開 `captures/` outboxへID・
 失った事実は、配送だけの再送では欠測を解消したことにしない。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decision-log-status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N retry-decision-capture
+tl parent --repo OWNER/REPO --parent N decision-log-status
+tl parent --repo OWNER/REPO --parent N retry-decision-capture
 ```
 
 statusは取得元・行動/結果ID・配送待ち/未終了receipt・未捕捉診断・公開状態と、無害化した読み取り表示を返す。
@@ -243,10 +243,10 @@ entry配列は追加だけ。flock・ファイル/ディレクトリfsync・atom
 親の判断を記録した後や、まとまった結果を受領した区切りで、担当親が明示実行する。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log
+tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
+tl parent --repo OWNER/REPO --parent N publish-decision-log
 # blockedの原因を照合・修復した後:
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log --retry
+tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
 timer・定期poll・捕捉ごとの自動公開は追加しない。通常入口は既存parent stateと元の担当sessionを照合し、
@@ -265,10 +265,10 @@ statusとdry-runはcaptureもlockも作成しない。
 担当中の親は、別の担当なし親の判断記録を明示的に公開できる。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-decision-log --unassigned-parent SOURCE_PARENT --dry-run
 # プレビューの確認後に実行する。blockedの原因を修復した場合は --retry を付ける:
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-decision-log --unassigned-parent SOURCE_PARENT
 ```
 

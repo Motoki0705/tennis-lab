@@ -10,7 +10,7 @@ from typing import Any
 
 from src.tasks.court_side.hypothesis import PlayerCourtSideConfig, SideEvidence
 from src.tasks.court_side.video import pool_side_evidence
-from src.tennis_scene.ground_truth import ReferenceIdentity
+from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
 from src.tennis_scene.pipeline.components.court.court_side import PlayerCourtSideInput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest

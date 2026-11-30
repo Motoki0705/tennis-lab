@@ -25,6 +25,16 @@ Candidate and an incomplete ValidationResult that correctly cannot be committed.
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
+import argparse
 import hashlib
 import json
 from typing import Annotated, Any, Literal, TypeVar
@@ -636,4 +646,8 @@ def contract_schema() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
+    argparse.ArgumentParser(description="Emit the Explain HTML JSON schema.").parse_args()
     print(json.dumps(contract_schema(), ensure_ascii=False, indent=2))

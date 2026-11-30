@@ -19,11 +19,12 @@ from urllib.parse import parse_qs
 import pytest
 
 from tests.support.agents_ops.model_pins import WORKER_DEFAULT_MODEL
+from tests.support.agents_ops.runtime_dev import use_repository
 
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
 sys.path.insert(0, str(OPS))
-sys.path.insert(0, str(OPS / "ops-report"))
+sys.path.insert(0, str(OPS))
 fmt: Any = importlib.import_module("issues")
 org: Any = importlib.import_module("opsreport.organization")
 apply: Any = importlib.import_module("opsreport.organization_apply")
@@ -1553,7 +1554,7 @@ def test_autonomous_parent_notes_preserve_adopted_task_delegation(
         check=True,
         capture_output=True,
     )
-    monkeypatch.chdir(h.root)
+    use_repository(monkeypatch, h.root)
     with h.store.locked() as store:
         session = sessions.ParentSession(h.gh, store, 101, "claude:fixture")
         judgement.assert_candidate_fresh(h.gh, store, h.root, fixed, candidate)

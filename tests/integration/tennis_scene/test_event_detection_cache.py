@@ -14,7 +14,7 @@ import torch
 
 from src.tasks.ball_refiner_3d.model_io.contracts import RefinerPrediction
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.ball_event_schema import EventSource
+from src.tennis_scene.ball_event_labels import EventSource
 from src.tennis_scene.ball_events import annotation as meiji_annotation
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.components.events.event_detection import (

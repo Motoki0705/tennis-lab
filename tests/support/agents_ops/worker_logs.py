@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import importlib
 import json
 import subprocess
@@ -218,7 +219,10 @@ class LogEnv:
         git(self.root, "fetch", "origin")
         self.state = root / "state"
         self.github = FakeGitHub(self.root, self.upstream)
-        monkeypatch.setattr(sources, "TEMPLATE", template)
+        # A development launch of the fixture repository: its tree holds the
+        # worker standard that the frozen record names.
+        launch = dataclasses.replace(sources.current(), code_root=self.root)
+        monkeypatch.setattr(sources, "current", lambda: launch)
         self.sessions: list[Any] = []
 
     def turn(

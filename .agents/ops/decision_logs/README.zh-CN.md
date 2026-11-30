@@ -134,8 +134,8 @@ CLI的审查、CI、修复、merge及合并后确认记录为 `machine`，不视
 使用同一parent state和当前负责session：
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decision-log-status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decide --spec tmp/decision.json
+tl parent --repo OWNER/REPO --parent N decision-log-status
+tl parent --repo OWNER/REPO --parent N decide --spec tmp/decision.json
 ```
 
 spec使用 `inputs`（一个或多个结果ID）、`evaluation`、`reason`，以及可选
@@ -175,8 +175,8 @@ flock串行化并发更新；调用方和runner重新读取当前outbox。
 原操作，并留下持久的缺失诊断。仅重放投递不能把构造结果前已丢失的事实标记为恢复。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decision-log-status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N retry-decision-capture
+tl parent --repo OWNER/REPO --parent N decision-log-status
+tl parent --repo OWNER/REPO --parent N retry-decision-capture
 ```
 
 status列出来源、行动/结果ID、待投递/未结束receipt、缺失诊断、发布状态和无害化只读视图。
@@ -239,10 +239,10 @@ status列出来源、行动/结果ID、待投递/未结束receipt、缺失诊断
 父级记录判断或收到一组结果后，由当前负责人显式执行：
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log
+tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
+tl parent --repo OWNER/REPO --parent N publish-decision-log
 # 核对并修复blocked原因后：
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log --retry
+tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
 没有定时器、轮询或每次捕获自动发布。普通入口使用已配置的parent state并检查原负责session，
@@ -260,10 +260,10 @@ status和dry-run不创建捕获或锁。
 当前负责的父级可以显式发布另一个无人负责父级的判断记录：
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-decision-log --unassigned-parent SOURCE_PARENT --dry-run
 # 检查预览后执行；修复blocked原因后可添加 --retry：
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-decision-log --unassigned-parent SOURCE_PARENT
 ```
 

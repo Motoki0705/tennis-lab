@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import math
@@ -19,15 +28,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from dispatcher.runtime import alive, process_identity
-from lib.state_files import (
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
+
+    require()
+
+from dispatcher.runtime import alive, process_identity  # noqa: E402
+from lib.state_files import (  # noqa: E402
     atomic_state_writer,
     create_state_directory,
     open_state_directory,
 )
+from runtime.context import (  # noqa: E402
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    checkout_environment,
+    child_command,
+    current,
+    detached_environment,
+    ops_root,
+)
 
-from .state import state_directory, unique_object
-from .worker_result import is_valid_local_job_id
+from .state import state_directory, unique_object  # noqa: E402
+from .worker_result import is_valid_local_job_id  # noqa: E402
 
 SCHEMA_VERSION = 1
 UNIT_PREFIX = "tennis-lab-local-job-"
@@ -287,7 +310,7 @@ def _resolve_cwd(raw: str | None) -> Path:
 
 
 def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
-    ops_dir = str(Path(__file__).resolve().parents[1])
+    ops_dir = str(ops_root())
 
     def absolutize_pythonpath(value: str) -> list[str]:
         items: list[str] = []
@@ -302,17 +325,18 @@ def _prepare_environment(caller_cwd: Path) -> tuple[str, dict[str, str]]:
                 items.append(resolved)
         return items
 
-    caller_pythonpath = os.environ.get("PYTHONPATH", "")
-    runner_entries = absolutize_pythonpath(caller_pythonpath)
+    runtime_pythonpath = os.environ.get("PYTHONPATH", "")
+    runner_entries = absolutize_pythonpath(runtime_pythonpath)
     if ops_dir not in runner_entries:
         runner_entries.insert(0, ops_dir)
     runner_pythonpath = os.pathsep.join(runner_entries)
 
     child_env = {
         key: value
-        for key, value in os.environ.items()
+        for key, value in checkout_environment(os.environ).items()
         if key not in STRIPPED_SYSTEMD_ENV
     }
+    caller_pythonpath = child_env.get("PYTHONPATH", "")
     if caller_pythonpath:
         child_env["PYTHONPATH"] = os.pathsep.join(
             absolutize_pythonpath(caller_pythonpath)
@@ -397,6 +421,7 @@ def start_job(
     write_json_atomic(env_path, {"schema_version": SCHEMA_VERSION, "env": child_env})
 
     env_options = [f"--setenv={key}" for key in FORWARDED_ENV if key in os.environ]
+    env_options.append(f"--setenv={HOME_ENV}={current().runtime_home}")
     for var in (LOCAL_JOB_ENV_VAR, "TRAINING_QUEUE_DIR"):
         if value := os.environ.get(var):
             env_options.append(f"--setenv={var}={Path(value).resolve()}")
@@ -410,16 +435,12 @@ def start_job(
         "--service-type=notify",
         "--property=TimeoutStartSec=30s",
         "--property=UMask=0077",
+        f"--property=UnsetEnvironment={GENERATION_FD_ENV}",
         f"--property=WorkingDirectory={work_dir}",
         f"--setenv=PYTHONPATH={runner_pythonpath}",
         *env_options,
         "--",
-        sys.executable,
-        "-m",
-        "parent.local_jobs",
-        "_run",
-        str(storage_root),
-        job_id,
+        *child_command("parent-local-jobs", "_run", str(storage_root), job_id).argv,
     ]
     try:
         result = subprocess.run(
@@ -428,6 +449,7 @@ def start_job(
             text=True,
             timeout=40,
             check=False,
+            env=detached_environment(),
         )
     except FileNotFoundError as exc:
         message = f"systemd-run is unavailable: {exc}"
@@ -672,7 +694,7 @@ def job_status(job_id: str, *, root: Path | None = None) -> dict[str, Any]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m parent.local_jobs",
+        prog="tl parent-local-jobs",
         description=__doc__,
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)
