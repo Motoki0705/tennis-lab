@@ -62,6 +62,7 @@ class Contact:
     landing_call: str | None = None
     landing_route: ConfirmationRoute | None = None
     geometry_line_call_allowed: bool = True
+    landing_outcome_gt: tuple[GtRef, ...] | None = None
 
     @property
     def id(self) -> int:
@@ -462,7 +463,7 @@ def _contact(
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
     inferred = all(point.row["outcome_prediction_id"] is not None for point in local)
     if not inferred and not any(
-        point.row["score_status"] == "confirmed" for point in local
+        point.confirmed_outcome for point in local
     ):
         return "score_not_confirmed"
     if key is None:
@@ -507,7 +508,7 @@ def _canonical(
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
-            point.row["score_status"] != "confirmed",
+            not point.confirmed_outcome,
             _clip_key(point.clip),
             point.id,
         )
@@ -594,7 +595,9 @@ def _gt_for_fact(
 
 
 def statistics_input(
-    tables: Tables, *, input_policy: InputPolicy | None = None
+    tables: Tables, *, input_policy: InputPolicy | None = None,
+    confirmed_outcomes: frozenset[int] = frozenset(),
+    line_sources: tuple[str, ...] | None = None,
 ) -> StatisticsInput:
     """Bind points and contacts to the selected observations and outcome GT."""
     clips = {row["id"]: row for row in tables["clips"]}
@@ -602,7 +605,8 @@ def statistics_input(
     geometry = _geometry(tables)
     events = group_rows(tables["ball_events"], "clip_id")
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
-    line_sources = input_policy.sources["line_call"] if input_policy is not None else None
+    if line_sources is None and input_policy is not None:
+        line_sources = input_policy.sources["line_call"]
     diagnostic_geometry = geometry if line_sources is None or "geometry" in line_sources else {}
     gt_points = select_outcome_gt(tables, outcome_gt)
     terminal_gt = _gt_for_fact(gt_points, input_policy.sources["terminal_cause"]) if input_policy else {}
@@ -630,6 +634,7 @@ def statistics_input(
                 reader,
                 diagnostic_geometry,
                 terminal_gt.get(point["id"]),
+                confirmed_outcome=point["id"] in confirmed_outcomes,
             )
             if (
                 outcome_gt is not None

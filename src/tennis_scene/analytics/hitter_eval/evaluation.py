@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from itertools import combinations
@@ -44,6 +44,12 @@ class VisualLabel:
 def read_labels(
     path: Path, benchmark: V4Benchmark
 ) -> tuple[dict[tuple[str, str], VisualLabel], str]:
+    return read_visual_labels(path, {key: clip.split for key, clip in benchmark.clips.items()})
+
+
+def read_visual_labels(
+    path: Path, clip_splits: Mapping[str, str],
+) -> tuple[dict[tuple[str, str], VisualLabel], str]:
     data = path.read_bytes()
     reader = csv.DictReader(io.StringIO(data.decode("utf-8"), newline=""))
     labels = {}
@@ -59,11 +65,9 @@ def read_labels(
             row["visibility_status"],
             row["audit_note"],
         )
-        clip = benchmark.clips.get(label.clip_id)
         known = label.visibility_status != "unidentifiable"
         if (
-            clip is None
-            or label.split != clip.split
+            label.split != clip_splits.get(label.clip_id)
             or label.split not in EVALUATION_SPLITS
             or label.visibility_status not in VISIBILITY_STATUSES
             or not label.audit_note.strip()
