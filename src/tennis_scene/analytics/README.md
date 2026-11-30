@@ -236,6 +236,8 @@ Frozen multiview-v5 uses a detached pair of sidecars bound to the release manife
 
 Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. These settings reproduce the Meiji doubles match.
 
+[Detector windows](../unsegmented/README.md) have unassigned splits and require `--clip-boundaries observed`, SceneResult v2 assemblies and identity features with component execution provenance. Use the manifest and identity links SHA-256 values in the reconstruction's release receipt.
+
 ```json
 {
   "rules": {"type": "soft_tennis", "match_games": 9},
