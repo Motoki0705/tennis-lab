@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Connection, Engine, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -141,6 +142,27 @@ def _counts(db: Engine) -> tuple[int, ...]:
         )
 
 
+@pytest.fixture
+def sql_statements() -> Iterator[list[str]]:
+    statements: list[str] = []
+
+    def record(
+        _connection: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        statements.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+
+
 def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -187,6 +209,12 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     unrelated = stored.gt.parent / "unrelated.json"
     write_json(unrelated, other)
     assert "neither the ingested release nor its base" in _fails(
+        capsys, *stored.store_args(unrelated)
+    )
+    other = json.loads(json.dumps(stored.document))
+    other["inputs"]["projects_sha256"] = "6" * 64
+    write_json(unrelated, other)
+    assert "projects.json pin differs from the ingest run" in _fails(
         capsys, *stored.store_args(unrelated)
     )
     assert "disagrees with the selected ingest run" in _fails(
@@ -240,17 +268,25 @@ def _gt_snapshot(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_statistics_record_the_run_policy_and_trace_gt_labels(
-    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
+    postgres_db: Engine,
+    stored: _Stored,
+    capsys: pytest.CaptureFixture[str],
+    sql_statements: list[str],
 ) -> None:
     _cli(capsys, *stored.store_args())
+    sql_statements.clear()
     plain = _cli(capsys, *stored.generate_args())
+    assert sql_statements
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
     assert {
         row["filters"]["outcome_gt_policy"] for row in plain["metric_snapshots"]
     } == {None}
     assert "together, or none of them" in _fails(
         capsys, *stored.generate_args(), "--terminal-gt-min-confidence", "high"
     )
+    sql_statements.clear()
     with_gt = _cli(capsys, *stored.generate_args(), *stored.policy_args())
+    assert any("point_outcome_gt_labels" in statement for statement in sql_statements)
     assert with_gt["outcome_gt_policy"]["sources"] == [
         "ai_draft",
         "human_reviewed",
@@ -296,7 +332,10 @@ def test_statistics_record_the_run_policy_and_trace_gt_labels(
     assert "does not match the current input rows" in _fails(
         capsys, *evidence_args, str(snapshot["id"])
     )
+    sql_statements.clear()
     _cli(capsys, *evidence_args, str(plain["metric_snapshots"][0]["id"]))
+    assert sql_statements
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
 
     report = _cli(
         capsys,

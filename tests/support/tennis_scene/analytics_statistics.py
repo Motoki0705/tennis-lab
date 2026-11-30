@@ -6,16 +6,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.tennis_scene.analytics.export import OUTCOME_GT_TABLES
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
-from src.tennis_scene.analytics.statistics_outcome_gt import (
-    OUTCOME_GT_TABLES,
-    OutcomeGtPolicy,
-)
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.utils.tennis_scoring import Side
 
 

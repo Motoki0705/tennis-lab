@@ -23,11 +23,6 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 
-OUTCOME_GT_TABLES = (
-    "point_outcome_gt_releases",
-    "point_outcome_gt_labels",
-    "point_outcome_gt_serve_attempts",
-)
 # A serve attempt whose result comes from the reviewed GT. It is a separate
 # source kind from manual_confirmed, so drafts are never relabelled as manual.
 OUTCOME_GT_ATTEMPT_SOURCE = "outcome_gt"

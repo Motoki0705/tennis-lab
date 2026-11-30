@@ -14,6 +14,7 @@ from sqlalchemy import Connection, Engine, select
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
+    OUTCOME_GT_TABLES,
     export_records,
     query_records,
     write_json,
@@ -30,10 +31,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
-from src.tennis_scene.analytics.statistics_outcome_gt import (
-    OUTCOME_GT_TABLES,
-    OutcomeGtPolicy,
-)
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
@@ -555,6 +553,7 @@ def generate_statistics(
             match_context_id=match_context_id,
             owner_team_id=owner_team_id,
             include_metric_snapshots=False,
+            include_outcome_gt=outcome_gt is not None,
         )
         _validate_geometry_lineage(connection, tables)
     ingest = tables["ingest_runs"][0]
@@ -867,18 +866,19 @@ def statistics_evidence(
     if not rows:
         raise ValueError(f"No metric snapshot {snapshot_id} in the requested scope")
     snapshot = rows[0]
-    tables = export_records(
-        connection,
-        match_context_id=snapshot["match_context_id"],
-        owner_team_id=owner_team_id,
-        include_metric_snapshots=False,
-    )
-    _validate_geometry_lineage(connection, tables)
     if "outcome_gt_policy" not in snapshot["filters"]:
         raise ValueError(
             "Metric snapshot has no recorded outcome GT policy. Generate statistics with this version."
         )
     outcome_gt = OutcomeGtPolicy.from_json(snapshot["filters"]["outcome_gt_policy"])
+    tables = export_records(
+        connection,
+        match_context_id=snapshot["match_context_id"],
+        owner_team_id=owner_team_id,
+        include_metric_snapshots=False,
+        include_outcome_gt=outcome_gt is not None,
+    )
+    _validate_geometry_lineage(connection, tables)
     if snapshot["filters"].get("generation") != _fingerprint(tables, outcome_gt):
         raise ValueError(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."

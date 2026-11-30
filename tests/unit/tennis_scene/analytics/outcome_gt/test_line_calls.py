@@ -149,6 +149,7 @@ def test_each_reference_source_reports_its_own_confusion_and_bands() -> None:
     assert sources["gt_terminal_out"]["margin_bands"] == {
         "0.30-0.50m": {"calls": 1, "error_rate": 0.0}
     }
+    assert sources["gt_terminal_out"]["out_f1"] == 1.0
     assert sources["gt_terminal_in"]["confusion"] == {"in": {"in": 1}}
     assert sources["gt_terminal_in"]["by_detail"] == {"serve_ace": {"in": 1}}
     # The low wide label is held, so only three GT serves remain.
@@ -160,6 +161,11 @@ def test_each_reference_source_reports_its_own_confusion_and_bands() -> None:
     # Returned-in references come from contacts alone, so the held point counts.
     returned = sources["returned_in"]
     assert returned["confusion"] == {"in": {"in": 3, "uncertain": 1}}
+    assert (returned["out_precision"], returned["out_recall"], returned["out_f1"]) == (
+        None,
+        None,
+        None,
+    )
     assert report["returned_in_by_role"]["serve"]["references"] == 3
     assert report["returned_in_by_role"]["return"]["references"] == 1
     pooled = report["pooled_out_calls"]
@@ -187,7 +193,32 @@ def test_low_policy_adds_the_miss_and_its_margin_band_error() -> None:
     pooled = report["pooled_out_calls"]["gt_terminal"]
     assert (pooled["tp"], pooled["fn"], pooled["out_recall"]) == (1, 1, 0.5)
     assert pooled["out_f1"] == pytest.approx(2 / 3)
+    assert (out["out_precision"], out["out_recall"], out["out_f1"]) == (
+        1.0,
+        0.5,
+        pytest.approx(2 / 3),
+    )
     assert report["gt_labels_skipped_by_reason"] == {}
+
+
+def test_out_f1_is_zero_when_an_out_reference_is_called_in() -> None:
+    fixture, rows = _evaluation_fixture()
+    landing = next(
+        geometry
+        for geometry in fixture.tables["shot_geometry_features"]
+        if geometry["ball_event_id"] == rows["long_return"]["id"]
+    )
+    landing["landing_result"] = "in"
+    report = evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)
+    for out in (
+        report["sources"]["gt_terminal_out"],
+        report["pooled_out_calls"]["gt_terminal"],
+    ):
+        assert (out["out_precision"], out["out_recall"], out["out_f1"]) == (
+            None,
+            0.0,
+            0.0,
+        )
 
 
 def test_selection_bias_separates_returned_landings_from_other_observed_ones() -> None:

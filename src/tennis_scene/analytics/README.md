@@ -254,9 +254,9 @@ The routes `outcome_gt_terminal_cause` and `outcome_gt_serve_result` are in [`CO
 - `gt_terminal_out`: the GT out deciding contact.
 - `gt_terminal_in`: the unreturned deciding contact.
 - `gt_serve`: GT serve results.
-- `returned_in`: a contact the opponent returned after its bounce, derived without the GT.
+- `returned_in`: a contact returned by the opponent, with its first landing treated as in. This reference uses the contact sequence. Returns intercepted before a bounce are reported separately.
 
-For each source it gives the confusion matrix, coverage, coverage of bounced shots, counts by split and detail, and errors by `|line_margin_m|` band. Pooled out precision, recall and F1 compare GT terminal out with GT terminal in, GT terminal out with returned-in, and GT serve faults with GT serve ins. The report also compares returned-in landings with the other observed landings and lists every observed landing by margin band. GT out references exist only for terminal shots and serve faults, so near-line accuracy for rally shots needs a separate landing reference.
+For each source it gives the confusion matrix, out precision, recall and F1 among decisive calls, coverage, coverage excluding known interceptions, counts by split and detail, and errors by `|line_margin_m|` band. Scores with a zero denominator are null. Pooled scores compare GT terminal out with GT terminal in, GT terminal out with returned-in, and GT serve faults with GT serve ins. The report also compares returned-in landings with the other observed landings and lists every observed landing by margin band. GT out references exist only for terminal shots and serve faults, so near-line accuracy for rally shots needs a separate landing reference.
 
 ## Tests
 

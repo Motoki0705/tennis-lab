@@ -6,18 +6,17 @@ The references cover different shots, so each one is reported separately:
 * ``gt_terminal_in``: the GT's deciding contact of an unreturned point, which
   the opponent never touched and therefore landed in.
 * ``gt_serve``: GT serve attempts called in or out long, wide or both.
-* ``returned_in``: a contact the opponent returned after its first bounce, so
-  that landing was in. It is derived from the contacts alone, without the GT.
+* ``returned_in``: a contact the opponent returned, whose first landing is an
+  in reference. Interceptions before a bounce are tracked separately.
 
-Statistics bind contacts without a GT policy here, so the returned-in reference
-and the geometry are the same as in an Auto run. The GT labels are read under
-the given policy only to choose which labels serve as references.
+Statistics bind contacts without an outcome GT policy. The evaluator uses the
+policy to select GT labels as comparison references.
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -187,6 +186,7 @@ def _source_report(references: list[Reference]) -> dict[str, Any]:
         "coverage": _ratio(decisive, len(references)),
         "intercepted_before_bounce": intercepted,
         "coverage_of_bounced": _ratio(decisive, len(references) - intercepted),
+        **_out_call_summary(confusion),
         "confusion": {
             key: dict(sorted(row.items())) for key, row in sorted(confusion.items())
         },
@@ -213,52 +213,50 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def _pooled(
-    positives: Iterable[Reference], negatives: Iterable[Reference]
+def _out_call_summary(
+    confusion: Mapping[str, Counter[str]],
 ) -> dict[str, Any]:
     counts: Counter[str] = Counter()
-    for reference, positive in (
-        *((reference, True) for reference in positives),
-        *((reference, False) for reference in negatives),
-    ):
-        if (reference.label in OUT_CALLS) != positive:
-            continue
-        call = geometry_call(reference.contact)
-        binary = _binary(call)
-        if binary is None:
-            counts[
-                "out_reference_without_call"
-                if positive
-                else "in_reference_without_call"
-            ] += 1
-            continue
-        key = (
-            ("tp" if binary == "out" else "fn")
-            if positive
-            else ("fp" if binary == "out" else "tn")
-        )
-        counts[key] += 1
-        if positive and binary == "out":
-            counts[
-                "subtype_match" if call == reference.label else "subtype_mismatch"
-            ] += 1
-    precision = _ratio(counts["tp"], counts["tp"] + counts["fp"])
-    recall = _ratio(counts["tp"], counts["tp"] + counts["fn"])
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if precision is not None and recall is not None and precision + recall
-        else None
-    )
+    for label, calls in confusion.items():
+        positive = label in OUT_CALLS
+        for call, count in calls.items():
+            binary = _binary(call)
+            if binary is None:
+                key = (
+                    "out_reference_without_call"
+                    if positive
+                    else "in_reference_without_call"
+                )
+            elif binary == "out":
+                key = "tp" if positive else "fp"
+                if positive:
+                    subtype = "subtype_match" if call == label else "subtype_mismatch"
+                    counts[subtype] += count
+            else:
+                key = "fn" if positive else "tn"
+            counts[key] += count
+    tp, fp, fn = counts["tp"], counts["fp"], counts["fn"]
     return {
         **{key: counts[key] for key in ("tp", "fp", "fn", "tn")},
         "out_reference_without_call": counts["out_reference_without_call"],
         "in_reference_without_call": counts["in_reference_without_call"],
         "subtype_match": counts["subtype_match"],
         "subtype_mismatch": counts["subtype_mismatch"],
-        "out_precision": precision,
-        "out_recall": recall,
-        "out_f1": f1,
+        "out_precision": _ratio(tp, tp + fp),
+        "out_recall": _ratio(tp, tp + fn),
+        "out_f1": _ratio(2 * tp, 2 * tp + fp + fn),
     }
+
+
+def _pooled(
+    positives: Iterable[Reference], negatives: Iterable[Reference]
+) -> dict[str, Any]:
+    confusion: dict[str, Counter[str]] = defaultdict(Counter)
+    for references, positive in ((positives, True), (negatives, False)):
+        for reference in references:
+            if (reference.label in OUT_CALLS) == positive:
+                confusion[reference.label][geometry_call(reference.contact)] += 1
+    return _out_call_summary(confusion)
 
 
 def _selection_bias(
