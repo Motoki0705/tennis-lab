@@ -37,7 +37,7 @@ def flock(file, operation):
         event("released")
         active = False
     result = original_flock(file, operation)
-    if registry and operation == fcntl.LOCK_EX:
+    if registry and operation in (fcntl.LOCK_EX, fcntl.LOCK_SH):
         event("acquired")
         active = True
     return result

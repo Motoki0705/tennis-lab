@@ -6,10 +6,12 @@ import fcntl
 import os
 import shutil
 import stat
+import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TextIO
 
 from board.errors import BoardError
 from board.storage import Store as BoardStore
@@ -17,7 +19,7 @@ from board.storage import directory as board_directory
 from dispatcher.schedule import Schedule
 from dispatcher.supervisor import managed
 from lib.ops_review.progression import read_controller_state
-from lib.state_files import read_state_lock, state_root
+from lib.state_files import open_state_directory, read_state_lock, state_root
 from parent.state import Store, state_directory
 from shared_memory.autodream_state import STATE_FILE, read_state
 
@@ -26,15 +28,43 @@ class StateIncompatible(ValueError):
     pass
 
 
+class RegistryLockBusy(RuntimeError):
+    pass
+
+
+REGISTRY_LOCK_WAIT_SECONDS = 30.0
+REGISTRY_LOCK_RETRY_SECONDS = 0.05
+
+
+def _wait_for_registry_lock(lock: TextIO) -> None:
+    deadline = time.monotonic() + REGISTRY_LOCK_WAIT_SECONDS
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return
+        except BlockingIOError as exc:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RegistryLockBusy(
+                    "parent-sessions/registry.lock: shared lock unavailable "
+                    f"after {REGISTRY_LOCK_WAIT_SECONDS:g} seconds"
+                ) from exc
+            time.sleep(min(remaining, REGISTRY_LOCK_RETRY_SECONDS))
+
+
 def _registry(directory: Path) -> None:
     store = Store(directory)
+    path = directory / "registry.lock"
     with ExitStack() as stack:
         try:
-            lock = stack.enter_context(read_state_lock(directory / "registry.lock"))
+            root = stack.enter_context(open_state_directory(directory, target=path))
+            lock = stack.enter_context(read_state_lock(path, directory=root))
         except FileNotFoundError:
             pass  # An unused registry has no lock yet.
         else:
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            _wait_for_registry_lock(lock)
+            root.verify(path)
+            root.verify_lock(path, lock)
         with store.snapshot():
             for row in store.parents.values():
                 managed(row)

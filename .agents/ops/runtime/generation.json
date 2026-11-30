@@ -26,5 +26,9 @@
     "src/__init__.py",
     "src/utils",
     "uv.lock"
-  ]
+  ],
+  "native": {
+    "workspace": ".agents/ops/native",
+    "binaries": ["tl-registry"]
+  }
 }

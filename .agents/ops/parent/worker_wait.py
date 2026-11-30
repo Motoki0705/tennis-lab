@@ -14,7 +14,6 @@ from typing import Any
 from dispatcher.runtime import INSPECT_TIMEOUT, Runtime, alive
 
 from . import manual_workers, worker_followup, worker_slots
-from .policy import object_value
 from .state import Store
 
 RECOVERY = ".agents/skills/parent-session/references/recovery.md"
@@ -67,21 +66,9 @@ def target(
 ) -> Target:
     # Atomic registry files are sufficient for observation. No operation,
     # registry or session locks, network calls, or state writes are needed.
-    data = store.read_data()
-    if (
-        set(data) != {"version", "parents"}
-        or type(data["version"]) is not int
-        or data["version"] not in {1, 2}
-    ):
-        raise ValueError("unknown or malformed parent-session state")
-    rows = [
-        row
-        for name, row in object_value(data["parents"]).items()
-        if name.casefold() == key.casefold()
-    ]
-    if len(rows) != 1:
+    row = store.read_record(key, casefold=True)
+    if row is None:
         raise ValueError("manual worker parent is missing or ambiguous")
-    row = object_value(rows[0])
     name = worker_slots.select(row, child, worker, creating=after_run == "none")
     if row.get("dispatch"):
         if after_run is not None:
