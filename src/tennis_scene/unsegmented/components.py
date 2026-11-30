@@ -164,6 +164,7 @@ def _clip_execution(
         code_identity=code_identity,
         video_court=court,
         video_court_side=side,
+        ball_prefix_only=keep == BALL_STAGES,
     )
     if keep is not None:
         nodes = tuple(node for node in nodes if node.name.split("/")[0] in keep)
