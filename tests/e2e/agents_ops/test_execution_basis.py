@@ -32,6 +32,7 @@ def spec(p: ParentEnv, ignored: list[dict[str, Any]] | None = None) -> dict[str,
     policy = importlib.import_module("parent.policy")
     args = ("--ignored-comments", p.spec(ignored)) if ignored else ()
     inputs = json.loads(p.cli("basis-input", *args).stdout)
+    assert inputs.pop("runtime") == {"mode": "checkout"}
     return {
         "basis": {
             "schema_version": 1,

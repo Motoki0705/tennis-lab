@@ -69,7 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     geometry = commands.add_parser(
-        "geometry", help="extract and audit Meiji V4 geometry"
+        "geometry", help="extract and audit pinned shot geometry"
     )
     add_geometry_arguments(geometry, _positive_int)
 
@@ -83,11 +83,24 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     metrics = commands.add_parser(
-        "metrics", help="read the versioned metric dictionary"
+        "metrics", help="read definitions, generate snapshots or inspect evidence"
     )
     metric_commands = metrics.add_subparsers(dest="metrics_command", required=True)
     metric_commands.add_parser("list")
     _format_arg(metric_commands.add_parser("export"))
+    generate = metric_commands.add_parser(
+        "generate", help="build statistics from an ingested match"
+    )
+    generate.add_argument("--match-context", type=_positive_int, required=True)
+    generate.add_argument("--owner-team", type=_positive_int, required=True)
+    generate.add_argument("--manifest-sha256", required=True)
+    generate.add_argument("--identity-manifest-sha256")
+    evidence = metric_commands.add_parser(
+        "evidence", help="read a snapshot's source rows"
+    )
+    evidence.add_argument("--id", type=_positive_int, required=True)
+    evidence.add_argument("--owner-team", type=_positive_int, required=True)
+    _format_arg(evidence)
 
     query = commands.add_parser("query", help="read rows from a domain table")
     query.add_argument("table", choices=sorted(DOMAIN_TABLES))
@@ -140,6 +153,52 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _run_metric_snapshots(args: argparse.Namespace) -> None:
+    engine = analytics_engine()
+    try:
+        from src.tennis_scene.analytics.db.statistics import (
+            generate_statistics,
+            statistics_evidence,
+        )
+
+        if args.metrics_command == "generate":
+            write_json(
+                sys.stdout,
+                generate_statistics(
+                    engine,
+                    match_context_id=args.match_context,
+                    owner_team_id=args.owner_team,
+                    manifest_sha256=args.manifest_sha256,
+                    identity_manifest_sha256=args.identity_manifest_sha256,
+                ),
+            )
+        else:
+            with engine.connect() as connection:
+                connection.execution_options(isolation_level="REPEATABLE READ")
+                report = statistics_evidence(
+                    connection, owner_team_id=args.owner_team, snapshot_id=args.id
+                )
+            if args.format == "csv":
+                write_records(
+                    sys.stdout,
+                    ("group", "table", "id", "record"),
+                    [
+                        {
+                            "group": "snapshot",
+                            "table": "metric_snapshots",
+                            "id": args.id,
+                            "record": report["metric_snapshot"],
+                        },
+                        *report["evidence"],
+                    ],
+                    args.format,
+                )
+            else:
+                write_json(sys.stdout, report)
+    finally:
+        engine.dispose()
+
+
 def _run(args: argparse.Namespace) -> None:
     if args.command in ("audit", "ingest"):
         ingest_cli.run(args)
@@ -155,6 +214,9 @@ def _run(args: argparse.Namespace) -> None:
         return
 
     if args.command == "metrics":
+        if args.metrics_command in ("generate", "evidence"):
+            _run_metric_snapshots(args)
+            return
         definitions = sorted(
             METRIC_DEFINITIONS.values(), key=lambda item: item.metric_id
         )
@@ -228,6 +290,7 @@ def _run(args: argparse.Namespace) -> None:
                 ingest_run_id=args.ingest_run,
                 match_context_id=args.match_context,
                 owner_team_id=args.owner_team,
+                include_metric_snapshots=args.command == "export",
             )
     finally:
         engine.dispose()

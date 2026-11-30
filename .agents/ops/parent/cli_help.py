@@ -81,7 +81,7 @@ DESCRIPTIONS = {
     "wait-supplement": "対象Issueの補足workflowを待ち、確定状態を読み取る。",
     "summary": "担当表示の短い要約を更新する。",
     "receive-proposal": "採用レポートの提案を現在の親へ結び付ける。",
-    "basis-input": "自律着手の判断に使うIssue、依存、合意の入力を取得する。",
+    "basis-input": "自律着手の判断に使うIssue、依存、合意の入力を取得する。basis-recordのinputsとそのハッシュには応答のruntimeを含めない。",
     "basis-record": "dispatcherの自律着手判断と入力を保存する。",
     "basis-check": "保存した根拠と現在の入力を予約直前に照合する。",
     "basis-revoke": "親全体の実行根拠の取消しを記録する。",

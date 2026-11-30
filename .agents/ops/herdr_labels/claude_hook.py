@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -9,7 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not __package__:
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
 
 from lib.identity import session_identity  # noqa: E402
 
@@ -17,6 +19,7 @@ from herdr_labels.service import VerifiedSessionStartError, registry, sync  # no
 
 
 def main() -> int:
+    argparse.ArgumentParser(description=__doc__).parse_args()
     event = None
     identity = None
     env = dict(os.environ)

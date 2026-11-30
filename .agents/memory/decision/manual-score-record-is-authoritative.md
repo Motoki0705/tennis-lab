@@ -5,11 +5,15 @@ applies_to: all
 source: '2026-11-29 #2753 の親担当の会話。終了原因GTのAI下書きで clip_008 の映像判断が手動記録の得点側と逆になった件について、人間本人が「手動記録が絶対に正しいです。clip 008についてはボレーがアウトで、そこが間違っています。」と回答した。'
 created: &id001 2026-11-29
 last_verified: *id001
-evidence: 手動確定の得点記録とAIの映像判断が食い違う次の事例で、人間に確認したときの回答と照合する。
+evidence: 2026-11-29の人間の発言はsourceを参照。#2753の作業報告はclip_008の終了原因をout_longに訂正し、手動記録の勝者を採用した経過を記録する。
 citations:
 - path: src/tennis_scene/analytics/ingest/score_adapter.py
+  symbol: def read_scores
 - path: src/tennis_scene/analytics/README.md
-  symbol: manual_confirmed
+  symbol: '#frozen-v4-audit-and-ingest'
+- path: .agents/logs/parents/parent-2753/child-2753/d-24ce9cb876034f31a9ec49ac3ab129b6/0002-resume/final.md
+  symbol: 勝者は手動記録どおり
+  note: 判断の適用例
 ---
 
 ユーザーは、人間が映像を見て確定した試合の得点記録（各ポイントの得点チーム、スコアの連鎖）を絶対的な正解とみなしている。

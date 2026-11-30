@@ -3,7 +3,8 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not __package__:
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
 from lib.checkout_lock import run_cli  # noqa: E402
 
 if __name__ == "__main__":

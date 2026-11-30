@@ -1,4 +1,4 @@
-"""Round-trip S3 with V4 ingest, a v5 auto-link release and existing S2 evidence."""
+"""Round-trip S3 with V4 ingest, a rebuilt v5 release and scoped analytics."""
 
 from __future__ import annotations
 
@@ -373,7 +373,7 @@ def test_duplicate_point_combines_the_two_clips_at_the_shared_serve(
     assert _call(capsys, ["export", *scope]) == snapshot
 
 
-def test_rebuilt_auto_link_uses_public_ingest_hitter_and_attribution(
+def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     postgres_db: Engine,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -388,7 +388,7 @@ def test_rebuilt_auto_link_uses_public_ingest_hitter_and_attribution(
             capsys,
             [
                 "ingest",
-                "--v4-root",
+                "--release-root",
                 str(release),
                 "--manifest-sha256",
                 pin,
@@ -404,6 +404,25 @@ def test_rebuilt_auto_link_uses_public_ingest_hitter_and_attribution(
     scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
     pinned = ["--benchmark", str(release), "--manifest-sha256", pin, *scope]
     _call(capsys, ["hitter", *pinned])
+    error = _call(
+        capsys,
+        [
+            "geometry",
+            "--benchmark",
+            str(inputs.root),
+            "--manifest-sha256",
+            inputs.manifest_sha256,
+            *scope,
+        ],
+        expected=1,
+    )
+    assert "geometry manifest SHA-256 must match the ingest run" in error
+    assert "v5 geometry requires an explicit --manifest-sha256" in _call(
+        capsys, ["geometry", "--benchmark", str(release), *scope], expected=1
+    )
+    geometry = _call(capsys, ["geometry", *pinned])
+    assert json.loads(geometry)["scene_schema_version"] == 5
+    assert _call(capsys, ["geometry", *pinned]) == geometry
     _call(capsys, ["identity", *pinned])
     rows = json.loads(_call(capsys, ["attributions", *scope]))
     shot = next(row for row in rows if row["source_event_id"] == "e001")
@@ -426,9 +445,141 @@ def test_rebuilt_auto_link_uses_public_ingest_hitter_and_attribution(
         estimate["evidence_json"]["event_component_sha256"]
         == clip["metadata_json"]["event_detection"]["sha256"]
     )
+    feature = next(
+        row
+        for row in export["shot_geometry_features"]
+        if row["ball_event_id"] == shot["ball_event_id"]
+    )
+    arc = next(
+        row for row in export["flight_arcs"] if row["id"] == feature["flight_arc_id"]
+    )
+    source = {
+        "manifest_sha256": pin,
+        "scene_schema_version": 5,
+        "scene_npz_sha256": clip["scene_npz_sha256"],
+        "event_detection_sha256": clip["metadata_json"]["event_detection"]["sha256"],
+    }
+    assert feature["contact_height_m"] == pytest.approx(0.75)
+    assert feature["bins_json"]["contact_height"] == "0.5-1.0m"
+    for row in (arc, feature):
+        assert {key: row["quality_json"][key] for key in source} == source
+
+    generate = [
+        "metrics",
+        "generate",
+        "--match-context",
+        str(run["match_context_id"]),
+        "--owner-team",
+        owner,
+        "--manifest-sha256",
+        pin,
+        "--identity-manifest-sha256",
+        pin,
+    ]
+    result = json.loads(_call(capsys, generate))
+    cell = next(
+        row
+        for row in result["metric_snapshots"]
+        if row["metric_id"] == "point.win_rate" and row["subject_id"] == "A"
+    )
+    evidence = json.loads(
+        _call(
+            capsys,
+            ["metrics", "evidence", "--id", str(cell["id"]), "--owner-team", owner],
+        )
+    )
+    entry = next(
+        view
+        for row in evidence["evidence"]
+        if row["group"] == "denominator_point_ids"
+        for view in row["record"]["views"]
+        if view["clip"]["clip_id"] == clip["clip_id"]
+    )
+    assert (
+        entry["clip"]["provenance"]["scene_npz"]["sha256"] == clip["scene_npz_sha256"]
+    )
+    assert entry["clip"]["start"]["cameras"][0]["source_frame"] == 338
 
     old_doc = json.loads((inputs.root / "manifest.json").read_bytes())
     old = next(row for row in old_doc["clips"] if row["clip_id"] == clip["clip_id"])
+    assert source["scene_npz_sha256"] != old["exports"]["scene/scene"]["sha256"]
+    assert source["event_detection_sha256"] != old["ball_events"]["component"]["sha256"]
+    tables = Base.metadata.tables
+    event = next(
+        row for row in export["ball_events"] if row["id"] == shot["ball_event_id"]
+    )
+    feature_arcs = {row["flight_arc_id"] for row in export["shot_geometry_features"]}
+    crossing_arc_ids = {row["flight_arc_id"] for row in export["net_plane_crossings"]}
+    crossing_arc = next(
+        row
+        for row in export["flight_arcs"]
+        if row["clip_id"] == clip["id"] and row["id"] in crossing_arc_ids - feature_arcs
+    )
+    failures = {}
+    for table, row, column, bad_value, error in (
+        ("clips", clip, "scene_schema_version", 4, "mixes SceneResult versions"),
+        (
+            "ball_events",
+            event,
+            "provenance_json",
+            {
+                **event["provenance_json"],
+                "event_component_sha256": old["ball_events"]["component"]["sha256"],
+            },
+            "Ball event source evidence differs from ingest",
+        ),
+        (
+            "flight_arcs",
+            crossing_arc,
+            "quality_json",
+            {
+                **crossing_arc["quality_json"],
+                "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+            },
+            "Flight arc source evidence differs from ingest",
+        ),
+    ):
+        relation = tables[table]
+        change = relation.update().where(relation.c.id == row["id"])
+        with postgres_db.begin() as conn:
+            conn.execute(change.values({column: bad_value}))
+        try:
+            evidence_args = [
+                "metrics",
+                "evidence",
+                "--id",
+                str(cell["id"]),
+                "--owner-team",
+                owner,
+            ]
+            for action in (generate, evidence_args):
+                status = main(action)
+                captured = capsys.readouterr()
+                if status != 1 or error not in captured.err:
+                    failures[f"{table}:{action[1]}"] = (status, captured.err)
+        finally:
+            with postgres_db.begin() as conn:
+                conn.execute(change.values({column: row[column]}))
+    assert failures == {}
+
+    features = Base.metadata.tables["shot_geometry_features"]
+    with postgres_db.begin() as conn:
+        conn.execute(
+            features.update()
+            .where(features.c.id == feature["id"])
+            .values(
+                quality_json={
+                    **feature["quality_json"],
+                    "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+                }
+            )
+        )
+    assert "Conflicting shot geometry source evidence" in _call(
+        capsys, ["geometry", *pinned], expected=1
+    )
+    assert "S4 geometry source evidence differs from ingest" in _call(
+        capsys, generate, expected=1
+    )
     with postgres_db.begin() as conn:
         conn.execute(
             Base.metadata.tables["shot_hitter_estimates"]

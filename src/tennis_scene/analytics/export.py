@@ -113,6 +113,7 @@ def export_records(
     ingest_run_id: int | None = None,
     match_context_id: int | None = None,
     owner_team_id: int | None = None,
+    include_metric_snapshots: bool = True,
 ) -> dict[str, list[Record]]:
     """Fetch a scope and its evidence using the caller's database snapshot."""
     if (ingest_run_id is None) == (match_context_id is None):
@@ -205,6 +206,7 @@ def export_records(
             .order_by(table.c.id),
         )
         for name, table in tables.items()
+        if include_metric_snapshots or name != "metric_snapshots"
     }
     if any(
         row["assignment_version"] == ASSIGNMENT_VERSION
