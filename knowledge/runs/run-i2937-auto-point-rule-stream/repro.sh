@@ -45,8 +45,19 @@ for boundaries in oracle observed; do
     --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
     --serve-observations-sha256 "$serves_pin" --ingest-run "$run" --owner-team "$owner" \
     > "$dir/evaluation.json"
+  if [[ "$boundaries" == oracle ]]; then
+    analytics export --match-context "$match" --owner-team "$owner" > "$dir/scope.json"
+  fi
 done
 "$py" "$SCRIPT_DIR/compare.py" "$c2" "$out/auto-oracle/metrics.json" \
   "$out/auto-observed/metrics.json" > "$out/comparison.json"
 "$py" "$SCRIPT_DIR/summarize.py" "$out/auto-oracle/evaluation.json" \
   "$out/auto-observed/evaluation.json" "$out/comparison.json" > "$out/metrics.json"
+audit_args=(
+  --meiji "$meiji"
+  --scope "$out/auto-oracle/scope.json"
+  --evaluation "$out/auto-oracle/evaluation.json"
+  --metrics "$out/auto-oracle/metrics.json"
+  --output "$out/confirmation-audit.json"
+)
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" "$py" "$SCRIPT_DIR/audit_confirmation.py" "${audit_args[@]}"

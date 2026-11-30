@@ -1,6 +1,6 @@
 # #2937 Meiji v5 の Auto ポイントと統計
 
-状態機械の出力を PostgreSQL に保存し、oracle と observed の両方で、同じ69クリップの試行・終了原因・勝者と Auto の統計を検証した。実装は `3fa63ad426503ae906bc024ef8ebdbd1dad44076`。実測は PostgreSQL 17 と CPU で取得した。 [実装コミット](https://github.com/Motoki0705/tennis-lab/commit/3fa63ad426503ae906bc024ef8ebdbd1dad44076)
+状態機械の出力を PostgreSQL に保存し、oracle と observed の両方で、同じ69クリップの試行・終了原因・勝者と Auto の統計を検証した。実装は `1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9`。実測は PostgreSQL 17 と CPU で取得した。 [実装コミット](https://github.com/Motoki0705/tennis-lab/commit/1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9)
 
 ## 入力
 
@@ -11,7 +11,7 @@
 | 試合設定 | ダブルス、A が最初に +Y からサーブ。[match-settings.json](match-settings.json) |
 | 評価 | V4 の固定 split（train 47、val 11、test 11）と確認済みスコア。終了原因 GT は ai_draft 68件・human_corrected 1件 |
 | サーブ参照根拠 | C1 の `observations_v1/serves.tsv`。未知の結果も保持し、目視、着地後の返球、エースの根拠別に計数 |
-| 推定器 | `point-outcome-v3/s4_geometry.v2`、点境界 `analytics.point_rule.v3`、統計 `analytics_statistics.v8` |
+| 推定器 | `point-outcome-v3/s4_geometry.v2`、点境界 `analytics.point_rule.v3`、統計 `analytics_statistics.v9` |
 
 評価の入力 SHA-256 は各レポートに保存した。GT ファイルは保存済み予測との照合で開く。Auto の ingest と統計はシーン観測と試合設定から走り、`outcome_gt` は null。
 
@@ -41,13 +41,16 @@
 
 C2 は C1 統合後の `analytics_statistics.v7` の出力で、同じ +Y の設定と同じ sidecar を使った。セルキーは指標・subject・集計条件。点 subject にはクリップとクリップ内の順序を使った。 [C2 の実行条件](../run-i2935-v5-analytics-modes/README.md) · [照合結果](comparison.json)
 
-| モード | セル | complete | partial | unavailable | 参考推定 |
+| モード | セル | 確定値 | 参考推定 | 上下限 | 算出不可 |
 |---|---:|---:|---:|---:|---:|
-| C2 Auto | 1,548 | 0 | 8 | 1,540 | 8 |
-| C3 Auto oracle | 1,686 | 2 | 108 | 1,576 | 110 |
-| C3 Auto observed | 1,686 | 2 | 108 | 1,576 | 110 |
+| C2 Auto v7 | 1,548 | 0 | 8 | 0 | 1,540 |
+| C3 初回レビュー v8（各境界） | 1,686 | 0 | 110 | 0 | 1,576 |
+| C3 Auto v9 oracle | 1,686 | 0 | 56 | 54 | 1,576 |
+| C3 Auto v9 observed | 1,686 | 0 | 56 | 54 | 1,576 |
 
-共通1,548セルのうち102セルが算出不可から参考推定に移った。complete は両チームの `point.played_count`（各69点）。partial への移行100セルは、勝率、サーブ率・件数、終了原因など。追加した138セルは69点のラリー指標2種で、この入力ではすべて算出不可だった。スコアやゲームの指標は C4 #2938 の範囲。
+共通1,548セルのうち、算出不可から48セルが参考推定に、54セルが上下限に移った。参考推定の complete 2セルは両チームのプレー点数（各69点）。partial 54セルは C2 からのショット数8セルと、点数・サーブ件数・終了原因など46セル。上下限54セルは、率の分母が0で区間 [0, 1] となる。スカラー表示の状態は `unavailable` のため、状態で数えると1,630セルになる。新設した138セルは点ごとのラリー指標2種で、すべて算出不可だった。
+
+ネットミスの勝者側判定は14/20、無返球は5/16。着地や連続2バウンドなど、結果別に観測の要件が異なるため、勝者・サーブ結果・終了原因の状態機械による判定は、率の確定値と参考推定の分母に含めない。生の件数には観測済みの範囲と保留数を示す。スコアやゲームの指標は C4 #2938 の範囲。 [経路と参照結果別の判定率](../../nodes/tennis_scene/000124-run-i2937-auto-point-rule-stream.md#率の分母の監査) · [監査の出力](confirmation-audit.json)
 
 ## 再現
 
@@ -60,9 +63,9 @@ OWNER="$owner" LINKS="$links" C2_AUTO_METRICS="$c2_metrics" OUT=outputs/2937-rep
 
 | モード | ingest | 統計生成 | 保存結果の評価 |
 |---|---:|---:|---:|
-| oracle | 16.46 s | 11.20 s | 5.40 s |
-| observed | 13.51 s | 10.59 s | 4.19 s |
+| oracle | 24.76 s | 18.13 s | 10.67 s |
+| observed | 34.13 s | 25.23 s | 8.60 s |
 
-セットアップと集計を含むローカルジョブは75.62 sで終了値0。 [split 別指標と集計](metrics.json)
+セットアップ、比較、判定率の監査を含むCPUジョブは155.28 sで終了値0。 [split 別指標と集計](metrics.json)
 
 未分割動画150〜450 sのボール先行1段目と全長の外挿は、パイロットの実行記録にある。 [ボール先行の実測](../run-i2937-b2-ball-first-pilot/README.md)

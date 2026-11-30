@@ -12,7 +12,7 @@ status: done
 summary_impact: none
 config:
   video: meiji_4cam/video_000
-  integrated_analytics_commit: 3fa63ad426503ae906bc024ef8ebdbd1dad44076
+  integrated_analytics_commit: 1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9
   range_sec: [150.0, 450.0]
   chunk_seconds: 60
   export_fps: 59.94
@@ -43,10 +43,14 @@ metrics:
   selected_test_coverage: 1.0
   selected_pilot_coverage: 1.0
   selected_window_fraction: 0.796
-  selected_ball_and_people_h_linear: 26.67
-  selected_body_h_linear: 2.53
-  selected_total_h_linear: 29.21
-  max_train_val_coverage_within_gpu_gate: 0.672
+  selected_ball_and_people_h_linear_low: 19.29745
+  selected_ball_and_people_h_linear_high: 20.00522
+  selected_body_h_linear_low: 2.01926
+  selected_body_h_linear_high: 2.53460
+  selected_total_gpu_h_linear_low: 21.31671
+  selected_total_gpu_h_linear_high: 22.53982
+  selected_total_gpu_h_conservative_low: 21.75951
+  selected_total_gpu_h_conservative_high: 23.01095
   full_stage1_storage_gb: 32.6
   launched: false
 repro:
@@ -77,7 +81,7 @@ tags:
 
 試験実行の前に決めた窓（3 s以内の飛行を結合）では、窓の割合は0.564だった。被覆は9/12にとどまった。覆えなかった3本は、どれも点の中で飛行が3.1〜7.3 s途切れていた。窓の定数は、69本のoracleクリップで選び直した。ボールはnode 112の検出から作り直し、train+valだけで選んだ。結合8 s・前置き1.5 s・後置き3 sで、被覆はtrain+val 56/58、test 11/11、試験区間12/12になった。ただし、窓の割合は0.796になった。
 
-この割合を全長に外挿すると、GPU時間は上限の1.3倍を超えた。ボールと人物で26.7 h（上限22.1 h）、身体復元で2.53 h（上限1.95 h）になる。GPUの条件から許される割合は、0.612以下である。その範囲で選べる設定では、train+valの被覆は最大67%だった。2条件を同時に満たす設定がないので、全長は投入していない。
+全長の線形外挿はGPU 21.32〜22.54 h。旧経路のCLI全体を人物単価に使うと身体復元が重複するため、DINO・ViTPoseと外観のモデル区間、3D候補・選手枠のCPU計時、新経路の身体復元を個別に使った。ボールと人物は19.30〜20.01 h、身体は2.02〜2.53 h。最小の適格窓でも身体の上限1.95 hを超え、全長投入を見送った。窓release・共有コート再束縛・auto_linkと公開の追加費用は未計測。
 
 観測として、点と点の間にも1〜7本の飛行があった。点の間で最も長い途切れは、5本が6.8 s以下だった。一方、点の中の途切れは最大7.3 sあった。結合間隔では、2つを分けられない。検出器のボールの欠落で点の中が途切れ、返球などで点の間に飛行がある、という仮説を立てた。B2を続けるなら、次の2点が要る。
 

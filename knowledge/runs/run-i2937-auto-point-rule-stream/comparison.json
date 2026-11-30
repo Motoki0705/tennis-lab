@@ -16,7 +16,8 @@
     },
     "estimate_transitions": {
       "reference->reference": 8,
-      "unavailable->reference": 102,
+      "unavailable->bounds": 54,
+      "unavailable->reference": 48,
       "unavailable->unavailable": 1438
     },
     "only_after": 138,
@@ -25,8 +26,8 @@
     "status_transitions": {
       "partial->partial": 8,
       "unavailable->complete": 2,
-      "unavailable->partial": 100,
-      "unavailable->unavailable": 1438
+      "unavailable->partial": 46,
+      "unavailable->unavailable": 1492
     }
   },
   "c2_to_oracle": {
@@ -46,7 +47,8 @@
     },
     "estimate_transitions": {
       "reference->reference": 8,
-      "unavailable->reference": 102,
+      "unavailable->bounds": 54,
+      "unavailable->reference": 48,
       "unavailable->unavailable": 1438
     },
     "only_after": 138,
@@ -55,8 +57,8 @@
     "status_transitions": {
       "partial->partial": 8,
       "unavailable->complete": 2,
-      "unavailable->partial": 100,
-      "unavailable->unavailable": 1438
+      "unavailable->partial": 46,
+      "unavailable->unavailable": 1492
     }
   },
   "counts": {
@@ -78,7 +80,8 @@
     "c3_observed": {
       "cells": 1686,
       "estimate_kind": {
-        "reference": 110,
+        "bounds": 54,
+        "reference": 56,
         "unavailable": 1576
       },
       "played_count": {
@@ -87,14 +90,15 @@
       },
       "status": {
         "complete": 2,
-        "partial": 108,
-        "unavailable": 1576
+        "partial": 54,
+        "unavailable": 1630
       }
     },
     "c3_oracle": {
       "cells": 1686,
       "estimate_kind": {
-        "reference": 110,
+        "bounds": 54,
+        "reference": 56,
         "unavailable": 1576
       },
       "played_count": {
@@ -103,15 +107,16 @@
       },
       "status": {
         "complete": 2,
-        "partial": 108,
-        "unavailable": 1576
+        "partial": 54,
+        "unavailable": 1630
       }
     }
   },
   "oracle_to_observed": {
     "changed_shared_by_metric": {},
     "estimate_transitions": {
-      "reference->reference": 110,
+      "bounds->bounds": 54,
+      "reference->reference": 56,
       "unavailable->unavailable": 1576
     },
     "only_after": 0,
@@ -119,13 +124,13 @@
     "shared": 1686,
     "status_transitions": {
       "complete->complete": 2,
-      "partial->partial": 108,
-      "unavailable->unavailable": 1576
+      "partial->partial": 54,
+      "unavailable->unavailable": 1630
     }
   },
   "statistics_versions": {
     "c2_auto": "analytics_statistics.v7",
-    "c3_observed": "analytics_statistics.v8",
-    "c3_oracle": "analytics_statistics.v8"
+    "c3_observed": "analytics_statistics.v9",
+    "c3_oracle": "analytics_statistics.v9"
   }
 }

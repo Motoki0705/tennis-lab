@@ -18,7 +18,7 @@ config:
   serve_observations_sha256: 95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1
   estimator: point-outcome-v3/s4_geometry.v2
   inference_version: analytics.point_rule.v3
-  statistics_version: analytics_statistics.v8
+  statistics_version: analytics_statistics.v9
   clip_boundaries: [oracle_clip, observed]
   team_a_court_side: 1
   serve_match_window_s: 0.425
@@ -50,14 +50,16 @@ metrics:
   observed_clips_differing_from_oracle: 0
   reference_terminal_inside_point: 49
   reference_terminal_frames: 56
-  c3_auto_cells_reported: 110
-  c2_auto_cells_reported: 8
+  c2_auto_reference_cells: 8
+  c3_auto_reference_cells: 56
+  c3_auto_bounds_cells: 54
+  c3_auto_unavailable_cells: 1576
   c3_oracle_and_observed_equal_cells: 1686
-  auto_ingest_seconds_oracle: 16.46
-  auto_ingest_seconds_observed: 13.51
-  replay_wall_seconds: 75.615
+  auto_ingest_seconds_oracle: 24.76
+  auto_ingest_seconds_observed: 34.13
+  replay_wall_seconds: 155.279
 repro:
-  commit: 3fa63ad426503ae906bc024ef8ebdbd1dad44076
+  commit: 1a90df60f59e591e7d6ed1c67bdb46f4f45afcc9
   command: OWNER="$owner" LINKS="$links" C2_AUTO_METRICS="$c2_metrics" OUT=outputs/2937-replay bash "$record_checkout/knowledge/runs/run-i2937-auto-point-rule-stream/repro.sh"
 artifacts:
   run_dir: knowledge/runs/run-i2937-auto-point-rule-stream
@@ -68,6 +70,7 @@ artifacts:
   evaluation_observed_initial: knowledge/runs/run-i2937-auto-point-rule-stream/evaluation-observed-initial.json
   evaluation_observed_v2: knowledge/runs/run-i2937-auto-point-rule-stream/evaluation-observed-v2.json
   cell_comparison: knowledge/runs/run-i2937-auto-point-rule-stream/comparison.json
+  confirmation_audit: knowledge/runs/run-i2937-auto-point-rule-stream/confirmation-audit.json
 parents:
 - run-i2753-point-outcome-score-eval
 - run-meiji-v5-identity-attribution-audit
@@ -90,4 +93,20 @@ tags:
 
 最初の observed は78点だった。train/val で見つけた8本の同じエンド・サービスコートからの再試行を連結する規則を固定し、test の1本でも過分割が解消した。統合後は統計適格なショットを区切りに使い、評価対象の69行が oracle と一致した。参照終端を含んだ点は49/56で、開始サーブの検出と終端の誤差は残る。
 
-C2 の1,548セルと照合して、参考推定は8から110に増えた。増えた102セルのうち、両チームのプレー点数は complete、残る100は partial。新設の点単位ラリー138セルは算出不可で、全体の扱いは両境界で一致した。固定 test における #2753 の勝者側判定2/11を再現したため、研究サマリーの「3Dイベントと採点」の判断を維持した。 [入力・split別の値・再現手順](../../runs/run-i2937-auto-point-rule-stream/README.md)
+C2 の1,548セルから、参考推定は8→56、上下限は0→54、算出不可は1,540→1,576、確定値は0のまま。新設の点単位ラリー138セルはすべて算出不可。初回レビューの C3 で参考推定だった110セルのうち、54セルを今回の修正で上下限へ移した。すべて分母0で区間 [0, 1] となった。両境界の1,686セルの値・状態・端点は一致した。固定 test の勝者側判定2/11を再現し、研究サマリーの「3Dイベントと採点」の判断を維持した。 [入力・split別の値・再現手順](../../runs/run-i2937-auto-point-rule-stream/README.md)
+
+## 率の分母の監査
+
+69本の oracle における判定数 / 参照数。参照は C1 の試行根拠と終了原因 GT、および確認済みスコアの得点側。誤判定も判定数に含め、参照不明は別に数えた。
+
+| 経路・対象 | 参照結果別の判定数 / 参照数 |
+|---|---|
+| `point_rule_serve_outcome` のサーブ結果 | in 49/69（71.0%）、fault 5/6（83.3%）、let 3/4（75.0%）、不明 10/15（66.7%） |
+| `point_rule_winner` の勝者側 | ネットミス14/20（70.0%）、無返球5/16（31.3%）、長い out 7/14（50.0%）、横の out 2/8（25.0%）、その他3/4（75.0%）、不明1/7（14.3%） |
+| 同経路の A/B | サーブ側勝ち16/32（50.0%）、レシーブ側勝ち13/37（35.1%） |
+| `point_rule_terminal_cause` の終了原因 | ネットミス14/20（70.0%）、無返球5/16（31.3%）、長い out 6/14（42.9%）、横の out 2/8（25.0%）、その他3/4（75.0%）、不明1/7（14.3%） |
+| 同経路のエース判定 | エース0/1、非エース30/61（49.2%）、不明1/7（14.3%） |
+| 同経路のダブルフォルト判定 | 非ダブルフォルト30/62（48.4%）、不明1/7（14.3%） |
+| `point_rule_serve_outcome` によるダブルフォルトの否定 | 非ダブルフォルト21/62（33.9%）、不明3/7（42.9%） |
+
+参照にはダブルフォルトが0件で、その判定率は観測できなかった。参照エース1件は勝者と終了原因が保留だった。通常の in は着地、無返球は連続した2バウンド、ネット停止はネット近傍の停止、ダブルフォルトは第2サーブへの遷移が必要になる。率ではこれらの判定を結果依存とし、条件別の勝率にも勝者の経路を適用した。件数は範囲と保留数を付けて残した。この監査では閾値を動かしていない。 [判定率の機械可読データ](../../runs/run-i2937-auto-point-rule-stream/confirmation-audit.json)
