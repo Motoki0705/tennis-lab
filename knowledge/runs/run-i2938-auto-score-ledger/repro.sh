@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run from the C4 implementation checkout with DATABASE_URL and an existing owner team.
+# Run from a checkout with the C4 implementation and the merged C3 record (PR #2971),
+# with DATABASE_URL and an existing owner team.
 set -euo pipefail
 record_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 owner=${OWNER:?owner team id}
@@ -13,11 +14,9 @@ v4_pin=8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c
 projects_pin=950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0
 link_pin=960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8
 settings=knowledge/runs/run-i2935-v5-analytics-modes/match-settings.json
-c3_record=210a1f86cb57d59ffa1eedb3fcbb567da8b1433f
 py=.venv/bin/python
 mkdir -p -- "$out"
 git rev-parse HEAD > "$out/implementation-head.txt"
-git show "$c3_record:knowledge/runs/run-i2937-auto-point-rule-stream/compare.py" > "$out/compare.py"
 
 "$py" -m src.tennis_scene.analytics db upgrade
 "$py" -m src.tennis_scene.analytics db check
@@ -32,8 +31,8 @@ match=$(jq -er .match_context_id "$out/ingest.json")
   "$py" -m src.tennis_scene.analytics metrics generate --mode auto --owner-team "$owner" \
   --match-context "$match" --manifest-sha256 "$v5_pin" --identity-manifest-sha256 "$v5_pin" \
   > "$out/c4-metrics.json"
-PYTHONPATH="$PWD:$out${PYTHONPATH:+:$PYTHONPATH}" \
-  /usr/bin/time -f '%e' -o "$out/evaluation-seconds.txt" \
+export PYTHONPATH="$PWD:$PWD/knowledge/runs/run-i2937-auto-point-rule-stream${PYTHONPATH:+:$PYTHONPATH}"
+/usr/bin/time -f '%e' -o "$out/evaluation-seconds.txt" \
   "$py" "$record_dir/evaluate.py" --benchmark "$meiji/benchmarks/multiview-v4" \
   --benchmark-sha256 "$v4_pin" --projects "$meiji/projects.json" --projects-sha256 "$projects_pin" \
   --owner-team "$owner" --ingest-run "$run" --c3-metrics "$c3" --metrics "$out/c4-metrics.json" \

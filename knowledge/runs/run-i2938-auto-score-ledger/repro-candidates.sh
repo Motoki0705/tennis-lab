@@ -13,7 +13,6 @@ settings=knowledge/runs/run-i2935-v5-analytics-modes/match-settings.json
 py=.venv/bin/python
 mkdir -p -- "$out"
 git rev-parse HEAD > "$out/implementation-head.txt"
-git show 67f3f6877a340acc3bbee9badec28ff2d0f5704a:knowledge/runs/run-i2937-auto-point-rule-stream/compare.py > "$out/compare.py"
 
 "$py" -m src.tennis_scene.analytics db upgrade
 "$py" -m src.tennis_scene.analytics db check
@@ -24,7 +23,7 @@ git show 67f3f6877a340acc3bbee9badec28ff2d0f5704a:knowledge/runs/run-i2937-auto-
     > "$out/ingest.json"
 "$py" -m src.tennis_scene.analytics export --owner-team "$owner" \
   --ingest-run "$(jq -er .ingest_run_id "$out/ingest.json")" > "$out/inputs.json"
-export PYTHONPATH="$PWD:$out${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 /usr/bin/time -f '%e' -o "$out/development-seconds.txt" \
   "$py" "$record_dir/candidate_evaluation.py" development --inputs "$out/inputs.json" \
     --baseline "$record_dir/metrics.json" > "$out/selection.json"
