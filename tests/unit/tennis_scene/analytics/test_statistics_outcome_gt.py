@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SOURCE_KINDS,
@@ -353,6 +354,31 @@ def test_each_run_applies_its_own_policy_and_marks_draft_units(name: str) -> Non
     assert (ace.numerator, ace.denominator) == (1, 1)
     assert _routes(ace)["outcome_gt_terminal_cause"]["draft_unit_ids"] == []
     assert data.outcome_gt_diagnostics == ()
+
+
+def test_comparison_preserves_c1_adopted_draft_units_per_case() -> None:
+    fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
+    _, selected = fixture.aggregate()
+    fixture.outcome_gt = NO_DRAFTS
+    _, excluded = fixture.aggregate()
+    slices = {"gt": selected, "substitution": excluded}
+    result = compare_cells({
+        case: index_cells(cells, fixture.tables)
+        for case, cells in slices.items()
+    })
+    [point] = [
+        row
+        for row in result["metrics"]["point.terminal_cause_count"]["cells"]
+        if row["subject_id"] == "B" and row["filters"] == {"terminal_cause": "out_long"}
+    ]
+    route = "outcome_gt_terminal_cause"
+    selected_routes = point["cells"]["gt"]["confirmation_evidence"]["by_route"]
+    excluded_routes = point["cells"]["substitution"]["confirmation_evidence"]["by_route"]
+    assert selected_routes[route]["outcome_gt_sources"] == {
+        "ai_draft": {"candidates": 1, "adopted": 1}
+    }
+    assert selected_routes[route]["draft_unit_ids"] == [rows["long"]["id"]]
+    assert route not in excluded_routes
 
 
 @pytest.mark.parametrize(

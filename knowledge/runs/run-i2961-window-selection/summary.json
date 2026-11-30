@@ -1,0 +1,51 @@
+{
+  "eligible": 295,
+  "grid_candidates": 2560,
+  "pilot_frames": 17980,
+  "pilot_test_clips": 1,
+  "pilot_test_covered": 1,
+  "pilot_train_val": 11,
+  "reference_sha256": "72edbb7d12e4dd248447f16d2970a5c97ca0c3acc0e5f8f4cc10af2d21cfec06",
+  "selected": {
+    "config": {
+      "anchor_speed_mps": 12,
+      "edge_support_s": 0,
+      "flight_bridge_frames": 3,
+      "flight_min_frames": 6,
+      "flight_speed_mps": 5.0,
+      "lead_s": 1.5,
+      "max_window_s": 68.0,
+      "merge_gap_s": 8,
+      "tail_s": 3
+    },
+    "method": "wasb",
+    "missed_pilot_train_val": [],
+    "missed_train_val": [
+      "video_000/clip_035",
+      "video_000/clip_049"
+    ],
+    "pilot_train_val_covered": 11,
+    "train_val_covered": 56,
+    "window_count": 9,
+    "window_seconds": 231.2470666666667
+  },
+  "test_clips": 11,
+  "test_covered": 11,
+  "test_wall_seconds": 244.17153990099905,
+  "train_val": 58,
+  "valid_3d_frames": {
+    "current": 4992,
+    "wasb": 4592
+  },
+  "valid_3d_isolated": {
+    "current": [
+      15973,
+      38698
+    ],
+    "wasb": [
+      14530,
+      38698
+    ]
+  },
+  "wall_seconds": 2014.6767464030127
+}

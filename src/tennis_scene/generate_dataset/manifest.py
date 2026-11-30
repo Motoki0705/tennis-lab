@@ -19,6 +19,7 @@ DATASET_MANIFEST_FILENAME = "dataset.json"
 DATASET_SCHEMA_VERSION = 2
 CLIP_MANIFEST_FILENAME = "clip.json"
 CLIP_SCHEMA_VERSION = 2
+AUTO_WINDOW_RELEASE_SCHEMA = "tennis_scene_auto_windows_v1"
 
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 

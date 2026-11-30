@@ -135,10 +135,14 @@ def _assign(scores: NDArray[np.float64], track_ids: NDArray[np.int32], registry:
     return tuple(links)
 
 
-def _warmup(clips: Sequence[ClipDescriptors]) -> ClipDescriptors:
-    eligible = [clip for clip in clips[:WARMUP_CLIPS] if clip.appearance.visible.any(axis=(1, 2)).all()]
+def _warmup(clips: Sequence[ClipDescriptors], roster_size: int | None) -> ClipDescriptors:
+    eligible = [
+        clip for clip in clips[:WARMUP_CLIPS]
+        if (roster_size is None or len(clip.appearance.track_ids) == roster_size)
+        and clip.appearance.visible.any(axis=(1, 2)).all()
+    ]
     if not eligible:
-        raise ValueError("No warm-up clip among the first five has appearance for every player")
+        raise ValueError("No warm-up clip among the first five has appearance for the required roster")
 
     def score(clip: ClipDescriptors) -> tuple[bool, float]:
         appearance = clip.appearance
@@ -221,7 +225,7 @@ def _window_links(clips: Sequence[ClipDescriptors], gallery: IdentityGallery) ->
 
 
 def link_players(clips: Sequence[ClipDescriptors], config: PlayerIdentityLinkingConfig, *, identity_scope: str,
-                 external: IdentityGallery | None = None) -> LinkingResult:
+                 external: IdentityGallery | None = None, warmup_roster_size: int | None = None) -> LinkingResult:
     """Link all P rows, retaining input-only enrollment and causal query updates."""
     if (not clips or not identity_scope.strip() or len({clip.clip_id for clip in clips}) != len(clips)
             or any(not clip.clip_id or not math.isfinite(clip.start_sec) or clip.start_sec < 0 for clip in clips)):
@@ -242,7 +246,7 @@ def link_players(clips: Sequence[ClipDescriptors], config: PlayerIdentityLinking
         if external is not None:
             raise ValueError("External gallery requires gallery.init_mode=external_registry")
         if config.init_mode == AUTO_WARMUP:
-            anchor = _warmup(ordered)
+            anchor = _warmup(ordered, warmup_roster_size)
         elif config.init_mode == EXPLICIT_CLIP:
             anchor = next((clip for clip in ordered if clip.clip_id == config.clip_id), None)
         if anchor is None:

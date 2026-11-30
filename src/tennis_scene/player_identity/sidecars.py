@@ -34,7 +34,9 @@ def pipeline_identity_inputs_digest(inputs: Iterable[tuple[str, str, object]]) -
     return digest
 
 
-def identity_feature_reference(directory: Path, index: dict[str, Any]) -> dict[str, Any]:
+def identity_feature_reference(
+    directory: Path, index: dict[str, Any], *, require_component_origin: bool = False,
+) -> dict[str, Any]:
     """Verify production identity features were built from the active observations."""
     artifacts = index["artifacts"]
     reference = artifacts.get(IDENTITY_FEATURES_NODE)
@@ -51,6 +53,13 @@ def identity_feature_reference(directory: Path, index: dict[str, Any]) -> dict[s
         raise ValueError("Pipeline identity links require completed identity features")
     if descriptor.get("dependencies", {}).get("scene") != artifacts["scene_assembly"]:
         raise ValueError("Identity features do not bind the active scene_assembly observations")
+    if require_component_origin and (
+        descriptor.get("provenance", {}).get("origin") != "component"
+        or not isinstance(descriptor.get("identity"), dict)
+        or descriptor.get("execution_key") != document_digest(descriptor["identity"])
+        or descriptor["execution_key"] != reference.get("execution_key")
+    ):
+        raise ValueError("Detector window identity features require component execution provenance")
     return cast(dict[str, Any], reference)
 
 
