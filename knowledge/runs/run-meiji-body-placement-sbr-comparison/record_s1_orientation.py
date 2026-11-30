@@ -230,9 +230,7 @@ def load_reports(
     phase1_path = PROTOCOL.parent / "phase1/phase1-replay.json"
     prior = read_json(phase1_path, identity["phase1_replay_receipt_sha256"])
     if (
-        dual_sha256(PROTOCOL) != identity["protocol_sha256"]
-        or dual_sha256(output / "input-receipt.json")
-        != identity["input_receipt_sha256"]
+        dual_sha256(output / "input-receipt.json") != identity["input_receipt_sha256"]
         or pinned != read_json(PROTOCOL.with_name("input-receipt.json"))
         or receipt["solver"] != plan["orientation_with_s1"]["solver"]
         or receipt["conditions"] != plan["orientation_with_s1"]["conditions"]
@@ -262,6 +260,9 @@ def load_reports(
             != checksum
         ):
             raise ValueError(f"Execution script checksum changed: {name}")
+    replay_protocol = json.loads(revision_bytes(commit, PROTOCOL))
+    if any(plan.get(key) != value for key, value in replay_protocol.items()):
+        raise ValueError("A frozen S1 replay setting changed")
     reports = {}
     for name in names:
         report = read_json(

@@ -18,8 +18,8 @@ import torch
 from fixed_inputs import PROTOCOL, read_json, write_json
 from measure import intervals_by_player, motion_window
 
+from src.tennis_scene.evaluation.body_placement.heading import torso_direction
 from src.tennis_scene.evaluation.body_placement.replay import geometry_asset_paths
-from src.tennis_scene.evaluation.body_placement.stages import torso_direction
 from src.utils.checksum import dual_sha256
 
 CONTROLS = {"whole_budget_s2": "S2", "whole_budget_s3": "S3"}
