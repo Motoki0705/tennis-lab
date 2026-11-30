@@ -1,6 +1,6 @@
 # multiview-v5 の統計経路を全69クリップで確認
 
-[実装 b480a3c359e94cf3726fdd1f1761034990134ab5](https://github.com/Motoki0705/tennis-lab/commit/b480a3c359e94cf3726fdd1f1761034990134ab5) で、meiji_4cam の固定 split（train 47、val 11、test 11）を同じ PostgreSQL 17 の別々の match context に入れた。両モードは manifest `50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7` を指定した。`metrics.json` に入力方針、セル状態、帰属件数を保存した。
+[実装 e39462cad1e1963f5b18a526d4e0061ab7167ac5](https://github.com/Motoki0705/tennis-lab/commit/e39462cad1e1963f5b18a526d4e0061ab7167ac5) で、meiji_4cam の固定 split（train 47、val 11、test 11）を同じ PostgreSQL 17 の別々の match context に入れた。両モードは manifest `50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7` を指定した。`metrics.json` に入力方針、セル状態、帰属件数を保存した。
 
 | 出力 | GT | Auto |
 | --- | ---: | ---: |

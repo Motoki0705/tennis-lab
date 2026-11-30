@@ -2,7 +2,7 @@
 id: run-i2935-v5-analytics-modes
 type: run
 task: tennis_scene
-sequence: 121
+sequence: 123
 recorded_at: '2026-11-30'
 title: multiview-v5 で GT と Auto の統計経路を検証
 issue: 2935
@@ -19,6 +19,8 @@ config:
   auto_first_server: A
   auto_team_a_court_side: 1
   auto_events: v3-rule
+  outcome_gt_sha256: 6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02
+  outcome_gt_min_confidence: high
   auto_link_preset: match_default
   device: cpu
 metrics:
@@ -40,7 +42,7 @@ artifacts:
   report: knowledge/runs/run-i2935-v5-analytics-modes/README.md
   metrics: knowledge/runs/run-i2935-v5-analytics-modes/metrics.json
 repro:
-  commit: b480a3c359e94cf3726fdd1f1761034990134ab5
+  commit: e39462cad1e1963f5b18a526d4e0061ab7167ac5
   branch: codex/parent-2748-issue-2935-primary
   command: 'bash "$RUN_DIR/repro.sh" "$DATA_ROOT" "$TRACKING_ROOT" "$OUTPUT_DIR" "$OWNER_TEAM_ID"'
 parents:

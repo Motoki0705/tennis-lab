@@ -183,6 +183,14 @@ _RULES: dict[str, dict[str, Any]] = {
         "assume_landing_when_missing": False,
         "eligibility": "Keep missing landing reasons, such as net stop, volley interception, tracking gap and truncation. Preserve signed out distances and report coverage alongside observed-landing metrics.",
     },
+    "geometry_line_call": {
+        "source": "shot_geometry_features.landing_result",
+        "estimate": "geometry_candidate",
+        "decisive_results": ["in", *_NON_SERVE_ERRORS[1:]],
+        "unknown_results": ["uncertain"],
+        "confirmed_line_call": False,
+        "eligibility": "Use the S4 first-landing call with the line margin of the observed bounce. Report this candidate separately from confirmed landing outcomes.",
+    },
     "terminal_cause": {
         "idempotency_key": _MATCH_POINT_FIELDS,
         "causes_by_source": dict(TERMINAL_CAUSES_BY_SOURCE),
@@ -506,6 +514,15 @@ _DEFINITIONS = (
         rules=("observed_landing",),
         bin_axes=_LANDING_AXES,
         definition_version="3",
+    ),
+    MetricDefinition(
+        "conditional.landing_geometry_out_rate",
+        "Observed landings that S4 geometry calls out, optionally for a selected out subtype. This is a geometry candidate, not a confirmed line call.",
+        "Shots with an observed landing in the selected zone and a decisive S4 in or out call. Uncertain calls are unknown.",
+        "shot_attempt",
+        _PLAYER_TEAM,
+        rules=("observed_landing", "geometry_line_call"),
+        bin_axes=_LANDING_AXES,
     ),
     MetricDefinition(
         "conditional.landing_point_win_rate",

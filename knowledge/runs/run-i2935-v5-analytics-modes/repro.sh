@@ -16,6 +16,8 @@ meiji="$data_root/tennis_multiview/processed/meiji_4cam"
 release="$meiji/benchmarks/multiview-v5"
 manifest=50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7
 projects=950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0
+terminal_gt=6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02
+serve_observations=95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1
 expected_links=960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8
 analytics() {
   .venv/bin/python -m src.tennis_scene.analytics "$@"
@@ -47,8 +49,18 @@ for stage in hitter geometry identity; do
   analytics "$stage" --benchmark "$release" --manifest-sha256 "$manifest" \
     --ingest-run "$run" --owner-team "$owner" > "$out/gt/$stage.json"
 done
-analytics metrics generate --mode gt --owner-team "$owner" --match-context "$match" \
-  --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest" > "$out/gt/metrics.json"
+gt_match=(--mode gt --owner-team "$owner" --match-context "$match"
+  --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest")
+analytics metrics generate "${gt_match[@]}" > "$out/gt/metrics-without-outcome-gt.json"
+analytics outcome-gt store --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
+  --terminal-gt-sha256 "$terminal_gt" \
+  --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
+  --serve-observations-sha256 "$serve_observations" \
+  --benchmark "$release" --manifest-sha256 "$manifest" \
+  --ingest-run "$run" --owner-team "$owner" > "$out/gt/outcome-gt.json"
+analytics metrics generate "${gt_match[@]}" --terminal-gt-sha256 "$terminal_gt" \
+  --terminal-gt-sources ai_draft,human_reviewed,human_corrected \
+  --terminal-gt-min-confidence high > "$out/gt/metrics.json"
 analytics export --match-context "$match" --owner-team "$owner" > "$out/gt/scope.json"
 
 .venv/bin/python "$SCRIPT_DIR/summarize.py" "$out" > "$out/summary.json"

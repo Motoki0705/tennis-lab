@@ -164,6 +164,29 @@ def main() -> None:
         for mode in reports
     }
     results = {mode: summarize(report) for mode, report in reports.items()}
+    control = json.loads((args.output / "gt/metrics-without-outcome-gt.json").read_bytes())
+    outcome = json.loads((args.output / "gt/outcome-gt.json").read_bytes())
+    results["gt_without_outcome_gt"] = {
+        key: control[key]
+        for key in ("input_policy", "cell_status_counts", "estimate_kind_counts")
+    }
+    results["outcome_gt"] = {
+        key: outcome[key]
+        for key in (
+            "gt_sha256", "serve_observations_sha256", "points", "serve_attempts",
+            "label_source_kinds", "confidence",
+        )
+    }
+    results["outcome_gt"]["terminal_causes_used_by_source"] = dict(Counter(
+        row["outcome_gt_label_source_kind"] for row in reports["gt"]["point_results"]
+        if row["terminal_cause_source"] == "outcome_gt"
+    ))
+    if (
+        results["gt"]["input_policy"]["outcome_gt"]["gt_sha256"] != outcome["gt_sha256"]
+        or control["input_policy"]["outcome_gt"] is not None
+        or results["auto"]["input_policy"]["outcome_gt"] is not None
+    ):
+        raise ValueError("The outcome GT selection disagrees with the run modes or pinned release")
     for mode, report in reports.items():
         results[mode]["shot_attribution_by_team"] = shot_team_counts(
             report, scopes[mode]
