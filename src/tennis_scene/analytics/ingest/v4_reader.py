@@ -251,6 +251,16 @@ def _event_rows(
     return tuple(result)
 
 
+def decode_annotation_events(
+    arrays: dict[str, NDArray[Any]],
+    labels: dict[str, Any],
+    evidence: dict[str, Any],
+    num_frames: int,
+) -> tuple[V4Event, ...]:
+    """Join the detailed event columns to their original annotation IDs."""
+    return _event_rows(evidence, _decoded_events(arrays, labels), num_frames)
+
+
 def validate_annotation_coverage(
     coverage: NDArray[np.bool_], intervals: list[dict[str, Any]]
 ) -> None:
@@ -486,7 +496,7 @@ def _read_clip(
     evidence = payload["event_evidence"]
     if evidence["player_hint_reference"] != annotation["court_side"]:
         raise ValueError("Component and manifest court side references differ")
-    events = _event_rows(evidence, _decoded_events(arrays, labels), clip.num_frames)
+    events = decode_annotation_events(arrays, labels, evidence, clip.num_frames)
     coverage = arrays["ball_event_coverage"]
     validate_annotation_coverage(coverage, evidence["unlabelable"])
     sources = {

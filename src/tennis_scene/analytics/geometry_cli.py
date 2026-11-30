@@ -1,4 +1,4 @@
-"""CLI options and orchestration for V4 geometry extraction."""
+"""CLI options and orchestration for pinned geometry extraction."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def add_geometry_arguments(
     parser.add_argument(
         "--ingest-run",
         type=positive_int,
-        help="write geometry against this existing V4 ingest run",
+        help="write geometry against this existing ingest run",
     )
     parser.add_argument(
         "--owner-team", type=positive_int, help="owner of the existing ingest run"
@@ -72,7 +72,7 @@ def add_geometry_arguments(
 
 def run_geometry_command(args: argparse.Namespace) -> None:
     from src.tennis_scene.analytics.db.connection import analytics_engine
-    from src.tennis_scene.analytics.db.geometry import persist_v4_geometry
+    from src.tennis_scene.analytics.db.geometry import store_geometry
     from src.tennis_scene.analytics.geometry import extract_geometry
     from src.tennis_scene.analytics.geometry_v4 import (
         MEIJI_V4_MANIFEST_SHA256,
@@ -116,7 +116,6 @@ def run_geometry_command(args: argparse.Namespace) -> None:
         if args.manifest_sha256 is None
         else args.manifest_sha256
     )
-    clips = read_frozen_v4(paths.declared("benchmark").path, manifest_sha256)
     profile = (
         resolve_profile(
             dataset_id="meiji_4cam", profile_key=args.profile, overrides=overrides
@@ -126,9 +125,13 @@ def run_geometry_command(args: argparse.Namespace) -> None:
     )
     if args.ingest_run is None:
         assert profile is not None
+        clips = read_frozen_v4(paths.declared("benchmark").path, manifest_sha256)
         results = {
             clip.clip_id: extract_geometry(
-                clip.trajectory, clip.events, profile=profile, match_format="doubles"
+                clip.trajectory,
+                clip.events,
+                profile=profile,
+                match_format=clip.match_format,
             )
             for clip in clips
         }
@@ -136,12 +139,12 @@ def run_geometry_command(args: argparse.Namespace) -> None:
         engine = analytics_engine()
         try:
             with engine.begin() as connection:
-                results = persist_v4_geometry(
+                clips, results = store_geometry(
                     connection,
+                    paths.declared("benchmark").path,
                     owner_team_id=args.owner_team,
                     ingest_run_id=args.ingest_run,
-                    manifest_sha256=manifest_sha256,
-                    clips=clips,
+                    manifest_sha256=args.manifest_sha256,
                     profile=profile,
                     overrides=overrides if profile is None else None,
                 )

@@ -213,6 +213,8 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
                     "reviewer": "Reviewer",
                     "terminal_cause": "out_wide",
                     "error_assessment": "unforced",
+                    "start_frame": 0,
+                    "end_frame": 30,
                     "serve_attempts": [
                         {
                             "source_event_id": "e001",
@@ -253,6 +255,17 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
         )
         assert point["error_assessment"] == "unforced"
     attempts = new_export["serve_attempts"]
+    reviewed, copy = new_export["points"][:2]
+    assert (
+        reviewed["start_frame"],
+        reviewed["end_frame"],
+        reviewed["completeness"],
+    ) == (0, 30, "complete")
+    assert (copy["start_frame"], copy["end_frame"], copy["completeness"]) == (
+        None,
+        None,
+        "unknown",
+    )
     assert [(row["result"], row["replay_index"]) for row in attempts] == [
         ("let", 0),
         ("in", 1),
