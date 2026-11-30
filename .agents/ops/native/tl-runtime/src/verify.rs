@@ -10,6 +10,8 @@ use tl_core::contract::{
 use tl_core::files::Layout;
 use tl_core::process::{PythonEnvironment, now};
 
+pub const REGISTRY_LOCK_BUSY: &str = "registry_lock_busy";
+
 pub fn run(layout: &Layout, config: &Config, manifest: &Manifest) -> Result<Verification> {
     use VerificationStatus::{Held, Passed, Rejected};
     let root = layout.generations().join(&manifest.id);
@@ -42,6 +44,7 @@ pub fn run(layout: &Layout, config: &Config, manifest: &Manifest) -> Result<Veri
         Some(1) => (Rejected, Some("verification_failed")),
         Some(3) => (Held, Some("state_incompatible")),
         Some(4) => (Held, Some("dependency_mismatch")),
+        Some(75) => (Held, Some(REGISTRY_LOCK_BUSY)),
         _ => bail!(
             "runtime.verify returned {}: {}",
             result.status,
