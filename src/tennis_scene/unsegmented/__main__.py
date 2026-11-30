@@ -9,7 +9,11 @@ from pathlib import Path
 from time import perf_counter
 
 from src.tennis_scene.clip_studio.project import ClipSource
-from src.tennis_scene.unsegmented.media import chunk_windows, export_windows
+from src.tennis_scene.unsegmented.media import (
+    WINDOW_REPORT_SCHEMA,
+    chunk_windows,
+    export_windows,
+)
 from src.tennis_scene.unsegmented.windows import (
     Window,
     WindowConfig,
@@ -220,6 +224,7 @@ def _export(args: argparse.Namespace) -> None:
         ClipSource((args.raw / f"{key}.mp4").resolve(), key, value)
         for key, value in sorted(offsets.items())
     ]
+    report = None
     if args.windows is None:
         if args.start is None or args.end is None:
             raise ValueError("Chunk export requires both --start and --end")
@@ -230,7 +235,7 @@ def _export(args: argparse.Namespace) -> None:
             raise ValueError("Window export uses the report ranges")
         report = load_json(args.windows)
         if (
-            report["schema"] != "unsegmented_windows_v1"
+            report["schema"] != WINDOW_REPORT_SCHEMA
             or report["video_id"] != args.video_id
         ):
             raise ValueError("Window report has the wrong schema or video")
@@ -248,6 +253,7 @@ def _export(args: argparse.Namespace) -> None:
         fps=args.fps,
         crf=args.crf,
         workers=args.workers,
+        window_report=report,
     )
     write_json_atomic(args.report, {**result, "offsets_sec": offsets})
 
@@ -264,9 +270,11 @@ def _ball(args: argparse.Namespace) -> None:
         cfg.direct_annotation is not None
         or cfg.ball_method != "model"
         or not cfg.enabled["ball_detection"]
+        or cfg.cache_source != "execute"
+        or any(cfg.component_sources[stage] != "execute" for stage in BALL_STAGES)
     ):
         raise ValueError(
-            "Unsegmented ball processing requires a detector and no direct annotations"
+            "Unsegmented ball processing requires model execution; direct annotation and load overrides are unsupported"
         )
     execute_components(
         args.dataset,
@@ -286,16 +294,19 @@ def _windows(args: argparse.Namespace) -> None:
     from src.tennis_scene.unsegmented.ball import load_alignment, triangulate_chunks
 
     began = perf_counter()
+    receipt_pin = dual_sha256(args.ball_receipt)
     cfg = WindowConfig(**load_json(args.config))
     alignment = load_alignment(args.alignment, args.alignment_sha256)
     assert alignment.geometry is not None
-    track, start, end, chunks = triangulate_chunks(
+    track, start, end, chunks, binding = triangulate_chunks(
         args.dataset,
         args.video_id,
         args.store,
         args.ball_receipt,
         alignment.geometry.cameras,
     )
+    if dual_sha256(args.ball_receipt) != receipt_pin:
+        raise ValueError("Ball receipt changed during window selection")
     if args.track is not None:
         args.track.parent.mkdir(parents=True, exist_ok=True)
         with args.track.open("wb") as stream:
@@ -313,13 +324,16 @@ def _windows(args: argparse.Namespace) -> None:
     write_json_atomic(
         args.report,
         {
-            "schema": "unsegmented_windows_v1",
+            "schema": WINDOW_REPORT_SCHEMA,
+            "dataset_id": binding["dataset_id"],
             "video_id": args.video_id,
+            "recording": binding["recording"],
+            "frame_origin_sec": binding["frame_origin_sec"],
             "range_sec": [start, end],
             "config": asdict(cfg),
             "config_sha256": dual_sha256(args.config),
             "alignment_sha256": args.alignment_sha256,
-            "ball_receipt_sha256": dual_sha256(args.ball_receipt),
+            "ball_receipt_sha256": receipt_pin,
             "frames": len(track.times),
             "valid_3d_frames": int(track.valid.sum()),
             "chunks": chunks,
@@ -336,14 +350,14 @@ def _windows(args: argparse.Namespace) -> None:
 def _stage2(args: argparse.Namespace) -> None:
     from src.tennis_scene.unsegmented.stage2 import WindowInputs, run_phase
 
-    inputs = WindowInputs.open(args.dataset, args.video_id, args.output)
     if args.phase == "release":
         from src.tennis_scene.unsegmented.release import publish_release
 
         if args.release_name is None:
             raise ValueError("Release needs an explicit versioned --release-name")
-        publish_release(inputs, args.release_name)
+        publish_release(args.dataset, args.video_id, args.output, args.release_name)
     else:
+        inputs = WindowInputs.open(args.dataset, args.video_id, args.output)
         run_phase(
             args.phase,
             inputs,

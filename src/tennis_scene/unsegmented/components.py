@@ -28,9 +28,18 @@ from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
 from src.tennis_scene.pipeline.video_court_side.artifact import VideoCourtSideArtifact
-from src.tennis_scene.unsegmented.ball import read_ball_receipt
+from src.tennis_scene.unsegmented.ball import (
+    COMPONENT_RECEIPT_SCHEMA,
+    read_ball_receipt,
+)
+from src.tennis_scene.unsegmented.media import (
+    MEDIA_BINDING,
+    chunk_frame_spans,
+    media_inputs_digest,
+    read_media_binding,
+)
 from src.utils.checksum import dual_sha256
-from src.utils.io import json_value, write_json_atomic
+from src.utils.io import json_value, load_json, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 BALL_STAGES = frozenset({"ball_detection", "ball_points"})
@@ -69,6 +78,7 @@ def execute_components(
     side: VideoCourtSideArtifact | None = None,
     batching: BatchConfig | None = None,
     detector_receipt: Path | None = None,
+    upstream_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Complete the named node families, reusing compatible artifacts on retry."""
     began = perf_counter()
@@ -78,7 +88,16 @@ def execute_components(
         raise ValueError("Component output and media dataset must be separate")
     index = dataset / "dataset.json"
     dataset_sha = dual_sha256(index)
+    binding_path = dataset / MEDIA_BINDING
     dataset_id, prepared = prepare_video_inputs(dataset, video_id)
+    binding, binding_pin = read_media_binding(
+        dataset, dataset_id, video_id, "chunk" if targets == BALL_STAGES else "window"
+    )
+    inputs_pin = media_inputs_digest(dataset_sha, binding_pin, prepared)
+    if targets == BALL_STAGES:
+        chunk_frame_spans(
+            [load_json(clip.inputs.manifest_path) for clip in prepared], binding
+        )
     orchestrator = TennisSceneOrchestrator(cfg)
     by_id = {clip.inputs.record.clip_id: clip for clip in prepared}
     replay = None
@@ -92,12 +111,12 @@ def execute_components(
             raise ValueError("Ball detector replay requires a separate result receipt")
         detector_pin = dual_sha256(detector_receipt)
         replay = read_ball_receipt(
-            detector_receipt, video_id=video_id, dataset_sha256=dataset_sha
+            detector_receipt, video_id=video_id, inputs_sha256=inputs_pin
         )
         if replay["clips"].keys() != by_id.keys():
             raise ValueError("Detector receipt and chunk inventories differ")
     progress: dict[str, Any] = {
-        "schema": "unsegmented_components_v1",
+        "schema": COMPONENT_RECEIPT_SCHEMA,
         "status": "running",
         "git_head": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True
@@ -106,6 +125,8 @@ def execute_components(
         "dataset_id": dataset_id,
         "video_id": video_id,
         "dataset_sha256": dataset_sha,
+        "inputs_sha256": inputs_pin,
+        "upstream_sha256": upstream_sha256,
         "targets": sorted(targets),
         "clips": {},
     }
@@ -154,6 +175,7 @@ def execute_components(
             ).run(on_clip_complete=completed)
             if (
                 dual_sha256(index) != dataset_sha
+                or dual_sha256(binding_path) != binding_pin
                 or progress["clips"].keys() != by_id.keys()
                 or detector_receipt is not None
                 and dual_sha256(detector_receipt) != detector_pin
@@ -195,6 +217,12 @@ def _clip_execution(
     )
     if keep is not None:
         nodes = tuple(node for node in nodes if node.name.split("/")[0] in keep)
+    nodes = tuple(
+        replace(node, component_origin_only=True)
+        if node.name.split("/")[0] in BALL_STAGES
+        else node
+        for node in nodes
+    )
     names = tuple(node.name for node in nodes if node.name.split("/")[0] in targets)
     if {name.split("/")[0] for name in names} != targets:
         raise ValueError(
@@ -216,7 +244,6 @@ def _clip_execution(
                 node,
                 source="load",
                 implementation=replay["code_identity"],
-                component_origin_only=True,
             )
             if node.name.startswith("ball_detection/")
             else node

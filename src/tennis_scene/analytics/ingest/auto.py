@@ -237,15 +237,17 @@ def _load_clip(
     model: ModelEvents | None,
     *,
     pipeline_inputs: bool,
+    windowed: bool,
 ) -> AutoClip:
     clip, start, end, index_path, index = _clip_timeline(files, row, dataset_id)
     identity_provenance = {}
     if pipeline_inputs:
         identity_provenance[IDENTITY_FEATURES_NODE] = identity_feature_reference(
-            files.path(index_path).parent, index
+            files.path(index_path).parent, index, require_component_origin=windowed
         )
     observed = read_unlabeled_observations(
-        files.root, row, extra_columns=_SCENE_COLUMNS
+        files.root, row, extra_columns=_SCENE_COLUMNS,
+        required_scene_version=2 if windowed else None,
     )
     links = sidecars.per_clip[clip.clip_id]
     arrays = observed.arrays
@@ -367,6 +369,7 @@ def read_auto_release(
         row["clip_id"]: _load_clip(
             files, row, splits[row["clip_id"]], dataset_id, sidecars, settings, model,
             pipeline_inputs=pipeline_inputs,
+            windowed=windowed,
         )
         for row in rows
     }
@@ -380,7 +383,7 @@ def read_auto_release(
         raise ValueError("Auto identity inputs digest differs from the observed clip manifests and features")
     ordered = tuple(sorted(clips.values(), key=lambda item: (item.start, item.end, item.clip.clip_id)))
     if windowed and (
-        any(not clip.clip.clip_name.startswith("window_") or clip.provenance["scene_assembly"]["version"] != version for clip in ordered)
+        any(not clip.clip.clip_name.startswith("window_") for clip in ordered)
         or any(a.end > b.start for a, b in zip(ordered, ordered[1:], strict=False))
     ):
         raise ValueError("Detector window release requires disjoint SceneResult v2 windows")
