@@ -213,6 +213,24 @@ def test_local_queue_policy_has_one_operational_source_and_preserves_colab() -> 
     assert "../../tennis-colab/SKILL.md" in {target for _, target, _ in _links(workers)}
 
 
+def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
+    issue_format = importlib.import_module("issues.format")
+    evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
+    workers = PARENT_SKILL.parent / "references/workers.md"
+    guidance = issue_format.raw_section(
+        workers.read_text(encoding="utf-8"), "ナレッジ記録PRの作成"
+    )
+    assert "`## 実行証拠` の節に `json` のコードブロック1つだけ" in guidance
+    assert "補足は別の `##` 見出し" in guidance
+    example = re.search(r"^````markdown\n(.*?)^````$", guidance, re.M | re.S)
+    assert example is not None
+    assert "## 実行の補足\n" in example[1]
+    proof = evidence._execution_body(
+        example[1], "0123456789abcdef0123456789abcdef01234567"
+    )
+    assert proof["status"] == "passed"
+
+
 def test_agy_manual_worker_launch_is_reachable_from_parent_readme() -> None:
     parent_readme = ROOT / ".agents/ops/parent/README.md"
     workers = ROOT / ".agents/skills/parent-session/references/workers.md"

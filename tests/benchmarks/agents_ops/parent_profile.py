@@ -48,7 +48,7 @@ import sys
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -259,6 +259,10 @@ class Bench:
         git(self.repo, "config", "user.email", "profile@example.invalid")
         git(self.repo, "config", "maintenance.autoDetach", "false")
         git(self.repo, "config", "gc.auto", "0")
+        if self.args.registry_binary is not None:
+            native = self.repo / ".native/bin/tl-registry"
+            native.parent.mkdir(parents=True)
+            shutil.copy2(self.args.registry_binary, native)
         (self.repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
         # A runtime home configured for the clone; its bin/tl serves --dev.
         repository_module("tests.support.agents_ops.runtime_dev").create_home(
@@ -584,7 +588,7 @@ class Bench:
             "store = Store(state_directory())\n"
             "peers = json.loads(Path(sys.argv[1]).read_text())\n"
             "with store.locked():\n"
-            "    store.data['parents'].update(peers)\n"
+            "    store.parents.update(peers)\n"
             "    store.save()\n"
             # The host registry is split into one file per parent (v2).
             "    store.migrate()\n"
@@ -993,6 +997,9 @@ def compact(row: dict[str, Any]) -> dict[str, Any]:
                 name: _round(value["cpu_seconds"])
                 for name, value in sorted(metric["components"].items())
             },
+            registry_child_cpu_seconds=_round(
+                metric.get("subprocesses", {}).get("tl-registry", {}).get("children_cpu_seconds", 0.0)
+            ),
             registry_reads=metric["components"]
             .get("registry.read", {})
             .get("count", 0),
@@ -1051,7 +1058,9 @@ def groups_of(row: dict[str, Any]) -> dict[str, float]:
         groups[component_group(name)] += cpu
     groups["interpreter_startup"] = metric["startup_cpu_seconds"]
     groups["unattributed"] = metric["unattributed_cpu_seconds"]
-    groups["children_and_exit"] = row["cpu_seconds"] - metric["self_cpu_seconds"]
+    native = metric.get("registry_child_cpu_seconds", 0.0)
+    groups["registry"] += native
+    groups["children_and_exit"] = row["cpu_seconds"] - metric["self_cpu_seconds"] - native
     return {name: _round(value) for name, value in groups.items()}
 
 
@@ -1407,29 +1416,102 @@ def summarize_profiles(root: Path) -> dict[str, Any]:
 def primitives(bench: Bench) -> dict[str, Any]:
     """Pure-stdlib cost of the registry primitives on the seeded state."""
     directory = bench.seed / "base/state/tennis-lab-agents/parent-sessions/parents"
-    texts = [path.read_text() for path in directory.iterdir()]
+    paths = sorted(directory.iterdir())
 
     def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        if len(pairs) != len({key for key, _ in pairs}):
+            raise ValueError("duplicate keys in parent-session state")
         return dict(pairs)
 
-    measured: dict[str, Any] = {}
-    started = time.process_time()
-    values = [json.loads(t, object_pairs_hook=unique) for t in texts]
-    measured["parse_all_seconds"] = time.process_time() - started
-    started = time.process_time()
-    copied = copy.deepcopy(values)
-    measured["deepcopy_all_seconds"] = time.process_time() - started
-    started = time.process_time()
-    assert copied == values
-    measured["compare_all_seconds"] = time.process_time() - started
-    largest = max(values, key=lambda v: len(json.dumps(v)))
-    started = time.process_time()
-    encoded = json.dumps(largest, ensure_ascii=False, indent=2, sort_keys=True)
-    measured["serialize_largest_seconds"] = time.process_time() - started
-    measured["largest_bytes"] = len(encoded.encode())
-    measured["total_bytes"] = sum(len(t.encode()) for t in texts)
-    measured["records"] = len(texts)
-    return measured
+    def best(operation: Callable[[], Any]) -> tuple[float, Any]:
+        minimum = float("inf")
+        result = None
+        for _ in range(5):
+            started = time.process_time()
+            value = operation()
+            minimum = min(minimum, time.process_time() - started)
+            result = value
+        return minimum, result
+
+    read, buffers = best(lambda: [path.read_bytes() for path in paths])
+    utf8, texts = best(lambda: [data.decode() for data in buffers])
+    parse, values = best(lambda: [json.loads(text, object_pairs_hook=unique) for text in texts])
+    clone, copied = best(lambda: copy.deepcopy(values))
+    compare, equal = best(lambda: copied == values)
+    assert equal
+    largest = values[max(range(len(buffers)), key=lambda i: len(buffers[i]))]
+    serialize, encoded = best(lambda: json.dumps(largest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return {
+        "read_all_seconds": read,
+        "utf8_all_seconds": utf8,
+        "parse_all_seconds": parse,
+        "clone_all_seconds": clone,
+        "compare_all_seconds": compare,
+        "serialize_largest_seconds": serialize,
+        "largest_bytes": len(encoded.encode()),
+        "total_bytes": sum(map(len, buffers)),
+        "records": len(values),
+    }
+
+
+def registry_ipc(bench: Bench) -> dict[str, Any]:
+    """Measure the same pipe framing and JSON decoding as the adapter."""
+    binary = str(bench.args.registry_binary.resolve())
+
+    def request(child: subprocess.Popen[bytes], op: str, **fields: str) -> int:
+        assert child.stdin is not None and child.stdout is not None
+        child.stdin.write(json.dumps({"op": op, **fields}, separators=(",", ":")).encode() + b"\n")
+        child.stdin.flush()
+        line = child.stdout.readline()
+        assert "result" in json.loads(line)
+        return len(line)
+
+    wall, cpu = [], []
+    for _ in range(15):
+        started, started_cpu = time.perf_counter(), time.process_time()
+        with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True) as child:
+            request(child, "load")
+        assert child.returncode == 0
+        wall.append(time.perf_counter() - started)
+        cpu.append(time.process_time() - started_cpu)
+    result: dict[str, Any] = {
+        "start_empty_load_exit": {
+            "wall_p50": percentile(wall, 0.5),
+            "python_cpu_p50": percentile(cpu, 0.5),
+        }
+    }
+
+    directory = bench.seed / "base/state/tennis-lab-agents/parent-sessions"
+    index = json.loads((directory / "registry.json").read_bytes())
+    paths = {
+        key: directory / "parents" / (hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest() + ".json")
+        for key in index["parents"]
+    }
+    largest = max(paths, key=lambda key: paths[key].stat().st_size)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with subprocess.Popen(
+            [binary, "--root-fd", str(fd)], pass_fds=(fd,),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
+        ) as child:
+            request(child, "load")
+            for name, key in (("typical", "o/r#1"), ("largest", largest)):
+                size = request(child, "get", key=key)  # Warm the parsed cache.
+                wall, cpu = [], []
+                for _ in range(15):
+                    started, started_cpu = time.perf_counter(), time.process_time()
+                    request(child, "get", key=key)
+                    wall.append(time.perf_counter() - started)
+                    cpu.append(time.process_time() - started_cpu)
+                result[name] = {
+                    "response_bytes": size,
+                    "wall_p50": percentile(wall, 0.5),
+                    "python_cpu_p50": percentile(cpu, 0.5),
+                }
+        assert child.returncode == 0
+    finally:
+        os.close(fd)
+    return result
 
 
 def main() -> None:
@@ -1439,6 +1521,10 @@ def main() -> None:
     parser.add_argument("--checkout", type=Path)
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--registry-binary", type=Path,
+        help="release tl-registry built from the measured revision",
+    )
     parser.add_argument(
         "--commands", type=lambda v: v.split(","), default=list(COMMANDS)
     )
@@ -1561,6 +1647,8 @@ def main() -> None:
         # Recomputed from rows.jsonl as saved: --summarize gives the same.
         **summarize([json.loads(line) for line in compacted.read_text().splitlines()]),
     }
+    if args.registry_binary is not None:
+        summary["registry_ipc"] = registry_ipc(bench)
     (bench.root / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2)
     )

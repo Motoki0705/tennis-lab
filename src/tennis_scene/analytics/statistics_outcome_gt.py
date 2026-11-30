@@ -50,6 +50,7 @@ class OutcomeGtPolicy:
     gt_sha256: str
     sources: tuple[GroundTruthSource, ...]
     min_confidence: GroundTruthConfidence
+    reference_below_high: bool = False
 
     def __post_init__(self) -> None:
         sha256_value(self.gt_sha256, "terminal-gt-sha256")
@@ -63,7 +64,9 @@ class OutcomeGtPolicy:
                 + ", ".join(GT_SOURCE_KINDS)
             )
         if self.min_confidence not in GT_CONFIDENCES:
-            raise ValueError("Outcome GT minimum confidence must be high or low")
+            raise ValueError("Outcome GT minimum confidence must be high, medium or low")
+        if type(self.reference_below_high) is not bool:
+            raise ValueError("Outcome GT reference_below_high must be a boolean")
         object.__setattr__(
             self,
             "sources",
@@ -76,33 +79,37 @@ class OutcomeGtPolicy:
         gt_sha256: str,
         sources: Iterable[str],
         min_confidence: str,
+        *,
+        reference_below_high: bool = False,
     ) -> OutcomeGtPolicy:
         return cls(
             gt_sha256,
             tuple(cast(GroundTruthSource, source) for source in sources),
             cast(GroundTruthConfidence, min_confidence),
+            reference_below_high,
         )
 
     @classmethod
     def from_json(cls, value: object) -> OutcomeGtPolicy | None:
         if value is None:
             return None
-        if not isinstance(value, dict) or value.keys() != {
-            "gt_sha256",
-            "sources",
-            "min_confidence",
-        }:
+        required = {"gt_sha256", "sources", "min_confidence"}
+        if not isinstance(value, dict) or value.keys() - {"reference_below_high"} != required:
             raise ValueError("Invalid stored outcome GT policy")
         return cls.from_args(
-            value["gt_sha256"], value["sources"], value["min_confidence"]
+            value["gt_sha256"], value["sources"], value["min_confidence"],
+            reference_below_high=value.get("reference_below_high", False),
         )
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        record: dict[str, Any] = {
             "gt_sha256": self.gt_sha256,
             "sources": list(self.sources),
             "min_confidence": self.min_confidence,
         }
+        if self.reference_below_high:
+            record["reference_below_high"] = True
+        return record
 
     def hold(self, label: Row) -> str | None:
         if label["label_source_kind"] not in self.sources:

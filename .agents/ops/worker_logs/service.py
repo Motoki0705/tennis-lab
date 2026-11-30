@@ -210,8 +210,7 @@ def _command(
     dry_run: bool = False,
     retry: bool = False,
 ) -> dict[str, Any]:
-    data = store.read_data()
-    owner = data.get("parents", {}).get(f"{gh.repo.casefold()}#{parent}")
+    owner = store.read_record(f"{gh.repo.casefold()}#{parent}")
     if not publish_logs or dry_run:
         owner = owner or {}
     require(isinstance(owner, dict), "log_owner_unavailable")

@@ -51,6 +51,7 @@ from tests.support.tennis_scene.auto_scene import (
     SERVE,
     ace_arrays,
 )
+from tests.support.tennis_scene.window_release import detector_window_release
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 _TABLES = Base.metadata.tables
@@ -176,8 +177,8 @@ def _observation_clip(
 
 
 def _observations(
-    tmp_path: Path, *, overlapping: bool = False, include_held: bool = False,
-    held_opening: bool = False,
+    tmp_path: Path, *, overlapping: bool = False,
+    include_held: bool = False, held_opening: bool = False,
 ) -> tuple[Path, str, dict[str, str], Path, str, Path]:
     root = tmp_path / "release"
     names = ["clip_000", "clip_001"] if overlapping else ["clip_000"]
@@ -186,21 +187,18 @@ def _observations(
         clips.append(_observation_clip(root, "clip_001", start=20.0, held=True))
     ids = [record["clip_id"] for record, _, _, _ in clips]
     manifest = root / "manifest.json"
-    write_json(
-        manifest,
-        {
-            "schema": "tennis_multiview_benchmark_v1",
-            "benchmark_id": "meiji_4cam/multiview-v5",
-            "scene_schema_version": 5,
-            "clips": [row for row, _, _, _ in clips],
-            "totals": {"clips": len(ids)},
-            "splits": {
-                "train": {"clips": len(ids), "clip_ids": ids},
-                "val": {"clips": 0, "clip_ids": []},
-                "test": {"clips": 0, "clip_ids": []},
-            },
+    write_json(manifest, {
+        "schema": "tennis_multiview_benchmark_v1",
+        "benchmark_id": "meiji_4cam/multiview-v5",
+        "scene_schema_version": 5,
+        "clips": [row for row, _, _, _ in clips],
+        "totals": {"clips": len(ids)},
+        "splits": {
+            "train": {"clips": len(ids), "clip_ids": ids},
+            "val": {"clips": 0, "clip_ids": []},
+            "test": {"clips": 0, "clip_ids": []},
         },
-    )
+    })
     write_sums(root)
     pin = digest(manifest)
     settings = tmp_path / "settings.json"
@@ -229,6 +227,37 @@ def _observations(
     assert not list(root.rglob("event_detection.json"))
     assert not (root / "identity_registry.json").exists()
     return root, pin, {row["clip_id"]: assembly for row, assembly, _, _ in clips}, directory, path_pins.links_sha256, settings
+
+
+def test_detector_window_release_uses_observed_boundaries_and_scene_v2(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = _owner(postgres_db)
+    root, pin, _, links, links_pin, settings = detector_window_release(tmp_path)
+    ingest = [
+        "ingest", "--mode", "auto", "--owner-team", owner,
+        "--release-root", str(root), "--manifest-sha256", pin,
+        "--match-settings", str(settings), "--auto-identity-dir", str(links),
+        "--identity-links-sha256", links_pin, "--clip-boundaries",
+    ]
+    assert "requires observed point boundaries" in _call(capsys, *ingest, "oracle", expected=1)
+    run = _call(capsys, *ingest, "observed")
+    assert run["point_inference"]["boundaries"] == "observed"
+    assert _call(capsys, *ingest, "observed") == run
+    where = ["--owner-team", owner, "--match-context", str(run["match_context_id"])]
+    saved = _call(capsys, "export", *where)
+    [clip] = saved["clips"]
+    assert (clip["scene_schema_version"], clip["split"]) == (2, "unassigned")
+    [point] = saved["points"]
+    assert point["winner_team"] == "A"
+    assert point["terminal_cause"] == "unreturned"
+    [attempt] = saved["serve_attempts"]
+    assert (attempt["serve_number"], attempt["result"]) == (1, "in")
+    report = _call(capsys, "metrics", "generate", "--mode", "auto", *where,
+                   "--manifest-sha256", pin, "--identity-manifest-sha256", pin)
+    assert report["input_policy"]["oracle_clip_boundaries"] is False
+    assert report["metric_snapshots"]
 
 
 def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(

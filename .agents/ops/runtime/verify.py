@@ -97,11 +97,13 @@ def main() -> int:
         context = current()
         checks["dependencies"] = check_dependencies(context.code_root)
 
-        from .state_contract import StateIncompatible
+        from .state_contract import RegistryLockBusy, StateIncompatible
         from .state_contract import check as check_state
 
         try:
             checks["state"] = check_state()
+        except RegistryLockBusy as exc:
+            code, reason, detail = 75, "registry_lock_busy", str(exc)
         except StateIncompatible as exc:
             code, reason, detail = 3, "state_incompatible", str(exc)
         else:

@@ -487,6 +487,34 @@ fn verifies_new_candidates_rechecks_holds_and_compares_tree_ids() {
 }
 
 #[test]
+fn registry_lock_busy_retries_the_same_candidate_on_the_next_update() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let active = fixture.active();
+    let candidate_sha = fixture.publish("writer holds registry", 75);
+
+    let held = fixture.runtime(&["update"]);
+    let id = held["candidate_id"].as_str().unwrap();
+    assert_eq!(held["detected_sha"], candidate_sha);
+    assert_eq!(held["outcome"], "held");
+    assert_eq!(held["candidate_state"], "held");
+    assert_eq!(held["pending"]["reason"], "registry_lock_busy");
+    assert_eq!(fixture.active(), active);
+    assert_eq!(fixture.verify_count(), 2);
+    assert_eq!(
+        fixture.manifest(id)["verification"]["reason"],
+        "registry_lock_busy"
+    );
+
+    write(&fixture.home, "verify-exit", "0");
+    let retry = fixture.runtime(&["update"]);
+    assert_eq!(retry["outcome"], "activated");
+    assert_eq!(retry["candidate_id"], id);
+    assert_eq!(fixture.active(), id);
+    assert_eq!(fixture.verify_count(), 3);
+}
+
+#[test]
 fn update_contention_leaves_the_previous_cycle_and_active_untouched() {
     let fixture = Fixture::new();
     fixture.runtime(&["update"]);

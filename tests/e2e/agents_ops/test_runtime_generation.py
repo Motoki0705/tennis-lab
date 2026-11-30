@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -22,6 +23,7 @@ from tests.e2e.agents_ops.test_agent_runtime import Harness
 from tests.e2e.agents_ops.test_cleanup import Lab
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.native_registry import place_registry
 
 ROOT = Path(__file__).resolve().parents[3]
 TABLE = ".agents/ops/runtime/entries.json"
@@ -123,6 +125,7 @@ def archived(tmp_path_factory: pytest.TempPathFactory) -> Archive:
     root.mkdir(parents=True)
     with tarfile.open(fileobj=BytesIO(payload)) as tar:
         tar.extractall(root, filter="data")
+    place_registry(root)
     # The parts of the frozen manifest that Python reads (tl-runtime writes it).
     objects = _git(source, "rev-parse", *(f"{sha}:{path}" for path in paths))
     manifest = {
@@ -827,3 +830,98 @@ def test_verifier_exit_contract(
         assert "invalid parent-session record" in result["detail"]
     else:
         assert "runtime.missing_entry" in result["detail"]
+
+
+@pytest.mark.parametrize("release", [True, False], ids=["released", "deadline"])
+def test_verifier_registry_lock_contention(
+    tmp_path: Path, archived: Archive, release: bool
+) -> None:
+    candidate = archived.stage(tmp_path)
+    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
+    (candidate.root / TABLE).write_text(
+        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+    )
+    env = candidate.environment(tmp_path, tmp_path)
+    state = Path(env["XDG_STATE_HOME"])
+    registry = state / "tennis-lab-agents/parent-sessions/registry.json"
+    registry.parent.mkdir(parents=True, mode=0o700)
+    row = {
+        "session": "codex:fixture",
+        "status": "active",
+        "generation": 1,
+        "tasks": {},
+        "reviews": [],
+    }
+    registry.write_text(json.dumps({"version": 1, "parents": {"o/r#7": row}}))
+    # The writer runs in this process. Tell it when the child has made two real
+    # shared flock attempts, so it releases only after a retry was necessary.
+    script = """
+import fcntl
+import os
+import sys
+
+from runtime import state_contract, verify
+
+notify = int(sys.argv[1])
+if sys.argv[2] == "deadline":
+    state_contract.REGISTRY_LOCK_WAIT_SECONDS = 0.15
+
+original = fcntl.flock
+attempts = 0
+
+def observed(lock, operation):
+    global attempts
+    try:
+        return original(lock, operation)
+    except BlockingIOError:
+        attempts += 1
+        if attempts == 2:
+            os.write(notify, b"R")
+        raise
+
+fcntl.flock = observed
+sys.argv = ["runtime.verify", "--json"]
+sys.exit(verify.main())
+"""
+    receiver, notifier = socket.socketpair()
+    with receiver, notifier, registry.with_suffix(".lock").open("x") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        before = _state_files(state)
+        with subprocess.Popen(
+            [
+                sys.executable,
+                "-P",
+                "-c",
+                script,
+                str(notifier.fileno()),
+                "released" if release else "deadline",
+            ],
+            cwd=tmp_path,
+            env=env,
+            pass_fds=(notifier.fileno(),),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as verifier:
+            notifier.close()
+            try:
+                if release:
+                    receiver.settimeout(10)
+                    assert receiver.recv(1) == b"R"
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                out, err = verifier.communicate(timeout=15)
+            finally:
+                if verifier.poll() is None:
+                    verifier.kill()
+                    verifier.communicate(timeout=5)
+        assert _state_files(state) == before
+    result = json.loads(out)
+    if release:
+        assert verifier.returncode == 0, (out, err)
+        assert result["status"] == "passed"
+        assert "parent-sessions/registry.json" in result["checks"]["state"]
+    else:
+        assert verifier.returncode == 75, (out, err)
+        assert result["status"] == "failed"
+        assert result["reason"] == "registry_lock_busy"
+        assert "registry.lock" in result["detail"]

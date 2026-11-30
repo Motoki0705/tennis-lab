@@ -34,52 +34,16 @@ LABELS = {
 
 
 def registry(store: Store) -> dict[str, Any]:
-    if not store.path.exists() and not store.path.is_symlink():
+    if not store.registry_exists():
         raise StatusError("registry_missing")
-    value = store.read_data()
-    if (
-        set(value) != {"version", "parents"}
-        or type(value["version"]) is not int
-        or value["version"] not in {1, 2}
-        or not isinstance(value["parents"], dict)
-    ):
-        raise StatusError("invalid_registry")
-    parents: dict[str, Any] = {}
-    owners: set[str] = set()
-    for key, row in value["parents"].items():
-        if (
-            not isinstance(key, str)
-            or not re.fullmatch(
-                r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[1-9][0-9]*", key
-            )
-            or key.casefold() in parents
+    parents = dict(store.parents)
+    for key, row in parents.items():
+        if not re.fullmatch(
+            r"[a-z0-9][a-z0-9-]*/[a-z0-9_.-]+#[1-9][0-9]*", key
         ):
             raise StatusError("invalid_registry_key")
-        if (
-            not isinstance(row, dict)
-            or not isinstance(row.get("tasks"), dict)
-            or not isinstance(row.get("reviews"), list)
-            or not isinstance(row.get("session"), str)
-            or not row["session"]
-            or row.get("status")
-            not in {"active", "handoff_pending", "released", "ended"}
-            or type(row.get("generation")) is not int
-            or row["generation"] < 1
-        ):
-            raise StatusError("invalid_registry_parent")
-        if row["status"] in {"active", "handoff_pending"}:
-            if row["session"] in owners:
-                raise StatusError("ambiguous_registry_owner")
-            owners.add(row["session"])
-        for child, task in row["tasks"].items():
-            if (
-                not isinstance(child, str)
-                or not re.fullmatch(r"[1-9][0-9]*", child)
-                or not isinstance(task, dict)
-            ):
-                raise StatusError("invalid_registry_task")
-        parents[key.casefold()] = row
-    store.data = {"version": value["version"], "parents": parents}
+        if any(not re.fullmatch(r"[1-9][0-9]*", child) for child in row["tasks"]):
+            raise StatusError("invalid_registry_task")
     return parents
 
 
@@ -471,7 +435,8 @@ def collect_status(
     now = now.astimezone(UTC)
     try:
         store = Store(Path(state_dir) if state_dir is not None else state_directory())
-        parents = registry(store)
+        with store.snapshot():
+            parents = registry(store)
         guard = Guard({**parents, **(secrets or {})})
         directory = (
             Path(dispatcher_state_dir)
@@ -510,19 +475,21 @@ def collect_status(
                 # A preceding parent's GitHub observation may take seconds.
                 # Start this parent's window from a fresh row, not the registry
                 # captured at the beginning of the whole request.
-                current = registry(store)
-                guard.observe_parents(current)
-                row = current.get(key)
-                if row is None:
-                    raise StatusError("registry_changed_retry")
-                if not include_inactive and row["status"] not in {
-                    "active",
-                    "handoff_pending",
-                }:
-                    break
-                remote = parent_snapshot(repository, n, store, guard) if github else {}
+                with store.snapshot():
+                    current = registry(store)
+                    guard.observe_parents(current)
+                    row = current.get(key)
+                    if row is None:
+                        raise StatusError("registry_changed_retry")
+                    if not include_inactive and row["status"] not in {
+                        "active",
+                        "handoff_pending",
+                    }:
+                        break
+                    remote = parent_snapshot(repository, n, store, guard) if github else {}
                 if github:
-                    fresh = registry(store)
+                    with store.snapshot():
+                        fresh = registry(store)
                     guard.observe_parents(fresh)
                     if fresh.get(key) != row:
                         if attempt == 0:
@@ -559,7 +526,8 @@ def collect_status(
                             observation["worker_name"] = guard.text(name)["text"]
                         record["children"].append(observation)
                 if not github:
-                    fresh = registry(store)
+                    with store.snapshot():
+                        fresh = registry(store)
                     guard.observe_parents(fresh)
                     if fresh.get(key) != row:
                         raise StatusError("registry_changed_retry")

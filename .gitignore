@@ -247,4 +247,5 @@ paper/reference/
 .ci-system-deps/
 .ci-system-deps-cache/
 .ci-acceptance/
+/.native/
 /scripts/ci_metrics/node_modules/

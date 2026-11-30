@@ -32,7 +32,7 @@ from .manual_workers import RunnerEnvironmentUnavailable, require_runner_environ
 from .policy import issue_number, nonempty, number, object_value
 from .proposals import receive
 from .session import ParentSession
-from .state import Store, state_directory, unique_object
+from .state import RegistryStateError, Store, state_directory, unique_object
 
 
 def read_text(path: str) -> str:
@@ -541,7 +541,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 migration_store.migrate()
                 emit(
                     {
-                        "version": migration_store.data["version"],
+                        "version": migration_store.version,
                         "parents": len(migration_store.parents),
                     }
                 )
@@ -715,11 +715,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 code = 2 if value.get("error") or value.get("blocked") else 0
                 emit(value)
                 return code
-            owner = (
-                store.read_data()
-                .get("parents", {})
-                .get(f"{gh.repo.casefold()}#{parent}", {})
-            )
+            owner = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
             if owner.get("session") != identity and not args.dry_run:
                 raise ValueError("decision publication requires the assigned parent")
             value = Publisher(
@@ -752,11 +748,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from worker_logs.reconciliation import decision_resume_command
 
             if args.command == "retry-decision-capture":
-                row = (
-                    store.read_data()
-                    .get("parents", {})
-                    .get(f"{gh.repo.casefold()}#{parent}", {})
-                )
+                row = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
                 if row.get("session") != identity:
                     raise ValueError(
                         "decision capture recovery requires the assigned parent"
@@ -786,11 +778,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             "improvement-extract",
             "improvement-decide",
         }:
-            owner = (
-                store.read_data()
-                .get("parents", {})
-                .get(f"{gh.repo.casefold()}#{parent}", {})
-            )
+            owner = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
             capture_source = capture_source and (
                 owner.get("status") == "active" and owner.get("session") == identity
             )
@@ -1419,8 +1407,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             if observed_exit is not None:
                 emit(observed_exit)
         # Do not echo arbitrary gh payloads/registry contents containing local IDs.
+        reason = f"{exc.reason}: " if isinstance(exc, RegistryStateError) else ""
         print(
-            f"parent-session: {exc}\n操作の説明: parent {args.command} --help",
+            f"parent-session: {reason}{exc}\n操作の説明: parent {args.command} --help",
             file=sys.stderr,
         )
         return 2

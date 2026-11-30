@@ -32,7 +32,11 @@ from src.tennis_scene.clip_studio.project import (
     count_from_dict,
     count_to_dict,
 )
-from src.tennis_scene.generate_dataset.manifest import ClipManifest, split_clip_id
+from src.tennis_scene.generate_dataset.manifest import (
+    AUTO_WINDOW_RELEASE_SCHEMA,
+    ClipManifest,
+    split_clip_id,
+)
 from src.tennis_scene.player_identity.sidecars import (
     IDENTITY_FEATURES_NODE,
     PlayerIdentitySidecars,
@@ -104,6 +108,7 @@ class AutoRelease:
     video_id: str
     scene_version: int
     clips: tuple[AutoClip, ...]
+    windowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -232,15 +237,17 @@ def _load_clip(
     model: ModelEvents | None,
     *,
     pipeline_inputs: bool,
+    windowed: bool,
 ) -> AutoClip:
     clip, start, end, index_path, index = _clip_timeline(files, row, dataset_id)
     identity_provenance = {}
     if pipeline_inputs:
         identity_provenance[IDENTITY_FEATURES_NODE] = identity_feature_reference(
-            files.path(index_path).parent, index
+            files.path(index_path).parent, index, require_component_origin=windowed
         )
     observed = read_unlabeled_observations(
-        files.root, row, extra_columns=_SCENE_COLUMNS
+        files.root, row, extra_columns=_SCENE_COLUMNS,
+        required_scene_version=2 if windowed else None,
     )
     links = sidecars.per_clip[clip.clip_id]
     arrays = observed.arrays
@@ -327,10 +334,11 @@ def read_auto_release(
     manifest = files.json(Path("manifest.json"))
     dataset_id, _ = split_clip_id(manifest["benchmark_id"])
     version = manifest["scene_schema_version"]
+    windowed = manifest["schema"] == AUTO_WINDOW_RELEASE_SCHEMA
     if (
-        manifest["schema"] != "tennis_multiview_benchmark_v1"
-        or dataset_id != "meiji_4cam"
-        or version not in (4, 5)
+        dataset_id != "meiji_4cam"
+        or windowed and (version != 2 or "splits" in manifest)
+        or not windowed and (manifest["schema"] != "tennis_multiview_benchmark_v1" or version not in (4, 5))
     ):
         raise ValueError("Auto ingest requires a pinned Meiji multiview release")
     rows = manifest["clips"]
@@ -343,7 +351,7 @@ def read_auto_release(
         or len(ids) != manifest["totals"]["clips"]
     ):
         raise ValueError("Auto ingest requires the complete release for a single video")
-    splits = _splits(manifest, ids)
+    splits = dict.fromkeys(ids, "unassigned") if windowed else _splits(manifest, ids)
     if sidecars.per_clip.keys() != ids or (
         model is not None and model.clips.keys() != ids
     ):
@@ -355,10 +363,13 @@ def read_auto_release(
         raise ValueError("Auto identity scope differs from the observed video")
     base_pin = sidecars.links["base_manifest_sha256"]
     pipeline_inputs = base_pin != pin
+    if windowed and not pipeline_inputs:
+        raise ValueError("Detector windows require pipeline identity feature lineage")
     clips = {
         row["clip_id"]: _load_clip(
             files, row, splits[row["clip_id"]], dataset_id, sidecars, settings, model,
             pipeline_inputs=pipeline_inputs,
+            windowed=windowed,
         )
         for row in rows
     }
@@ -370,12 +381,10 @@ def read_auto_release(
         for clip_id in sidecars.per_clip
     ):
         raise ValueError("Auto identity inputs digest differs from the observed clip manifests and features")
-    return AutoRelease(
-        pin,
-        dataset_id,
-        video_id,
-        version,
-        tuple(
-            sorted(clips.values(), key=lambda item: (item.start, item.end, item.clip.clip_id))
-        ),
-    )
+    ordered = tuple(sorted(clips.values(), key=lambda item: (item.start, item.end, item.clip.clip_id)))
+    if windowed and (
+        any(not clip.clip.clip_name.startswith("window_") for clip in ordered)
+        or any(a.end > b.start for a, b in zip(ordered, ordered[1:], strict=False))
+    ):
+        raise ValueError("Detector window release requires disjoint SceneResult v2 windows")
+    return AutoRelease(pin, dataset_id, video_id, version, ordered, windowed)

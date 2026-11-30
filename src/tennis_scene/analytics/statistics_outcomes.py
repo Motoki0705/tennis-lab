@@ -30,7 +30,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     attempt_gt_ref,
 )
 from src.tennis_scene.analytics.statistics_serves import (
-    gt_released_context_hold,
+    legal_serve_gt_ref,
     serve_context_hold,
     serve_outcome_route,
 )
@@ -68,6 +68,7 @@ class PointFacts:
     attempts: tuple[Row, ...]
     pairs: dict[str, Side | None]
     pair_assignment_ids: dict[str, tuple[int, ...]]
+    confirmed_outcome: bool = False
     contact_coverage_reason: str | None = None
     winner: Side | None = None
     server: Side | None = None
@@ -96,6 +97,7 @@ class PointFacts:
     unreturned_shot_id: int | None = None
     rally_contact_ids: tuple[int, ...] | None = None
     rally_completed_ids: tuple[int, ...] | None = None
+    rally_start_gt: GtRef | None = None
     diagnostics: tuple[dict[str, Any], ...] = ()
 
     @property
@@ -299,14 +301,7 @@ def _sequence_shots(
                     )
                     links.append((previous.id, shot.id))
                 elif previous.immediate == "in":
-                    attempt = previous.attempt
-                    ref = attempt_gt_ref(attempt) if attempt is not None else None
-                    if ref is not None and attempt is not None and (
-                        attempt["evidence_json"]["s3_observation"]["result"] == "in"
-                        and gt_released_context_hold(attempt) is None
-                    ):
-                        ref = None
-                    shot = replace(shot, role="return", role_outcome_gt=ref)
+                    shot = replace(shot, role="return", role_outcome_gt=legal_serve_gt_ref(previous.attempt))
                     links.append((previous.id, shot.id))
         shots.append(shot)
         locations.append(position)
@@ -632,8 +627,10 @@ def bind_point(
     reader: AttributionReader,
     geometry: dict[int, Row],
     outcome_gt: PointOutcomeGt | None = None,
+    *,
+    confirmed_outcome: bool = False,
 ) -> PointFacts:
-    confirmed = point["score_status"] == "confirmed"
+    confirmed = confirmed_outcome or point["score_status"] == "confirmed"
     # A state-machine point carries its own winner, cause and attempts.
     # Error assessment still requires a review.
     adjudicated = confirmed or point["outcome_prediction_id"] is not None
@@ -870,6 +867,7 @@ def bind_point(
         attempts=attempts,
         pairs=pair_teams,
         pair_assignment_ids=pair_ids,
+        confirmed_outcome=confirmed,
         contact_coverage_reason=_point_contact_coverage(point, clip, events),
         winner=winner,
         server=server,
@@ -900,6 +898,7 @@ def bind_point(
         unreturned_shot_id=unreturned_id,
         rally_contact_ids=contacts,
         rally_completed_ids=completed,
+        rally_start_gt=legal_serve_gt_ref(legal) if contacts else None,
         diagnostics=tuple(diagnostics),
     )
 

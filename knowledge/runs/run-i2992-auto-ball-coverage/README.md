@@ -1,8 +1,29 @@
 # #2992 ボール3Dの被覆と Auto の再生確認
 
 [事前登録](evaluation-plan.md) に候補、選択規則、固定 split と費用を記録した。
-この記録は実装した診断を C6 の保存済み試験出力で確認したもので、全長チャンクの候補比較は C6 修正の取り込み後に行う。
+C6 の保存済み試験出力で入れ替え診断を確認し、同期軸・来歴修正を取り込んだ版で全長のチャンク検出を完了した。
 [候補証拠の保存と CPU 再生の設計](candidate-evidence.md)
+
+## 全長チャンクの検出
+
+4台の共通区間（−0.334〜1,946.795秒）を1つの整数フレーム軸に載せ、
+116,711フレームを33チャンクに書き出した。書き出しと入力照合は CPU ジョブで12,744.8秒、
+媒体は約7.30 GiB。i935 の重みを固定し、4台の全チャンクで検出と現行2D点選択が完了した。
+GPU half の枠を占有した時間は約5,908.6秒で、検出と2D点選択の実行は5,703.0秒だった。
+保存済み descriptor で閾値前の8スロットを確認した。
+[全長チャンクの記録と固定入力](full-chunk-evidence.json)
+
+全長チャンクの候補比較は [CPU 比較の実装・検証方針](sweep-protocol.md) の順に行う。
+`DETECTOR_RUN` に固定の全長チャンク成果物、`ALIGNMENT` に固定カメラ校正 descriptor、
+`REFINER_CHECKPOINT` に固定 Refiner の重みを指定する。C6 修正後の実装
+`d77c27dda1d9fc59a244a57e3792d6924fe8b59a` を使う。
+
+```bash
+TENNIS_REPO="$PWD" DETECTOR_RUN="$detector_run" ALIGNMENT="$aligned_cameras" \
+  REFINER_CHECKPOINT="$refiner_checkpoint" S3_EXPORT="$s3_export" \
+  OUT=outputs/auto-ball-coverage-train-val-v1 \
+  bash "$record_checkout/knowledge/runs/run-i2992-auto-ball-coverage/sweep-repro.sh"
+```
 
 ## C6 試験区間での CPU 確認
 
