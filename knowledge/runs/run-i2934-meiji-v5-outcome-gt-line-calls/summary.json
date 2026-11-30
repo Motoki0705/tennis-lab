@@ -11,18 +11,18 @@
   "cells_by_status": {
     "default": {
       "complete": 87,
-      "partial": 837,
-      "unavailable": 722
+      "partial": 637,
+      "unavailable": 922
     },
     "low": {
       "complete": 93,
-      "partial": 835,
-      "unavailable": 718
+      "partial": 635,
+      "unavailable": 918
     },
     "no_drafts": {
       "complete": 45,
-      "partial": 654,
-      "unavailable": 947
+      "partial": 608,
+      "unavailable": 993
     },
     "none": {
       "complete": 43,
@@ -63,22 +63,41 @@
   },
   "gt_route_usage": {
     "default": {
-      "conditional.landing_out_rate|outcome_gt_serve_result": {
-        "adopted": 1896,
-        "candidates": 1896,
-        "cells": 160,
-        "cells_with_draft_units": 160,
-        "draft_units": 1860,
-        "excluded_by_reason": {},
+      "conditional.landing_out_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 36,
+        "cells": 36,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 36
+        },
         "label_adopted_by_source": {
-          "ai_draft": 1860,
-          "human_corrected": 36
+          "ai_draft": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 1860,
+          "ai_draft": 36
+        },
+        "outcome_dependent": true
+      },
+      "conditional.landing_out_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 1860,
+        "cells": 160,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 1860
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 1824,
           "human_corrected": 36
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
       "conditional.landing_out_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -99,22 +118,58 @@
         },
         "outcome_dependent": true
       },
-      "conditional.shot_error_rate|outcome_gt_serve_result": {
-        "adopted": 210,
-        "candidates": 210,
-        "cells": 24,
-        "cells_with_draft_units": 24,
-        "draft_units": 204,
-        "excluded_by_reason": {},
+      "conditional.shot_error_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
         "label_adopted_by_source": {
-          "ai_draft": 204,
-          "human_corrected": 6
+          "ai_draft": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 204,
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 189,
+        "cells": 24,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 189
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 183,
           "human_corrected": 6
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_net_fault": {
+        "adopted": 0,
+        "candidates": 18,
+        "cells": 10,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 18
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 18
+        },
+        "outcome_dependent": true
       },
       "conditional.shot_error_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -152,20 +207,39 @@
         },
         "outcome_dependent": false
       },
-      "return.in_play_rate|outcome_gt_terminal_cause": {
+      "return.in_play_rate|outcome_gt_serve_by_ace": {
         "adopted": 0,
-        "candidates": 20,
-        "cells": 4,
+        "candidates": 2,
+        "cells": 2,
         "cells_with_draft_units": 0,
         "draft_units": 0,
         "excluded_by_reason": {
-          "outcome_dependent_confirmation": 20
+          "outcome_dependent_confirmation": 2
         },
         "label_adopted_by_source": {
           "ai_draft": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 20
+          "ai_draft": 2
+        },
+        "outcome_dependent": true
+      },
+      "return.in_play_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 81,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 81
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 80,
+          "human_corrected": 1
         },
         "outcome_dependent": true
       },
@@ -203,60 +277,147 @@
         },
         "outcome_dependent": false
       },
-      "serve.first_in_rate|outcome_gt_serve_result": {
-        "adopted": 123,
-        "candidates": 123,
-        "cells": 8,
-        "cells_with_draft_units": 8,
-        "draft_units": 121,
-        "excluded_by_reason": {},
-        "label_adopted_by_source": {
-          "ai_draft": 121,
-          "human_corrected": 2
-        },
-        "label_candidates_by_source": {
-          "ai_draft": 121,
-          "human_corrected": 2
-        },
-        "outcome_dependent": false
-      },
-      "serve.first_point_win_rate|outcome_gt_serve_result": {
-        "adopted": 112,
-        "candidates": 123,
-        "cells": 8,
-        "cells_with_draft_units": 8,
-        "draft_units": 110,
-        "excluded_by_reason": {
-          "other_serve_number": 11
-        },
-        "label_adopted_by_source": {
-          "ai_draft": 110,
-          "human_corrected": 2
-        },
-        "label_candidates_by_source": {
-          "ai_draft": 121,
-          "human_corrected": 2
-        },
-        "outcome_dependent": false
-      },
-      "serve.second_point_win_rate|outcome_gt_serve_result": {
+      "serve.first_in_rate|outcome_gt_serve_by_ace": {
         "adopted": 0,
-        "candidates": 112,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_in_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 109,
         "cells": 8,
         "cells_with_draft_units": 0,
         "draft_units": 0,
         "excluded_by_reason": {
-          "other_serve_number": 112
+          "outcome_dependent_confirmation": 109
         },
         "label_adopted_by_source": {
           "ai_draft": 0,
           "human_corrected": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 110,
+          "ai_draft": 107,
           "human_corrected": 2
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
+      },
+      "serve.first_in_rate|outcome_gt_serve_net_fault": {
+        "adopted": 0,
+        "candidates": 11,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 11
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 11
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 109,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 109
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 107,
+          "human_corrected": 2
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_net_fault": {
+        "adopted": 0,
+        "candidates": 11,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 11
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 11
+        },
+        "outcome_dependent": true
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 3
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 109,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 109
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 107,
+          "human_corrected": 2
+        },
+        "outcome_dependent": true
       },
       "shot.terminal_error_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -279,22 +440,41 @@
       }
     },
     "low": {
-      "conditional.landing_out_rate|outcome_gt_serve_result": {
-        "adopted": 2208,
-        "candidates": 2208,
-        "cells": 160,
-        "cells_with_draft_units": 160,
-        "draft_units": 2172,
-        "excluded_by_reason": {},
+      "conditional.landing_out_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 36,
+        "cells": 36,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 36
+        },
         "label_adopted_by_source": {
-          "ai_draft": 2172,
-          "human_corrected": 36
+          "ai_draft": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 2172,
+          "ai_draft": 36
+        },
+        "outcome_dependent": true
+      },
+      "conditional.landing_out_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 2172,
+        "cells": 160,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 2172
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 2136,
           "human_corrected": 36
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
       "conditional.landing_out_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -315,22 +495,58 @@
         },
         "outcome_dependent": true
       },
-      "conditional.shot_error_rate|outcome_gt_serve_result": {
-        "adopted": 258,
-        "candidates": 258,
-        "cells": 24,
-        "cells_with_draft_units": 24,
-        "draft_units": 252,
-        "excluded_by_reason": {},
+      "conditional.shot_error_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
         "label_adopted_by_source": {
-          "ai_draft": 252,
-          "human_corrected": 6
+          "ai_draft": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 252,
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 225,
+        "cells": 24,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 225
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 219,
           "human_corrected": 6
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
+      },
+      "conditional.shot_error_rate|outcome_gt_serve_net_fault": {
+        "adopted": 0,
+        "candidates": 30,
+        "cells": 14,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 30
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 30
+        },
+        "outcome_dependent": true
       },
       "conditional.shot_error_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -368,20 +584,56 @@
         },
         "outcome_dependent": false
       },
-      "return.in_play_rate|outcome_gt_terminal_cause": {
+      "return.in_play_rate|outcome_gt_serve_by_ace": {
         "adopted": 0,
-        "candidates": 22,
-        "cells": 4,
+        "candidates": 2,
+        "cells": 2,
         "cells_with_draft_units": 0,
         "draft_units": 0,
         "excluded_by_reason": {
-          "outcome_dependent_confirmation": 22
+          "outcome_dependent_confirmation": 2
         },
         "label_adopted_by_source": {
           "ai_draft": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 22
+          "ai_draft": 2
+        },
+        "outcome_dependent": true
+      },
+      "return.in_play_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 92,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 92
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 91,
+          "human_corrected": 1
+        },
+        "outcome_dependent": true
+      },
+      "serve.ace_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 14,
+        "cells": 6,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 14
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 14
         },
         "outcome_dependent": true
       },
@@ -402,20 +654,22 @@
         },
         "outcome_dependent": false
       },
-      "serve.double_fault_rate|outcome_gt_serve_result": {
-        "adopted": 17,
+      "serve.double_fault_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
         "candidates": 17,
         "cells": 6,
-        "cells_with_draft_units": 6,
-        "draft_units": 17,
-        "excluded_by_reason": {},
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 17
+        },
         "label_adopted_by_source": {
-          "ai_draft": 17
+          "ai_draft": 0
         },
         "label_candidates_by_source": {
           "ai_draft": 17
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
       "serve.double_fault_rate|outcome_gt_terminal_cause": {
         "adopted": 161,
@@ -434,60 +688,147 @@
         },
         "outcome_dependent": false
       },
-      "serve.first_in_rate|outcome_gt_serve_result": {
-        "adopted": 142,
-        "candidates": 142,
-        "cells": 8,
-        "cells_with_draft_units": 8,
-        "draft_units": 140,
-        "excluded_by_reason": {},
-        "label_adopted_by_source": {
-          "ai_draft": 140,
-          "human_corrected": 2
-        },
-        "label_candidates_by_source": {
-          "ai_draft": 140,
-          "human_corrected": 2
-        },
-        "outcome_dependent": false
-      },
-      "serve.first_point_win_rate|outcome_gt_serve_result": {
-        "adopted": 127,
-        "candidates": 142,
-        "cells": 8,
-        "cells_with_draft_units": 8,
-        "draft_units": 125,
-        "excluded_by_reason": {
-          "other_serve_number": 15
-        },
-        "label_adopted_by_source": {
-          "ai_draft": 125,
-          "human_corrected": 2
-        },
-        "label_candidates_by_source": {
-          "ai_draft": 140,
-          "human_corrected": 2
-        },
-        "outcome_dependent": false
-      },
-      "serve.second_point_win_rate|outcome_gt_serve_result": {
+      "serve.first_in_rate|outcome_gt_serve_by_ace": {
         "adopted": 0,
-        "candidates": 127,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_in_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 124,
         "cells": 8,
         "cells_with_draft_units": 0,
         "draft_units": 0,
         "excluded_by_reason": {
-          "other_serve_number": 127
+          "outcome_dependent_confirmation": 124
         },
         "label_adopted_by_source": {
           "ai_draft": 0,
           "human_corrected": 0
         },
         "label_candidates_by_source": {
-          "ai_draft": 125,
+          "ai_draft": 122,
           "human_corrected": 2
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
+      },
+      "serve.first_in_rate|outcome_gt_serve_net_fault": {
+        "adopted": 0,
+        "candidates": 15,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 15
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 15
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 3
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 124,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 124
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 122,
+          "human_corrected": 2
+        },
+        "outcome_dependent": true
+      },
+      "serve.first_point_win_rate|outcome_gt_serve_net_fault": {
+        "adopted": 0,
+        "candidates": 15,
+        "cells": 4,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 15
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 15
+        },
+        "outcome_dependent": true
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_by_ace": {
+        "adopted": 0,
+        "candidates": 3,
+        "cells": 3,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 3
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 3
+        },
+        "outcome_dependent": true
+      },
+      "serve.second_point_win_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 124,
+        "cells": 8,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "other_serve_number": 124
+        },
+        "label_adopted_by_source": {
+          "ai_draft": 0,
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "ai_draft": 122,
+          "human_corrected": 2
+        },
+        "outcome_dependent": true
       },
       "shot.terminal_error_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -510,20 +851,22 @@
       }
     },
     "no_drafts": {
-      "conditional.landing_out_rate|outcome_gt_serve_result": {
-        "adopted": 36,
+      "conditional.landing_out_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
         "candidates": 36,
         "cells": 36,
         "cells_with_draft_units": 0,
         "draft_units": 0,
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 36
+        },
         "label_adopted_by_source": {
-          "human_corrected": 36
+          "human_corrected": 0
         },
         "label_candidates_by_source": {
           "human_corrected": 36
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
       "conditional.landing_out_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -542,20 +885,22 @@
         },
         "outcome_dependent": true
       },
-      "conditional.shot_error_rate|outcome_gt_serve_result": {
-        "adopted": 6,
+      "conditional.shot_error_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
         "candidates": 6,
         "cells": 6,
         "cells_with_draft_units": 0,
         "draft_units": 0,
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 6
+        },
         "label_adopted_by_source": {
-          "human_corrected": 6
+          "human_corrected": 0
         },
         "label_candidates_by_source": {
           "human_corrected": 6
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
       "conditional.shot_error_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -589,6 +934,23 @@
         },
         "outcome_dependent": false
       },
+      "return.in_play_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
+        "candidates": 1,
+        "cells": 1,
+        "cells_with_draft_units": 0,
+        "draft_units": 0,
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 1
+        },
+        "label_adopted_by_source": {
+          "human_corrected": 0
+        },
+        "label_candidates_by_source": {
+          "human_corrected": 1
+        },
+        "outcome_dependent": true
+      },
       "serve.ace_rate|outcome_gt_terminal_cause": {
         "adopted": 2,
         "candidates": 2,
@@ -619,37 +981,41 @@
         },
         "outcome_dependent": false
       },
-      "serve.first_in_rate|outcome_gt_serve_result": {
-        "adopted": 2,
+      "serve.first_in_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
         "candidates": 2,
         "cells": 2,
         "cells_with_draft_units": 0,
         "draft_units": 0,
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 2
+        },
         "label_adopted_by_source": {
-          "human_corrected": 2
+          "human_corrected": 0
         },
         "label_candidates_by_source": {
           "human_corrected": 2
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
-      "serve.first_point_win_rate|outcome_gt_serve_result": {
-        "adopted": 2,
+      "serve.first_point_win_rate|outcome_gt_serve_by_return": {
+        "adopted": 0,
         "candidates": 2,
         "cells": 2,
         "cells_with_draft_units": 0,
         "draft_units": 0,
-        "excluded_by_reason": {},
+        "excluded_by_reason": {
+          "outcome_dependent_confirmation": 2
+        },
         "label_adopted_by_source": {
-          "human_corrected": 2
+          "human_corrected": 0
         },
         "label_candidates_by_source": {
           "human_corrected": 2
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
-      "serve.second_point_win_rate|outcome_gt_serve_result": {
+      "serve.second_point_win_rate|outcome_gt_serve_by_return": {
         "adopted": 0,
         "candidates": 2,
         "cells": 2,
@@ -664,7 +1030,7 @@
         "label_candidates_by_source": {
           "human_corrected": 2
         },
-        "outcome_dependent": false
+        "outcome_dependent": true
       },
       "shot.terminal_error_rate|outcome_gt_terminal_cause": {
         "adopted": 0,
@@ -685,8 +1051,23 @@
       }
     }
   },
+  "gt_serve_bases_by_confidence": {
+    "high": {
+      "returned_after_bounce|in": 57,
+      "selected_visual_observation|fault": 4,
+      "selected_visual_observation|let": 3,
+      "unknown|unknown": 12,
+      "visual_ace|in": 1
+    },
+    "low": {
+      "returned_after_bounce|in": 11,
+      "selected_visual_observation|fault": 2,
+      "selected_visual_observation|let": 1,
+      "unknown|unknown": 3
+    }
+  },
   "gt_store": {
-    "adapter_version": "point_outcome_gt_store.v1",
+    "adapter_version": "point_outcome_gt_store.v2",
     "annotation_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c",
     "cause_details": {
       "failed_to_clear_no_net": 4,
@@ -712,6 +1093,13 @@
     "serve_attempts": 94,
     "serve_fault_causes": {
       "net_fault": 6
+    },
+    "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "serve_result_bases": {
+      "returned_after_bounce": 68,
+      "selected_visual_observation": 10,
+      "unknown": 15,
+      "visual_ace": 1
     },
     "serve_results": {
       "fault": 6,
@@ -750,17 +1138,11 @@
         "conditional.landing_geometry_out_rate": {
           "partial->partial": 72
         },
-        "conditional.landing_out_rate": {
-          "unavailable->partial": 160
-        },
         "conditional.landing_point_win_rate": {
           "partial->partial": 12
         },
         "conditional.point_win_rate": {
           "partial->partial": 18
-        },
-        "conditional.shot_error_rate": {
-          "unavailable->partial": 24
         },
         "point.terminal_cause_count": {
           "unavailable->partial": 28
@@ -786,12 +1168,6 @@
         "serve.double_fault_rate": {
           "unavailable->complete": 1,
           "unavailable->partial": 7
-        },
-        "serve.first_in_rate": {
-          "unavailable->partial": 8
-        },
-        "serve.first_point_win_rate": {
-          "unavailable->partial": 8
         },
         "serve.point_win_rate": {
           "partial->partial": 2
@@ -903,110 +1279,6 @@
             },
             "key": [
               "conditional.landing_geometry_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_wide"
-              }
-            ]
-          }
-        ],
-        "conditional.landing_out_rate": [
-          {
-            "after": {
-              "d": 30,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 7,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 5,
-              "serve_after_live_play": 1,
-              "serve_restart_interrupted": 1,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_both"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 30,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 7,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 5,
-              "serve_after_live_play": 1,
-              "serve_restart_interrupted": 1,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_long"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 30,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 7,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 5,
-              "serve_after_live_play": 1,
-              "serve_restart_interrupted": 1,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
               "pair",
               "[\"player_01\",\"player_03\"]",
               {
@@ -1191,104 +1463,6 @@
                 "bins": {
                   "shot_subtype": "serve_overhead"
                 }
-              }
-            ]
-          }
-        ],
-        "conditional.shot_error_rate": [
-          {
-            "after": {
-              "d": 3,
-              "n": 2,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 3,
-              "contact_height_boundary_spanned": 32,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "serve_restart_interrupted": 1,
-              "shot_role_unknown": 4
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "0.0-0.5m"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 3,
-              "contact_height_boundary_spanned": 32,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "serve_restart_interrupted": 1,
-              "shot_role_unknown": 4
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "2.0-2.5m"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 7,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 3,
-              "contact_height_boundary_spanned": 32,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "global_identity_unresolved": 1,
-              "serve_after_live_play": 1,
-              "serve_number_unknown": 5,
-              "serve_restart_interrupted": 2,
-              "shot_role_unknown": 5
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "2.5-3.0m"
-                },
-                "shot_role": "serve"
               }
             ]
           }
@@ -1753,142 +1927,6 @@
             ]
           }
         ],
-        "serve.first_in_rate": [
-          {
-            "after": {
-              "d": 19,
-              "n": 16,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 7,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 13,
-              "n": 13,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 3,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "pair",
-              "[\"player_02\",\"player_04\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 13,
-              "n": 12,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 5,
-              "server_player_unknown": 2
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "player",
-              "player_01",
-              {}
-            ]
-          }
-        ],
-        "serve.first_point_win_rate": [
-          {
-            "after": {
-              "d": 16,
-              "n": 10,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 7,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 13,
-              "n": 6,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 3,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "pair",
-              "[\"player_02\",\"player_04\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 12,
-              "n": 7,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 5,
-              "server_player_unknown": 2
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "player",
-              "player_01",
-              {}
-            ]
-          }
-        ],
         "serve.point_win_rate": [
           {
             "after": {
@@ -2245,8 +2283,8 @@
         "partial->complete": 2,
         "partial->partial": 201,
         "unavailable->complete": 42,
-        "unavailable->partial": 242,
-        "unchanged": 1159
+        "unavailable->partial": 42,
+        "unchanged": 1359
       }
     },
     "low": {
@@ -2254,17 +2292,11 @@
         "conditional.landing_geometry_out_rate": {
           "partial->partial": 72
         },
-        "conditional.landing_out_rate": {
-          "unavailable->partial": 160
-        },
         "conditional.landing_point_win_rate": {
           "partial->partial": 15
         },
         "conditional.point_win_rate": {
           "partial->partial": 18
-        },
-        "conditional.shot_error_rate": {
-          "unavailable->partial": 24
         },
         "point.terminal_cause_count": {
           "unavailable->partial": 28
@@ -2290,12 +2322,6 @@
         "serve.double_fault_rate": {
           "unavailable->complete": 2,
           "unavailable->partial": 6
-        },
-        "serve.first_in_rate": {
-          "unavailable->partial": 8
-        },
-        "serve.first_point_win_rate": {
-          "unavailable->partial": 8
         },
         "serve.point_win_rate": {
           "partial->partial": 2
@@ -2404,107 +2430,6 @@
             },
             "key": [
               "conditional.landing_geometry_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_wide"
-              }
-            ]
-          }
-        ],
-        "conditional.landing_out_rate": [
-          {
-            "after": {
-              "d": 38,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 7,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 4,
-              "serve_after_live_play": 1,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_both"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 38,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 7,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 4,
-              "serve_after_live_play": 1,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_long"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 38,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 7,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 4,
-              "serve_after_live_play": 1,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
               "pair",
               "[\"player_01\",\"player_03\"]",
               {
@@ -2689,100 +2614,6 @@
                 "bins": {
                   "shot_subtype": "serve_overhead"
                 }
-              }
-            ]
-          }
-        ],
-        "conditional.shot_error_rate": [
-          {
-            "after": {
-              "d": 3,
-              "n": 2,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 4,
-              "contact_height_boundary_spanned": 32,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "shot_role_unknown": 4
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "0.0-0.5m"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 4,
-              "contact_height_boundary_spanned": 32,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "shot_role_unknown": 4
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "2.0-2.5m"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 13,
-              "n": 2,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 4,
-              "contact_height_boundary_spanned": 32,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "global_identity_unresolved": 1,
-              "serve_after_live_play": 1,
-              "shot_role_unknown": 5
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "2.5-3.0m"
-                },
-                "shot_role": "serve"
               }
             ]
           }
@@ -3179,7 +3010,7 @@
         "serve.double_fault_rate": [
           {
             "after": {
-              "d": 26,
+              "d": 23,
               "n": 0,
               "status": "partial"
             },
@@ -3221,7 +3052,7 @@
           },
           {
             "after": {
-              "d": 18,
+              "d": 17,
               "n": 0,
               "status": "partial"
             },
@@ -3235,142 +3066,6 @@
             },
             "key": [
               "serve.double_fault_rate",
-              "player",
-              "player_01",
-              {}
-            ]
-          }
-        ],
-        "serve.first_in_rate": [
-          {
-            "after": {
-              "d": 22,
-              "n": 19,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 4,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 13,
-              "n": 13,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 3,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "pair",
-              "[\"player_02\",\"player_04\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 14,
-              "n": 12,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 4,
-              "server_player_unknown": 2
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "player",
-              "player_01",
-              {}
-            ]
-          }
-        ],
-        "serve.first_point_win_rate": [
-          {
-            "after": {
-              "d": 19,
-              "n": 11,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 4,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 13,
-              "n": 6,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 3,
-              "pair_participation_unknown": 27
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "pair",
-              "[\"player_02\",\"player_04\"]",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 12,
-              "n": 7,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 4,
-              "server_player_unknown": 2
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
               "player",
               "player_01",
               {}
@@ -3729,18 +3424,12 @@
         "partial->complete": 3,
         "partial->partial": 204,
         "unavailable->complete": 47,
-        "unavailable->partial": 241,
-        "unchanged": 1151
+        "unavailable->partial": 41,
+        "unchanged": 1351
       }
     },
     "no_drafts": {
       "changed_by_metric": {
-        "conditional.landing_out_rate": {
-          "unavailable->partial": 36
-        },
-        "conditional.shot_error_rate": {
-          "unavailable->partial": 6
-        },
         "point.terminal_cause_count": {
           "unavailable->partial": 7
         },
@@ -3756,220 +3445,11 @@
         "serve.double_fault_rate": {
           "unavailable->partial": 2
         },
-        "serve.first_in_rate": {
-          "unavailable->partial": 2
-        },
-        "serve.first_point_win_rate": {
-          "unavailable->partial": 2
-        },
         "shot.unreturned_point_count": {
           "partial->partial": 4
         }
       },
       "examples": {
-        "conditional.landing_out_rate": [
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 6,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 15,
-              "serve_after_live_play": 2,
-              "serve_restart_interrupted": 5,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_both"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 6,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 15,
-              "serve_after_live_play": 2,
-              "serve_restart_interrupted": 5,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_long"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "ambiguous_event_order": 3,
-              "contact_not_certain": 3,
-              "court_roster_incomplete": 6,
-              "global_identity_unresolved": 4,
-              "landing_course_unassigned": 8,
-              "landing_line_call_unknown": 15,
-              "serve_after_live_play": 2,
-              "serve_restart_interrupted": 5,
-              "tracking_gap": 7
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.landing_out_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "landing_course": "crosscourt"
-                },
-                "landing_result": "out_wide"
-              }
-            ]
-          }
-        ],
-        "conditional.shot_error_rate": [
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 3,
-              "contact_height_boundary_spanned": 29,
-              "contact_not_certain": 6,
-              "court_roster_incomplete": 1,
-              "global_identity_unresolved": 2,
-              "serve_after_live_play": 2,
-              "serve_number_unknown": 9,
-              "serve_restart_interrupted": 5,
-              "shot_role_unknown": 5
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "contact_height": "2.5-3.0m"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "court_roster_incomplete": 2,
-              "global_identity_unresolved": 3,
-              "serve_after_live_play": 2,
-              "serve_number_unknown": 28,
-              "serve_restart_interrupted": 4
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "pair",
-              "[\"player_01\",\"player_03\"]",
-              {
-                "bins": {
-                  "shot_subtype": "serve_overhead"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "contact_height_bin_unassigned": 1,
-              "contact_height_boundary_spanned": 15,
-              "contact_not_certain": 1,
-              "hitter_unresolved": 2,
-              "serve_after_live_play": 2,
-              "serve_number_unknown": 3,
-              "serve_restart_interrupted": 1,
-              "shot_role_unknown": 4
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "conditional.shot_error_rate",
-              "player",
-              "player_01",
-              {
-                "bins": {
-                  "contact_height": "2.5-3.0m"
-                },
-                "shot_role": "serve"
-              }
-            ]
-          }
-        ],
         "point.terminal_cause_count": [
           {
             "after": {
@@ -4173,96 +3653,6 @@
             ]
           }
         ],
-        "serve.first_in_rate": [
-          {
-            "after": {
-              "d": 1,
-              "n": 1,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 15,
-              "server_player_unknown": 5
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "player",
-              "player_01",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 1,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 38
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_in_rate",
-              "team",
-              "B",
-              {}
-            ]
-          }
-        ],
-        "serve.first_point_win_rate": [
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 15,
-              "server_player_unknown": 5
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "player",
-              "player_01",
-              {}
-            ]
-          },
-          {
-            "after": {
-              "d": 1,
-              "n": 0,
-              "status": "partial"
-            },
-            "after_unknown_by_reason": {
-              "first_serve_result_unknown": 38
-            },
-            "before": {
-              "d": 0,
-              "n": 0,
-              "status": "unavailable"
-            },
-            "key": [
-              "serve.first_point_win_rate",
-              "team",
-              "B",
-              {}
-            ]
-          }
-        ],
         "shot.unreturned_point_count": [
           {
             "after": {
@@ -4341,14 +3731,18 @@
       "transitions": {
         "partial->partial": 4,
         "unavailable->complete": 2,
-        "unavailable->partial": 57,
-        "unchanged": 1583
+        "unavailable->partial": 11,
+        "unchanged": 1629
       }
     }
   },
   "outcome_gt_diagnostics": {
-    "default": {},
-    "low": {},
+    "default": {
+      "terminal_gt_visual_serve_result_unknown": 12
+    },
+    "low": {
+      "terminal_gt_visual_serve_result_unknown": 15
+    },
     "no_drafts": {},
     "none": {}
   },
@@ -4400,8 +3794,8 @@
   "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
   "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
   "replay_sha256": {
-    "default": "baa4412f35b18a6a83938cbb21d3f6b9cac438cb08213fab62a18d7900e0e3b4",
-    "none": "1196949b9c8577eb74f0662da9a9090f601cce52828d1fe91372cf04717c0b53"
+    "default": "4ae5799dcab5af7a6796cb6db8229c936b570f390bf7c4760b35b1010c9ea25c",
+    "none": "5e66145f3eebc8744383bfac57a95126b53facc60cd2e13dce9dfeacded9f362"
   },
   "snapshot_counts": {
     "default": 1646,
@@ -4409,7 +3803,7 @@
     "no_drafts": 1646,
     "none": 1646
   },
-  "source_head": "4f92b75ddccceb4ab683903bddf1f7044f1dd98b",
+  "source_head": "f1f8767154dab8c5f762f73d6412aad3790a11e3",
   "terminal_cause_unknown_reasons": {
     "default": {
       "pair_participation_unknown": 378,
@@ -4430,24 +3824,24 @@
   },
   "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
   "timing_seconds": {
-    "attributions": 8.037,
-    "db-check": 17.358,
-    "db-upgrade": 158.639,
-    "evidence-gt-cell": 7.029,
-    "export": 10.352,
-    "gen-default": 19.967,
-    "gen-default-replay": 18.494,
-    "gen-low": 20.181,
-    "gen-no_drafts": 16.317,
-    "gen-none": 19.572,
-    "gen-none-replay": 14.749,
-    "geometry": 110.651,
-    "gt-store": 6.944,
-    "gt-store-again": 7.406,
-    "hitter": 111.703,
-    "identity": 99.301,
-    "ingest": 117.463,
-    "line-calls-high": 4.53,
-    "line-calls-low": 4.511
+    "attributions": 2.819,
+    "db-check": 3.226,
+    "db-upgrade": 2.999,
+    "evidence-gt-cell": 3.583,
+    "export": 4.813,
+    "gen-default": 9.627,
+    "gen-default-replay": 7.632,
+    "gen-low": 9.61,
+    "gen-no_drafts": 9.607,
+    "gen-none": 9.131,
+    "gen-none-replay": 7.847,
+    "geometry": 43.184,
+    "gt-store": 2.765,
+    "gt-store-again": 2.512,
+    "hitter": 99.032,
+    "identity": 15.508,
+    "ingest": 94.162,
+    "line-calls-high": 2.762,
+    "line-calls-low": 2.799
   }
 }

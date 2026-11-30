@@ -1,11 +1,11 @@
 {
   "high": {
-    "evaluation_version": "geometry_line_call_eval.v1",
+    "evaluation_version": "geometry_line_call_eval.v2",
     "gt_labels_skipped_by_reason": {
       "serve_fault_net_fault": 4,
       "serve_let_no_landing_call": 3,
-      "serve_unknown_no_landing_call": 12,
-      "terminal_gt_below_min_confidence": 11
+      "terminal_gt_below_min_confidence": 11,
+      "terminal_gt_visual_serve_result_unknown": 12
     },
     "observed_landings_by_margin_band": {
       "non_serve": {
@@ -89,55 +89,53 @@
       "gt_terminal_out_vs_returned_in": {
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 58,
+        "in_reference_without_call": 7,
         "out_f1": 1.0,
         "out_precision": 1.0,
         "out_recall": 1.0,
         "out_reference_without_call": 4,
         "subtype_match": 15,
         "subtype_mismatch": 0,
-        "tn": 136,
+        "tn": 142,
         "tp": 15
       }
+    },
+    "returned_contact_order": {
+      "after_bounce": 149,
+      "before_bounce": 49,
+      "order_unknown": 37
     },
     "returned_in_by_role": {
       "rally": {
         "by_detail": {
           "rally": {
             "in": 46,
-            "missing:intercepted_before_bounce": 28,
             "uncertain": 1
           }
         },
         "by_split": {
           "test": {
             "in": 4,
-            "missing:intercepted_before_bounce": 4,
             "uncertain": 1
           },
           "train": {
-            "in": 33,
-            "missing:intercepted_before_bounce": 14
+            "in": 33
           },
           "val": {
-            "in": 9,
-            "missing:intercepted_before_bounce": 10
+            "in": 9
           }
         },
         "confusion": {
           "in": {
             "in": 46,
-            "missing:intercepted_before_bounce": 28,
             "uncertain": 1
           }
         },
-        "coverage": 0.6133333333333333,
-        "coverage_of_bounced": 0.9787234042553191,
+        "coverage": 0.9787234042553191,
         "decisive_calls": 46,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 29,
-        "intercepted_before_bounce": 28,
+        "in_reference_without_call": 1,
         "margin_bands": {
           "0.15-0.30m": {
             "error_rate": null,
@@ -156,7 +154,7 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 75,
+        "references": 47,
         "subtype_match": 0,
         "subtype_mismatch": 0,
         "tn": 46,
@@ -165,18 +163,15 @@
       "return": {
         "by_detail": {
           "return": {
-            "in": 27,
-            "missing:intercepted_before_bounce": 11
+            "in": 27
           }
         },
         "by_split": {
           "test": {
-            "in": 2,
-            "missing:intercepted_before_bounce": 1
+            "in": 2
           },
           "train": {
-            "in": 20,
-            "missing:intercepted_before_bounce": 10
+            "in": 20
           },
           "val": {
             "in": 5
@@ -184,17 +179,14 @@
         },
         "confusion": {
           "in": {
-            "in": 27,
-            "missing:intercepted_before_bounce": 11
+            "in": 27
           }
         },
-        "coverage": 0.7105263157894737,
-        "coverage_of_bounced": 1.0,
+        "coverage": 1.0,
         "decisive_calls": 27,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 11,
-        "intercepted_before_bounce": 11,
+        "in_reference_without_call": 0,
         "margin_bands": {
           "0.30-0.50m": {
             "calls": 1,
@@ -209,7 +201,7 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 38,
+        "references": 27,
         "subtype_match": 0,
         "subtype_mismatch": 0,
         "tn": 27,
@@ -218,37 +210,30 @@
       "role_unknown": {
         "by_detail": {
           "role_unknown": {
-            "in": 15,
-            "missing:intercepted_before_bounce": 10
+            "in": 15
           }
         },
         "by_split": {
           "test": {
-            "in": 3,
-            "missing:intercepted_before_bounce": 3
+            "in": 3
           },
           "train": {
-            "in": 9,
-            "missing:intercepted_before_bounce": 6
+            "in": 9
           },
           "val": {
-            "in": 3,
-            "missing:intercepted_before_bounce": 1
+            "in": 3
           }
         },
         "confusion": {
           "in": {
-            "in": 15,
-            "missing:intercepted_before_bounce": 10
+            "in": 15
           }
         },
-        "coverage": 0.6,
-        "coverage_of_bounced": 1.0,
+        "coverage": 1.0,
         "decisive_calls": 15,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 10,
-        "intercepted_before_bounce": 10,
+        "in_reference_without_call": 0,
         "margin_bands": {
           "0.30-0.50m": {
             "calls": 1,
@@ -263,7 +248,7 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 25,
+        "references": 15,
         "subtype_match": 0,
         "subtype_mismatch": 0,
         "tn": 15,
@@ -272,37 +257,34 @@
       "serve": {
         "by_detail": {
           "serve": {
-            "in": 48,
-            "uncertain": 8
+            "in": 54,
+            "uncertain": 6
           }
         },
         "by_split": {
           "test": {
-            "in": 8,
-            "uncertain": 1
+            "in": 10
           },
           "train": {
-            "in": 34,
+            "in": 38,
             "uncertain": 4
           },
           "val": {
             "in": 6,
-            "uncertain": 3
+            "uncertain": 2
           }
         },
         "confusion": {
           "in": {
-            "in": 48,
-            "uncertain": 8
+            "in": 54,
+            "uncertain": 6
           }
         },
-        "coverage": 0.8571428571428571,
-        "coverage_of_bounced": 0.8571428571428571,
-        "decisive_calls": 48,
+        "coverage": 0.9,
+        "decisive_calls": 54,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 8,
-        "intercepted_before_bounce": 0,
+        "in_reference_without_call": 6,
         "margin_bands": {
           "0.15-0.30m": {
             "calls": 1,
@@ -311,10 +293,11 @@
           },
           "0.30-0.50m": {
             "calls": 3,
-            "error_rate": 0.0
+            "error_rate": 0.0,
+            "uncertain": 1
           },
           ">=0.50m": {
-            "calls": 44,
+            "calls": 50,
             "error_rate": 0.0,
             "uncertain": 2
           }
@@ -323,18 +306,14 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 56,
+        "references": 60,
         "subtype_match": 0,
         "subtype_mismatch": 0,
-        "tn": 48,
+        "tn": 54,
         "tp": 0
       }
     },
     "selection_bias": {
-      "continued_play_geometry": {
-        "missing:intercepted_before_bounce": 49,
-        "observed": 89
-      },
       "other_observed": {
         "calls": {
           "in": 33,
@@ -402,7 +381,16 @@
     },
     "sources": {
       "gt_serve": {
-        "by_detail": {},
+        "by_detail": {
+          "returned_after_bounce": {
+            "in": 48,
+            "missing:bounce_outside_point": 1,
+            "uncertain": 8
+          },
+          "visual_ace": {
+            "uncertain": 1
+          }
+        },
         "by_split": {
           "test": {
             "in": 9,
@@ -426,12 +414,10 @@
           }
         },
         "coverage": 0.8275862068965517,
-        "coverage_of_bounced": 0.8275862068965517,
         "decisive_calls": 48,
         "fn": 0,
         "fp": 0,
         "in_reference_without_call": 10,
-        "intercepted_before_bounce": 0,
         "margin_bands": {
           "0.15-0.30m": {
             "calls": 1,
@@ -488,12 +474,10 @@
           }
         },
         "coverage": 0.8666666666666667,
-        "coverage_of_bounced": 0.8666666666666667,
         "decisive_calls": 13,
         "fn": 0,
         "fp": 0,
         "in_reference_without_call": 2,
-        "intercepted_before_bounce": 0,
         "margin_bands": {
           "0.05-0.15m": {
             "error_rate": null,
@@ -551,12 +535,10 @@
           }
         },
         "coverage": 0.7894736842105263,
-        "coverage_of_bounced": 0.7894736842105263,
         "decisive_calls": 15,
         "fn": 0,
         "fp": 0,
         "in_reference_without_call": 0,
-        "intercepted_before_bounce": 0,
         "margin_bands": {
           "0.05-0.15m": {
             "error_rate": null,
@@ -587,53 +569,44 @@
         "by_detail": {
           "rally": {
             "in": 46,
-            "missing:intercepted_before_bounce": 28,
             "uncertain": 1
           },
           "return": {
-            "in": 27,
-            "missing:intercepted_before_bounce": 11
+            "in": 27
           },
           "role_unknown": {
-            "in": 15,
-            "missing:intercepted_before_bounce": 10
+            "in": 15
           },
           "serve": {
-            "in": 48,
-            "uncertain": 8
+            "in": 54,
+            "uncertain": 6
           }
         },
         "by_split": {
           "test": {
-            "in": 17,
-            "missing:intercepted_before_bounce": 8,
-            "uncertain": 2
+            "in": 19,
+            "uncertain": 1
           },
           "train": {
-            "in": 96,
-            "missing:intercepted_before_bounce": 30,
+            "in": 100,
             "uncertain": 4
           },
           "val": {
             "in": 23,
-            "missing:intercepted_before_bounce": 11,
-            "uncertain": 3
+            "uncertain": 2
           }
         },
         "confusion": {
           "in": {
-            "in": 136,
-            "missing:intercepted_before_bounce": 49,
-            "uncertain": 9
+            "in": 142,
+            "uncertain": 7
           }
         },
-        "coverage": 0.7010309278350515,
-        "coverage_of_bounced": 0.9379310344827586,
-        "decisive_calls": 136,
+        "coverage": 0.9530201342281879,
+        "decisive_calls": 142,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 58,
-        "intercepted_before_bounce": 49,
+        "in_reference_without_call": 7,
         "margin_bands": {
           "0.15-0.30m": {
             "calls": 1,
@@ -642,10 +615,11 @@
           },
           "0.30-0.50m": {
             "calls": 7,
-            "error_rate": 0.0
+            "error_rate": 0.0,
+            "uncertain": 1
           },
           ">=0.50m": {
-            "calls": 128,
+            "calls": 134,
             "error_rate": 0.0,
             "uncertain": 2
           }
@@ -654,20 +628,20 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 194,
+        "references": 149,
         "subtype_match": 0,
         "subtype_mismatch": 0,
-        "tn": 136,
+        "tn": 142,
         "tp": 0
       }
     }
   },
   "low": {
-    "evaluation_version": "geometry_line_call_eval.v1",
+    "evaluation_version": "geometry_line_call_eval.v2",
     "gt_labels_skipped_by_reason": {
       "serve_fault_net_fault": 6,
       "serve_let_no_landing_call": 4,
-      "serve_unknown_no_landing_call": 15
+      "terminal_gt_visual_serve_result_unknown": 15
     },
     "observed_landings_by_margin_band": {
       "non_serve": {
@@ -751,55 +725,53 @@
       "gt_terminal_out_vs_returned_in": {
         "fn": 1,
         "fp": 0,
-        "in_reference_without_call": 58,
+        "in_reference_without_call": 7,
         "out_f1": 0.9696969696969697,
         "out_precision": 1.0,
         "out_recall": 0.9411764705882353,
         "out_reference_without_call": 5,
         "subtype_match": 16,
         "subtype_mismatch": 0,
-        "tn": 136,
+        "tn": 142,
         "tp": 16
       }
+    },
+    "returned_contact_order": {
+      "after_bounce": 149,
+      "before_bounce": 49,
+      "order_unknown": 37
     },
     "returned_in_by_role": {
       "rally": {
         "by_detail": {
           "rally": {
             "in": 46,
-            "missing:intercepted_before_bounce": 28,
             "uncertain": 1
           }
         },
         "by_split": {
           "test": {
             "in": 4,
-            "missing:intercepted_before_bounce": 4,
             "uncertain": 1
           },
           "train": {
-            "in": 33,
-            "missing:intercepted_before_bounce": 14
+            "in": 33
           },
           "val": {
-            "in": 9,
-            "missing:intercepted_before_bounce": 10
+            "in": 9
           }
         },
         "confusion": {
           "in": {
             "in": 46,
-            "missing:intercepted_before_bounce": 28,
             "uncertain": 1
           }
         },
-        "coverage": 0.6133333333333333,
-        "coverage_of_bounced": 0.9787234042553191,
+        "coverage": 0.9787234042553191,
         "decisive_calls": 46,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 29,
-        "intercepted_before_bounce": 28,
+        "in_reference_without_call": 1,
         "margin_bands": {
           "0.15-0.30m": {
             "error_rate": null,
@@ -818,7 +790,7 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 75,
+        "references": 47,
         "subtype_match": 0,
         "subtype_mismatch": 0,
         "tn": 46,
@@ -827,18 +799,15 @@
       "return": {
         "by_detail": {
           "return": {
-            "in": 27,
-            "missing:intercepted_before_bounce": 11
+            "in": 27
           }
         },
         "by_split": {
           "test": {
-            "in": 2,
-            "missing:intercepted_before_bounce": 1
+            "in": 2
           },
           "train": {
-            "in": 20,
-            "missing:intercepted_before_bounce": 10
+            "in": 20
           },
           "val": {
             "in": 5
@@ -846,17 +815,14 @@
         },
         "confusion": {
           "in": {
-            "in": 27,
-            "missing:intercepted_before_bounce": 11
+            "in": 27
           }
         },
-        "coverage": 0.7105263157894737,
-        "coverage_of_bounced": 1.0,
+        "coverage": 1.0,
         "decisive_calls": 27,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 11,
-        "intercepted_before_bounce": 11,
+        "in_reference_without_call": 0,
         "margin_bands": {
           "0.30-0.50m": {
             "calls": 1,
@@ -871,7 +837,7 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 38,
+        "references": 27,
         "subtype_match": 0,
         "subtype_mismatch": 0,
         "tn": 27,
@@ -880,37 +846,30 @@
       "role_unknown": {
         "by_detail": {
           "role_unknown": {
-            "in": 15,
-            "missing:intercepted_before_bounce": 10
+            "in": 15
           }
         },
         "by_split": {
           "test": {
-            "in": 3,
-            "missing:intercepted_before_bounce": 3
+            "in": 3
           },
           "train": {
-            "in": 9,
-            "missing:intercepted_before_bounce": 6
+            "in": 9
           },
           "val": {
-            "in": 3,
-            "missing:intercepted_before_bounce": 1
+            "in": 3
           }
         },
         "confusion": {
           "in": {
-            "in": 15,
-            "missing:intercepted_before_bounce": 10
+            "in": 15
           }
         },
-        "coverage": 0.6,
-        "coverage_of_bounced": 1.0,
+        "coverage": 1.0,
         "decisive_calls": 15,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 10,
-        "intercepted_before_bounce": 10,
+        "in_reference_without_call": 0,
         "margin_bands": {
           "0.30-0.50m": {
             "calls": 1,
@@ -925,7 +884,7 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 25,
+        "references": 15,
         "subtype_match": 0,
         "subtype_mismatch": 0,
         "tn": 15,
@@ -934,37 +893,34 @@
       "serve": {
         "by_detail": {
           "serve": {
-            "in": 48,
-            "uncertain": 8
+            "in": 54,
+            "uncertain": 6
           }
         },
         "by_split": {
           "test": {
-            "in": 8,
-            "uncertain": 1
+            "in": 10
           },
           "train": {
-            "in": 34,
+            "in": 38,
             "uncertain": 4
           },
           "val": {
             "in": 6,
-            "uncertain": 3
+            "uncertain": 2
           }
         },
         "confusion": {
           "in": {
-            "in": 48,
-            "uncertain": 8
+            "in": 54,
+            "uncertain": 6
           }
         },
-        "coverage": 0.8571428571428571,
-        "coverage_of_bounced": 0.8571428571428571,
-        "decisive_calls": 48,
+        "coverage": 0.9,
+        "decisive_calls": 54,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 8,
-        "intercepted_before_bounce": 0,
+        "in_reference_without_call": 6,
         "margin_bands": {
           "0.15-0.30m": {
             "calls": 1,
@@ -973,10 +929,11 @@
           },
           "0.30-0.50m": {
             "calls": 3,
-            "error_rate": 0.0
+            "error_rate": 0.0,
+            "uncertain": 1
           },
           ">=0.50m": {
-            "calls": 44,
+            "calls": 50,
             "error_rate": 0.0,
             "uncertain": 2
           }
@@ -985,18 +942,14 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 56,
+        "references": 60,
         "subtype_match": 0,
         "subtype_mismatch": 0,
-        "tn": 48,
+        "tn": 54,
         "tp": 0
       }
     },
     "selection_bias": {
-      "continued_play_geometry": {
-        "missing:intercepted_before_bounce": 49,
-        "observed": 89
-      },
       "other_observed": {
         "calls": {
           "in": 33,
@@ -1064,7 +1017,17 @@
     },
     "sources": {
       "gt_serve": {
-        "by_detail": {},
+        "by_detail": {
+          "returned_after_bounce": {
+            "in": 56,
+            "missing:bounce_outside_point": 1,
+            "missing:tracking_gap": 2,
+            "uncertain": 9
+          },
+          "visual_ace": {
+            "uncertain": 1
+          }
+        },
         "by_split": {
           "test": {
             "in": 10,
@@ -1090,12 +1053,10 @@
           }
         },
         "coverage": 0.8115942028985508,
-        "coverage_of_bounced": 0.8115942028985508,
         "decisive_calls": 56,
         "fn": 0,
         "fp": 0,
         "in_reference_without_call": 13,
-        "intercepted_before_bounce": 0,
         "margin_bands": {
           "0.15-0.30m": {
             "calls": 1,
@@ -1152,12 +1113,10 @@
           }
         },
         "coverage": 0.875,
-        "coverage_of_bounced": 0.875,
         "decisive_calls": 14,
         "fn": 0,
         "fp": 0,
         "in_reference_without_call": 2,
-        "intercepted_before_bounce": 0,
         "margin_bands": {
           "0.05-0.15m": {
             "error_rate": null,
@@ -1217,12 +1176,10 @@
           }
         },
         "coverage": 0.7727272727272727,
-        "coverage_of_bounced": 0.7727272727272727,
         "decisive_calls": 17,
         "fn": 1,
         "fp": 0,
         "in_reference_without_call": 0,
-        "intercepted_before_bounce": 0,
         "margin_bands": {
           "0.05-0.15m": {
             "error_rate": null,
@@ -1254,53 +1211,44 @@
         "by_detail": {
           "rally": {
             "in": 46,
-            "missing:intercepted_before_bounce": 28,
             "uncertain": 1
           },
           "return": {
-            "in": 27,
-            "missing:intercepted_before_bounce": 11
+            "in": 27
           },
           "role_unknown": {
-            "in": 15,
-            "missing:intercepted_before_bounce": 10
+            "in": 15
           },
           "serve": {
-            "in": 48,
-            "uncertain": 8
+            "in": 54,
+            "uncertain": 6
           }
         },
         "by_split": {
           "test": {
-            "in": 17,
-            "missing:intercepted_before_bounce": 8,
-            "uncertain": 2
+            "in": 19,
+            "uncertain": 1
           },
           "train": {
-            "in": 96,
-            "missing:intercepted_before_bounce": 30,
+            "in": 100,
             "uncertain": 4
           },
           "val": {
             "in": 23,
-            "missing:intercepted_before_bounce": 11,
-            "uncertain": 3
+            "uncertain": 2
           }
         },
         "confusion": {
           "in": {
-            "in": 136,
-            "missing:intercepted_before_bounce": 49,
-            "uncertain": 9
+            "in": 142,
+            "uncertain": 7
           }
         },
-        "coverage": 0.7010309278350515,
-        "coverage_of_bounced": 0.9379310344827586,
-        "decisive_calls": 136,
+        "coverage": 0.9530201342281879,
+        "decisive_calls": 142,
         "fn": 0,
         "fp": 0,
-        "in_reference_without_call": 58,
-        "intercepted_before_bounce": 49,
+        "in_reference_without_call": 7,
         "margin_bands": {
           "0.15-0.30m": {
             "calls": 1,
@@ -1309,10 +1257,11 @@
           },
           "0.30-0.50m": {
             "calls": 7,
-            "error_rate": 0.0
+            "error_rate": 0.0,
+            "uncertain": 1
           },
           ">=0.50m": {
-            "calls": 128,
+            "calls": 134,
             "error_rate": 0.0,
             "uncertain": 2
           }
@@ -1321,10 +1270,10 @@
         "out_precision": null,
         "out_recall": null,
         "out_reference_without_call": 0,
-        "references": 194,
+        "references": 149,
         "subtype_match": 0,
         "subtype_mismatch": 0,
-        "tn": 136,
+        "tn": 142,
         "tp": 0
       }
     }

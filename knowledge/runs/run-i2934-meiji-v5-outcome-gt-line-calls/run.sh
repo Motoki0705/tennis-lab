@@ -7,5 +7,4 @@ set -euo pipefail
 : "${DATABASE_URL:?}" "${BASELINE:?}"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-.venv/bin/python "$SCRIPT_DIR/audit.py" \
-  --output outputs/audit-2934 --baseline "$BASELINE"
+.venv/bin/python "$SCRIPT_DIR/audit.py" --output "${AUDIT_OUTPUT_DIR:-outputs/audit-2934}" --baseline "$BASELINE"

@@ -29,6 +29,10 @@ from src.tennis_scene.analytics.db.models import (  # noqa: E402
     PointOutcomeGtLabel,
     Team,
 )
+from src.tennis_scene.analytics.statistics_confirmation import (  # noqa: E402
+    GT_SERVE_ROUTE_REASONS,
+    ConfirmationRoute,
+)
 
 GT_PIN = "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02"
 ALL_SOURCES = "ai_draft,human_reviewed,human_corrected"
@@ -43,7 +47,7 @@ VOLATILE = (
     "serve_number_evidence",
     "outcome_gt_policy",
 )
-GT_ROUTES = ("outcome_gt_terminal_cause", "outcome_gt_serve_result")
+GT_ROUTES = (ConfirmationRoute.GT_TERMINAL, *GT_SERVE_ROUTE_REASONS)
 
 
 def key(cell: dict[str, Any]) -> str:
@@ -189,6 +193,7 @@ def run() -> None:
     root = data_root / "tennis_multiview/processed/meiji_4cam"
     release = root / "benchmarks/multiview-v5"
     gt_file = root / "point_outcome_gt/terminal_cause_gt.v1.json"
+    serve_observations = gt_file.parent / "observations_v1/serves.tsv"
     if digest((release / "manifest.json").read_bytes()) != V5_PIN:
         raise ValueError("Unexpected multiview-v5 manifest SHA-256")
     if digest(gt_file.read_bytes()) != GT_PIN:
@@ -262,7 +267,10 @@ def run() -> None:
     call("identity", "identity", *pinned)
     attributions = json.loads(call("attributions", "attributions", *ingest))
 
-    store = ("outcome-gt", "store", "--terminal-gt", str(gt_file), *pinned)
+    store = (
+        "outcome-gt", "store", "--terminal-gt", str(gt_file),
+        "--serve-observations", str(serve_observations), *pinned,
+    )
     stored = json.loads(call("gt-store", *store))
     again = json.loads(call("gt-store-again", *store))
     if not stored["created"] or again["created"]:
@@ -343,6 +351,13 @@ def run() -> None:
         or len(exported["point_outcome_gt_releases"]) != 1
     ):
         raise ValueError("Export does not carry the stored GT")
+    confidence_by_label = {
+        label["id"]: label["confidence"] for label in exported["point_outcome_gt_labels"]
+    }
+    serve_bases_by_confidence: dict[str, Counter[str]] = defaultdict(Counter)
+    for attempt in exported["point_outcome_gt_serve_attempts"]:
+        confidence = confidence_by_label[attempt["label_id"]]
+        serve_bases_by_confidence[confidence][f"{attempt['result_basis']}|{attempt['result']}"] += 1
 
     cells = {name: report["metric_snapshots"] for name, report in runs.items()}
     gt_cell = max(
@@ -410,6 +425,7 @@ def run() -> None:
         "terminal_gt_sha256": GT_PIN,
         "gt_store": stored,
         "gt_db_counts": gt_db_counts,
+        "gt_serve_bases_by_confidence": serve_bases_by_confidence,
         "replay_sha256": replays,
         "snapshot_counts": {name: len(rows) for name, rows in cells.items()},
         "cells_by_status": {
