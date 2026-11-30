@@ -10,13 +10,12 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pytest
@@ -58,30 +57,83 @@ def test_python_command_lines_name_what_they_run(
     assert legacy.python_main(argv) == main
 
 
+def _execed(pid: int, command: list[str], name: str | None) -> bool:
+    if name is not None:
+        return Path(f"/proc/{pid}/comm").read_text().strip() == name
+    argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    return argv[0] == os.fsencode(command[0])
+
+
+def _ended(command: list[str], process: subprocess.Popen[bytes], when: str) -> str:
+    assert process.stderr is not None
+    # Not blocking: a child of the process may still hold the pipe open.
+    os.set_blocking(process.stderr.fileno(), False)
+    output = process.stderr.read() or b""
+    return (
+        f"{command[0]} ended with {process.returncode} {when}: "
+        f"{output.decode(errors='replace')}"
+    )
+
+
 @contextmanager
 def started(
-    command: list[str], *, cwd: Path, env: dict[str, str]
+    command: list[str], *, cwd: Path, env: dict[str, str], name: str | None = None
 ) -> Iterator[subprocess.Popen[bytes]]:
+    """Run ``command`` until the block ends, once /proc shows it.
+
+    A process that names itself (``name``, its ``comm``) is ready once it has
+    that name; any other once its ``argv[0]`` is the command's.
+    """
     # A session of its own, so its children end with it.
     process = subprocess.Popen(
         command,
         cwd=cwd,
         env={**env, UNMANAGED: "1"},
         stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         start_new_session=True,
     )
     try:
         # Wait for the exec, so /proc shows the command and its environment.
         deadline = time.monotonic() + 10
-        while Path(f"/proc/{process.pid}/cmdline").read_bytes().split(b"\0")[
-            0
-        ] != os.fsencode(command[0]):
-            assert time.monotonic() < deadline
+        while True:
+            if process.poll() is not None:
+                pytest.fail(_ended(command, process, "before it ran"))
+            if _execed(process.pid, command, name):
+                break
+            assert time.monotonic() < deadline, f"{command[0]} did not start in 10 s"
             time.sleep(0.01)
-        yield process
+        try:
+            yield process
+        except BaseException as exc:
+            if process.poll() is not None:
+                exc.add_note(_ended(command, process, "while the test used it"))
+            raise
+        # The checks saw a process that was running all along.
+        if process.poll() is not None:
+            pytest.fail(_ended(command, process, "while the test used it"))
     finally:
-        os.killpg(process.pid, signal.SIGKILL)
+        # An ended process may have left no member in its group.
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
         process.wait()
+        assert process.stdin is not None and process.stderr is not None
+        process.stdin.close()
+        process.stderr.close()
+
+
+def test_started_fails_at_once_when_the_command_ends_before_it_runs(
+    tmp_path: Path,
+) -> None:
+    # As a multi-call binary that refuses the name it was started under.
+    refusing = [sys.executable, "-c", "import sys; sys.stderr.write('refused'); sys.exit(3)"]
+    began = time.monotonic()
+    with (
+        pytest.raises(pytest.fail.Exception, match="ended with 3 before it ran: refused"),
+        started(refusing, cwd=tmp_path, env=dict(os.environ), name="claude"),
+    ):
+        pass
+    assert time.monotonic() - began < 5
 
 
 def _clean_env() -> dict[str, str]:
@@ -197,15 +249,20 @@ def test_claude_sessions_that_may_hold_old_hooks_fail_the_check(tmp_path: Path) 
     _settings(linked, OLD_HOOK)
     earlier = time.time() - 10  # Both settings predate the sessions.
     os.utime(switched, (earlier, earlier))
-    # Claude Code is a process named claude; a copy of sleep has that name.
+    # Claude Code is a process named claude. The kernel names a process after
+    # the file it executes, so a script of that name has it. (A copy of sleep
+    # does not work everywhere: a multi-call coreutils refuses the name.)
     claude = tmp_path / "bin/claude"
     claude.parent.mkdir()
-    shutil.copy("/bin/sleep", claude)
+    claude.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(60)\n")
+    claude.chmod(0o755)
     (linked / "src").mkdir()
     env = _clean_env()
     with (
-        started([str(claude), "60"], cwd=linked / "src", env=env) as old_session,
-        started([str(claude), "60"], cwd=repo, env=env) as main_session,
+        started(
+            [str(claude)], cwd=linked / "src", env=env, name="claude"
+        ) as old_session,
+        started([str(claude)], cwd=repo, env=env, name="claude") as main_session,
     ):
         found, _ = legacy.processes()
         mine = [p for p in found if p.pid in {old_session.pid, main_session.pid}]
