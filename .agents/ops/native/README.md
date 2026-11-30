@@ -18,9 +18,10 @@
 `--cargo ~/.cargo/bin/cargo`、`--remote origin`、`--branch main`。Python のパスは venv で使うパスを指定する。
 同じ設定の `init` は再実行できる。設定を変える保守操作では timer を停止し、`config.json` を明示的に編集した後で `doctor` を実行する。
 
-`install --from DIR` は両コマンドを `bin/tl-<版>` と `bin/tl-runtime-<版>` に置いてから、
+`install --from DIR` は DIR の `tl` と `tl-runtime` を同じ名前で `bin/versions/<版>/` に置いてから、
 `bin/tl` と `bin/tl-runtime` をそれぞれ rename で切り替える。版はデフォルトで両バイナリの
 SHA-256 から導出し、`--version LABEL` で指定できる。同じ版を再利用するときはバイト列の一致を要求する。
+`bin/versions/<版>/` はそのまま `install --from` に渡せるので、前の版へ戻すときに使う（[Stable Core の更新](#stable-core-の更新)）。
 `--link-dir` を指定すると、そのディレクトリにも両コマンドの入口をリンクする。
 
 `tl-runtime install --units` はメイン checkout の [install_units.sh](../install_units.sh) で
@@ -37,9 +38,27 @@ merge controller は merge を確定して保存した後、この service を `
 1. 共有 `.venv` を `uv.lock` に同期する（`uv sync --frozen`）。世代の検査は共有 Python と候補の `uv.lock` を照合する。
 2. [ビルドと導入](#ビルドと導入)の `build`・`init`・`install --link-dir "$HOME/.local/bin"` を実行する。`command -v tl` が `~/.local/bin/tl` を返すことを確かめる。
 3. `tl-runtime update` で最初の世代を作り、`tl-runtime doctor` と `tl-runtime status` で `active` と `verification.status: "passed"` を確かめる。`tl parent --help` が終了0であることを確かめる。
-4. 入口を `tl` に切り替える commit を main へ取り込む前に、`systemctl --user stop tennis-lab-git-sync.timer` を実行する。旧 git-sync は更新の後に旧定義のまま常駐を再起動するため、切替の commit を取り込ませない。
-5. その commit を main へ取り込む。`tl-runtime update` でその commit の世代を有効にし、`status` で確かめる。更新は作業ツリーを変えないので、メイン checkout が古いままでも行える。
-6. 旧コードの保持者を空にする。常駐 service を止める（`systemctl --user stop tennis-lab-dispatch-supervisor.service tennis-lab-board-web.service tennis-lab-d-capacity.service`）。保持者は次で一覧できる。
+4. 入口を `tl` に切り替える commit を main へ取り込む前に、次の3つを止める。
+   - `systemctl --user stop tennis-lab-git-sync.timer`。旧 git-sync は更新の後に旧定義のまま常駐を再起動するため、切替の commit を取り込ませない。
+   - `systemctl --user stop tennis-lab-runtime-update.timer`（unit が無ければ不要）。2 で導入した Supervisor は bytecode を事前生成しない。切替の commit の世代は、6 で導入する新しい Supervisor に作らせる。
+   - 旧 dispatcher の新規受付。`systemctl --user is-active tennis-lab-dispatch-supervisor.service` が `active` なら、`tl dispatcher status` の `enabled` を控えてから `tl dispatcher disable` を実行する。判定・割当・起動が止まり、起動済みの run は続く。停止は 8 で行う（[旧 dispatcher の停止](#旧-dispatcher-の停止)）。
+5. その commit を main へ取り込む。
+6. 取り込んだ main のコードで Stable Core を build して導入する。メイン checkout はまだ古いので、`origin/main` の `native/` を一時ディレクトリへ取り出す。
+
+   ```bash
+   git -C <メイン checkout> fetch origin main
+   build=$(mktemp -d)
+   git -C <メイン checkout> archive origin/main .agents/ops/native | tar -x -C "$build"
+   (cd "$build/.agents/ops/native" && "$HOME/.cargo/bin/cargo" build --release --locked --offline)
+   "$build/.agents/ops/native/target/release/tl-runtime" install \
+     --from "$build/.agents/ops/native/target/release" --link-dir "$HOME/.local/bin"
+   readlink ~/.local/state/tennis-lab-agents/runtime/bin/tl-runtime   # versions/<版>/tl-runtime
+   ```
+
+   旧版の `install` が作った alias は `tl-runtime-<版>` を指す。`versions/<版>/` を指せば新しい版である。
+7. `tl-runtime update` でその commit の世代を有効にする。`tl-runtime status` で、`active.source_sha` が取り込んだ commit、`active.preparation` が `1`、`active.verification.status` が `"passed"` であることを確かめる。更新は作業ツリーを変えないので、メイン checkout が古いままでも行える。
+   旧版の Supervisor がすでにこの commit の世代を作っていた（`active.preparation` が無い）場合も、6 の後の `update` が同じ commit から世代を作り直して有効にする（[更新と回収](#更新と回収)の 4）。`pin` 中なら先に `tl-runtime pin --clear` を実行する。
+8. 旧コードの保持者を空にする。旧 dispatcher は[旧 dispatcher の停止](#旧-dispatcher-の停止)の手順で止める。`systemctl stop` は使わない。ほかの常駐 service は `systemctl --user stop tennis-lab-board-web.service tennis-lab-d-capacity.service` で止める。保持者は次で一覧できる。
 
    ```bash
    lock=<メイン checkout>/.git/ops-code.lock
@@ -50,28 +69,53 @@ merge controller は merge を確定して保存した後、この service を `
 
    親CLIの待機（`wait-worker`、`--wait` 付きの操作）は、担当の親が中断し、移行後に `tl parent ...` で再実行する。
    旧 `agent_exec.sh` の worker、merge controller、worker monitor は、完了を待つか、担当の親が親CLIで停止する。
-   保持者が残ったまま 7 へ進まない。旧コードは実行中に checkout のファイルを読み込み、子プロセスも checkout から起動するため、
+   保持者が残ったまま 9 へ進まない。旧コードは実行中に checkout のファイルを読み込み、子プロセスも checkout から起動するため、
    更新後のファイルと混ざる。切替後の入口は `tl` なしの起動を終了 78 で拒否する。
    PID が負の行は、元の所有者が終了して子が FD を受け継いだ lock である。`ls -l /proc/*/fd 2>/dev/null | grep ops-code.lock` で持ち主を探す。
-7. 保持者が空になったら、排他 lock の中で旧入口を止める印を置き、メイン checkout を更新する。`flock` が失敗したら 6 に戻る。
+9. 保持者が空になったら、排他 lock の中で旧入口を止める印を置き、メイン checkout を更新する。`flock` が失敗したら 8 に戻る。
 
    ```bash
    flock -xn "$lock" sh -c 'touch "$(dirname "$1")/ops-code.blocked" && git -C "$2" pull --ff-only' sh "$lock" <メイン checkout>
    ```
 
-   旧コードの入口は、lock を取った後にこの印を見て `checkout recovery pending` で止まり、更新後のファイルを読み込まない。
-8. `tl ops install` で unit をリンクし直す。unit はメイン checkout のファイルへのリンクなので、7 の後に行う。
-   `systemctl --user cat tennis-lab-dispatch-supervisor.service` の `ExecStart` が `%h/.local/bin/tl` で始まることを確かめる。
-9. 次の順に有効にする。
-   1. `systemctl --user enable --now tennis-lab-runtime-update.timer` を実行し、`journalctl --user -u tennis-lab-runtime-update.service -n 20` で更新が成功したことを確かめる。merge の kick もこの service を使う。
-   2. 6 で止めた常駐 service を起動する。dispatcher と D: 容量の監視は `tl ops on dispatcher`・`tl ops on d-capacity`、board web は `systemctl --user start tennis-lab-board-web.service`。
-   3. 最後に `systemctl --user enable --now tennis-lab-git-sync.timer` を実行する。git-sync は unit が参照するメイン checkout を進めるため、新しい入口を使う unit の更新が、その入口を含む世代より先に届かないようにする。
-10. `tl ops status`、`tl parent --parent <番号> status` の `runtime.mode` が `generation` であることを確かめる。6 の一覧が空のままであることも確かめる。
+   メイン checkout から起動した旧コードの入口は、lock を取った後にこの印を見て `checkout recovery pending` で止まり、更新後のファイルを読み込まない。
+10. `tl ops install` で unit をリンクし直す。unit はメイン checkout のファイルへのリンクなので、9 の後に行う。
+    `systemctl --user cat tennis-lab-dispatch-supervisor.service` の `ExecStart` が `%h/.local/bin/tl` で始まることを確かめる。
+11. `tl ops legacy` で、`tl` の外で動く旧コードを一覧する（[ops_control](../ops_control/README.md#旧コードの検出)）。終了0（`outcome: "clean"`）になるまで次へ進まない。
+    - `processes`: `tl` を通さずに ops の入口を動かしている Python。古い linked worktree の CLI と hook は印も lock も確かめないので、9 の後も動く。
+    - `sessions`: hook を起動時に読み込んだ Claude Code の session と、旧 callback を持つ Codex の session。メイン checkout で 9 より前に始まった session の旧 hook は、9 の後は終了78で拒否される。
+    - `stale_worktrees`: `.claude/settings.json` に旧 hook が残る worktree。そこで新しく始めた session は旧 hook を使う。
 
-旧 unit は `ExecStart` が残った checkout のコードを指すため、8 の再リンクまで起動しない。Claude Code の hook、agy の wrapper、`agent_exec.sh`、`spin ops` は `~/.local/bin/tl` を使うため、2 より前には動かない。
-`.git/ops-code.blocked` は旧コードの入口を拒否し続けるので残す。切替後のコードは、この印も `.git/ops-code.lock` も読まない。
-旧 git-sync の `~/.local/state/tennis-lab-agents/git-sync/resume.json`（停止した常駐の再開票）が残っていても、切替後のコードは読まない。載っている常駐は 9 で起動し直してから消す。
+    一覧を本文にして `tl parent board post --to all --kind info --subject "tl への切替: 旧コードの停止" --body-file <本文>` で各親に知らせる。所有者は、作業中の worktree なら main を merge してから、そうでなければそのまま session を始め直す。旧 CLI のプロセスは `tl parent ...` でやり直す。
+12. 次の順に有効にする。
+    1. `systemctl --user enable --now tennis-lab-runtime-update.timer` を実行し、`journalctl --user -u tennis-lab-runtime-update.service -n 20` で更新が成功したことを確かめる。merge の kick もこの service を使う。
+    2. 8 で止めた常駐 service を起動する。dispatcher は、4 で控えた `enabled` が `true` だった場合だけ `tl ops on dispatcher` で起動する（`on` は dispatcher の `enable` も行う）。4 の時点で止まっていた dispatcher は、移行前と同じく必要なときに起動する。D: 容量の監視は `tl ops on d-capacity`、board web は `systemctl --user start tennis-lab-board-web.service`。
+    3. 最後に `systemctl --user enable --now tennis-lab-git-sync.timer` を実行する。git-sync は unit が参照するメイン checkout を進めるため、新しい入口を使う unit の更新が、その入口を含む世代より先に届かないようにする。
+13. `tl ops status`、`tl parent --parent <番号> status` の `runtime.mode` が `generation` であることを確かめる。8 の一覧が空のままであること、`tl ops legacy` が終了0のままであることも確かめる。
+
+旧 unit は `ExecStart` が残った checkout のコードを指すため、10 の再リンクまで起動しない。Claude Code の hook、agy の wrapper、`agent_exec.sh`、`spin ops` は `~/.local/bin/tl` を使うため、2 より前には動かない。
+`.git/ops-code.blocked` が止めるのは、メイン checkout から起動した旧入口だけである。旧コードは linked worktree ではこの印も lock も確かめないので、古い worktree の旧入口と hook は 11 で見つけて止める。印は残す。切替後のコードは、この印も `.git/ops-code.lock` も読まない。
+旧 git-sync の `~/.local/state/tennis-lab-agents/git-sync/resume.json`（停止した常駐の再開票）が残っていても、切替後のコードは読まない。載っている常駐は 12 で起動し直してから消す。
 常駐 service の入替えに `systemctl restart` は使わない。新しい世代への入替えは次節のとおり処理の区切りで行う。
+
+### 旧 dispatcher の停止
+
+切替前の supervisor は SIGTERM（`systemctl stop`）を通常停止として扱い、判定を止めて全 run を停止し、予約を取り消す。worker も service の cgroup で動くため、unit の停止は `KillMode=control-group` で worker も終わらせる。
+予約と run ID を残すには、4 で新規受付を止めた後、起動済みの run が終わるのを待ってから、保守停止の SIGHUP で止める。SIGHUP を受けた supervisor は周期を終えて終了0し、予約・担当・run の記録を変えない。
+
+1. `tl dispatcher status` で、`enabled` が `false`、`active_judgement` が `null`、`parents[].jobs[].phase` に `starting` が無いことを確かめる。
+2. service の cgroup に main process しか残っていないことを確かめる。
+
+   ```bash
+   unit=tennis-lab-dispatch-supervisor.service
+   pid=$(systemctl --user show -p MainPID --value "$unit")
+   cat "/sys/fs/cgroup$(systemctl --user show -p ControlGroup --value "$unit")/cgroup.procs"   # $pid だけ
+   (( 0x$(awk '/^SigCgt/ {print $2}' "/proc/$pid/status") & 1 )) && echo maintenance-ready
+   ```
+
+   `maintenance-ready` が出なければ、その supervisor は SIGHUP を処理しない。既定の動作で異常終了し、`Restart=on-failure` が旧定義のまま起動し直す。その場合と、run が終わるまで待てない場合は、移行を始めない（4 から先へ進まず、終わるのを待つ）。
+3. `systemctl --user kill --kill-whom=main --signal=SIGHUP "$unit"` を実行し、`systemctl --user is-active "$unit"` が `inactive` になることを確かめる。`tl dispatcher status` の予約（`phase: "reserved"` の job）と各親の `phase` が 1 と同じであることを確かめる。
+4. 12 の `tl ops on dispatcher` の後は、新しい supervisor が残った予約を1回だけ起動する。起動は scope の登録を確かめてから戻る（[dispatcher](../dispatcher/README.md)）。
 
 ## 常駐serviceの入替え
 
@@ -97,10 +141,11 @@ git-sync はメイン checkout を更新するだけで、実行中の service �
 | `active` | `generations/<id>` を指す相対 symlink。有効世代の唯一の正本 |
 | `activated` | 初回の有効化を記録する空ファイル。公開直前に永続化し、repair と GC 後も保持する |
 | `generations/<id>/` | origin/main の確定 commit から作る `git archive` の tree と宣言された native 成果物。ID は台帳の6桁連番、ハイフン、source SHA の先頭12桁 |
-| `generations/<id>/.tl-generation.json` | `schema_version: 1`、`id`、`seq`、`source_sha`、`tree_ids`、`spec_sha256`、`launch_protocol: 1`、`created_at`、`verification`。 `tree_ids` はパスから Git object ID への対応。 `spec_sha256` は正規化した世代宣言の指紋 |
+| `generations/<id>/.tl-generation.json` | `schema_version: 1`、`id`、`seq`、`source_sha`、`tree_ids`、`spec_sha256`、`launch_protocol: 1`、`preparation`、`created_at`、`verification`。 `tree_ids` はパスから Git object ID への対応。 `spec_sha256` は正規化した世代宣言の指紋。 `preparation` は世代を準備した手順の版（現在は `1`: bytecode の事前生成まで）。欠けた manifest は `0` と読む |
 | `locks/update.lock` | Supervisor の更新・管理の排他 |
 | `locks/gc.lock` | Launcher の世代選択から exec まで共有、GC の走査と rename は排他 |
-| `bin/` | Stable Core の版別ファイルと選択 symlink |
+| `bin/versions/<版>/` | Stable Core の版ごとの `tl` と `tl-runtime`。`install --from` にそのまま渡せる |
+| `bin/tl`、`bin/tl-runtime` | 選択中の版を指す相対 symlink（`versions/<版>/<名前>`）。この形式より前の版は `bin/tl-<版>`・`bin/tl-runtime-<版>` に置いた |
 
 manifest の `verification` は `status`、`checks`、`at` を持つ。 `passed` の世代は実行できる。
 候補の状態は `pending`、`held`、`rejected` でも記録し、理由がある場合は `reason` と `detail` を保持する。
@@ -144,6 +189,7 @@ module の `.py` またはパッケージの `__main__.py` が検索パスから
 | `TL_RUNTIME_GENERATION_FD` | 世代ディレクトリの共有 flock を保持する FD の10進表記。通常起動は選んだ世代の FD を設定する |
 | `TL_RUNTIME_ROOT`、`TL_REPO_ROOT`、`TL_RUNTIME_HOME` | 実行コード、設定済み repo、運用状態の絶対パス |
 | `TL_RUNTIME_LAUNCH_NS` | Launcher 開始時の `CLOCK_MONOTONIC`、ナノ秒 |
+| `TL_RUNTIME_LAUNCH_PID` | Launcher の PID。exec するので Python の PID と同じ。Python 側はこれで、別のプロセスから受け継いだ変数での起動を見分ける |
 
 `PYTHONHOME` は削除する。Launcher の失敗は終了コード 78 と stderr の1行 JSON
 `{"error":"tl_launch_failed","code":"…","detail":"…"}` で伝える。
@@ -179,7 +225,7 @@ subprocess.Popen(child_command(entry, *args), pass_fds=(fd,))
 1. `update.lock` を排他で試行取得する。競合時は終了コード 0 で終える。
 2. `git -C <repo_root> ls-remote` で設定ブランチを検出する。上限は20秒。
 3. 取得が必要なら `git fetch --no-tags` で `refs/tennis-lab/runtime/candidate` に取得する。検出と取得の間に branch が進んだ場合は次の周期で扱う。作業ツリー、ローカルブランチ、リモート追跡 ref は保持する。
-4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。
+4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。どちらの継続も、有効世代の manifest の `preparation` がこの Supervisor の版以上のときだけ行う。古い Supervisor が準備した世代は、同じ SHA でも新しい ID で準備し直して切り替える。
 5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。書込ビットを落とす前に、設定済み Python で `python -I -m compileall -q -j 0 -o 0 --invalidation-mode unchecked-hash .` を実行する。凍結した世代には `__pycache__` を書けず、事前生成がないと起動のたびに import する全 module を compile し直すため。Launcher は `-O` なしで起動するので最適化 level は 0。`unchecked-hash` は source を照合せずに pyc を使う。凍結後の tree は変わらず、timestamp 方式は archive の mtime に依存し、checked-hash は import のたびに source を読み直すため選ばない。compile に失敗した候補は `rejected`。
 6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値 0 は合格、1 は `rejected`、3 は `held/state_incompatible`、4 は `held/dependency_mismatch`。検査内容は候補の Python が持つ。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。
 7. 合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査に失敗した周期は有効世代を維持する。
@@ -230,7 +276,7 @@ GC は排他区間で `.removing-<id>` へ rename し、削除はその区間の
 systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.service
 ```
 
-`bin/tl-runtime` を起動できない場合は、`bin/tl-runtime-<版>` のうち信頼できる版を絶対パスで起動する。
+`bin/tl-runtime` を起動できない場合は、`bin/versions/<版>/tl-runtime`（この形式より前の版は `bin/tl-runtime-<版>`）のうち信頼できる版を絶対パスで起動する。
 版別バイナリも壊れている場合は、正常な checkout のこのディレクトリでオフラインビルドし、`./target/release/tl-runtime` を使う。
 その実行ファイルで次の順に復旧する。
 
@@ -251,7 +297,17 @@ tl parent --help
 ```
 
 `install` は版別ファイルを置いてから選択 symlink を rename で切り替える。実行中のプロセスは起動時の実行ファイルを使い続け、次の起動から新しい版になる。
-新しい版に問題があれば、`bin/tl-<版>` と `bin/tl-runtime-<版>` に残る前の版を `install --from` に指定するか、前の commit でビルドし直して戻す。
+新しい版に問題があれば、前の版の `bin/versions/<版>/` を `install --from` に指定するか、前の commit でビルドし直して戻す。
+この形式より前の版（`bin/tl-<版>` と `bin/tl-runtime-<版>`）は、一時ディレクトリへ名前を `tl` と `tl-runtime` にして写してから渡す。版の名前は中身から同じものが導かれる。
+
+```bash
+home=~/.local/state/tennis-lab-agents/runtime
+old=$(mktemp -d)
+cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-runtime"
+"$home/bin/tl-runtime" install --from "$old" --link-dir "$HOME/.local/bin"
+```
+
+前の版の Supervisor は `preparation` を書かない。その版で作った世代は、新しい版に戻した後の `update` で準備し直される。
 
 ## 検証
 
