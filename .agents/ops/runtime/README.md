@@ -24,4 +24,4 @@ Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が
 
 依存検査は Python の版と、`dependencies.py` に列挙した運用依存および現在の環境で有効な推移依存の版を、候補の `uv.lock` と照合する。運用モジュールが依存を追加したときはこの列挙も見直す。
 
-State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。SQLite は一時コピーを使う。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。
+State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。SQLite は一時コピーを使う。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。`tl-runtime` は verifier を `tl` を通さずに起動するので、verifier が各入口に `tl` と同じ起動を与える。起動 PID は渡さず、世代の directory を共有 lock 付きで開いて `TL_RUNTIME_GENERATION_FD` として渡す。

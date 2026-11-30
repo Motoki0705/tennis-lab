@@ -141,10 +141,19 @@ def _run(
     env: dict[str, str],
     pass_fds: tuple[int, ...] = (),
     stdout: int = subprocess.PIPE,
+    by_supervisor: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    """Start an entry as ``tl`` would, holding the generation's shared lock."""
+    """Start an entry as ``tl`` would, holding the generation's shared lock.
+
+    ``tl-runtime`` starts its own steps, such as ``runtime.verify``, without the
+    launcher: ``by_supervisor`` leaves out the descriptor as it does.
+    """
     guard = None
-    if "TL_RUNTIME_GENERATION" in env and GENERATION_FD_ENV not in env:
+    if (
+        not by_supervisor
+        and "TL_RUNTIME_GENERATION" in env
+        and GENERATION_FD_ENV not in env
+    ):
         guard = os.open(env["TL_RUNTIME_ROOT"], os.O_RDONLY | os.O_DIRECTORY)
         fcntl.flock(guard, fcntl.LOCK_SH)
         env = {**env, GENERATION_FD_ENV: str(guard)}
@@ -725,7 +734,9 @@ def test_verifier_and_merge_controller_share_progression_contract(
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(state))
     before = _state_files(state_dir)
-    verified = _run("runtime.verify", "--json", cwd=tmp_path, env=env)
+    verified = _run(
+        "runtime.verify", "--json", cwd=tmp_path, env=env, by_supervisor=True
+    )
     assert _state_files(state_dir) == before
     if diagnostic is None:
         assert verified.returncode == 0, (verified.stdout, verified.stderr)
@@ -795,7 +806,9 @@ def test_verifier_exit_contract(
     )
     registry.write_text(json.dumps({"version": 1, "parents": parents}))
     before = _state_files(state)
-    verified = _run("runtime.verify", "--json", cwd=tmp_path, env=env)
+    verified = _run(
+        "runtime.verify", "--json", cwd=tmp_path, env=env, by_supervisor=True
+    )
     assert verified.returncode == exit_code, (verified.stdout, verified.stderr)
     result: dict[str, Any] = json.loads(verified.stdout)
     assert result["reason"] == reason
