@@ -136,8 +136,8 @@ _PYTHON_MODULES = frozenset(
     }
 )
 _PYTHON_SCRIPTS = frozenset({"merge_gate.py"})
-# ``tl`` launches by entry name; the names come from the running tree's entry
-# table (runtime/entries.json), read once on the first ``tl`` child.
+# ``tl`` launches by entry name; the names come from the entry table of the
+# launched code root (runtime/entries.json), read once on the first ``tl`` child.
 _TL_VALUE_OPTIONS = frozenset({"--generation", "--dev"})
 _tl_entries: frozenset[str] | None = None
 # State-file suffixes and lock names by category; others are "other".
@@ -458,9 +458,10 @@ def program_name(args: Any) -> str:
 def _launcher_entries() -> frozenset[str]:
     global _tl_entries
     if _tl_entries is None:
+        from runtime.context import code_root
         from runtime.entries import read
 
-        _tl_entries = frozenset(read(Path(__file__).resolve().parents[3]))
+        _tl_entries = frozenset(read(code_root()))
     return _tl_entries
 
 
