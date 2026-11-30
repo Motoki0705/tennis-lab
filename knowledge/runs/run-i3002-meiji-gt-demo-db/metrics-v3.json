@@ -1,0 +1,748 @@
+{
+  "all_cells": {
+    "geometry": {
+      "bounds": 383,
+      "exact": 321,
+      "reference": 535,
+      "unavailable": 407
+    },
+    "high": {
+      "bounds": 505,
+      "exact": 428,
+      "reference": 284,
+      "unavailable": 429
+    },
+    "maximum": {
+      "bounds": 507,
+      "exact": 321,
+      "reference": 395,
+      "unavailable": 423
+    }
+  },
+  "by_metric": {
+    "conditional.landing_geometry_out_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 284,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 284,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 284,
+        "unavailable": 4
+      }
+    },
+    "conditional.landing_out_rate": {
+      "geometry": {
+        "bounds": 176,
+        "exact": 0,
+        "reference": 108,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 284,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 284,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "conditional.landing_point_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 62,
+        "reference": 9,
+        "unavailable": 1
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 71,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 62,
+        "reference": 9,
+        "unavailable": 1
+      }
+    },
+    "conditional.point_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 110,
+        "reference": 11,
+        "unavailable": 23
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 121,
+        "reference": 0,
+        "unavailable": 23
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 110,
+        "reference": 11,
+        "unavailable": 23
+      }
+    },
+    "conditional.shot_error_rate": {
+      "geometry": {
+        "bounds": 169,
+        "exact": 0,
+        "reference": 30,
+        "unavailable": 281
+      },
+      "high": {
+        "bounds": 181,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 299
+      },
+      "maximum": {
+        "bounds": 183,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 297
+      }
+    },
+    "game.return_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      }
+    },
+    "game.service_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      }
+    },
+    "point.forced_error_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "point.played_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "point.terminal_cause_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 28,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 28,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 28,
+        "unavailable": 0
+      }
+    },
+    "point.unforced_error_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "point.win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "rally.completed_shot_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 0,
+        "unavailable": 37
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      }
+    },
+    "rally.contact_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 0,
+        "unavailable": 37
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      }
+    },
+    "return.in_play_rate": {
+      "geometry": {
+        "bounds": 4,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 4,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 4,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "return.point_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "score.break_point_conversion_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "score.break_point_saved_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "score.game_point_conversion_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "score.match_point_conversion_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 2
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 2
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 2
+      }
+    },
+    "serve.ace_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      }
+    },
+    "serve.ace_rate": {
+      "geometry": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.double_fault_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      }
+    },
+    "serve.double_fault_rate": {
+      "geometry": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.first_in_rate": {
+      "geometry": {
+        "bounds": 7,
+        "exact": 0,
+        "reference": 1,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.first_point_win_rate": {
+      "geometry": {
+        "bounds": 7,
+        "exact": 0,
+        "reference": 1,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.point_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.second_point_win_rate": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 1,
+        "reference": 3,
+        "unavailable": 4
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 1,
+        "reference": 3,
+        "unavailable": 4
+      }
+    },
+    "shot.count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 4,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 4,
+        "unavailable": 0
+      }
+    },
+    "shot.terminal_error_rate": {
+      "geometry": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "shot.type_share": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 32,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 64,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 32,
+        "unavailable": 0
+      }
+    },
+    "shot.unreturned_point_count": {
+      "geometry": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 8,
+        "unavailable": 0
+      },
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "maximum": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 8,
+        "unavailable": 0
+      }
+    }
+  },
+  "cells_affected_by_review": {
+    "M0": {
+      "geometry": 98
+    },
+    "M1": {},
+    "M2": {}
+  },
+  "clip_count": 69,
+  "generation": {
+    "geometry": "b8f8494c3ad29ebb99c429859dbd21d38bee2d33446c2f9b47f2f6769c43b67b",
+    "high": "fa4193ca201ed4534d979ca7b91515e53ec015285b374b3b4877ba2471d06c6f",
+    "maximum": "4fb87ffd6d05ba5bbda7fb95fbc85ce8042319d7ec23ecbdf758a3344760d0c9"
+  },
+  "geometry_line_call_comparison": {
+    "by_source": {
+      "manual_confirmed": {
+        "agreement": 0,
+        "disagreement": 0,
+        "in_out_disagreement": 0,
+        "label_conflict": 0
+      },
+      "outcome_gt": {
+        "agreement": 86,
+        "disagreement": 1,
+        "in_out_disagreement": 1,
+        "label_conflict": 0
+      }
+    },
+    "disagreements": [
+      {
+        "ball_event_id": 600,
+        "canonical_ball_event_id": 600,
+        "clip_id": "video_000/clip_041",
+        "frame": 703,
+        "geometry_result": "in",
+        "outcome_gt_confidence": "low",
+        "outcome_gt_label_id": 42,
+        "reference_kind": "outcome_gt",
+        "reference_result": "out_wide",
+        "reference_route": "outcome_gt_terminal_cause",
+        "reference_source": "ai_draft",
+        "references": [
+          {
+            "ball_event_id": 600,
+            "clip_id": "video_000/clip_041",
+            "frame": 703,
+            "outcome_gt_confidence": "low",
+            "outcome_gt_label_id": 42,
+            "reference_result": "out_wide",
+            "reference_route": "outcome_gt_terminal_cause",
+            "reference_source": "ai_draft",
+            "serve_attempt_id": null,
+            "source_event_id": "e015"
+          }
+        ],
+        "serve_attempt_id": null,
+        "shot_geometry_ids": [
+          211
+        ],
+        "source_event_id": "e015"
+      }
+    ],
+    "label_conflicts": [],
+    "serve_sequence_conflicts": []
+  },
+  "v2_to_v3_changes_by_scope": {
+    "geometry": {
+      "conditional.shot_error_rate": 90,
+      "shot.terminal_error_rate": 8
+    }
+  },
+  "v2_to_v3_kind_changes_by_metric": {
+    "geometry": {
+      "conditional.shot_error_rate": 34
+    }
+  },
+  "v2_to_v3_kind_transitions": {
+    "geometry": {
+      "reference_to_bounds": 18,
+      "unavailable_to_bounds": 16
+    },
+    "high": {},
+    "maximum": {}
+  }
+}
