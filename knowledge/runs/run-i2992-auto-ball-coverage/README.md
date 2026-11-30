@@ -93,13 +93,17 @@ v5 の train 47本・val 11本で、同じ選手・S3・試合設定に `analyti
 
 ### 時刻照合の修正後の再実行
 
-実装 `96d286ef7230a5bdc1fb55fabb0d1ae6c1ffbdd8` と再現コード
-`e074892d27f9dc4ea53838790c3d81a92b67672a` を固定し、同じ入力で
-`sweep-repro.sh --smoke` と `sweep-repro.sh --workers 4` を CPU で実行した。
-出力は `outputs/i2992-train-val-review-v1`。終了値は0で、1チャンクの照合を含めて
-1,236.2秒、全量比較は1,120.9秒だった。
+各修正版で、同じ固定入力を使って `sweep-repro.sh --smoke` と
+`sweep-repro.sh --workers 4` を CPU で実行し、終了値0を確認した。
 
-現行と10候補、および注釈ボール基準について、train・val・合算の全指標とクリップ別の採点が前回と一致した。
+- 等距離と境界の照合を修正した版は、実装 `96d286ef7230a5bdc1fb55fabb0d1ae6c1ffbdd8`、
+  再現コード `e074892d27f9dc4ea53838790c3d81a92b67672a`。出力は
+  `outputs/i2992-train-val-review-v1`。1チャンクの照合を含めて1,236.2秒、全量比較は1,120.9秒だった。
+- `float64` と区間の検証を追加した版は、実装 `e7220a07a8fb8606105a59317710efc77c64b579`、
+  再現コード `2ab041619d389c0b40b562fedfcd8fc47d175b37`。出力は
+  `outputs/i2992-train-val-review-v2`。1チャンクの照合を含めて1,271.1秒、全量比較は1,154.55秒だった。
+
+現行・10候補・注釈ボール基準の train・val・合算の全指標とクリップ別採点は、初回と修正後2回の全比較で一致した。
 現行・10候補の軌道ファイル11本はそれぞれの SHA-256 が一致し、
 候補の順位・適格性と採用なしの判断も一致した。終了原因と得点チームの判定は11条件とも0件だった。
 
@@ -107,8 +111,10 @@ v5 の train 47本・val 11本で、同じ選手・S3・試合設定に `analyti
 |---|---|
 | 前回の `train-val-summary.json` | `913874cdb0439893e340366afb3f6b88217de625a8d95925c9f62ffd8483a2a5` |
 | 初回の `train-val.json` | `e96096d59e039f93e957c22e2630984e425b4ba5f59eddf3a75839848483e51a` |
-| 修正後の `train-val.json` | `86b7b8522d4894cf15170278572162d52d6df5318725503c9404bf0736875fa6` |
-| 両実行の12条件の集計 | `d738ae859c75781d872738fcd7630580b2930a1dd297430ea763e9be31fba0a7` |
+| 照合修正後の `train-val.json` | `86b7b8522d4894cf15170278572162d52d6df5318725503c9404bf0736875fa6` |
+| `float64` と区間検証の追加後の `train-val.json` | `151fdeccc2b6fec2c287653d487cdccfc75871d42799f23ed455640d1588b881` |
+| 同じ版の `selection.json` | `dba743b31ff33998a68233222800b4b3e0c5c1333e502720d2314101decd2b49` |
+| 3回の実行で一致した12条件の集計 | `d738ae859c75781d872738fcd7630580b2930a1dd297430ea763e9be31fba0a7` |
 
 集計のハッシュには、`conditions` の各条件から `train`・`val`・`train_val` を抜き出し、
 キーを昇順に並べて空白を省いた UTF-8 JSON を使った。
