@@ -1,5 +1,5 @@
 {
-  "code_commit": "d15ac847079f389129777fc8e661af941ce9ef35",
+  "code_commit": "4d7eabc6b6865b2d49205dc4b0e9839ed3d39a59",
   "mask_commit": "08bff9311183555ade7423b68dea5984672f63fe",
   "replay_code_commit": "3f81fda3a8c7055cfe440226a5e155e47cf00cda",
   "diagnostics_bundle": {
@@ -2356,5 +2356,5 @@
       "heading_archive_sha256": "b1670ebd38f2070790b9039fe4e6c09e5e11ed1ed9d40bbf79f255fbd411a18b"
     }
   },
-  "analysis_and_render_wall_s": 17.43078775401227
+  "analysis_and_render_wall_s": 20.70210152497748
 }
