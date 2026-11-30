@@ -1,13 +1,13 @@
 ---
 name: parent-session
-description: 親Issueの担当・分割・委任・レビュー・引継ぎを進める。説明・起票だけの依頼を除く。
+description: 親Issueの担当・分割・委任・レビュー・引継ぎを進め、担当中の親同士の掲示板連絡とHerdrの担当表示を扱う。説明・起票だけの依頼を除く。
 ---
 
 # 親Issueを進める
 
 親が引き受けるのは、合意した成果を受入条件に照らして届けるところまで。まず依頼者の指示、親Issueの本文と最新コメント、担当、既存のPR・ワーカーを確認する。人間がPRのレビューやマージを引き受けた場合は、その地点で成果と残件を渡す。
 
-手動親はrepoのcheckoutで次のように現在地を調べる。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。
+手動親はrepoのcheckoutで次のように現在地を調べる。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。掲示板の `parent board …` とHerdr表示の `parent display …` には共通引数を付けない。
 
 ```bash
 PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1216 status
@@ -23,7 +23,7 @@ PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1216 status
 | 成果PRの準備ができた、レビュー結果が届いた | [レビューとマージ](references/review.md) — 1回の正式レビュー、majorの受入、CI待ちと親判断 |
 | 人間への質問、判断・成果の記録、担当終了 | [記録と終了](references/finish.md) — 通知先、完了と取消の区別、全条件の受入、次回改善 |
 | CLIが非ゼロ終了した、応答や元のrunが見つからない | [復旧](references/recovery.md) — 保存済みの何を照合し、どの操作から再開するか |
+| 他の親へ知らせる・尋ねる、掲示板の呼び鈴や未読が届いた | [掲示板](references/board.md) — 宛先の名前、投稿する場面、応答の返し方、配送の確かめ方 |
+| 担当表示の同期が失敗した、表示が残る・ずれる | [担当表示](references/display.md) — 何が表示を同期するか、要約の保存、表示だけの再試行と明示bind |
 
 一つの成果なら同じIssueで直接実装するか、統合担当を決めて並行作業を委任する。前段の結果で次の目標が決まる地点が子Issueの境界。正式レビューは対象PRごとに1回。親がmajorの対処を確認したら、マージ条件の照合へ進む。[記録専用PR](references/review.md) は専用CIを照合する。
-
-担当表示の修復は [Herdr](../herdr-session-label/SKILL.md)、親同士の連絡は [掲示板](../parent-board/SKILL.md) を使う。

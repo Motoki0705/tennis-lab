@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.metrics import MatchPointId
@@ -19,6 +19,16 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_outcome_gt import (
+    GT_LABEL_MISSING,
+    OUTCOME_GT_CAUSE_SOURCE,
+    GtRef,
+    OutcomeGtPolicy,
+    PointOutcomeGt,
+    attempt_gt_ref,
+    overlay_serve_attempts,
+    select_outcome_gt,
+)
 from src.tennis_scene.analytics.statistics_outcomes import (
     OUT_CAUSES,
     PointFacts,
@@ -26,7 +36,11 @@ from src.tennis_scene.analytics.statistics_outcomes import (
     bind_point,
     unassigned_shot,
 )
-from src.tennis_scene.analytics.statistics_serves import serve_context_hold, serve_views
+from src.tennis_scene.analytics.statistics_serves import (
+    gt_released_context_hold,
+    serve_context_hold,
+    serve_views,
+)
 from src.utils.tennis_scoring import Side
 
 _T = TypeVar("_T")
@@ -47,7 +61,35 @@ class Contact:
 
     @property
     def id(self) -> int:
-        return self.views[0].id
+        event_id: int = self.views[0].id
+        return event_id
+
+    @property
+    def outcome_gt(self) -> tuple[GtRef, ...]:
+        """GT labels behind this contact's terminal or serve result."""
+        refs = {view.outcome_gt for view in self.views if view.outcome_gt}
+        refs.update(self.role_gt)
+        refs.update(
+            ref for attempt in self.attempts if (ref := attempt_gt_ref(attempt))
+        )
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def context_gt(self) -> tuple[GtRef, ...]:
+        """GT labels whose serve attempt released S3's context hold on this contact."""
+        refs = {
+            ref
+            for attempt in self.attempts
+            if gt_released_context_hold(attempt) is not None
+            and (ref := attempt_gt_ref(attempt)) is not None
+        }
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def role_gt(self) -> tuple[GtRef, ...]:
+        """GT labels that established a preceding legal serve for this return."""
+        refs = {view.role_outcome_gt for view in self.views if view.role_outcome_gt}
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
 
     @property
     def role(self) -> str | None:
@@ -168,6 +210,19 @@ class CanonicalPoint:
         return tuple(rows[key] for key in sorted(rows))
 
     @property
+    def outcome_gt(self) -> tuple[GtRef, ...]:
+        """GT labels the run's policy admitted for this point."""
+        refs = {point.outcome_gt for point in self.local if point.outcome_gt}
+        return tuple(sorted(refs, key=lambda ref: ref.label_id))
+
+    @property
+    def terminal_from_gt(self) -> bool:
+        """Whether the terminal cause and binding came from the outcome GT."""
+        return any(
+            point.cause_source == OUTCOME_GT_CAUSE_SOURCE for point in self.local
+        )
+
+    @property
     def contact_coverage_reason(self) -> str | None:
         if not self.local:
             return self.reason or "point_contact_bounds_unconfirmed"
@@ -198,6 +253,8 @@ class StatisticsInput:
     orphan_shot_groups: tuple[CanonicalPoint, ...]
     pairs: tuple[str, ...]
     players: tuple[str, ...]
+    outcome_gt_policy: OutcomeGtPolicy | None = None
+    outcome_gt_diagnostics: tuple[dict[str, Any], ...] = ()
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -237,6 +294,16 @@ def _belongs(event: Row, point: Row, clip_point_count: int) -> bool:
             and event["provenance_json"].get("v4_point_eligibility") is True
         )
     )
+
+
+def events_for_point(ordered: Iterable[Row], point: Row, clip_point_count: int) -> list[Row]:
+    relevant = []
+    for event in ordered:
+        if _belongs(event, point, clip_point_count):
+            if event["kind"] == "shot" and event["point_id"] is None:
+                event = {**event, "in_point": False}
+            relevant.append(event)
+    return relevant
 
 
 def _source_order(shot: ShotFacts, clips: dict[int, Row]) -> tuple[float, int]:
@@ -319,8 +386,17 @@ def _contact(
         if shot.excluded is not None or shot.context_hold is not None:
             continue
         if shot.immediate in OUT_CAUSES:
-            assert shot.immediate is not None
-            calls.append((shot.immediate, ConfirmationRoute.REVIEWED_LINE))
+            assert shot.immediate is not None and shot.immediate_route is not None
+            # A manual terminal review is a line decision. Other terminal routes,
+            # including the outcome GT, keep their own route.
+            calls.append(
+                (
+                    shot.immediate,
+                    ConfirmationRoute.REVIEWED_LINE
+                    if shot.immediate_route == ConfirmationRoute.REVIEWED_TERMINAL
+                    else shot.immediate_route,
+                )
+            )
         elif shot.immediate == "fault" and shot.attempt is not None:
             if shot.attempt["fault_cause"] in OUT_CAUSES:
                 assert shot.immediate_route is not None
@@ -461,12 +537,19 @@ def _canonical(
     )
 
 
-def statistics_input(tables: Tables) -> StatisticsInput:
+def statistics_input(
+    tables: Tables, *, outcome_gt: OutcomeGtPolicy | None
+) -> StatisticsInput:
+    """Bind points and contacts. ``outcome_gt=None`` means no GT, not a default."""
     clips = {row["id"]: row for row in tables["clips"]}
     reader = AttributionReader(tables)
     geometry = _geometry(tables)
     events = group_rows(tables["ball_events"], "clip_id")
-    attempts, attempts_by_event = serve_views(tables)
+    gt_points: dict[int, PointOutcomeGt] = select_outcome_gt(tables, outcome_gt)
+    overlaid, gt_diagnostics = overlay_serve_attempts(
+        tables["serve_attempts"], gt_points
+    )
+    attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
     placeholders = []
@@ -477,21 +560,22 @@ def statistics_input(tables: Tables) -> StatisticsInput:
             events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
         )
         for point in in_clip:
-            relevant = []
-            for event in ordered:
-                if _belongs(event, point, len(in_clip)):
-                    if event["kind"] == "shot" and event["point_id"] is None:
-                        event = {**event, "in_point": False}
-                    relevant.append(event)
             bound = bind_point(
                 point,
                 clip,
-                relevant,
+                events_for_point(ordered, point, len(in_clip)),
                 attempts.get(point["id"], ()),
                 attempts_by_event,
                 reader,
                 geometry,
+                gt_points.get(point["id"]),
             )
+            if (
+                outcome_gt is not None
+                and point["id"] not in gt_points
+                and bound.cause is None
+            ):
+                bound = replace(bound, cause_unknown_reason=GT_LABEL_MISSING)
             bound = replace(
                 bound,
                 shots=tuple(
@@ -564,4 +648,6 @@ def statistics_input(tables: Tables) -> StatisticsInput:
             )
         ),
         tuple(sorted(reader.players)),
+        outcome_gt,
+        tuple(gt_diagnostics),
     )

@@ -26,6 +26,11 @@ DOMAIN_TABLES = {
     for table in Base.metadata.tables.values()
     if "owner_team_id" in table.c
 }
+OUTCOME_GT_TABLES = (
+    "point_outcome_gt_releases",
+    "point_outcome_gt_labels",
+    "point_outcome_gt_serve_attempts",
+)
 
 
 def _json_default(value: Any) -> str:
@@ -114,6 +119,7 @@ def export_records(
     match_context_id: int | None = None,
     owner_team_id: int | None = None,
     include_metric_snapshots: bool = True,
+    include_outcome_gt: bool = True,
 ) -> dict[str, list[Record]]:
     """Fetch a scope and its evidence using the caller's database snapshot."""
     if (ingest_run_id is None) == (match_context_id is None):
@@ -167,6 +173,8 @@ def export_records(
         select(crossings.c.court_net_profile_id).where(crossing_scope),
     )
 
+    gt_labels = tables["point_outcome_gt_labels"]
+    gt_label_ids = select(gt_labels.c.id).where(gt_labels.c.point_id.in_(point_ids))
     conditions: dict[str, ColumnElement[bool]] = {
         "court_net_profiles": tables["court_net_profiles"].c.id.in_(profile_ids),
         "ingest_runs": runs.c.id == run_id,
@@ -191,6 +199,12 @@ def export_records(
             clip_ids
         ),
         "serve_attempts": tables["serve_attempts"].c.point_id.in_(point_ids),
+        "point_outcome_gt_releases": tables["point_outcome_gt_releases"].c.ingest_run_id
+        == run_id,
+        "point_outcome_gt_labels": gt_labels.c.point_id.in_(point_ids),
+        "point_outcome_gt_serve_attempts": tables[
+            "point_outcome_gt_serve_attempts"
+        ].c.label_id.in_(gt_label_ids),
         "metric_snapshots": tables["metric_snapshots"].c.match_context_id.in_(
             match_ids
         ),
@@ -206,7 +220,8 @@ def export_records(
             .order_by(table.c.id),
         )
         for name, table in tables.items()
-        if include_metric_snapshots or name != "metric_snapshots"
+        if (include_metric_snapshots or name != "metric_snapshots")
+        and (include_outcome_gt or name not in OUTCOME_GT_TABLES)
     }
     if any(
         row["assignment_version"] == ASSIGNMENT_VERSION

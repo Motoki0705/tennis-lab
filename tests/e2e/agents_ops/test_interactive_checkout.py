@@ -48,8 +48,17 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
         source = source.with_name("agent_runtime.py")
     tree = ast.parse(source.read_text())
     allowed_imports = {"sys", "pathlib", "lib.checkout_lock"}
+    # Parent entries read the clocks first; run_cli imports parent.metrics only
+    # after its guard holds the checkout lock.
+    timed = entry.source.startswith("parent/")
+    if timed:
+        start = "_STARTED = (time.monotonic_ns(), time.thread_time())"
+        assert [ast.unparse(node) for node in tree.body[1:3]] == ["import time", start]
+        allowed_imports.add("time")
     for node in tree.body:
-        assert isinstance(node, (ast.Expr, ast.Import, ast.ImportFrom, ast.If))
+        assert isinstance(node, (ast.Expr, ast.Import, ast.ImportFrom, ast.If)) or (
+            timed and ast.unparse(node) == start
+        )
         if isinstance(node, ast.Import):
             assert {alias.name for alias in node.names} <= allowed_imports
         if isinstance(node, ast.ImportFrom):
@@ -86,6 +95,9 @@ def test_all_entries_contain_only_checkout_bootstrap(entry: Entry) -> None:
         expected = "lib.ops_review." + expected.removeprefix("review.")
     assert entry_calls[0].args[0].value == expected
     for option in entry_calls[0].keywords:
+        if timed and option.arg == "started":
+            assert ast.unparse(option.value) == "_STARTED"
+            continue
         ast.literal_eval(option.value)
     assert all(
         not isinstance(

@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from alembic import command
 from alembic.util import CommandError
@@ -26,6 +27,11 @@ from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITION_FIELDS,
     METRIC_DEFINITIONS,
 )
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_CONFIDENCES,
+    GT_SOURCE_KINDS,
+    TERMINAL_GT_SHA256,
+)
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -36,6 +42,9 @@ from src.utils.configuration import (
     RuntimePathRoots,
 )
 from src.utils.paths import PROJECT_ROOT
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics",
@@ -56,6 +65,70 @@ def _positive_int(text: str) -> int:
     if value <= 0:
         raise argparse.ArgumentTypeError("expected a positive integer")
     return value
+
+
+def _gt_sources(text: str) -> tuple[str, ...]:
+    sources = tuple(text.split(","))
+    if not sources or any(source not in GT_SOURCE_KINDS for source in sources):
+        raise argparse.ArgumentTypeError(
+            f"expected comma-separated values from {','.join(GT_SOURCE_KINDS)}"
+        )
+    return sources
+
+
+_DEFAULT_GT_POLICY_ARGS = (
+    f"--terminal-gt-sha256 {TERMINAL_GT_SHA256} "
+    f"--terminal-gt-sources {','.join(GT_SOURCE_KINDS)} "
+    "--terminal-gt-min-confidence high"
+)
+
+
+def _gt_policy_args(parser: argparse.ArgumentParser, *, required: bool) -> None:
+    group = parser.add_argument_group(
+        "outcome GT policy",
+        (
+            "All three options are required."
+            if required
+            else "Give all three options to use the stored outcome GT, or none to "
+            "use no GT."
+        )
+        + " A run never falls back to a default policy. The documented default is "
+        + _DEFAULT_GT_POLICY_ARGS
+        + ".",
+    )
+    group.add_argument(
+        "--terminal-gt-sha256", required=required, help="SHA-256 of the stored GT file"
+    )
+    group.add_argument(
+        "--terminal-gt-sources",
+        required=required,
+        type=_gt_sources,
+        help=f"comma-separated label source kinds from {','.join(GT_SOURCE_KINDS)}",
+    )
+    group.add_argument(
+        "--terminal-gt-min-confidence",
+        required=required,
+        choices=GT_CONFIDENCES,
+        help="lowest admitted confidence. Held labels become unknown with a reason.",
+    )
+
+
+def _outcome_gt_policy(args: argparse.Namespace) -> OutcomeGtPolicy | None:
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+    values = (
+        args.terminal_gt_sha256,
+        args.terminal_gt_sources,
+        args.terminal_gt_min_confidence,
+    )
+    if all(value is None for value in values):
+        return None
+    if any(value is None for value in values):
+        raise ValueError(
+            "Give --terminal-gt-sha256, --terminal-gt-sources and "
+            "--terminal-gt-min-confidence together, or none of them"
+        )
+    return OutcomeGtPolicy.from_args(*values)
 
 
 def _format_arg(parser: argparse.ArgumentParser) -> None:
@@ -95,6 +168,7 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--owner-team", type=_positive_int, required=True)
     generate.add_argument("--manifest-sha256", required=True)
     generate.add_argument("--identity-manifest-sha256")
+    _gt_policy_args(generate, required=False)
     evidence = metric_commands.add_parser(
         "evidence", help="read a snapshot's source rows"
     )
@@ -134,13 +208,49 @@ def _parser() -> argparse.ArgumentParser:
 
     ingest_cli.add_commands(commands, _positive_int)
 
-    hitter = commands.add_parser("hitter", help="store hitter estimates for a pinned ingest")
+    hitter = commands.add_parser(
+        "hitter", help="store hitter estimates for a pinned ingest"
+    )
     hitter.add_argument("--benchmark", required=True, type=Path)
     hitter.add_argument(
         "--manifest-sha256", help="required for an ingested SceneResult v5 release"
     )
     hitter.add_argument("--ingest-run", required=True, type=_positive_int)
     hitter.add_argument("--owner-team", required=True, type=_positive_int)
+
+    outcome_gt = commands.add_parser(
+        "outcome-gt",
+        help="store and evaluate against the frozen point outcome GT (never read by Auto)",
+    )
+    gt_commands = outcome_gt.add_subparsers(dest="outcome_gt_command", required=True)
+    store = gt_commands.add_parser("store", help="store the GT beside an ingest run")
+    store.add_argument("--terminal-gt", required=True, type=Path)
+    store.add_argument(
+        "--terminal-gt-sha256",
+        default=TERMINAL_GT_SHA256,
+        help="expected GT file SHA-256 (defaults to the frozen v1 reference)",
+    )
+    store.add_argument("--serve-observations", type=Path, help="v1 visual serve observations TSV")
+    store.add_argument(
+        "--serve-observations-sha256",
+        help="expected TSV SHA-256 (optional with the frozen Meiji GT pin)",
+    )
+    store.add_argument(
+        "--benchmark",
+        required=True,
+        type=Path,
+        help="the ingested release, whose manifest pins the GT's annotation lineage",
+    )
+    store.add_argument("--manifest-sha256", required=True)
+    store.add_argument("--ingest-run", required=True, type=_positive_int)
+    store.add_argument("--owner-team", required=True, type=_positive_int)
+    line_calls = gt_commands.add_parser(
+        "line-calls",
+        help="evaluate geometric line calls by reference source under a GT policy",
+    )
+    line_calls.add_argument("--match-context", type=_positive_int, required=True)
+    line_calls.add_argument("--owner-team", type=_positive_int, required=True)
+    _gt_policy_args(line_calls, required=True)
 
     identity = commands.add_parser(
         "identity", help="store v5 identities, court pairs and confirmed serve attempts"
@@ -169,6 +279,7 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     match_context_id=args.match_context,
                     owner_team_id=args.owner_team,
                     manifest_sha256=args.manifest_sha256,
+                    outcome_gt=_outcome_gt_policy(args),
                     identity_manifest_sha256=args.identity_manifest_sha256,
                 ),
             )
@@ -241,8 +352,10 @@ def _run(args: argparse.Namespace) -> None:
 
             with engine.begin() as transaction:
                 report = store_identity(
-                    transaction, args.benchmark,
-                    manifest_sha256=args.manifest_sha256, ingest_run_id=args.ingest_run,
+                    transaction,
+                    args.benchmark,
+                    manifest_sha256=args.manifest_sha256,
+                    ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
                 )
             if args.format == "json":
@@ -250,13 +363,48 @@ def _run(args: argparse.Namespace) -> None:
             else:
                 rows = [
                     {"section": "summary", "key": key, "data": value}
-                    for key, value in report.items() if key != "clips"
+                    for key, value in report.items()
+                    if key != "clips"
                 ]
                 rows.extend(
                     {"section": "clip", "key": clip["clip_id"], "data": clip}
                     for clip in report["clips"]
                 )
                 write_records(sys.stdout, ("section", "key", "data"), rows, args.format)
+            return
+        if args.command == "outcome-gt" and args.outcome_gt_command == "line-calls":
+            from src.tennis_scene.analytics.outcome_gt.line_calls import (
+                evaluate_line_calls,
+            )
+
+            policy = _outcome_gt_policy(args)
+            assert policy is not None
+            with engine.connect() as connection:
+                connection.execution_options(isolation_level="REPEATABLE READ")
+                tables = export_records(
+                    connection,
+                    match_context_id=args.match_context,
+                    owner_team_id=args.owner_team,
+                    include_metric_snapshots=False,
+                )
+            write_json(sys.stdout, evaluate_line_calls(tables, policy))
+            return
+        if args.command == "outcome-gt":
+            from src.tennis_scene.analytics.db.outcome_gt import store_outcome_gt
+
+            with engine.begin() as transaction:
+                report = store_outcome_gt(
+                    transaction,
+                    args.terminal_gt,
+                    gt_sha256=args.terminal_gt_sha256,
+                    benchmark=args.benchmark,
+                    manifest_sha256=args.manifest_sha256,
+                    ingest_run_id=args.ingest_run,
+                    owner_team_id=args.owner_team,
+                    serve_observations=args.serve_observations,
+                    serve_observations_sha256=args.serve_observations_sha256,
+                )
+            write_json(sys.stdout, report)
             return
         if args.command == "hitter":
             from src.tennis_scene.analytics.db.hitters import store_hitters
@@ -297,7 +445,10 @@ def _run(args: argparse.Namespace) -> None:
 
     if args.command == "attributions":
         write_records(
-            sys.stdout, SHOT_ATTRIBUTION_FIELDS, records.get("shot_attributions", []), args.format
+            sys.stdout,
+            SHOT_ATTRIBUTION_FIELDS,
+            records.get("shot_attributions", []),
+            args.format,
         )
     elif args.format == "csv":
         write_csv_export(args.output_dir, records)
