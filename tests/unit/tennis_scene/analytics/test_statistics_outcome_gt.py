@@ -561,7 +561,7 @@ def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> N
         assert evidence["by_route"]["geometry_line_call_candidate"]["outcome_dependent"] is False
     clips = {clip["id"]: clip for clip in fixture.tables["clips"]}
     report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "ai_draft"))
-    assert report["by_source"]["outcome_gt"] == dict(agreement=0, disagreement=1, in_out_disagreement=1)
+    assert report["by_source"]["outcome_gt"] == dict(agreement=0, disagreement=1, in_out_disagreement=1, label_conflict=0)
     mismatch = report["disagreements"][0]
     assert (mismatch["reference_result"], mismatch["geometry_result"], mismatch["outcome_gt_label_id"]) == (
         "out_long", "in", rows["long_label"]["id"],
@@ -603,7 +603,7 @@ def test_geometric_first_serve_requires_independent_numbering_and_keeps_reviews(
     assert "geometry_line_calls" not in held.filters["confirmation_evidence"]
     clips = {clip["id"]: clip for clip in fixture.tables["clips"]}
     report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "manual_confirmed"))
-    assert report["by_source"]["manual_confirmed"] == dict(agreement=0, disagreement=1, in_out_disagreement=1)
+    assert report["by_source"]["manual_confirmed"] == dict(agreement=0, disagreement=1, in_out_disagreement=1, label_conflict=0)
     assert report["disagreements"][0]["shot_geometry_ids"] == [3]
 
     fixture.tables["shot_geometry_features"][2]["landing_result"] = "uncertain"
@@ -636,6 +636,123 @@ def test_geometry_reference_preserves_unresolved_landing_cases(kind: str, result
     cell = next(cell for cell in cells if cell.record is record)
     assert (record.estimate_kind, record.denominator) == ("unavailable", 0)
     assert reason in (record.excluded_by_reason if kind == "estimated" else cell.unknown_by_reason)
+
+
+@pytest.mark.parametrize("missing", ["net_stopped", "tracking_gap"])
+def test_missing_landing_bounds_serve_and_shot_rates(missing: str) -> None:
+    fixture = MatchFixture()
+    for observed in (True, False):
+        point = fixture.point(fixture.clip(), server="A", winner="A")
+        serve = fixture.event(point, 8, "serve_overhead", -1)
+        fixture.attribute_to(serve, "A")
+        attempt = fixture.attempt(point, serve, 1, "unknown")
+        attempt.update(source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
+        fixture.geometry(serve, landing_source_kind="observed" if observed else None,
+                         landing_result="in" if observed else None, landing_missing_reason=None if observed else missing,
+                         quality_json={"landing_region": "service_box"})
+
+        point = fixture.point(fixture.clip(), server="B", winner="B")
+        serve = fixture.event(point, 8, "serve_overhead", 1)
+        fixture.attribute_to(serve, "B")
+        fixture.attempt(point, serve, 1, "in")
+        shot = fixture.event(point, 25, "groundstroke_forehand", -1)
+        fixture.attribute_to(shot, "A")
+        fixture.geometry(shot, landing_source_kind="observed" if observed else None,
+                         landing_result="in" if observed else None, landing_missing_reason=None if observed else missing,
+                         quality_json={"landing_region": "opponent_half"})
+
+    _, cells = fixture.aggregate(geometry_line_call_reference=True)
+    height = {"contact_height": "1.0-1.5m"}
+    for metric, filters, expected in (
+        ("serve.first_in_rate", {}, (0.5, 1.0)),
+        ("serve.first_point_win_rate", {}, (0.5, 1.0)),
+        ("shot.terminal_error_rate", {}, (0.0, 0.5)),
+        ("conditional.shot_error_rate", {"bins": height, "shot_role": "serve"}, (0.0, 0.5)),
+        ("conditional.shot_error_rate", {"bins": height, "shot_role": "return"}, (0.0, 0.5)),
+    ):
+        cell = _cell(cells, metric, "A", **filters)
+        assert (cell.estimate_kind, cell.value, cell.denominator) == ("bounds", None, 1)
+        assert (cell.lower_bound, cell.upper_bound) == expected
+        assert cell.excluded_by_reason["geometry_landing_outcome_dependent_missing"] == 1
+        assert len(cell.source_ids["denominator_support_shot_geometry_ids"]) == 1
+
+
+def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> None:
+    fixture = MatchFixture()
+    point = fixture.point(fixture.clip(), server="A", winner="A")
+    first = fixture.event(point, 8, "serve_overhead", -1)
+    second = fixture.event(point, 32, "serve_overhead", -1)
+    for serve in (first, second):
+        fixture.attribute_to(serve, "A")
+    attempt = fixture.attempt(point, first, 1, "unknown")
+    attempt.update(source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
+    confirmed = fixture.attempt(point, second, 2, "in")
+    fixture.geometry(first, landing_source_kind="observed", landing_result="in",
+                     landing_missing_reason=None, quality_json={"landing_region": "service_box"})
+
+    data, cells = fixture.aggregate(geometry_line_call_reference=True)
+    first_win = _cell(cells, "serve.first_point_win_rate", "A")
+    second_win = _cell(cells, "serve.second_point_win_rate", "A")
+    assert first_win.source_ids["denominator_point_ids"] == []
+    assert second_win.source_ids["denominator_point_ids"] == [point["id"]]
+    assert first_win.source_ids["support_serve_attempt_ids"] == [attempt["id"], confirmed["id"]]
+    per_cell = next(cell for cell in cells if cell.record is first_win)
+    assert per_cell.unknown_by_reason == {"geometry_first_serve_conflicts_with_confirmed_second": 1}
+    clips = {clip["id"]: clip for clip in fixture.tables["clips"]}
+    report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "manual_confirmed"))
+    [conflict] = report["disagreements"]
+    assert report["by_source"]["manual_confirmed"]["in_out_disagreement"] == 1
+    assert (conflict["geometry_result"], conflict["reference_result"], conflict["second_serve_attempt_id"]) == (
+        "in", "fault", confirmed["id"],
+    )
+
+
+def test_low_confidence_legal_serve_is_traced_in_rally_and_unreturned_counts() -> None:
+    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture.gt_release()
+    point = fixture.point(fixture.clip(), server="A", winner="A", cause="unreturned", cause_source="manual_confirmed")
+    shot = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attribute_to(shot, "A")
+    _derived(fixture.attempt(point, shot, 1, "unknown"))
+    label = fixture.gt_label(point, "unreturned", shot, confidence="low", detail="serve_ace")
+    fixture.gt_attempt(label, shot, 1, "in")
+    _, high = fixture.aggregate()
+    fixture.outcome_gt = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "low", reference_below_high=True)
+    _, maximum = fixture.aggregate()
+    for name in ("rally.contact_count", "rally.completed_shot_count"):
+        assert next(cell.record for cell in high if cell.record.metric_id == name).estimate_kind == "unavailable"
+        cell = next(cell.record for cell in maximum if cell.record.metric_id == name)
+        assert (cell.value, cell.estimate_kind) == (1.0, "reference")
+        assert cell.source_ids["denominator_support_outcome_gt_label_ids"] == [label["id"]]
+    credited = _cell(maximum, "shot.unreturned_point_count", "A")
+    assert (credited.value, credited.estimate_kind) == (1.0, "reference")
+    assert credited.source_ids["numerator_support_outcome_gt_label_ids"] == [label["id"]]
+
+
+def test_geometry_comparison_counts_overlapping_labels_once_and_reports_conflict() -> None:
+    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture.gt_release()
+    labels = []
+    for _ in range(2):
+        point = fixture.point(fixture.clip(start=10.0), server="A", winner="A", key="shared")
+        shot = fixture.event(point, 25, "groundstroke_forehand", 1)
+        fixture.attribute_to(shot, "B")
+        fixture.geometry(shot, landing_source_kind="observed", landing_result="out_long",
+                         landing_missing_reason=None, quality_json={"landing_region": "opponent_half"})
+        labels.append(fixture.gt_label(point, "out_long", shot, terminal_frame=30))
+    clips = {clip["id"]: clip for clip in fixture.tables["clips"]}
+    data, _ = fixture.aggregate(geometry_line_call_reference=True)
+    assert len(data.contacts) == 1 and len(data.contacts[0].views) == 2
+    report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "ai_draft"))
+    assert report["by_source"]["outcome_gt"] == dict(agreement=1, disagreement=0, in_out_disagreement=0, label_conflict=0)
+
+    labels[1]["terminal_cause"] = "out_wide"
+    data, _ = fixture.aggregate(geometry_line_call_reference=True)
+    report = compare_geometry_line_calls(data.contacts, clips, ("geometry", "ai_draft"))
+    assert report["by_source"]["outcome_gt"] == dict(agreement=0, disagreement=0, in_out_disagreement=0, label_conflict=1)
+    [conflict] = report["label_conflicts"]
+    assert {ref["outcome_gt_label_id"] for ref in conflict["references"]} == {label["id"] for label in labels}
+    assert not report["disagreements"]
 
 
 @pytest.mark.parametrize("outside", [False, True], ids=["own_event", "other_point"])

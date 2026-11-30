@@ -412,6 +412,9 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
         for item in support
     )
     assert _cli(capsys, *args) == baseline
+    assert main(("db", "downgrade", "0007")) == 1
+    assert "active snapshots using geometry line-call references" in capsys.readouterr().err
+    _cli(capsys, "db", "check")
 
 
 def test_statistics_cli_replays_counts_and_retraces_source_frames(

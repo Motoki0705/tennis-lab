@@ -32,10 +32,15 @@ def downgrade() -> None:
         "filters#>>'{input_policy,outcome_gt,min_confidence}' = 'medium' OR "
         "filters#>>'{input_policy,outcome_gt,reference_below_high}' IS NOT NULL)"
     ))
-    if medium or snapshots:
+    geometry_snapshots = bind.scalar(sa.text(
+        "SELECT count(*) FROM metric_snapshots WHERE NOT archived AND "
+        "filters#>>'{input_policy,geometry_line_call_reference}' = 'true'"
+    ))
+    if medium or snapshots or geometry_snapshots:
         raise CommandError(
             "Cannot downgrade analytics to 0007 with medium-confidence outcome GT labels "
-            f"({medium}) or active snapshots using newer outcome GT policies ({snapshots}). "
+            f"({medium}), active snapshots using newer outcome GT policies ({snapshots}), "
+            f"or active snapshots using geometry line-call references ({geometry_snapshots}). "
             "Use a separate database or restore a backup at revision 0007."
         )
     _constraint("confidence IN ('high', 'low')")

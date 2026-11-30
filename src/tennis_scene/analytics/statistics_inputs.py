@@ -22,6 +22,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     ConfirmationRoute,
 )
 from src.tennis_scene.analytics.statistics_line_calls import (
+    GEOMETRY_FIRST_SERVE_CONFLICT,
     GeometryLineCall,
     annotated_landing_call,
     geometry_line_evidence,
@@ -46,6 +47,7 @@ from src.tennis_scene.analytics.statistics_outcomes import (
 from src.tennis_scene.analytics.statistics_serves import (
     gt_released_context_hold,
     serve_context_hold,
+    serve_number_evidence,
     serve_views,
 )
 from src.utils.tennis_scoring import Side
@@ -69,6 +71,7 @@ class Contact:
     landing_outcome_gt: tuple[GtRef, ...] | None = None
     reference_line_call: GeometryLineCall | None = None
     reference_line_hold: str | None = None
+    reference_second_serves: tuple[Row, ...] = ()
 
     @property
     def id(self) -> int:
@@ -430,7 +433,7 @@ def _contact(
         geometry_line_evidence(group, geometry) if geometry_reference else (None, None)
     )
     if geometry_reference and len(set(confirmed)) > 1:
-        line_reference, line_hold = None, "overlapping_reviewed_line_call_conflict"
+        line_hold = "overlapping_reviewed_line_call_conflict"
     return Contact(
         tuple(group),
         point_id,
@@ -515,6 +518,25 @@ def _canonical(
             key=lambda contact: _source_order(contact.views[0], clips),
         )
     )
+    if geometry_reference:
+        second_serves = {
+            attempt["id"]: attempt for point in local for attempt in point.attempts
+            if attempt["serve_number"] == 2 and serve_number_evidence(attempt)[1] is None
+        }
+        if second_serves:
+            confirmed_seconds = tuple(second_serves[key] for key in sorted(second_serves))
+            contacts = tuple(
+                replace(
+                    contact, reference_line_hold=GEOMETRY_FIRST_SERVE_CONFLICT,
+                    reference_second_serves=confirmed_seconds,
+                )
+                if contact.role == "serve" and contact.reference_line_call is not None
+                and contact.reference_line_call.result == "in"
+                and any(
+                    attempt["serve_number"] == 1 and serve_number_evidence(attempt)[1] is None
+                    for attempt in contact.attempts
+                ) else contact for contact in contacts
+            )
     aliases = {shot.id: contact.id for contact in contacts for shot in contact.views}
     legal_by_id = {
         attempt["id"]: attempt

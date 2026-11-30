@@ -29,6 +29,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
+    GEOMETRY_LANDING_MISSING,
     GT_SERVE_ROUTE_REASONS,
     NUMBER_DEPENDS_ON_RESULT,
     OUTCOME_DEPENDENT_CONFIRMATION,
@@ -64,6 +65,7 @@ from src.tennis_scene.analytics.statistics_scoring import (
 from src.tennis_scene.analytics.statistics_serves import (
     OUTCOME_GT_NUMBERING,
     gt_released_context_hold,
+    legal_serve_gt_ref,
     serve_number_evidence,
     serve_outcome_route,
 )
@@ -110,6 +112,7 @@ class Sample:
     outcome_gt: tuple[GtRef, ...] = ()
     candidate_outcomes: tuple[ScoreRateOutcome, ...] = ()
     geometry_line_call: GeometryLineCall | None = None
+    legal_serve_gt_label_ids: tuple[int, ...] = ()
 
 
 def _with_outcome_gt(
@@ -148,6 +151,13 @@ def _outcome_gt_sources(samples: Iterable[Sample]) -> dict[str, Any]:
     }
 
 
+def _with_legal_serve_gt(sample: Sample, refs: Iterable[GtRef], starts: Iterable[GtRef | None]) -> Sample:
+    known = set(refs)
+    added = {ref for ref in starts if ref is not None and ref not in known}
+    traced = _with_outcome_gt(sample, known | added, used=bool(known or added))
+    return replace(traced, legal_serve_gt_label_ids=tuple(sorted(ref.label_id for ref in added)))
+
+
 def _result(event_id: int, value: bool, **evidence: Any) -> Sample:
     return Sample(event_id, (event_id,) if value else (), **evidence)
 
@@ -158,6 +168,12 @@ def _unknown(event_id: int | None, reason: str) -> Sample:
 
 def _excluded(event_id: int | None, reason: str) -> Sample:
     return Sample(event_id, reason=reason, excluded=True)
+
+
+def _geometry_unresolved(event_id: int, reason: str) -> Sample:
+    if reason == GEOMETRY_LANDING_MISSING:
+        return Sample(event_id, reason=reason, excluded=True, route=ConfirmationRoute.GEOMETRY_LANDING_MISSING)
+    return _unknown(event_id, reason)
 
 
 def _candidate_sample(unit: RateUnit, *, game: bool) -> Sample:
@@ -327,6 +343,8 @@ def _cell(
         confirmation["outcome_gt_labels"] = [
             asdict(ref) for ref in sorted(labels, key=lambda ref: ref.label_id)
         ]
+    if starts := {label_id for sample in resolved for label_id in sample.legal_serve_gt_label_ids}:
+        confirmation["legal_serve_gt_label_ids"] = sorted(starts)
     geometry_samples = [sample for sample in population if sample.geometry_line_call is not None]
     if geometry_samples:
         confirmation["geometry_line_calls"] = {
@@ -536,8 +554,9 @@ def _first_serve_reference(
     metric_id: str, point: CanonicalPoint, side: Side, attempts: tuple[Row, ...]
 ) -> Sample | None:
     calls = [
-        (attempt["id"], shot.reference_line_call)
-        for shot in point.shots if shot.role == "serve" and shot.reference_line_call is not None
+        (attempt["id"], shot)
+        for shot in point.shots if shot.role == "serve"
+        and (shot.reference_line_call is not None or shot.reference_line_hold is not None)
         and shot.eligibility_reason is None and len(shot.attempts) == 1
         for attempt in shot.attempts
     ]
@@ -551,15 +570,24 @@ def _first_serve_reference(
     if len(numbered) != 1:
         return None
     attempt, basis = numbered[0]
-    linked = [call for attempt_id, call in calls if attempt_id == attempt["id"]]
+    linked = [shot for attempt_id, shot in calls if attempt_id == attempt["id"]]
     if len(linked) != 1:
         return None
-    call = linked[0]
+    shot = linked[0]
+    call = shot.reference_line_call if shot.reference_line_hold is None else None
     existing = serve_outcome_route(attempt) if attempt["result"] in ("in", "fault") else None
+    assert point.id is not None
+    if call is None:
+        if existing is not None or shot.reference_line_hold is None:
+            return None
+        sample = _geometry_unresolved(point.id, shot.reference_line_hold)
+        return _trace_geometry_numbering(replace(
+            sample, number_basis=basis,
+            attempts=(attempt["id"], *(row["id"] for row in shot.reference_second_serves)),
+        ), numbered)
     route = CONFIRMATION_POLICIES[metric_id].choose((existing, ConfirmationRoute.GEOMETRY_LINE_CALL))
     if route != ConfirmationRoute.GEOMETRY_LINE_CALL:
         return None
-    assert point.id is not None
     if metric_id == "serve.first_in_rate":
         sample = _result(point.id, call.result == "in")
     elif call.result != "in":
@@ -924,7 +952,7 @@ def _rally_sample(metric_id: str, point: CanonicalPoint) -> Sample:
         if shot.id in (point.rally_contact_ids or ())
         for ref in (*shot.context_gt, *shot.role_gt)
     )
-    return _with_outcome_gt(Sample(point.id, values), refs, used=bool(refs))
+    return _with_legal_serve_gt(Sample(point.id, values), refs, (view.rally_start_gt for view in point.local))
 
 
 def _shot_bins(shot: Contact) -> dict[str, str]:
@@ -1101,7 +1129,7 @@ def _shot_result(
 ) -> Sample:
     if metric_id == "conditional.landing_geometry_out_rate":
         return _geometry_call_sample(shot, filters)
-    geometry = shot.reference_line_call
+    geometry = shot.reference_line_call if shot.reference_line_hold is None else None
     geometry_route = ConfirmationRoute.GEOMETRY_LINE_CALL if geometry is not None else None
     if metric_id == "conditional.landing_out_rate":
         requested = filters.get("landing_result")
@@ -1154,8 +1182,9 @@ def _shot_result(
                 ), numbered)
             sample = (
                 _result(shot.id, immediate == "fault") if immediate in ("in", "fault")
-                else _unknown(shot.id, shot.reference_line_hold or "serve_result_unknown")
+                else _geometry_unresolved(shot.id, shot.reference_line_hold or "serve_result_unknown")
             )
+            route = route or sample.route
         return replace(
             sample,
             number_basis=basis,
@@ -1173,7 +1202,7 @@ def _shot_result(
             shot.id, geometry.result != "in", route=route, geometry_line_call=geometry,
         )
     if immediate not in ("legal", *SHOT_ERRORS):
-        return _unknown(shot.id, shot.reference_line_hold or "immediate_result_unknown")
+        return _geometry_unresolved(shot.id, shot.reference_line_hold or "immediate_result_unknown")
     return _result(
         shot.id,
         immediate in SHOT_ERRORS,
@@ -1236,14 +1265,14 @@ def _shot_point_sample(
         refs = (*refs, *_shot_population_gt(credit, metric_id, filters))
         if point.terminal_from_gt:
             refs = (*refs, *point.outcome_gt)
-        return _with_outcome_gt(
+        return _with_legal_serve_gt(
             _result(
                 point.id,
                 actor == subject.id,
                 shots=tuple(sorted({credit.id, *(shot.id for shot in eligible)})),
             ),
             refs,
-            used=bool(refs),
+            (legal_serve_gt_ref(view.attempt) for view in credit.views if view.excluded is None and view.context_hold is None),
         )
     sides = {_shot_owner(shot, subject)[1] for shot in eligible} - {None}
     if point.winner is None:

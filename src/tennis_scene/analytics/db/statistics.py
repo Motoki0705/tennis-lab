@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from hashlib import sha256
 from io import StringIO
 from typing import Any
@@ -50,6 +50,7 @@ from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFact
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
 STATISTICS_VERSION = "analytics_statistics.v10"
+_GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -176,7 +177,7 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
             )
 
 
-def _fingerprint(tables: Tables, policy: InputPolicy) -> str:
+def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTICS_VERSION) -> str:
     payload = {
         table: [
             {
@@ -194,7 +195,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy) -> str:
     write_json(
         output,
         {
-            "version": STATISTICS_VERSION,
+            "version": version,
             "input_policy": policy.to_record(),
             "definitions": {
                 key: definition.definition_version
@@ -657,17 +658,27 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
-    generation = _fingerprint(tables, policy)
+    version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION if policy.geometry_line_call_reference else STATISTICS_VERSION
+    generation = _fingerprint(tables, policy, version=version)
     data, cells = aggregate_statistics(
         tables, generation=generation, input_policy=policy
     )
+    if version == STATISTICS_VERSION and any(
+        cell.record.filters["confirmation_evidence"].get("legal_serve_gt_label_ids") for cell in cells
+    ):
+        version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION
+        generation = _fingerprint(tables, policy, version=version)
+        cells = [
+            replace(cell, record=replace(cell.record, filters={**cell.record.filters, "generation": generation}))
+            for cell in cells
+        ]
     snapshots = _store_cells(engine, tables, generation, cells)
     geometry_report = {"geometry_line_call_comparison": compare_geometry_line_calls(
         data.contacts, {row["id"]: row for row in tables["clips"]}, policy.sources["line_call"],
     )} if policy.geometry_line_call_reference else {}
     return {
         **geometry_report,
-        "statistics_version": STATISTICS_VERSION,
+        "statistics_version": version,
         "generation": generation,
         "input_policy": policy.to_record(),
         "outcome_gt_policy": policy.to_record()["outcome_gt"],
@@ -978,7 +989,11 @@ def statistics_evidence(
         policy.mode, dict(policy.sources), policy.outcome_gt,
         geometry_line_call_reference=policy.geometry_line_call_reference,
     )
-    if policy != current_policy or snapshot["filters"].get("generation") != _fingerprint(tables, policy):
+    generation = snapshot["filters"].get("generation")
+    versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
+    if policy != current_policy or not any(
+        generation == _fingerprint(tables, policy, version=version) for version in versions
+    ):
         raise ValueError(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."
         )
