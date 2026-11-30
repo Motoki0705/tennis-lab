@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
-import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from pathlib import Path
@@ -510,12 +509,8 @@ def run_review(
     operation, runtime_env = start_review(directory.parents[1], state, runtime)
     mcp = launch / "mcp-config.json"
     mcp_command = child_command(
-        "review-mcp",
-        "--config",
-        str(launch / "retrieval-config.json"),
-        checkout=[sys.executable, "-m", "lib.review_tools.review_server"],
+        "review-mcp", "--config", str(launch / "retrieval-config.json")
     ).argv
-    runtime_context = current()
     save(
         mcp,
         {
@@ -523,12 +518,7 @@ def run_review(
                 "command": mcp_command[0],
                 "args": mcp_command[1:],
                 "env": {
-                    "PYTHONPATH": str(OPS),
-                    **(
-                        {HOME_ENV: str(runtime_context.runtime_home)}
-                        if runtime_context.mode != "checkout"
-                        else {}
-                    ),
+                    HOME_ENV: str(current().runtime_home),
                     **(
                         {"DECISION_LOG_RETRIEVAL": str(operation.path)}
                         if operation

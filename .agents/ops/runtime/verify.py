@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import inspect
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from .context import RuntimeContext, current
+from .context import (
+    GENERATION_FD_ENV,
+    LAUNCH_PID_ENV,
+    RuntimeContext,
+    current,
+    detached_environment,
+)
 from .entries import read, runnable_source
 
 
@@ -19,20 +27,36 @@ def _entry_help(context: RuntimeContext) -> int:
     modules = read(context.code_root)
     for module in modules.values():
         runnable_source(context.code_root, module)
-    for entry, module in modules.items():
-        result = subprocess.run(
-            [sys.executable, "-P", "-B", "-m", module, "--help"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        if result.returncode != 0 or "usage:" not in result.stdout.casefold():
-            detail = result.stderr.strip()[-1500:]
-            raise ValueError(
-                f"{entry} ({module}) --help returned {result.returncode}: {detail}"
+    # Each entry is a launch of its own, as tl starts it: no launch PID to
+    # inherit and, for a generation, the selected directory held open with
+    # the shared lock that require() checks for.
+    env = detached_environment()
+    env.pop(LAUNCH_PID_ENV, None)
+    held: int | None = None
+    if context.generation is not None:
+        held = os.open(context.code_root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        fcntl.flock(held, fcntl.LOCK_SH)
+        env[GENERATION_FD_ENV] = str(held)
+    try:
+        for entry, module in modules.items():
+            result = subprocess.run(
+                [sys.executable, "-P", "-B", "-m", module, "--help"],
+                env=env,
+                pass_fds=() if held is None else (held,),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
             )
+            if result.returncode != 0 or "usage:" not in result.stdout.casefold():
+                detail = result.stderr.strip()[-1500:]
+                raise ValueError(
+                    f"{entry} ({module}) --help returned {result.returncode}: {detail}"
+                )
+    finally:
+        if held is not None:
+            os.close(held)
     return len(modules)
 
 

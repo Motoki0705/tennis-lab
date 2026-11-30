@@ -30,8 +30,9 @@ from tests.support.agents_ops.agy_tui import (
     foreground,
 )
 from tests.support.agents_ops.hook_process import hook_command
+from tests.support.agents_ops.runtime_dev import create_home, path_launcher
 
-HOOK = OPS / "herdr_labels/agy_hook.py"
+HOOK = "-m:herdr_labels.agy_hook"
 LAUNCH_ENV = "TENNIS_LAB_AGY_PARENT"
 
 FAKE_AGY_LAUNCH = r"""
@@ -49,7 +50,16 @@ if "--add-dir" in args:
     roots.append(Path(args[args.index("--add-dir") + 1]))
 configs = [root / ".agents/hooks.json" for root in roots]
 discovered = [path for path in configs if path.exists()]
-snapshot = {"cwd": str(Path.cwd()), "roots": [str(root) for root in roots]}
+snapshot = {
+    "cwd": str(Path.cwd()),
+    "roots": [str(root) for root in roots],
+    # What agy and its commands inherit from the launch that started it.
+    "launcher_env": sorted(
+        key for key in os.environ
+        if key.startswith("TL_RUNTIME_") or key == "TL_REPO_ROOT"
+    ),
+    "pythonpath": os.environ.get("PYTHONPATH"),
+}
 if not discovered:
     print(json.dumps({**snapshot, "hooks": 0}))
     raise SystemExit(0)
@@ -57,10 +67,8 @@ assert len(discovered) == 1
 path = discovered[0]
 config = json.loads(path.read_text())
 command = config["tennis-lab-parent-board"]["PreInvocation"][0]["command"]
-if os.environ.get("TEST_REMOVE_AGY_VENV") == "1":
-    venv = Path.cwd() / ".venv"
-    assert venv.is_symlink()
-    venv.unlink()
+if os.environ.get("TEST_REMOVE_AGY_TL") == "1":
+    (Path(os.environ["HOME"]) / ".local/bin/tl").unlink()
 payload = {"hookEventName": "PreInvocation", "invocationNum": 0,
            "conversationId": os.environ["ANTIGRAVITY_CONVERSATION_ID"]}
 result = subprocess.run(
@@ -104,7 +112,7 @@ def _parent(
     return result
 
 
-def test_agy_launcher_scopes_native_hook_and_reports_missing_venv(
+def test_agy_launcher_scopes_native_hook_and_reports_missing_tl(
     tmp_path: Path,
 ) -> None:
     checkout = tmp_path / "manual parent checkout"
@@ -128,6 +136,8 @@ def test_agy_launcher_scopes_native_hook_and_reports_missing_venv(
         },
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "ANTIGRAVITY_CONVERSATION_ID": ROOT,
+        "HOME": str(tmp_path / "home"),
+        "TL_REPO_ROOT": str(checkout),
     }
 
     def launch(
@@ -146,23 +156,35 @@ def test_agy_launcher_scopes_native_hook_and_reports_missing_venv(
     for args, cwd in ((["-p", "test"], checkout), (["acp"], checkout), ([], other)):
         assert _value(launch([str(native), *args], cwd))["hooks"] == 0
     missing = launch([str(launcher)])
-    assert missing.returncode == 1 and ".venv/bin/python is required" in missing.stderr
+    assert missing.returncode == 78 and "~/.local/bin/tl is required" in missing.stderr
     assert missing.stdout == ""
 
-    (checkout / ".venv").symlink_to(Path(sys.prefix), target_is_directory=True)
+    # The installed launcher, here serving this checkout as a development launch.
+    # Like the installed one, it reads the repository from the runtime config.
+    home = create_home(tmp_path / "runtime", checkout)
+    path_launcher(tmp_path / "home/.local/bin", checkout, home)
     for args in (["-p", "test"], ["acp"]):
         excluded = launch([str(launcher), *args])
         assert excluded.returncode == 1 and "interactive TUI" in excluded.stderr
         assert excluded.stdout == ""
-    unverified = launch([str(launcher)])
+    caller_path = str(tmp_path / "caller-libs")
+    unverified = launch([str(launcher)], PYTHONPATH=caller_path)
     event = json.loads(unverified.stdout)
     assert unverified.returncode == event["status"] == 1 and event["hooks"] == 1
     assert "host process ancestry is unavailable" in event["stderr"]
-    missing_during_hook = launch([str(launcher)], TEST_REMOVE_AGY_VENV="1")
-    assert missing_during_hook.returncode == 1
+    # agy is not part of the tl launch: none of its variables, and the caller's
+    # own import path instead of the launched tree's.
+    assert event["launcher_env"] == []
+    # (The e2e harness adds its own bootstrap directory to every child.)
+    entries = event["pythonpath"].split(os.pathsep)
+    assert caller_path in entries
+    assert str(checkout / ".agents/ops") not in entries
+    assert str(checkout) not in entries
+    missing_during_hook = launch([str(launcher)], TEST_REMOVE_AGY_TL="1")
+    assert missing_during_hook.returncode == 78
     event = json.loads(missing_during_hook.stdout)
-    assert event["hooks"] == 1 and event["status"] == 1
-    assert ".venv/bin/python is required" in event["stderr"] and event["stdout"] == ""
+    assert event["hooks"] == 1 and event["status"] == 78
+    assert "~/.local/bin/tl is required" in event["stderr"] and event["stdout"] == ""
     assert event["cwd"] == str(checkout)
     working, hook_workspace = (Path(path) for path in event["roots"])
     assert working == checkout and not hook_workspace.is_relative_to(checkout)

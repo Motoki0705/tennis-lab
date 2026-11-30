@@ -107,7 +107,7 @@ agent失敗やSIGINT/SIGTERMではプロセス群を回収し、保存済み台�
 `--ops-memory-sha` は専用memoryの別の固定版を指定する入口で、省略時は基準SHAを使う。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -B -m opsreport.mcp_server \
+tl ops-report-mcp \
   --repo "$PWD" --base-sha "$base_sha" --repository "$repository" \
   --round-id "$round_id" --journal-dir "$journal_dir"
 ```
@@ -166,7 +166,7 @@ proofは同じboot・UID・backendコード・Python環境に限り24時間有�
 欠落・期限切れ・不一致・検査失敗は理由付きの未完了とし、実行しない。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -B -m opsreport.reproduction_server \
+tl ops-report-reproduction \
   probe --directory tmp/reproduction-probe
 ```
 
@@ -392,16 +392,13 @@ page = reobservation_input(
 
 ```bash
 # 元の予定回と未完了レポートissueを明示。最初は書込みなしで照合する。
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py migrate-checkpoint \
+tl ops-report migrate-checkpoint \
   --slot YYYYMMDD --report-issue NUMBER --dry-run
 # 同じ引数から --dry-run を外すと移行する。
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py migrate-checkpoint \
+tl ops-report migrate-checkpoint \
   --slot YYYYMMDD --report-issue NUMBER
 # 移行成功後、同じ回の不足分を新しい調査経路で再開する。
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py report --if-due
+tl ops-report report --if-due
 ```
 
 - stateの置き場所は下記「予定と状態」と同じ。scheduleのanchor・3日周期・成功/失敗履歴は変更しない。
@@ -457,22 +454,18 @@ page = reobservation_input(
 
 ## 手動実行
 
-[共通launcherの契約](../lib/README.md#既存cliと新規jobの接続)を使う。直接のfile実行は拒否する。
+`tl ops-report` で起動する（[運用入口の起動](../lib/README.md#運用入口の起動)）。直接のmodule実行は終了78で拒否する。
 
 ```bash
 cd ~/projects/tennis-lab
 # 導入後の予定・前回結果を確認
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py schedule status
+tl ops-report schedule status
 # 本文を標準出力へ（issueは作らない）。agentは実行される。
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py report --dry-run --output /tmp/report.md
+tl ops-report report --dry-run --output /tmp/report.md
 # 本番（ops-report ラベルのissueを作成）
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py report --agent claude
+tl ops-report report --agent claude
 # 採用提案の引渡し（--dry-run で確認、子issueは作成しない）
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py triage --dry-run
+tl ops-report triage --dry-run
 ```
 
 実headlessでの証拠取得と改善ループの通し確認は親の #1461 で行う。
@@ -677,10 +670,8 @@ spin ops install --dry-run
 spin ops install                              # link + daemon-reload
 systemd-analyze --user verify .agents/ops/ops-report/systemd/*.{service,timer}
 # 導入完了後に基準を記録してからtimerを有効化（既存stateがあればinitは繰り返さない）
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py schedule init
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py schedule status
+tl ops-report schedule init
+tl ops-report schedule status
 spin ops on report
 spin ops on triage
 # unit実効値、日次の次回check、3日周期の次回slotを照合
@@ -688,8 +679,7 @@ systemctl --user cat tennis-lab-ops-report.service tennis-lab-ops-report.timer t
 spin ops status report
 spin ops status triage
 systemctl --user list-timers --all 'tennis-lab-*'
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python .agents/ops/ops-report/ops_report.py schedule status
+tl ops-report schedule status
 spin ops logs report
 ```
 

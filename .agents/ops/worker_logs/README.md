@@ -208,10 +208,10 @@ HTTP応答があったmergeはjournalとCLIのmerge_http_statusへ保存する�
 
 ```bash
 # 担当中の回収親が、元の親の担当を取得せず既存journalを続行する
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-worker-log --all-parents --source-parent SOURCE_PARENT --dry-run
 # journalが失われたopenログPRを公開内容だけで再検査する
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-worker-log --adopt-orphan-prs --pr PR_NUMBER --dry-run
 ```
 

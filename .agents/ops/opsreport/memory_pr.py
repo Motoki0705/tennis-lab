@@ -15,15 +15,13 @@ import re
 import tempfile
 from datetime import date
 from pathlib import Path
-
-from lib.git_environment import git_environment
-
-from runtime.context import ops_root
 from typing import Any
 
-from . import memory, schedule, shell
-
+from lib.git_environment import git_environment
 from lib.ops_review.review_policy import CheckState, normalize_rollup
+from runtime.context import ops_root
+
+from . import memory, schedule, shell
 
 LOG = logging.getLogger("ops_report.memory")
 REQUIRED_CHECKS_FILE = ops_root() / "ops-report/required_checks.txt"

@@ -408,7 +408,7 @@ class Harness:
                 self.run_dir,
                 apply=apply,
                 timeout=15,
-                runner=runner or self.mod.RUNNER,
+                runner=runner or self.mod.standard_runner(),
             ),
         )
 
@@ -2055,24 +2055,21 @@ def test_preview_and_cli_print_no_candidates_or_local_private_information(
     umask = os.umask(0o022)
     os.umask(umask)
     try:
-        lock = importlib.import_module("lib.checkout_lock")
-        with lock.checkout_lock(h.work) as fd:
-            monkeypatch.setenv(lock.CHECKOUT_ROOT_ENV, str(h.work))
-            monkeypatch.setenv(lock.CHECKOUT_FD_ENV, str(fd))
-            code = h.mod.main(
-                [
-                    "--repo",
-                    "o/r",
-                    "--cwd",
-                    str(h.work),
-                    "--run-dir",
-                    str(h.root / "cli"),
-                    "--parent-state-dir",
-                    str(h.store.directory),
-                    "--timeout",
-                    "15",
-                ]
-            )
+        monkeypatch.setenv("TL_REPO_ROOT", str(h.work))
+        code = h.mod.main(
+            [
+                "--repo",
+                "o/r",
+                "--cwd",
+                str(h.work),
+                "--run-dir",
+                str(h.root / "cli"),
+                "--parent-state-dir",
+                str(h.store.directory),
+                "--timeout",
+                "15",
+            ]
+        )
     finally:
         os.umask(umask)
     output = capsys.readouterr().out
@@ -2113,19 +2110,16 @@ def test_judgement_cli_refuses_symlinked_run_parent(
 
     monkeypatch.setattr(h.mod, "GitHub", github)
     h.response(decision(1))
-    lock = importlib.import_module("lib.checkout_lock")
+    monkeypatch.setenv("TL_REPO_ROOT", str(h.work))
     umask = os.umask(0o077)
     try:
-        with lock.checkout_lock(h.work) as fd:
-            monkeypatch.setenv(lock.CHECKOUT_ROOT_ENV, str(h.work))
-            monkeypatch.setenv(lock.CHECKOUT_FD_ENV, str(fd))
-            code = h.mod.main(
-                [
-                    "--repo", "o/r", "--cwd", str(h.work),
-                    "--run-dir", str(link / "run"),
-                    "--parent-state-dir", str(h.store.directory),
-                ]
-            )
+        code = h.mod.main(
+            [
+                "--repo", "o/r", "--cwd", str(h.work),
+                "--run-dir", str(link / "run"),
+                "--parent-state-dir", str(h.store.directory),
+            ]
+        )  # fmt: skip
     finally:
         os.umask(umask)
     output = capsys.readouterr()

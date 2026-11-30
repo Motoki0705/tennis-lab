@@ -2,7 +2,10 @@
 
 The code under test is a non-linked clone of ``--checkout`` at ``--revision``.
 It is also the project repository and has a real bare origin, so the CLI takes
-the same ``ops-code.lock``, registry and operation flocks as on the host. GitHub
+the same registry and operation flocks as on the host. Each command starts as
+``python -P -m parent`` with the variables ``tl --dev <clone>`` sets, without a
+launcher process of its own (so T0 comes from the process start); its ``tl``
+children go through the test launcher of ``runtime_dev``. GitHub
 is an in-process fake REST server with injected latency, ``systemd-run`` and
 ``systemctl`` are fakes that only record their calls, and the registry holds
 the bench parents plus synthetic peers sized like the host (68 records, about
@@ -207,6 +210,7 @@ class Bench:
         self.state = self.root / "state"
         self.seed = self.root / "seed"
         self.bin = self.root / "bin"
+        self.runtime = self.root / "runtime"
         self.github_state = self.root / "github.json"
         self.github_calls = self.root / "github-calls.jsonl"
         self.github_lock = self.root / "github.lock"
@@ -256,6 +260,10 @@ class Bench:
         git(self.repo, "config", "maintenance.autoDetach", "false")
         git(self.repo, "config", "gc.auto", "0")
         (self.repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
+        # A runtime home configured for the clone; its bin/tl serves --dev.
+        repository_module("tests.support.agents_ops.runtime_dev").create_home(
+            self.runtime, self.repo
+        )
         (self.bin / "gh").write_text(self.gh_wrapper(self.fixtures.FAKE_GH))
         recorder = (
             f"#!{sys.executable}\nimport json, os, sys\n"
@@ -349,8 +357,16 @@ class Bench:
         env.update(
             PATH=f"{self.bin}{os.pathsep}{env['PATH']}",
             PYTHONPATH=os.pathsep.join(
-                [str(SUPPORT / "profile_bootstrap"), str(self.repo / ".agents/ops")]
+                [
+                    str(SUPPORT / "profile_bootstrap"),
+                    str(self.repo / ".agents/ops"),
+                    str(self.repo),
+                ]
             ),
+            # What ``tl --dev <clone>`` sets; the commands run as that launch.
+            TL_RUNTIME_ROOT=str(self.repo),
+            TL_REPO_ROOT=str(self.repo),
+            TL_RUNTIME_HOME=str(self.runtime),
             XDG_STATE_HOME=str(self.state),
             CLAUDE_CODE_SESSION_ID=(
                 f"bench-session-{k}" if k <= BENCH_PARENTS else f"bench-new-{k}"
@@ -375,6 +391,7 @@ class Bench:
         result = subprocess.run(
             [
                 sys.executable,
+                "-P",
                 "-m",
                 "parent",
                 "--repo",
@@ -787,6 +804,7 @@ class Bench:
             process = subprocess.Popen(
                 [
                     sys.executable,
+                    "-P",
                     "-m",
                     "parent",
                     "--repo",

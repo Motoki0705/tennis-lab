@@ -9,7 +9,7 @@ from typing import Literal
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.clip_studio.project import MatchSettings
 from src.tennis_scene.clip_studio.score_chain import Position
-from src.utils.tennis_scoring import ZERO, ScoreCount, Side, match_over
+from src.utils.tennis_scoring import ZERO, ScoreCount, Side, match_over, validate_before
 
 AnchorPolicy = Literal["P0", "P1", "P2"]
 POLICIES: tuple[AnchorPolicy, ...] = ("P0", "P1", "P2")
@@ -35,6 +35,7 @@ class ScoreInput:
     observed_server_team: Side | None = None
     anchor: ConfirmedAnchor | None = None
     initial: bool = False
+    hold_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +63,20 @@ def team_for_side(side: CourtSide, a_side: CourtSide) -> Side:
     return "A" if side == a_side else "B"
 
 
+def side_for_team(team: Side, a_side: CourtSide) -> CourtSide:
+    return a_side if team == "A" else (1 if a_side == -1 else -1)
+
+
+def game_ended(before: ScoreCount, after: ScoreCount) -> bool:
+    return (before.games, before.sets) != (after.games, after.sets)
+
+
+def initial_position(match: MatchSettings, count: ScoreCount) -> Position | None:
+    validate_before(match.rules, count)
+    # Later sets do not encode the number of games in the previous sets.
+    return Position(count, match.first_server) if count.sets in (None, ZERO) else None
+
+
 def _transition(
     match: MatchSettings,
     position: Position,
@@ -87,7 +102,7 @@ def _transition(
         mapped = team_for_side(point.winner_side, a_side)
         conflict |= winner not in (None, mapped)
         winner = mapped
-    reason = "server_or_winner_conflict" if conflict else None
+    reason = "server_or_winner_conflict" if conflict else point.hold_reason
     if winner is None and reason is None:
         reason = (
             "winner_side_mapping_unknown" if point.winner_side else "winner_unknown"
@@ -116,7 +131,7 @@ def _transition(
             server,
             winner,
             a_side,
-            (before.games, before.sets) != (after.games, after.sets),
+            game_ended(before, after),
             match_over(match.rules, after),
             anchor_used=anchored,
             anchor_recovery_attempt=restart,
@@ -126,19 +141,37 @@ def _transition(
 
 
 def reconstruct_scores(
-    match: MatchSettings, timeline: Iterable[ScoreInput], policy: AnchorPolicy
+    match: MatchSettings,
+    timeline: Iterable[ScoreInput],
+    policy: AnchorPolicy,
+    *,
+    initial_score: ScoreCount | None = None,
 ) -> ScoreChain:
-    """Consume chronological rows exactly once. Held points require a later anchor."""
+    """Advance chronological rows from operator settings or confirmed anchors."""
     if policy not in POLICIES:
         raise ValueError("Unknown anchor policy")
     states = []
     position: Position | None = None
     seen: set[str] = set()
     started = interrupted = continuous = False
+    if initial_score is not None:
+        if policy != "P0":
+            raise ValueError("An explicit initial score requires P0")
+        position = initial_position(match, initial_score)
+        if position is not None:
+            continuous = initial_score == ScoreCount(sets=initial_score.sets)
     for point in timeline:
         if point.clip_id in seen:
             raise ValueError(f"Duplicate clip in score timeline: {point.clip_id}")
         seen.add(point.clip_id)
+        if initial_score is not None:
+            if point.initial or point.anchor is not None:
+                raise ValueError("An explicit initial score rejects confirmed anchors")
+            if interrupted:
+                states.append(
+                    ScoreState(point.clip_id, hold_reason="score_chain_interrupted")
+                )
+                continue
         if point.initial and (
             started or point.status != "point" or point.anchor is None
         ):
@@ -149,7 +182,9 @@ def reconstruct_scores(
             states.append(ScoreState(point.clip_id, hold_reason=point.status))
             continue
         if point.status != "point":
-            states.append(ScoreState(point.clip_id, hold_reason=point.status))
+            states.append(
+                ScoreState(point.clip_id, hold_reason=point.hold_reason or point.status)
+            )
             position, interrupted, continuous = None, True, False
             continue
 
@@ -178,13 +213,12 @@ def reconstruct_scores(
             position = anchored_position
 
         if position is None:
+            if initial_score is not None:
+                reason = "initial_service_order_unknown"
+            else:
+                reason = "awaiting_anchor" if interrupted else "initial_anchor_missing"
             states.append(
-                ScoreState(
-                    point.clip_id,
-                    hold_reason="awaiting_anchor"
-                    if interrupted
-                    else "initial_anchor_missing",
-                )
+                ScoreState(point.clip_id, hold_reason=reason)
             )
             interrupted, continuous = True, False
             continue

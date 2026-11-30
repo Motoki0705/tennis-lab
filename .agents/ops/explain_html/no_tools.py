@@ -10,10 +10,18 @@ import sys
 from pathlib import Path
 
 if __package__:
+    # ``tl explain-html-no-tools`` (the --help probe) checks its launch first.
+    if __name__ == "__main__":
+        from runtime.entry import require
+
+        require()
     from runtime.context import ops_root
 
     sys.path.insert(0, str(ops_root() / "lib"))
 else:
+    # The agy PreToolUse hook runs this file by path with ``python -I -B`` from
+    # the frozen generation that wrote the hook (explain_html/gemini.py), so it
+    # needs neither tl nor the caller's environment.
     sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1] / "lib"))
 
 from agent_events import parse_json  # noqa: E402

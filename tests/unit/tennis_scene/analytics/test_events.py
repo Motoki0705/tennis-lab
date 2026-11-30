@@ -85,6 +85,12 @@ def test_hybrid_rejects_rule_point_facts_at_policy_selection(fact: str) -> None:
         InputPolicy.for_mode("hybrid", sources=sources)
 
 
+def test_hybrid_rejects_an_auto_score_ledger() -> None:
+    sources = {**InputPolicy.for_mode("gt").sources, "score": ("auto_score",)}
+    with pytest.raises(ValueError, match="Hybrid cannot select auto_score"):
+        InputPolicy.for_mode("hybrid", sources=sources)
+
+
 @pytest.mark.parametrize("mode", ["gt", "hybrid"])
 def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> None:
     default = InputPolicy.for_mode("gt")

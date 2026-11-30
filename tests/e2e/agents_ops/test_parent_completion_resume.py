@@ -22,6 +22,7 @@ from tests.e2e.agents_ops.test_parent_session import (
 )
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.model_pins import WORKER_DEFAULT_MODEL
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 @dataclass
@@ -156,7 +157,7 @@ def completion_workflow(
     def autonomous_basis() -> None:
         p.cli("register")
         inputs = json.loads(p.cli("basis-input").stdout)
-        assert inputs.pop("runtime") == {"mode": "checkout"}
+        assert inputs.pop("runtime") == {"mode": "dev"}
         p.cli(
             "basis-record",
             "--spec",
@@ -192,7 +193,7 @@ def completion_workflow(
     p.save(state)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     mod = importlib.import_module("dispatcher.supervisor")
     development = importlib.import_module("parent.development")
     parent_state = importlib.import_module("parent.state")
@@ -211,7 +212,7 @@ def completion_workflow(
             {
                 "repo": "o/r",
                 "cwd": str(p.repo),
-                "runner": str(importlib.import_module("dispatcher.agent").RUNNER),
+                "runner": str(importlib.import_module("dispatcher.agent").standard_runner()),
                 "max_parents": 1,
                 "max_children": 2,
                 "judgement_timeout": 10,

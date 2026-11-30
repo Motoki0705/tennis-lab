@@ -7,7 +7,6 @@ import io
 import json
 import os
 import socket
-import subprocess
 import sys
 import time
 from contextlib import redirect_stdout
@@ -17,16 +16,11 @@ from pathlib import Path
 def main() -> int:
     args = sys.argv[1:]
     if args[0] == "status":
-        # This synchronous status proxy must pass the checkout context as well
-        # as its environment when delegating to the actual runner.
-        checkout = importlib.import_module("lib.checkout_lock")
-        checkout.guard_interactive_cli(allow_exclusive=True)
-        proc = subprocess.run(
-            [os.environ["WAIT_REAL_RUNNER"], *args],
-            capture_output=True,
-            text=True,
-            check=False,
-            **checkout.checkout_subprocess_options(),
+        # This synchronous status proxy delegates to the actual runner as the
+        # parent CLI does: as the agent-runtime entry of the same launch.
+        runner_command = importlib.import_module("runtime.context").runner_command
+        proc = runner_command(Path(os.environ["WAIT_REAL_RUNNER"]), *args).run(
+            capture_output=True, text=True, check=False
         )
         # Acknowledgement proves the waiter reached its running observation.
         # The test can update the parent while this observation is paused.
@@ -41,7 +35,7 @@ def main() -> int:
                     assert connection.recv(1) == b"C"
         sys.stdout.write(proc.stdout)
         sys.stderr.write(proc.stderr)
-        return proc.returncode
+        return int(proc.returncode)
 
     boundary = importlib.import_module("fake_manual_worker_runner")
     with redirect_stdout(io.StringIO()):

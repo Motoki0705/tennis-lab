@@ -85,6 +85,12 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         "point.win_rate": "2",
         "serve.point_win_rate": "2",
         "return.point_win_rate": "2",
+        "game.service_win_rate": "2",
+        "game.return_win_rate": "2",
+        "score.break_point_conversion_rate": "2",
+        "score.break_point_saved_rate": "2",
+        "score.game_point_conversion_rate": "2",
+        "score.match_point_conversion_rate": "2",
     }
     for definition in definitions:
         assert definition["numerator"] and definition["denominator"]
@@ -306,6 +312,38 @@ def test_bounds_use_only_the_documented_outcome_dependent_exclusions() -> None:
         MetricRecord.from_record({**row, "filters": {}})
     with pytest.raises(ValueError, match="outcome-dependent exclusion"):
         MetricRecord.from_record({**row, "excluded_by_reason": {"not_point": 2}})
+
+
+def test_score_candidate_bounds_count_singletons_as_result_dependent() -> None:
+    row = _partial_win_rate().to_record()
+    excluded = {
+        str(key): {
+            "route": "auto_pre_point_score",
+            "reason": "outcome_dependent_confirmation",
+            "score_candidate_outcomes": options,
+        }
+        for key, options in ((5, ["won"]), (6, ["lost", "outside"]))
+    }
+    row.update(
+        metric_id="score.break_point_conversion_rate",
+        definition_version="2",
+        candidate_count=8,
+        excluded_by_reason={"outcome_dependent_confirmation": 2},
+        estimate_kind="bounds",
+        value=None,
+        lower_bound=1 / 6,
+        upper_bound=3 / 6,
+        filters={"confirmation_evidence": {"excluded_units": excluded}},
+        source_ids={**row["source_ids"], "excluded_point_ids": [5, 6]},
+    )
+    assert MetricRecord.from_record(row).upper_bound == pytest.approx(3 / 6)
+    with pytest.raises(ValueError, match="endpoints.*excluded units"):
+        MetricRecord.from_record({**row, "upper_bound": 2 / 5})
+    with pytest.raises(ValueError, match="excluded units.*evidence"):
+        MetricRecord.from_record({**row, "source_ids": {**row["source_ids"], "excluded_point_ids": [5]}})
+    excluded["5"]["score_candidate_outcomes"] = ["outside"]
+    with pytest.raises(ValueError, match="requires a feasible outcome"):
+        MetricRecord.from_record(row)
 
 
 def test_saved_terminal_cause_v1_requires_regeneration() -> None:
