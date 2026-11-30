@@ -11,7 +11,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, NoReturn
 
-from .context import RuntimeContext, RuntimeContextError, current
+from .context import RuntimeContext, RuntimeContextError, current, require_own_launch
 
 REFUSED = 78  # EX_CONFIG, shared with the launcher's own refusals.
 
@@ -19,11 +19,17 @@ REFUSED = 78  # EX_CONFIG, shared with the launcher's own refusals.
 def require() -> RuntimeContext:
     """Validate the launch environment before any operational import."""
     try:
-        return current()
+        context = current()
+        require_own_launch(context)
+        return context
     except RuntimeContextError as exc:
         print(
             json.dumps(
-                {"error": "runtime_launch_refused", "code": exc.code, "detail": str(exc)}
+                {
+                    "error": "runtime_launch_refused",
+                    "code": exc.code,
+                    "detail": str(exc),
+                }
             ),
             file=sys.stderr,
         )
@@ -62,7 +68,9 @@ def run(
         )
         # The recorder's frames must not move CPython's frame-stack chunk
         # boundaries under the command (see the recorder's run_on_own_stack).
-        raise SystemExit(recorder.run_on_own_stack(_load_and_run, module, recorder.phase))
+        raise SystemExit(
+            recorder.run_on_own_stack(_load_and_run, module, recorder.phase)
+        )
     raise SystemExit(importlib.import_module(module).main())
 
 

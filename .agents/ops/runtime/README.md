@@ -4,7 +4,10 @@
 
 入口は `tl <entry>` か明示した開発起動（`tl --dev <tree> <entry>`、または `tl` のない GitHub Actions で checkout を3変数に指定した環境）だけで動く。各入口は運用処理の前に `runtime.entry.require()` を呼び、Launcher の変数がない起動を終了78と stderr の1行 JSON `{"error":"runtime_launch_refused","code":"runtime_launcher_required",…}` で拒否する。checkout からの暗黙の実行はない。例外は training queue が単体で配る `lib/d_capacity.py` だけ。
 
+入口のファイルは、パスを指定した起動（`python .agents/ops/parent/__main__.py` や旧 hook の `python …/board/claude_hook.py`）を、最初の文で `__spec__ is None` から見分け、何も import せずに同じ終了78と `runtime_launcher_required` の JSON で拒否する。`tl` は `-m` で起動するので `__spec__` がある。例外は agy の PreToolUse hook（`lib/agy_hook.py`）と explain-html の `explain_html/no_tools.py` で、hook を書いた tree のファイルを `python -I -B` でパスから起動する検査の子なので、この拒否を持たない。
+
 Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が必須。世代 ID と source SHA の両方があるときは世代、両方がないときは明示開発モードになる。必須項目が欠けている場合や `runtime` が `TL_RUNTIME_ROOT` の外から読み込まれた場合は `runtime_environment_invalid` を返す。
+`require()` は Launcher の変数が自分の起動のものかも確かめる。`TL_RUNTIME_LAUNCH_PID` が自分の PID と違えば、別のプロセスから受け継いだ変数で直接起動されたので `runtime_environment_inherited` で拒否する。世代起動では、`TL_RUNTIME_GENERATION_FD` が開いていて、その世代のディレクトリを指すことも求める（無い・閉じた・別の場所は `runtime_environment_invalid`）。Launcher の変数を持つプロセスがほかのツール（agy など）を起動するときは `checkout_environment()` で変数を外し、呼出元の `PYTHONPATH` を戻す。
 
 - [entries.json](entries.json) に `tl` の入口と Python module を登録する。`<source_root>/.agents/ops` または `<source_root>` から実体の `.py` か package の `__main__.py` を解決できるようにする。`--help` は外部操作の前に完了する。
 - [generation.json](generation.json) に archive の対象を列挙する。prompt、schema、設定などの実行資産は世代のパスから読む。

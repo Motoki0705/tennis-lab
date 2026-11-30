@@ -19,6 +19,7 @@ REPO_ENV = "TL_REPO_ROOT"
 SHA_ENV = "TL_RUNTIME_SOURCE_SHA"
 HOME_ENV = "TL_RUNTIME_HOME"
 CALLER_PYTHONPATH_ENV = "TL_RUNTIME_CALLER_PYTHONPATH"
+LAUNCH_PID_ENV = "TL_RUNTIME_LAUNCH_PID"
 GENERATION_ID = re.compile(r"[0-9]{6}-[0-9a-f]{12}")
 SOURCE_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
@@ -61,7 +62,10 @@ class ChildCommand:
             child_env = detached_environment(parent_env)
             if uses_launcher:
                 child_env[HOME_ENV] = str(context.runtime_home)
-                if context.generation and self.argv[1:3] == ["--generation", context.generation]:
+                if context.generation and self.argv[1:3] == [
+                    "--generation",
+                    context.generation,
+                ]:
                     fd = _generation_fd(context.code_root)
                     if fd is not None:
                         child_env[GENERATION_FD_ENV] = str(fd)
@@ -71,14 +75,22 @@ class ChildCommand:
         return {"env": env, "pass_fds": pass_fds}
 
     def run(
-        self, *, env: Mapping[str, str] | None = None, pass_fds: tuple[int, ...] = (), **kwargs: Any
+        self,
+        *,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
+        **kwargs: Any,
     ) -> subprocess.CompletedProcess[Any]:
         return subprocess.run(
             self.argv, **self.subprocess_options(env=env, pass_fds=pass_fds), **kwargs
         )
 
     def popen(
-        self, *, env: Mapping[str, str] | None = None, pass_fds: tuple[int, ...] = (), **kwargs: Any
+        self,
+        *,
+        env: Mapping[str, str] | None = None,
+        pass_fds: tuple[int, ...] = (),
+        **kwargs: Any,
     ) -> subprocess.Popen[Any]:
         return subprocess.Popen(
             self.argv, **self.subprocess_options(env=env, pass_fds=pass_fds), **kwargs
@@ -161,6 +173,27 @@ def current(env: Mapping[str, str] | None = None) -> RuntimeContext:
     return RuntimeContext("generation", code, repo, home, generation, sha)
 
 
+def require_own_launch(context: RuntimeContext) -> None:
+    """Refuse an environment that a launcher prepared for another process.
+
+    ``tl`` execs the entry in place, so the process it prepared keeps the PID
+    it records. A child that inherited the variables has another PID, and the
+    generation descriptor that ``tl`` holds for a generation launch is either
+    missing there or no longer the selected directory.
+    """
+    pid = os.environ.get(LAUNCH_PID_ENV)
+    if pid is not None and pid != str(os.getpid()):
+        raise RuntimeContextError(
+            "runtime_environment_inherited",
+            f"{LAUNCH_PID_ENV} names another process; start with tl <entry>",
+        )
+    if context.generation is not None and _generation_fd(context.code_root) is None:
+        raise RuntimeContextError(
+            "runtime_environment_invalid",
+            f"{GENERATION_FD_ENV} is missing; start with tl <entry>",
+        )
+
+
 def caller_pythonpath(env: Mapping[str, str] | None = None) -> str | None:
     """The ``PYTHONPATH`` of the process that ran ``tl``, if it had its own."""
     env = os.environ if env is None else env
@@ -234,7 +267,9 @@ def child_command(entry: str, *args: str) -> ChildCommand:
         raise RuntimeContextError("runtime_entry_missing", entry)
     launcher = str(context.runtime_home / "bin/tl")
     if context.generation is not None:
-        return ChildCommand([launcher, "--generation", context.generation, entry, *args])
+        return ChildCommand(
+            [launcher, "--generation", context.generation, entry, *args]
+        )
     return ChildCommand([launcher, "--dev", str(context.code_root), entry, *args])
 
 

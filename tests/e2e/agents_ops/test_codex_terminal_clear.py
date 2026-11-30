@@ -21,7 +21,7 @@ def terminal_clear(
     labels: Labels, payload: Any, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(OPS / "herdr_labels/codex_terminal_clear.py")],
+        [sys.executable, "-m", "herdr_labels.codex_terminal_clear"],
         input=json.dumps(payload),
         env=env or labels.env,
         text=True,

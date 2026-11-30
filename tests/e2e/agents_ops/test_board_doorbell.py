@@ -599,7 +599,7 @@ def hook(
     env: dict[str, str], event: str = "SessionStart", **fields: Any
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        hook_command(OPS / "board/claude_hook.py"),
+        hook_command("-m:board.claude_hook"),
         env=env,
         input=json.dumps(
             {
@@ -675,7 +675,7 @@ r=subprocess.run(sys.argv[1:],input=json.dumps({'hook_event_name':'SessionStart'
 raise SystemExit(r.returncode)
 """
         result = subprocess.run(
-            [sys.executable, "-c", script, *hook_command(OPS / "board/claude_hook.py")],
+            [sys.executable, "-c", script, *hook_command("-m:board.claude_hook")],
             env=env,
             text=True,
             capture_output=True,
@@ -875,7 +875,7 @@ r=subprocess.run(sys.argv[1:],input=json.dumps({'hook_event_name':'SessionStart'
 raise SystemExit(r.returncode)
 """
         result = subprocess.run(
-            [sys.executable, "-c", script, *hook_command(OPS / "board/claude_hook.py")],
+            [sys.executable, "-c", script, *hook_command("-m:board.claude_hook")],
             env=env,
             text=True,
             capture_output=True,

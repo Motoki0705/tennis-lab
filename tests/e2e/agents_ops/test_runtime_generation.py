@@ -140,18 +140,31 @@ def _run(
     cwd: Path,
     env: dict[str, str],
     pass_fds: tuple[int, ...] = (),
+    stdout: int = subprocess.PIPE,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-P", "-m", module, *args],
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=False,
-        pass_fds=pass_fds,
-        timeout=35,
-    )
+    """Start an entry as ``tl`` would, holding the generation's shared lock."""
+    guard = None
+    if "TL_RUNTIME_GENERATION" in env and GENERATION_FD_ENV not in env:
+        guard = os.open(env["TL_RUNTIME_ROOT"], os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(guard, fcntl.LOCK_SH)
+        env = {**env, GENERATION_FD_ENV: str(guard)}
+        pass_fds = (*pass_fds, guard)
+    try:
+        return subprocess.run(
+            [sys.executable, "-P", "-m", module, *args],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            pass_fds=pass_fds,
+            timeout=35,
+        )
+    finally:
+        if guard is not None:
+            os.close(guard)
 
 
 def _memory(repo: Path) -> Path:

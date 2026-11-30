@@ -89,6 +89,8 @@ env.update(
     TL_REPO_ROOT=repo,
     TL_RUNTIME_HOME=str(home),
     TL_RUNTIME_LAUNCH_NS=str(time.monotonic_ns()),
+    # execve keeps this PID, as the installed launcher's does.
+    TL_RUNTIME_LAUNCH_PID=str(os.getpid()),
 )
 if caller is not None:
     env["TL_RUNTIME_CALLER_PYTHONPATH"] = caller
@@ -224,14 +226,18 @@ def dev_command(entry: str, *args: str, source: Path = ROOT) -> list[str]:
     return [str(home / "bin/tl"), "--dev", str(source), entry, *args]
 
 
-def path_launcher(directory: Path, source: Path = ROOT) -> Path:
+def path_launcher(
+    directory: Path, source: Path = ROOT, home: Path | None = None
+) -> Path:
     """A ``tl`` for PATH that serves ``tl <entry>`` as ``tl --dev <source>``.
 
     It stands in for the installed launcher, which runs the active generation.
+    ``home`` is the runtime home whose fake launcher serves it (by default the
+    shared one); a home made with a repository needs no ``TL_REPO_ROOT``.
     """
     directory.mkdir(parents=True, exist_ok=True)
     launcher = directory / "tl"
-    home = Path(os.environ["TL_RUNTIME_HOME"])
+    home = Path(os.environ["TL_RUNTIME_HOME"]) if home is None else home
     launcher.write_text(
         f'#!/bin/sh\nexec "{home / "bin/tl"}" --dev "{source}" "$@"\n',
         encoding="utf-8",

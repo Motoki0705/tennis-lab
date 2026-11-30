@@ -67,6 +67,11 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
             .unwrap()
             > 0
     );
+    // The launch belongs to the exec'd process: it keeps the Launcher's PID.
+    assert_eq!(
+        launched["env"]["TL_RUNTIME_LAUNCH_PID"],
+        launched["pid"].to_string()
+    );
     assert!(launched["locks"].as_array().unwrap().iter().all(|link| {
         link.as_str()
             .is_none_or(|link| !link.ends_with("/locks/gc.lock"))
@@ -100,6 +105,7 @@ fn launcher_preserves_argv_cwd_and_selected_environment() {
     assert_eq!(dev["env"]["TL_RUNTIME_GENERATION_FD"], Value::Null);
     assert_eq!(dev["env"]["TL_RUNTIME_SOURCE_SHA"], Value::Null);
     assert_eq!(dev["env"]["TL_RUNTIME_CALLER_PYTHONPATH"], Value::Null);
+    assert_eq!(dev["env"]["TL_RUNTIME_LAUNCH_PID"], dev["pid"].to_string());
     assert_eq!(dev["cwd"], text(&fixture.caller));
     assert_eq!(dev["argv"], json!(["--arg"]));
 }

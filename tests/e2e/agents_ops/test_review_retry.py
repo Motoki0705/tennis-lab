@@ -496,7 +496,7 @@ signal.pause()
     ready_fd = os.open(ready, os.O_RDWR | os.O_NONBLOCK)
     child = None
     proc = subprocess.Popen(
-        [sys.executable, str(OPS / "review/merge_gate.py"), "--state", str(state_file)],
+        [sys.executable, "-m", "review.merge_gate", "--state", str(state_file)],
         cwd=p.repo,
         env={**p.env, "REVIEW_READY_PIPE": str(ready)},
         stdout=subprocess.DEVNULL,

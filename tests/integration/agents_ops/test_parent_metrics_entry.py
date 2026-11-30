@@ -118,10 +118,14 @@ def test_parent_entry_reads_no_clock_and_adds_no_frame_unless_metrics_are_on(
         PYTHONPATH=os.pathsep.join(map(str, (tree / ".agents/ops", tree))),
         PYTHONDONTWRITEBYTECODE="1",
     )
+    guard: tuple[int, ...] = ()
     if launch == "generation":
-        # A generation launch of tl also names the generation and its source.
+        # A generation launch of tl also names the generation and its source,
+        # and passes the descriptor of the selected tree.
+        guard = (os.open(tree, os.O_RDONLY | os.O_DIRECTORY),)
         env.update(
             TL_RUNTIME_GENERATION="000001-0123456789ab",
+            TL_RUNTIME_GENERATION_FD=str(guard[0]),
             TL_RUNTIME_SOURCE_SHA="0123456789ab" + "0" * 28,
             TL_RUNTIME_LAUNCH_NS=str(time.monotonic_ns()),
         )
@@ -129,15 +133,20 @@ def test_parent_entry_reads_no_clock_and_adds_no_frame_unless_metrics_are_on(
         env["PARENT_METRICS_FILE"] = (
             "" if setting == "empty" else str(tmp_path / "metrics.jsonl")
         )
-    result = subprocess.run(
-        [sys.executable, "-P", "-m", "parent", "--parent", "1", "status"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-P", "-m", "parent", "--parent", "1", "status"],
+            cwd=tmp_path,
+            env=env,
+            pass_fds=guard,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    finally:
+        for fd in guard:
+            os.close(fd)
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["probe"] == str(tree / ".agents/ops/sitecustomize.py")
