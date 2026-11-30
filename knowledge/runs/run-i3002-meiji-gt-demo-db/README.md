@@ -199,3 +199,85 @@ bash "$RUN_DIR/repro-v2.sh"
 ```
 
 上記コマンドを実装 HEAD で実行し、終了値0、72.34秒。high、v1、v2 の生成は順に17.66秒、18.07秒、21.01秒。配布先にダンプと SHA-256、比較用 JSON を出力し、別 DB に復元した。復元先で配布 README の SQL 例を実行した。analytics 単体・PostgreSQL 結合488件が通過（95.94秒）。v1 から追加は単体5件・実 DB 結合1件。Ruff・mypy のコミット時検査も通過した。
+
+## v3 の結果依存の欠測と出典
+
+実装 HEAD `415cde01d89c306202d0f640df4d3499626ca02c` で、v2 と同じ試合・oracle 境界の69クリップを3世代で再集計した。幾何ありをデモの既定とする。幾何の観測着地を得られなかった適格打球は、既存の経路でも判定できなければサーブ成功率・サーブ時得点率・打球エラー率の上下限に含める。着地アウト率の母集団は観測着地。対象の指標と必要な他の証拠は上の v2 節を参照。
+
+各欄は **確定／参考推定／上下限／算出不可**。全32指標、各世代1,646セル。
+
+| 指標 | high のみ | 幾何なしの最大化 | 幾何ありの最大化（デモ） |
+|---|---:|---:|---:|
+| `conditional.landing_geometry_out_rate` | 0/284/0/4 | 0/284/0/4 | 0/284/0/4 |
+| `conditional.landing_out_rate` | 0/0/284/4 | 0/0/284/4 | 0/108/176/4 |
+| `conditional.landing_point_win_rate` | 71/0/0/1 | 62/9/0/1 | 62/9/0/1 |
+| `conditional.point_win_rate` | 121/0/0/23 | 110/11/0/23 | 110/11/0/23 |
+| `conditional.shot_error_rate` | 0/0/181/299 | 0/0/183/297 | 0/30/169/281 |
+| `game.return_win_rate` | 3/0/0/1 | 3/0/0/1 | 3/0/0/1 |
+| `game.service_win_rate` | 3/0/0/1 | 3/0/0/1 | 3/0/0/1 |
+| `point.forced_error_count` | 0/0/0/4 | 0/0/0/4 | 0/0/0/4 |
+| `point.played_count` | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 |
+| `point.terminal_cause_count` | 28/0/0/0 | 0/28/0/0 | 0/28/0/0 |
+| `point.unforced_error_count` | 0/0/0/4 | 0/0/0/4 | 0/0/0/4 |
+| `point.win_rate` | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 |
+| `rally.completed_shot_count` | 32/0/0/37 | 32/2/0/35 | 32/2/0/35 |
+| `rally.contact_count` | 32/0/0/37 | 32/2/0/35 | 32/2/0/35 |
+| `return.in_play_rate` | 0/0/4/4 | 0/0/4/4 | 0/0/4/4 |
+| `return.point_win_rate` | 4/0/0/4 | 4/0/0/4 | 4/0/0/4 |
+| `score.break_point_conversion_rate` | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 |
+| `score.break_point_saved_rate` | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 |
+| `score.game_point_conversion_rate` | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 |
+| `score.match_point_conversion_rate` | 2/0/0/2 | 2/0/0/2 | 2/0/0/2 |
+| `serve.ace_count` | 8/0/0/0 | 2/6/0/0 | 2/6/0/0 |
+| `serve.ace_rate` | 2/0/6/0 | 2/0/6/0 | 2/0/6/0 |
+| `serve.double_fault_count` | 8/0/0/0 | 2/6/0/0 | 2/6/0/0 |
+| `serve.double_fault_rate` | 2/0/6/0 | 2/0/6/0 | 2/0/6/0 |
+| `serve.first_in_rate` | 0/0/8/0 | 0/0/8/0 | 0/1/7/0 |
+| `serve.first_point_win_rate` | 0/0/8/0 | 0/0/8/0 | 0/1/7/0 |
+| `serve.point_win_rate` | 8/0/0/0 | 8/0/0/0 | 8/0/0/0 |
+| `serve.second_point_win_rate` | 4/0/0/4 | 1/3/0/4 | 1/3/0/4 |
+| `shot.count` | 8/0/0/0 | 4/4/0/0 | 4/4/0/0 |
+| `shot.terminal_error_rate` | 0/0/8/0 | 0/0/8/0 | 0/0/8/0 |
+| `shot.type_share` | 64/0/0/0 | 32/32/0/0 | 32/32/0/0 |
+| `shot.unreturned_point_count` | 8/0/0/0 | 0/8/0/0 | 0/8/0/0 |
+| **合計** | 428/284/505/429 | 321/395/507/423 | 321/535/383/407 |
+
+| 指摘 | v2 からの計測差分 |
+|---|---|
+| M0 着地観測による選択 | 幾何ありの98セルに結果依存の欠測を反映。条件別打球エラー率90セルのうち参考推定18セルと算出不可16セルが上下限へ移った。打球終了エラー率8セルは上下限のまま、欠測の根拠と幅が更新された。 |
+| M1 サーブ時得点率の試行重複 | 確認済みの2番サーブと矛盾する1番サーブの S4 インは保留。該当0セル、矛盾0打球。 |
+| M2 合法サーブの根拠 | 合法サーブを成立させたラベルの出典をラリーとサーブに帰属する未返球点に引き継ぐ。high／幾何なし／幾何ありの該当は0／0／0セル。 |
+| M3 物理打球の重複 | 出典区分ごとに同じ物理打球を1回数える。同じ区分でラベルが食い違う打球は別に数える。統計セルの変化0。 |
+| M4 スキーマの整合 | 幾何方針の有効なスナップショットがある場合は Alembic 0007 へのダウングレードを拒否。統計セルの変化0。 |
+
+全列の生成 JSON を照合し、high と幾何なしの最大化はそれぞれ v2 の出力とバイト一致した。幾何ありの有効な S4 参照は7,479件あり、復元先で採用行と `source_ids` が全件対応した。
+
+v3 の S4 と Outcome GT は一致86、不一致1、ラベルの食い違い0。手動レビューとの比較は該当0件。一致・不一致の実数は v2 と同じ。ラベルの食い違いは v3 から集計する。`video_000/clip_041` の `e015`（フレーム703）は S4 行211の `in` と Outcome GT ID42の `out_wide` が異なった。GT は低確信の AI 下書き。 [v3 の指標別集計と不一致一覧](metrics-v3.json)
+
+算出不可の指標は上の一覧と同じ15指標で、条件別打球エラー率の空欄は297から281セルになった。強制・非強制ミスの分類、点の終端までの連続した打球列、ダブルスの選手別レシーブ担当には引き続き注釈またはモデルが必要。
+
+### v3 配布と実行証拠
+
+| 項目 | 実測 |
+|---|---|
+| ダンプ | 実装 worktree 相対 `outputs/c8-gt-max-demo-db/v3/meiji_4cam_video_000_gt.sql` |
+| 形式・サイズ | PostgreSQL 17.12、Alembic `0008`、plain SQL、20,863,083バイト |
+| ダンプの SHA-256 | `42ec05737a4908e57df8f7dfcb31f9f7c4e7988ba641b0ff47b724aea95a1fac` |
+| 配布時の比較 JSON | `outputs/c8-gt-max-demo-db/v3/geometry-line-call-comparison.json` |
+| 復元 | `template0` で作った空の DB に復元し、`metric_snapshots` の全4,938行・全列が元 DB とバイト一致。CSV は16,593,558バイト、SHA-256 `42785c0148f8d2ce555abff87be5858c6a17fd1a5bbc33c9123b33368b4cee00`。 |
+| 問い合わせ | 復元先で配布 README の SQL 例を実行。69本の4視点対応と、`partial` セルの分母・未判定数を読み出した。 |
+| 実装 HEAD | `415cde01d89c306202d0f640df4d3499626ca02c` |
+
+v3 の再現には v2 の配布ダンプと PostgreSQL 17 を使う。実装 HEAD のチェックアウトで依存を用意し、`PGDATABASE` を `template0` から空で作る。別の未作成 DB 名を `RESTORE_DB` に指定する。`DATABASE_URL` は `PGDATABASE` への接続設定。`OUT` と `VERSION_DIR` は再現用の新しいディレクトリを指定する。スクリプトは v2 の配布 SHA-256 を照合してから取り込み済みの入力を復元し、派生したスナップショットを3世代分生成し直す。
+
+```bash
+export RUN_DIR=...
+export V2_DUMP=outputs/c8-gt-max-demo-db/v2/meiji_4cam_video_000_gt.sql
+export OUT=outputs/c8-gt-max-demo-db/repro-v3-work
+export VERSION_DIR=outputs/c8-gt-max-demo-db/repro-v3
+export PG_CONTAINER=... PGDATABASE=... PGUSER=... RESTORE_DB=...
+export DATABASE_URL=...
+bash "$RUN_DIR/repro-v3.sh"
+```
+
+上の再現コマンドは終了値0、87.44秒。high、幾何なし、幾何ありの生成は順に21.46秒、23.39秒、25.04秒。ダンプを別の空の DB に復元し、統計 CSV の全列を比較してから、ダンプ・ハッシュ・不一致一覧を出力した。再現内の統計は `OUT/metrics-v3.json` と元 DB・復元先 DB の CSV を使って照合できる。analytics 単体・実 PostgreSQL 結合493件が成功（79.51秒）。単体5ケースを追加し、既存の実 DB 結合1件を拡張した。コミット時の Ruff と mypy が通過した。
