@@ -729,6 +729,8 @@ def bind_point(
         elif cause_route is not None:
             double_fault_route = cause_route
         elif legal is not None:
+            # This in call only rules out a double fault. Keep its own serve
+            # evidence route so the rate policy can exclude dependent calls.
             double_fault_route = serve_outcome_route(legal)
 
     terminal_id, end, terminal_reason = _terminal_contact(

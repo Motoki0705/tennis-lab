@@ -19,8 +19,16 @@ from src.tennis_scene.analytics.metrics import (
     TERMINAL_CAUSES_BY_SOURCE,
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
-from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
+from src.tennis_scene.analytics.point_outcome.auto_point import (
+    stored_outcome,
+    stored_rule_contact_sha256,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
+from src.tennis_scene.analytics.point_outcome.rule_evidence import (
+    resolve_rule_teams,
+    serve_attempt_evidence,
+    serve_number_reasons,
+)
 from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
@@ -70,6 +78,15 @@ class InputPolicy:
             raise ValueError(f"Input policy must specify every fact: {', '.join(_GT)}")
         sources = {}
         for fact, values in self.sources.items():
+            if (
+                self.mode == "hybrid"
+                and isinstance(values, (list, tuple))
+                and POINT_RULE_SOURCE in values
+            ):
+                raise ValueError(
+                    f"Hybrid cannot select point_rule for {fact}: "
+                    "each Hybrid clip uses one annotation stream"
+                )
             allowed = (
                 _GT[fact]
                 if self.mode == "gt"
@@ -183,7 +200,7 @@ def _validate_rule_point(
     stream: Mapping[str, Any],
     events: Mapping[str, Mapping[str, Any]],
     attempts: Sequence[Mapping[str, Any]],
-    pairs: Mapping[int, Mapping[str, Any]],
+    pairs: Sequence[Mapping[str, Any]],
     policy: InputPolicy,
 ) -> None:
     """Check that ledger facts are backed by the same covered detector output."""
@@ -226,76 +243,90 @@ def _validate_rule_point(
         or evidence.get("server_side") != outcome.server_side
         or evidence.get("winner_side") != outcome.winner_side
         or evidence.get("winner_frame") != terminal
+        or any(
+            field not in evidence or evidence[field] != getattr(outcome, field)
+            for field in ("cause_detail", "confidence", "hold_reason", "cause_hold_reason")
+        )
     ):
         raise ValueError("State-machine point facts disagree with the cited prediction")
 
-    def contact(source_id: str, *, covered: bool = False) -> Mapping[str, Any]:
+    def contact(
+        source_id: str, *, covered: bool = False, member: bool = False,
+    ) -> Mapping[str, Any]:
         event = events.get(source_id)
         if (
             event is None
             or event["event_stream_id"] != stream["id"]
             or not segment["start"] <= event["frame"] < segment["end"]
-            or (covered and (not statistically_eligible(event) or event["point_id"] != point["id"]))
+            or (covered and not statistically_eligible(event))
+            or (member and (event["point_id"] != point["id"] or event["in_point"] is not True))
         ):
             raise ValueError("State-machine evidence cites a contact outside its eligible rule stream")
         return event
 
-    if [contact(source)["id"] for source in outcome.evidence_event_ids] != evidence.get(
-        "evidence_ball_event_ids"
-    ):
+    decided = outcome.winner_side is not None or outcome.terminal_cause != _UNKNOWN_SOURCE
+    # A contact that corroborates a stop can lie after the stored terminal frame.
+    if [
+        contact(source, covered=decided)["id"] for source in outcome.evidence_event_ids
+    ] != evidence.get("evidence_ball_event_ids"):
         raise ValueError("State-machine point evidence disagrees with the cited contacts")
     for role, source_id in (
         ("terminal", outcome.terminal_event_id),
         ("deciding_contact", outcome.deciding_contact_event_id),
     ):
-        event_id = contact(source_id, covered=True)["id"] if source_id is not None else None
+        event_id = (
+            contact(source_id, covered=True, member=True)["id"]
+            if source_id is not None else None
+        )
         if (
             evidence.get(f"{role}_source_event_id") != source_id
             or evidence.get(f"{role}_ball_event_id") != event_id
         ):
             raise ValueError("State-machine terminal evidence disagrees with the cited contacts")
 
-    _validate_rule_attempts(point, prediction, attempts, outcome.serve_attempts, contact)
-    if evidence.get("server_frame") != (
+    _validate_rule_attempts(
+        point, prediction["id"], attempts, outcome.serve_attempts, segment["opening"], contact,
+    )
+    first_serve = (
         contact(outcome.serve_attempts[0].source_event_id)["frame"]
         if outcome.serve_attempts else None
+    )
+    teams, team_evidence = resolve_rule_teams(
+        pairs, outcome.server_side, first_serve, outcome.winner_side, terminal,
+    )
+    if (
+        any(point[field] != value for field, value in teams.items())
+        or any(field not in evidence or evidence[field] != value for field, value in team_evidence.items())
     ):
-        raise ValueError("State-machine server frame disagrees with the first attempt")
-    for role in ("server", "winner"):
-        team = point[f"{role}_team"]
-        if team is None:
-            continue
-        pair = pairs.get(evidence.get(f"{role}_pair_assignment_id"))
-        frame, side = evidence.get(f"{role}_frame"), evidence.get(f"{role}_side")
-        if (
-            pair is None or frame is None or side is None
-            or pair["clip_id"] != point["clip_id"]
-            or pair["court_side"] != side or pair["scoring_team"] != team
-            or not pair["start_frame"] <= frame < pair["end_frame"]
-        ):
-            raise ValueError("State-machine scoring team disagrees with the court pair")
+        raise ValueError("State-machine scoring team disagrees with the court pair")
 
 
 def _validate_rule_attempts(
     point: Mapping[str, Any],
-    prediction: Mapping[str, Any],
+    prediction_id: int,
     rows: Sequence[Mapping[str, Any]],
     attempts: Sequence[ServeAttempt],
+    opening: str,
     contact: Callable[..., Mapping[str, Any]],
 ) -> None:
     message = f"Point {point['id']}: serve attempts differ from the cited prediction"
     if len(rows) != len(attempts):
         raise ValueError(message)
-    for index, (row, attempt) in enumerate(
-        zip(sorted(rows, key=lambda row: row["attempt_index"]), attempts, strict=True)
+    for index, (row, attempt, reason) in enumerate(
+        zip(
+            sorted(rows, key=lambda row: row["attempt_index"]), attempts,
+            serve_number_reasons(attempts, opening), strict=True,
+        )
     ):
-        serve = contact(attempt.source_event_id, covered=True)
+        serve = contact(attempt.source_event_id, covered=True, member=True)
         outcome = (
             contact(attempt.outcome_event_id, covered=attempt.result != "unknown")
             if attempt.outcome_event_id is not None else None
         )
-        evidence = row["evidence_json"]
-        event_ids = [event["id"] for event in (serve, outcome) if event is not None]
+        expected = serve_attempt_evidence(
+            attempt, prediction_id, reason, serve["id"],
+            outcome["id"] if outcome is not None else None,
+        )
         if (
             row["source_kind"] != POINT_RULE_SOURCE
             or row["clip_id"] != point["clip_id"]
@@ -305,11 +336,7 @@ def _validate_rule_attempts(
             or row["replay_index"] != attempt.replay_index
             or row["result"] != attempt.result
             or row["fault_cause"] != attempt.fault_cause
-            or evidence.get("source") != POINT_RULE_SOURCE
-            or evidence.get("prediction_id") != prediction["id"]
-            or evidence.get("source_event_id") != attempt.source_event_id
-            or evidence.get("outcome_source_event_id") != attempt.outcome_event_id
-            or evidence.get("evidence_ball_event_ids") != event_ids
+            or row["evidence_json"] != expected
         ):
             raise ValueError(message)
 
@@ -380,7 +407,10 @@ def validate_inputs(
     events_by_clip: dict[int, dict[str, dict[str, Any]]] = defaultdict(dict)
     for event in tables["ball_events"]:
         events_by_clip[event["clip_id"]][event["source_event_id"]] = event
-    pairs = {row["id"]: row for row in tables["team_pair_assignments"]}
+    pairs_by_clip: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for row in tables["team_pair_assignments"]:
+        pairs_by_clip[row["clip_id"]].append(row)
+    stream_digests: dict[int, str] = {}
     for point in tables["points"]:
         attempts = attempts_by_point[point["id"]]
         if point["outcome_prediction_id"] is None:
@@ -400,10 +430,17 @@ def validate_inputs(
                 raise ValueError(
                     "A state-machine point must cite its prediction and the clip's event stream"
                 )
-            _validate_rule_point(
-                point, clips[point["clip_id"]], prediction, cited,
-                events_by_clip[point["clip_id"]], attempts, pairs, policy,
-            )
+            clip, events = clips[point["clip_id"]], events_by_clip[point["clip_id"]]
+            _validate_rule_point(point, clip, prediction, cited, events, attempts,
+                                 pairs_by_clip[point["clip_id"]], policy)
+            stream_id = cited["id"]
+            if stream_id not in stream_digests:
+                stream_digests[stream_id] = stored_rule_contact_sha256(
+                    cited, [row for row in events.values() if row["event_stream_id"] == stream_id],
+                    clip["num_frames"], clip["fps"],
+                )
+            if prediction["provenance_json"].get("contacts_sha256") != stream_digests[stream_id]:
+                raise ValueError("State-machine prediction disagrees with the rule stream contact digest")
         if point["terminal_cause_source"] != _UNKNOWN_SOURCE:
             policy.require("terminal_cause", point["terminal_cause_source"])
         if point["error_assessment_source"] is not None:

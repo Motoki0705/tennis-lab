@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.events import (
     EventStream,
     StreamEvent,
     coverage_intervals,
+    statistically_eligible,
 )
 from src.tennis_scene.analytics.geometry import (
     BallTrajectory,
@@ -203,6 +204,46 @@ def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
     return tuple(events)
 
 
+def _contact_sha256(contacts: Sequence[BallEvent]) -> str:
+    digest: str = digest_json([asdict(event) for event in contacts])
+    return digest
+
+
+def stored_rule_contact_sha256(
+    stream: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    frames: int,
+    fps: float,
+) -> str:
+    """Rebuild the detector input from the rule stream in its saved order."""
+    events = []
+    for row in sorted(rows, key=lambda row: row["id"]):
+        eligible = statistically_eligible(row)
+        is_bounce = row["kind"] == "bounce"
+        if (
+            row["time_s"] != row["frame"] / fps
+            or row["status"] != ("probable" if eligible else "uncertain")
+            or row["subtype"] is not None
+            or row["court_side"] != 0
+            or row["frame_uncertainty"] != (CONTACT_TIME_GUARD_FRAMES if is_bounce else 0)
+            or row["in_point"] != (eligible and row["point_id"] is not None)
+            or row["excluded_reason"] != (None if eligible else "event_not_statistically_eligible")
+        ):
+            raise ValueError(f"Stored rule contact {row['id']} disagrees with its detector evidence")
+        events.append(StreamEvent(
+            GeometryEvent(row["source_event_id"], row["frame"], row["kind"], status=row["status"]),
+            eligible, adopted_in_v4=row["adopted_in_v4"], confidence=row["confidence"],
+            evidence=row["provenance_json"]["event_evidence"],
+        ))
+    rebuilt = EventStream(
+        stream["source_kind"], stream["producer"], stream["producer_version"],
+        stream["input_sha256"], frames,
+        tuple((start, end) for start, end in stream["coverage"]),
+        tuple(events),
+    )
+    return _contact_sha256(rule_contacts(rebuilt, fps))
+
+
 def segment_points(
     frames: int,
     shot_frames: Sequence[int],
@@ -332,7 +373,7 @@ def infer_points(
         "stream_producer": stream.producer,
         "stream_producer_version": stream.producer_version,
         "stream_input_sha256": stream.input_sha256,
-        "contacts_sha256": digest_json([asdict(event) for event in contacts]),
+        "contacts_sha256": _contact_sha256(contacts),
         "coverage": [list(bounds) for bounds in stream.coverage],
     }
 

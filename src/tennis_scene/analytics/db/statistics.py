@@ -44,7 +44,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
 from src.tennis_scene.clip_studio.timeline import source_frame_index
 
-STATISTICS_VERSION = "analytics_statistics.v8"
+STATISTICS_VERSION = "analytics_statistics.v9"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
