@@ -743,6 +743,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
         "--wait",
         AGENT_AUTO_MERGE="1",
         ok=not changed_session,
+        runner=None,  # Named, so the hook's variables only reach the environment.
         **complete_pending_python(p),
     )
     if changed_session:
