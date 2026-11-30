@@ -1,0 +1,245 @@
+{
+  "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+  "driver": {
+    "path": "tests/benchmarks/agents_ops/parent_profile.py",
+    "sha256": "05aadfcf493e89ff7eadb45d3594e2fd2b1dca8caca30e72b98096b6eab99a53",
+    "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+    "committed": true
+  },
+  "state": {
+    "records": 68,
+    "total_bytes": 28192223,
+    "max_bytes": 9944642
+  },
+  "pressure_start": {
+    "time": 1796022646.1739278,
+    "loadavg": [
+      9.05,
+      7.41,
+      6.14
+    ],
+    "psi_cpu": "some avg10=5.89 avg60=2.40 avg300=1.24 total=14144041157"
+  },
+  "pressure_end": {
+    "time": 1796022784.0138454,
+    "loadavg": [
+      7.86,
+      7.64,
+      6.41
+    ],
+    "psi_cpu": "some avg10=1.91 avg60=1.89 avg300=1.45 total=14147202306"
+  },
+  "cpus": 12,
+  "python": "3.11.15",
+  "primitives": {
+    "read_all_seconds": 0.0034256130000009932,
+    "utf8_all_seconds": 0.027552284999998733,
+    "parse_all_seconds": 0.062253868999999185,
+    "clone_all_seconds": 0.0393259110000006,
+    "compare_all_seconds": 0.004776721999999012,
+    "serialize_largest_seconds": 0.020009924000000012,
+    "largest_bytes": 9944642,
+    "total_bytes": 28192223,
+    "records": 68
+  },
+  "conditions": [
+    {
+      "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+      "command": "delegate",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "overhead": false,
+      "metrics_enabled": true,
+      "processes": 15,
+      "errors": 0,
+      "wall_p50": 6.138937,
+      "wall_p95": 6.2053989000000005,
+      "cpu_p50": 1.244326,
+      "cpu_p95": 1.2908591,
+      "rss_mib_p95": 144.3984375,
+      "minflt_p50": 21204.0,
+      "github_requests_p50": 57.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 1.7862877,
+      "registry_reads_p50": 5.0,
+      "registry_bytes_p50": 28257696.0,
+      "progression_reads_p50": 0.0,
+      "locks": {
+        "operation:ex": {
+          "acquisitions_p50": 3.0,
+          "wait_p95": 2.899999999999998e-05,
+          "hold_p95": 5.6567818
+        },
+        "registry:ex": {
+          "acquisitions_p50": 62.0,
+          "wait_p95": 1.7862692999999998,
+          "hold_p95": 0.7728196
+        }
+      },
+      "at_cpu_p95": {
+        "cpu_seconds": 1.290464,
+        "wall_seconds": 6.119207,
+        "groups": {
+          "registry": 0.23261,
+          "github": 0.102451,
+          "import": 0.194177,
+          "subprocess": 0.004772,
+          "other_sections": 0.0,
+          "interpreter_startup": 0.049546,
+          "unattributed": 0.639579,
+          "children_and_exit": 0.06733
+        }
+      },
+      "groups_mean": {
+        "registry": 0.236025,
+        "github": 0.103489,
+        "import": 0.194358,
+        "subprocess": 0.00457,
+        "other_sections": 0.0,
+        "interpreter_startup": 0.043313,
+        "unattributed": 0.59259,
+        "children_and_exit": 0.067249
+      }
+    },
+    {
+      "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+      "command": "register",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "overhead": false,
+      "metrics_enabled": true,
+      "processes": 15,
+      "errors": 0,
+      "wall_p50": 7.328816,
+      "wall_p95": 7.5079381,
+      "cpu_p50": 0.942376,
+      "cpu_p95": 1.2289218999999998,
+      "rss_mib_p95": 144.3984375,
+      "minflt_p50": 21223.0,
+      "github_requests_p50": 17.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 5.5156497,
+      "registry_reads_p50": 10.0,
+      "registry_bytes_p50": 28279539.0,
+      "progression_reads_p50": 0.0,
+      "locks": {
+        "operation:ex": {
+          "acquisitions_p50": 3.0,
+          "wait_p95": 3.649999999999997e-05,
+          "hold_p95": 6.5824381999999995
+        },
+        "ownership:ex": {
+          "acquisitions_p50": 2.0,
+          "wait_p95": 5.265657,
+          "hold_p95": 1.3784565
+        },
+        "registry:ex": {
+          "acquisitions_p50": 28.0,
+          "wait_p95": 0.2790916,
+          "hold_p95": 0.5586274999999999
+        }
+      },
+      "at_cpu_p95": {
+        "cpu_seconds": 1.221067,
+        "wall_seconds": 7.308065,
+        "groups": {
+          "registry": 0.17466,
+          "github": 0.078719,
+          "import": 0.204243,
+          "subprocess": 0.004186,
+          "other_sections": 0.0,
+          "interpreter_startup": 0.041817,
+          "unattributed": 0.666143,
+          "children_and_exit": 0.051297
+        }
+      },
+      "groups_mean": {
+        "registry": 0.191159,
+        "github": 0.047434,
+        "import": 0.205878,
+        "subprocess": 0.004472,
+        "other_sections": 0.0,
+        "interpreter_startup": 0.044271,
+        "unattributed": 0.438983,
+        "children_and_exit": 0.057047
+      }
+    },
+    {
+      "revision": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+      "command": "review-request",
+      "concurrency": 5,
+      "latency_ms": 50,
+      "cache": "warm",
+      "overhead": false,
+      "metrics_enabled": true,
+      "processes": 15,
+      "errors": 0,
+      "wall_p50": 4.736872,
+      "wall_p95": 4.7977072,
+      "cpu_p50": 1.082966,
+      "cpu_p95": 1.1258337999999999,
+      "rss_mib_p95": 144.3984375,
+      "minflt_p50": 23942.0,
+      "github_requests_p50": 44.0,
+      "github_get_304_p50": 0.0,
+      "lock_wait_p95": 1.2092076999999999,
+      "registry_reads_p50": 5.0,
+      "registry_bytes_p50": 28271710.0,
+      "progression_reads_p50": 1.0,
+      "locks": {
+        "operation:ex": {
+          "acquisitions_p50": 3.0,
+          "wait_p95": 2.1599999999999996e-05,
+          "hold_p95": 4.2428784
+        },
+        "registry:ex": {
+          "acquisitions_p50": 50.0,
+          "wait_p95": 1.2091895,
+          "hold_p95": 0.5915609
+        }
+      },
+      "at_cpu_p95": {
+        "cpu_seconds": 1.121515,
+        "wall_seconds": 4.7732,
+        "groups": {
+          "registry": 0.233427,
+          "github": 0.082725,
+          "import": 0.240549,
+          "subprocess": 0.010395,
+          "other_sections": 0.0,
+          "interpreter_startup": 0.038668,
+          "unattributed": 0.395354,
+          "children_and_exit": 0.120397
+        }
+      },
+      "groups_mean": {
+        "registry": 0.226164,
+        "github": 0.081321,
+        "import": 0.209037,
+        "subprocess": 0.006438,
+        "other_sections": 0.0,
+        "interpreter_startup": 0.038564,
+        "unattributed": 0.382186,
+        "children_and_exit": 0.137748
+      }
+    }
+  ],
+  "registry_ipc": {
+    "start_empty_load_exit": {
+      "wall_p50": 0.002073829004075378,
+      "python_cpu_p50": 0.0004609259999988069
+    },
+    "typical": {
+      "response_bytes": 1846,
+      "wall_p50": 0.0002401850069873035,
+      "python_cpu_p50": 0.0001600850000009757
+    },
+    "largest": {
+      "response_bytes": 9910776,
+      "wall_p50": 0.04586916501284577,
+      "python_cpu_p50": 0.04208113800000035
+    }
+  }
+}
