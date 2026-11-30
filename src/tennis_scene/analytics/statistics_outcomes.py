@@ -68,6 +68,7 @@ class PointFacts:
     attempts: tuple[Row, ...]
     pairs: dict[str, Side | None]
     pair_assignment_ids: dict[str, tuple[int, ...]]
+    confirmed_outcome: bool = False
     contact_coverage_reason: str | None = None
     winner: Side | None = None
     server: Side | None = None
@@ -632,8 +633,10 @@ def bind_point(
     reader: AttributionReader,
     geometry: dict[int, Row],
     outcome_gt: PointOutcomeGt | None = None,
+    *,
+    confirmed_outcome: bool = False,
 ) -> PointFacts:
-    confirmed = point["score_status"] == "confirmed"
+    confirmed = confirmed_outcome or point["score_status"] == "confirmed"
     # A state-machine point carries its own winner, cause and attempts.
     # Error assessment still requires a review.
     adjudicated = confirmed or point["outcome_prediction_id"] is not None
@@ -870,6 +873,7 @@ def bind_point(
         attempts=attempts,
         pairs=pair_teams,
         pair_assignment_ids=pair_ids,
+        confirmed_outcome=confirmed,
         contact_coverage_reason=_point_contact_coverage(point, clip, events),
         winner=winner,
         server=server,

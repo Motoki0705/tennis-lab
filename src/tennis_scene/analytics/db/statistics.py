@@ -567,7 +567,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
     return report
 
 
-def _statistics_tables(
+def read_statistics_tables(
     connection: Connection,
     match_context_id: int,
     owner_team_id: int,
@@ -576,6 +576,7 @@ def _statistics_tables(
     outcome_gt: OutcomeGtPolicy | None,
     manifest_sha256: str | None = None,
 ) -> tuple[dict[str, list[Row]], InputPolicy]:
+    """Read a validated generation scope under the selected input policy."""
     tables = export_records(
         connection,
         match_context_id=match_context_id,
@@ -627,7 +628,7 @@ def generate_statistics(
     pin = sha256_value(manifest_sha256, "manifest-sha256")
     with engine.connect() as connection:
         connection.execution_options(isolation_level="REPEATABLE READ")
-        tables, policy = _statistics_tables(
+        tables, policy = read_statistics_tables(
             connection, match_context_id, owner_team_id, mode, input_sources, outcome_gt, pin
         )
     ingest = tables["ingest_runs"][0]
@@ -956,7 +957,7 @@ def statistics_evidence(
     if snapshot["archived"]:
         raise ValueError("Archived metric evidence uses a previous contract. Regenerate with metrics generate.")
     policy = snapshot_policy(snapshot["filters"])
-    tables, current_policy = _statistics_tables(
+    tables, current_policy = read_statistics_tables(
         connection, snapshot["match_context_id"], owner_team_id,
         policy.mode, dict(policy.sources), policy.outcome_gt,
     )

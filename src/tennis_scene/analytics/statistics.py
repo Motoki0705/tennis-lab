@@ -962,8 +962,13 @@ def _shot_sample(
     else:
         attempts = tuple(row["id"] for row in shot.attempts)
         policy = CONFIRMATION_POLICIES[metric_id]
+        refs = (
+            shot.landing_outcome_gt
+            if metric_id == "conditional.landing_out_rate" and shot.landing_outcome_gt is not None
+            else shot.outcome_gt
+        )
         sample = _with_outcome_gt(
-            _shot_result(metric_id, shot, filters, attempts, policy), shot.outcome_gt
+            _shot_result(metric_id, shot, filters, attempts, policy), refs
         )
     if refs := _shot_population_gt(shot, metric_id, filters):
         return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True)
@@ -1189,6 +1194,17 @@ def aggregate_statistics(
 ) -> tuple[StatisticsInput, list[Cell]]:
     data = statistics_input(tables, input_policy=input_policy)
     mode = input_policy.mode if input_policy is not None else "gt"
+    scope: dict[str, Any] = {"generation": generation}
+    if input_policy is not None:
+        scope.update(mode=mode, input_policy=input_policy.to_record())
+    return data, aggregate_cells(tables, data, scope=scope, reference=mode == "auto")
+
+
+def aggregate_cells(
+    tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
+    inferred_point_reference: bool = False,
+) -> list[Cell]:
+    """Evaluate the metric dictionary on a bound set of observations."""
     auto_identity = any(
         row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
     )
@@ -1212,9 +1228,6 @@ def aggregate_statistics(
         *(Subject("pair", pair) for pair in data.pairs),
         *(Subject("player", player) for player in data.players),
     )
-    scope: dict[str, Any] = {"generation": generation}
-    if input_policy is not None:
-        scope.update(mode=input_policy.mode, input_policy=input_policy.to_record())
     predicted_coverage = _predicted_coverage(tables)
     cells = []
     for definition in METRIC_DEFINITIONS.values():
@@ -1227,7 +1240,7 @@ def aggregate_statistics(
                         Subject("point", str(point_id)),
                         [_rally_sample(metric_id, point)],
                         scope,
-                        reference=mode == "auto",
+                        reference=reference or (inferred_point_reference and point.inferred),
                     )
                 )
             continue
@@ -1237,8 +1250,9 @@ def aggregate_statistics(
             or metric_id == "shot.unreturned_point_count"
         )
         reference_inputs = (
-            mode == "auto" or metric_id == "conditional.landing_geometry_out_rate"
+            reference or metric_id == "conditional.landing_geometry_out_rate"
             or ((auto_identity or predicted_events) and uses_attribution)
+            or (inferred_point_reference and definition.unit in ("point", "serve_attempt", "game"))
         )
         for filters in _filters(definition, data.contacts):
             for subject in subjects:
@@ -1289,7 +1303,7 @@ def aggregate_statistics(
                         ),
                     )
                 )
-    return data, cells
+    return cells
 
 
 def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:

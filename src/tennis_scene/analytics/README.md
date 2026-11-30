@@ -349,6 +349,16 @@ Supply all three flags to select outcome GT. GT mode allows the selected label s
 
 For each source it gives the confusion matrix, out precision, recall and F1 among decisive calls, coverage, counts by split and detail, and errors by `|line_margin_m|` band. Scores with a zero denominator are null. Pooled scores compare GT terminal out with GT terminal in, GT terminal out with returned-in, and GT serve faults with GT serve ins. The report also compares returned-in landings with other observed landings and lists every observed landing by margin band. GT out references exist only for terminal shots and serve faults, so near-line accuracy for rally shots needs a separate landing reference.
 
+## Compare the fixed Meiji inputs
+
+Run `python -m src.tennis_scene.analytics.comparison --help` for the evaluation command. Prepare separate GT, Hybrid and Auto match contexts with the same pinned Meiji release and 47/11/11 split. Hybrid uses annotated contacts, the confirmed ledger and detached `auto_link` identities. Auto uses oracle clip boundaries, the same detached identities and explicit match settings. Store the selected outcome GT in the GT and Hybrid scopes. The comparison uses minimum confidence `high` and the independent visual hitter labels for val and test.
+
+The report joins the 31 statistics by metric, subject and filters. It includes the geometry line-call diagnostic separately. Each cell retains its value or interval, status, estimate kind, observed counts and reasons for exclusions and missing values. Absent cells use JSON null. Player and pair labels use one identity assignment from train. Component scores hold the thresholds fixed and report train, val and test. Same-kind contacts match within two frames of the annotation in the same clip, with at most one match per contact.
+
+Substitutions use read-only evaluation policies. Each case selects one event stream. The common hitter and geometry producers use that stream, and the point state machine replays its annotated-input path when annotations are selected. S3 maps the inferred sides using the selected identity and team intervals. The P0 score solver uses the selected point results and the initial match settings. A confirmed score ledger requires its confirmed point results, so the forward path replaces the ledger first and the reverse path restores it last. Confirmed line evidence binds only to matched contacts. The geometry diagnostic keeps its reference estimate and the confirmation table still governs all rate denominators.
+
+Pass `--unsegmented-context` and `--unsegmented-manifest-sha256` to add a separate Auto scope of windows from the unsegmented `video_000`. It must use observed boundaries and a different clip inventory from the oracle benchmark. The two sections have independent populations.
+
 ## Tests
 
 ```bash

@@ -1,0 +1,358 @@
+"""Run the Meiji fixed-input comparison against three prepared analytics scopes."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from sqlalchemy import Connection
+
+from src.tennis_scene.analytics.db.connection import analytics_engine
+from src.tennis_scene.analytics.db.statistics import (
+    STATISTICS_VERSION,
+    read_statistics_tables,
+)
+from src.tennis_scene.analytics.export import write_json
+from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
+from src.tennis_scene.analytics.hitter_eval.evaluation import read_visual_labels
+from src.tennis_scene.analytics.ingest.auto import read_settings
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
+from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE
+from src.tennis_scene.analytics.outcome_gt.line_calls import line_call_references
+from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_SCORE_VERSION,
+    SCORE_EVIDENCE,
+)
+from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+from .components import (
+    event_accuracy,
+    hitter_accuracy,
+    identity_accuracy,
+    line_accuracy,
+    point_score_accuracy,
+)
+from .inputs import (
+    CONTACT_TOLERANCE_FRAMES,
+    DATASET,
+    VIDEO,
+    FrozenRelease,
+    match_contacts,
+)
+from .report import cell_counts, changes, compare_cells, index_cells
+from .substitutions import (
+    AUTOMATIC,
+    REFERENCE,
+    SubstitutionPolicy,
+    Substitutions,
+    replay_annotation,
+    substitution_paths,
+)
+
+
+def _scope(
+    connection: Connection,
+    args: argparse.Namespace,
+    mode: str,
+    outcome_gt: OutcomeGtPolicy | None,
+    release: FrozenRelease,
+) -> tuple[Tables, InputPolicy]:
+    sources = None
+    if mode == "hybrid":
+        sources = dict(InputPolicy.for_mode("gt", outcome_gt=outcome_gt).sources)
+        sources["player_id"] = ("auto_link",)
+    tables, policy = read_statistics_tables(
+        connection,
+        getattr(args, f"{mode}_context"),
+        args.owner_team,
+        mode,
+        sources,
+        outcome_gt,
+        release.manifest_sha256,
+    )
+    release.validate(tables, policy)
+    for name in ("team_pair_assignments", "player_identity_maps"):
+        if not tables[name] or any(
+            row["evidence_json"].get("benchmark_manifest_sha256")
+            != release.manifest_sha256
+            for row in tables[name]
+        ):
+            raise ValueError(
+                f"{mode}: {name} does not cover the pinned identity release"
+            )
+    return tables, policy
+
+
+def _unsegmented(
+    connection: Connection,
+    args: argparse.Namespace,
+    release: FrozenRelease,
+) -> Row:
+    if args.unsegmented_context is None:
+        return {"status": "pending", "dataset_id": DATASET, "video_id": VIDEO}
+    pin = sha256_value(args.unsegmented_manifest_sha256, "unsegmented-manifest-sha256")
+    tables, policy = read_statistics_tables(
+        connection, args.unsegmented_context, args.owner_team, "auto", None, None, pin
+    )
+    [run] = tables["ingest_runs"]
+    if (
+        policy.oracle_clip_boundaries
+        or (run["dataset_id"], run["video_id"]) != (DATASET, VIDEO)
+        or pin == release.manifest_sha256
+        or {clip["clip_id"] for clip in tables["clips"]} == release.rows.keys()
+    ):
+        raise ValueError(
+            "The unsegmented section requires a Meiji video_000 observed-boundary Auto scope"
+        )
+    _, cells = aggregate_statistics(
+        tables, generation="unsegmented", input_policy=policy
+    )
+    index = index_cells(cells, tables, oracle=False)
+    return {
+        "status": "evaluated",
+        "dataset_id": DATASET,
+        "video_id": VIDEO,
+        "manifest_sha256": pin,
+        "input_policy": policy.to_record(),
+        "windows": [
+            {
+                key: row[key]
+                for key in (
+                    "clip_id",
+                    "global_start_sec",
+                    "global_end_sec",
+                    "num_frames",
+                    "fps",
+                )
+            }
+            for row in tables["clips"]
+        ],
+        "cell_counts": cell_counts(index),
+        **compare_cells({"auto": index}),
+    }
+
+
+def run(
+    connection: Connection, args: argparse.Namespace, release: FrozenRelease
+) -> Row:
+    outcome_gt = OutcomeGtPolicy(
+        sha256_value(args.terminal_gt_sha256, "terminal-gt-sha256"),
+        GT_SOURCE_KINDS,
+        "high",
+    )
+    # Load Auto with its ordinary policy and no GT tables or joins.
+    auto, auto_policy = _scope(connection, args, "auto", None, release)
+    gt, gt_policy = _scope(connection, args, "gt", outcome_gt, release)
+    hybrid, hybrid_policy = _scope(connection, args, "hybrid", outcome_gt, release)
+    if len({args.gt_context, args.hybrid_context, args.auto_context}) != 3:
+        raise ValueError("The comparison requires three distinct scopes")
+    settings = read_settings(args.match_settings)
+    settings_pin = sha256_value(args.match_settings_sha256, "match-settings-sha256")
+    [auto_run] = auto["ingest_runs"]
+    [gt_run] = gt["ingest_runs"]
+    [hybrid_run] = hybrid["ingest_runs"]
+    summary = auto_run["summary_json"]
+    if (
+        settings_pin != settings.sha256
+        or settings_pin != summary["match_settings_sha256"]
+        or summary[SCORE_EVIDENCE]["estimator_version"] != AUTO_SCORE_VERSION
+        or auto_policy.sources["events"] != ("rule",)
+        or hybrid_run["summary_json"].get("identity_links_sha256")
+        != summary.get("identity_links_sha256")
+        or gt_run["projects_json_sha256"] != hybrid_run["projects_json_sha256"]
+        or gt_run["manual_supplement_sha256"] != hybrid_run["manual_supplement_sha256"]
+    ):
+        raise ValueError("Ingest scopes disagree with the comparison pins or versions")
+    for tables in (gt, hybrid, auto):
+        [match] = tables["match_contexts"]
+        if (
+            match["rules_json"] != settings.match.to_dict()["rules"]
+            or match["first_server"] != settings.match.first_server
+        ):
+            raise ValueError(
+                "Match rules or first server differ across selected scopes"
+            )
+    for tables in (gt, hybrid):
+        if any(
+            row["score_status"] != "confirmed" or row["match_point_key"] is None
+            for row in tables["points"]
+        ):
+            raise ValueError(
+                "The fixed reference requires a confirmed score and point identity in each clip"
+            )
+        first_clip = min(tables["clips"], key=lambda row: row["global_start_sec"])
+        opening = next(
+            row for row in tables["points"] if row["clip_id"] == first_clip["id"]
+        )
+        if opening["score_before_json"] != settings.initial_score:
+            raise ValueError(
+                "The oracle scope and explicit match settings start from different scores"
+            )
+    matches = match_contacts(gt, auto)
+    identity_map, identities = identity_accuracy(gt, auto)
+    # The Hybrid sidecars must use the same global ID names as the Auto scope.
+    hybrid_map, hybrid_identities = identity_accuracy(gt, hybrid)
+    if identity_map != hybrid_map:
+        raise ValueError("Hybrid and Auto use different anonymous ID alignments")
+
+    mode_inputs = {
+        "gt": (gt, gt_policy),
+        "hybrid": (hybrid, hybrid_policy),
+        "auto": (auto, auto_policy),
+    }
+    indexes, bound = {}, {}
+    for mode, (tables, policy) in mode_inputs.items():
+        data, cells = aggregate_statistics(
+            tables, generation="oracle", input_policy=policy
+        )
+        bound[mode] = data
+        indexes[mode] = index_cells(
+            cells, tables, player_map=None if mode == "gt" else identity_map
+        )
+
+    subs = Substitutions(
+        gt,
+        auto,
+        gt_policy,
+        settings,
+        matches,
+        replay_annotation(release, gt, auto, settings),
+        bound["gt"],
+    )
+    variants: dict[SubstitutionPolicy, tuple[dict[str, dict[str, Row]], Row]] = {
+        REFERENCE: (indexes["gt"], {}),
+        AUTOMATIC: (indexes["auto"], {}),
+    }
+    paths, substitution_indexes = {}, {}
+    for direction, steps in substitution_paths().items():
+        path, before = [], None
+        for step, (part, policy) in enumerate(steps):
+            if policy not in variants:
+                tables, data, evidence = subs.build(policy)
+                cells = aggregate_cells(
+                    tables,
+                    data,
+                    scope={},
+                    reference=False,
+                    inferred_point_reference=policy.point_result == POINT_RULE_SOURCE,
+                )
+                variants[policy] = (
+                    index_cells(
+                        cells,
+                        tables,
+                        player_map=identity_map
+                        if policy.player_id == "auto_link"
+                        else None,
+                    ),
+                    evidence,
+                )
+            index, evidence = variants[policy]
+            case = f"{direction}.{step}"
+            substitution_indexes[case] = index
+            path.append(
+                {
+                    "case": case,
+                    "changed_component": part,
+                    "input_policy": policy.to_record(gt_policy),
+                    "cell_counts": cell_counts(index),
+                    **evidence,
+                    "changes_from_previous": changes(before, index)
+                    if before is not None
+                    else None,
+                }
+            )
+            before = index
+        paths[direction] = path
+
+    labels, label_pin = read_visual_labels(
+        args.hitter_reference, {key: row[0] for key, row in release.timeline.items()}
+    )
+    if label_pin != sha256_value(
+        args.hitter_reference_sha256, "hitter-reference-sha256"
+    ):
+        raise ValueError("Hitter reference SHA-256 mismatch")
+    line_refs, _ = line_call_references(gt, outcome_gt)
+    return {
+        "report_version": "analytics.comparison.v1",
+        "statistics_version": STATISTICS_VERSION,
+        "oracle": {
+            "dataset_id": DATASET,
+            "video_id": VIDEO,
+            "manifest_sha256": release.manifest_sha256,
+            "match_settings_sha256": settings_pin,
+            "projects_json_sha256": gt_run["projects_json_sha256"],
+            "terminal_gt_policy": outcome_gt.to_json(),
+            "identity_links_sha256": summary["identity_links_sha256"],
+            "clip_count": len(release.timeline),
+            "splits": SPLIT_COUNTS,
+            "inputs": {
+                mode: policy.to_record() for mode, (_, policy) in mode_inputs.items()
+            },
+            "cell_counts": {
+                mode: cell_counts(index) for mode, index in indexes.items()
+            },
+            **compare_cells(indexes),
+            "component_accuracy": {
+                "hitter_reference_sha256": label_pin,
+                "contact_match_tolerance_frames": CONTACT_TOLERANCE_FRAMES,
+                "events": event_accuracy(gt, auto, matches),
+                "hitter": hitter_accuracy(gt, auto, matches, labels),
+                "identity": {
+                    "auto": identities,
+                    "hybrid": hybrid_identities,
+                    "auto_to_reference_train_mapping": identity_map,
+                },
+                "line_call": {
+                    "annotated_events": line_accuracy(line_refs, None, bound["gt"]),
+                    "rule_events": line_accuracy(line_refs, matches, bound["auto"]),
+                },
+                "point_and_score": point_score_accuracy(gt, auto, outcome_gt),
+            },
+            "substitutions": {
+                "hitter": {
+                    "status": "shared",
+                    "reason": "the_same_hitter_rule_runs_on_the_selected_event_stream",
+                },
+                "paths": paths,
+                **compare_cells(substitution_indexes),
+            },
+        },
+        "unsegmented": _unsegmented(connection, args, release),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("release-root", "match-settings", "hitter-reference"):
+        parser.add_argument(f"--{arg}", type=Path, required=True)
+    for arg in (
+        "manifest-sha256",
+        "match-settings-sha256",
+        "hitter-reference-sha256",
+        "terminal-gt-sha256",
+    ):
+        parser.add_argument(f"--{arg}", required=True)
+    for arg in ("gt-context", "hybrid-context", "auto-context", "owner-team"):
+        parser.add_argument(f"--{arg}", required=True, type=int)
+    parser.add_argument("--unsegmented-context", type=int)
+    parser.add_argument("--unsegmented-manifest-sha256")
+    args = parser.parse_args()
+    if (args.unsegmented_context is None) != (args.unsegmented_manifest_sha256 is None):
+        parser.error("Supply the unsegmented context and its manifest SHA-256 together")
+    release = FrozenRelease.read(args.release_root, args.manifest_sha256)
+    engine = analytics_engine()
+    try:
+        with engine.connect() as connection:
+            connection.execution_options(isolation_level="REPEATABLE READ")
+            write_json(sys.stdout, run(connection, args, release))
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()
