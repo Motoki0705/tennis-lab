@@ -163,11 +163,14 @@ def run_clip(
     reuse: bool,
     *,
     orientation_at_s1: bool = False,
+    test_comparison: dict[str, tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     if orientation_at_s1 and name in plan["test"]:
         raise ValueError(
             f"The S1 orientation comparison excludes fixed test clip {name}"
         )
+    if test_comparison is not None and (orientation_at_s1 or name not in plan["test"]):
+        raise ValueError(f"Unexpected clip or comparison mode for fixed test: {name}")
     wall, cpu = perf_counter(), process_time()
     target = output / name
     if target.exists():
@@ -205,8 +208,12 @@ def run_clip(
     ]
     validation = name in plan["validation"]
     diagnostic = bool(shots)
-    detailed = validation or diagnostic
-    if orientation_at_s1:
+    detailed = validation or diagnostic or test_comparison is not None
+    if test_comparison is not None:
+        base_case = "S0_B0"
+        cases = test_comparison
+        expected_fields = {"max_nfev", "orientation_mode", "orientation_weight"}
+    elif orientation_at_s1:
         comparison = plan["orientation_with_s1"]
         base_case = comparison["baseline"]
         cases = {key: (comparison["solver"], key) for key in comparison["conditions"]}
@@ -229,6 +236,7 @@ def run_clip(
             "orientation_weight",
         }
     evidence: dict[str, Any] = {}
+    baselines: dict[str, tuple[ReconstructedPlayers, Trace, dict[str, np.ndarray]]] = {}
     with TemporaryDirectory(prefix=f".{name}.", dir=output) as staging:
         root = Path(staging)
         saved = None if orientation_at_s1 else clip.read_saved_placement()
@@ -279,15 +287,20 @@ def run_clip(
                 missing = first_missing(placed, support)
                 signature = input_signature(trace)
                 if case == base_case:
-                    baseline, base_trace, base_missing, base_signature = (
-                        placed,
-                        trace,
-                        missing,
-                        signature,
-                    )
+                    base_signature = signature
                     windows = (
-                        motion_windows(trace, fps, metrics) if validation else []
+                        motion_windows(trace, fps, metrics)
+                        if validation or test_comparison is not None
+                        else []
                     ) + shots
+                if case == base_case or case == "S1_B0":
+                    baselines[case] = placed, trace, missing
+                reference_case = (
+                    "S1_B0"
+                    if test_comparison is not None and solver == "S1" and orient != "B0"
+                    else base_case
+                )
+                baseline, base_trace, base_missing = baselines[reference_case]
                 if signature != base_signature:
                     raise ValueError(
                         f"The same-clip condition inputs differ for {name} {case}"
@@ -348,6 +361,8 @@ def run_clip(
                     "replay_cpu_seconds": replay_cpu,
                     "replay_wall_seconds": replay_wall,
                 }
+                if test_comparison is not None:
+                    report["paired_baseline"] = reference_case
                 case_dir = root / case
                 case_dir.mkdir()
                 if case == base_case and saved is not None:
