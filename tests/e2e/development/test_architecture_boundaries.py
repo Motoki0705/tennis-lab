@@ -380,6 +380,7 @@ TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
     "ball_events.rules": "Court-space event rules shared with point-outcome analysis.",
     "clip_studio.project": "Stored projects.json contract.",
     "clip_studio.score_chain": "Match score calculation over the stored ledger.",
+    "clip_studio.timeline": "Shared synchronization convention maps global time to original video frames.",
     "generate_dataset.manifest": "Stored clip and dataset manifests.",
     "visualization.blender.export.camera": "Pinhole projection for audit images.",
     "pipeline.storage": "Read-only artifact formats and adopted scene references.",

@@ -8,6 +8,8 @@ import shutil
 import tarfile
 from collections.abc import Mapping
 from pathlib import Path
+
+from runtime.context import ops_root, runner_command
 from tempfile import TemporaryDirectory
 from typing import Protocol, TypedDict, cast
 from uuid import uuid4
@@ -19,7 +21,7 @@ from .layout import DEDICATED_PATH, SHARED_LAYERS
 from .operations import load_json, publication_reason
 from .schema import APPLIES_TO, ENTRY_FIELDS
 
-AGENT_EXEC = Path(__file__).resolve().parents[1] / "lib/agent_exec.sh"
+AGENT_EXEC = ops_root() / "lib/agent_exec.sh"
 DEFAULT_RUNNER_TIMEOUT = 30 * 60
 RUNNER_CLEANUP_ALLOWANCE = 15
 
@@ -189,31 +191,32 @@ def run_agent(
         prompt_file.write_text(_prompt(base, context), encoding="utf-8")
         schema_file.write_text(json.dumps(TRANSPORT_SCHEMA), encoding="utf-8")
         try:
+            command = runner_command(
+                AGENT_EXEC,
+                "--agent",
+                "codex",
+                "--profile",
+                "memory_autodream",
+                "--mode",
+                "read-only",
+                "--cwd",
+                str(checkout),
+                "--prompt-file",
+                str(prompt_file),
+                "--json-schema",
+                str(schema_file),
+                "--run-dir",
+                str(run_dir),
+                "--timeout",
+                str(timeout),
+                bash=True,
+            )
             run_process_group(
-                [
-                    "bash",
-                    str(AGENT_EXEC),
-                    "--agent",
-                    "codex",
-                    "--profile",
-                    "memory_autodream",
-                    "--mode",
-                    "read-only",
-                    "--cwd",
-                    str(checkout),
-                    "--prompt-file",
-                    str(prompt_file),
-                    "--json-schema",
-                    str(schema_file),
-                    "--run-dir",
-                    str(run_dir),
-                    "--timeout",
-                    str(timeout),
-                ],
+                command.argv,
                 cwd=checkout,
-                env=_runner_environment(git, Path(runtime_home)),
                 timeout=timeout + RUNNER_CLEANUP_ALLOWANCE,
                 reap_descendants=True,
+                **command.subprocess_options(env=_runner_environment(git, Path(runtime_home))),
             )
         except CommandError as exc:
             raise ValueError(

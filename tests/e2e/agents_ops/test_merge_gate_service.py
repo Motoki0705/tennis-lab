@@ -109,8 +109,12 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
         MERGE_GATE_TEST_LAUNCHES=str(p.root / "service-starts.jsonl"),
         MERGE_GATE_TEST_BOOTSTRAP=str(ROOT / "tests/support/agents_ops/http_bootstrap"),
     )
+    # The controller and the poll probes must use the same review implementation.
     shutil.copytree(
-        OPS, p.repo / ".agents/ops", ignore=shutil.ignore_patterns("__pycache__")
+        OPS,
+        p.repo / ".agents/ops",
+        symlinks=True,
+        ignore=shutil.ignore_patterns("__pycache__"),
     )
     for source in OPS_PATHS[1:]:
         target = p.repo / source

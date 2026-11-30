@@ -15,7 +15,7 @@ import pytest
 
 from tests.support.d_capacity import PROBE_PATH
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops/ops-report"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops"))
 audit: Any = importlib.import_module("opsreport.audit")
 agent: Any = importlib.import_module("opsreport.agent")
 native: Any = importlib.import_module("opsreport.native")

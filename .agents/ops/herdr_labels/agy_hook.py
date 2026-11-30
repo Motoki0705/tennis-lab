@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -9,7 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not __package__:
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
 
 from board.display import agy_context  # noqa: E402
 from board.errors import BoardError  # noqa: E402
@@ -70,7 +72,9 @@ def _event(
 
 
 def main() -> int:
-    mode = sys.argv[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("pre-invocation", "status-line"))
+    mode = parser.parse_args().mode
     env = dict(os.environ)
     reply: dict[str, Any] = {}
     try:

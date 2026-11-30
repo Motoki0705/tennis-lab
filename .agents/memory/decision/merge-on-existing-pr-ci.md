@@ -5,16 +5,16 @@ applies_to: all
 source: 2026-11-29のユーザー指示（parent-sessionの自動マージにおけるCI待機の見直し）
 created: &id001 2026-11-29
 last_verified: *id001
-evidence: review progressionのCI待機・競合修正・マージ後確認の実装と、ops/review READMEのCI待機の説明を照合する。
+evidence: 2026-11-29の人間の指示を記したsourceと、正式レビュー・記録専用マージの現行仕様を照合する。
 citations:
-- path: .agents/ops/review/progression.py
-  note: CI待機・修正・マージ後確認の段階
+- path: .agents/skills/parent-session/references/review.md
+  symbol: '#通知を受けたら'
+- path: .agents/skills/parent-session/references/review.md
+  symbol: '#記録専用prをマージする'
 - path: .agents/ops/review/README.md
-  note: 自動マージの仕様
+  symbol: 意味的な衝突
 ---
 
-ユーザーは、PRのマージでCIを待つ時間を短くすることを優先している。PRの現HEADでCIが成功していれば、その後に `main` が進んでも、コンフリクトが無い限り `main` を取り込まず、CIもやり直さずにマージする。CIが通った時点の `main` と現在の `main` の差による意味的な衝突は、マージ後の `main` で見つかってよいと判断している。
+2026-11-29、人間はマージ前後のCI待ち時間を短くすることを優先し、PR CIが成功した時点から `main` が進んだことで生じる意味的な衝突は、マージ後の `main` で見つかってよいと判断した。記録専用PRにも同じ待機方針を求めた。
 
-コンフリクトがある場合だけ、修正してからCIをやり直す。コンフリクトのためにPRのCIが起動しない場合も、CIのタイムアウトを待たずに修正へ進む。マージ後は `main` のCIを待たずに完了とし、`main` の失敗はマージ後の監視で扱う。記録専用PRも同じ方針にそろえる。
-
-**使い方:** マージの自動化やparent-sessionの手順を変えるときは、`main` への追従やマージ後のCI待機を前提にしない。待機を増やす変更は、この判断と照らして人間に確認する。
+正式レビューと記録専用PRの条件は [レビューとマージ](../../skills/parent-session/references/review.md) を参照する。待機を増やす変更を検討するときは、この判断と照合する。

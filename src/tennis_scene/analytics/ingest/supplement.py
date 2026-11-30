@@ -20,7 +20,14 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
 
 _REQUIRED = {"clip_id", "point_key", "reviewer"}
-_OPTIONAL = {"terminal_cause", "error_assessment", "serve_attempts", "note"}
+_OPTIONAL = {
+    "terminal_cause",
+    "error_assessment",
+    "serve_attempts",
+    "note",
+    "start_frame",
+    "end_frame",
+}
 _ATTEMPT_FIELDS = {
     "serve_number",
     "replay_index",
@@ -49,6 +56,8 @@ class ManualPoint:
     terminal_cause: TerminalCause | None
     error_assessment: ErrorAssessment | None
     serve_attempts: tuple[ManualServe, ...]
+    start_frame: int | None = None
+    end_frame: int | None = None
 
 
 def _text(value: object, label: str) -> str:
@@ -101,9 +110,21 @@ def _parse_row(data: Any) -> ManualPoint:
     attempts = data.get("serve_attempts", [])
     if not isinstance(attempts, list):
         raise ValueError("serve_attempts must be an array")
-    if cause is None and error is None and not attempts:
+    start, end = data.get("start_frame"), data.get("end_frame")
+    for frame in (start, end):
+        if frame is not None and (type(frame) is not int or not 0 <= frame < 2**31):
+            raise ValueError("Point bounds must be nonnegative 32-bit frame indices")
+    if start is not None and end is not None and start > end:
+        raise ValueError("start_frame must not follow end_frame")
+    if (
+        cause is None
+        and error is None
+        and not attempts
+        and start is None
+        and end is None
+    ):
         raise ValueError(
-            "A supplement must supply a cause, assessment or serve attempt"
+            "A supplement must supply a cause, assessment, point bound or serve attempt"
         )
     note = data.get("note")
     return ManualPoint(
@@ -114,6 +135,8 @@ def _parse_row(data: Any) -> ManualPoint:
         cause,
         error,
         tuple(_parse_attempt(item) for item in attempts),
+        start,
+        end,
     )
 
 
@@ -137,6 +160,9 @@ def _csv_rows(raw: bytes) -> list[dict[str, Any]]:
                 row["serve_attempts"].encode("utf-8"),
                 f"CSV line {reader.line_num} serve_attempts",
             )
+        for name in ("start_frame", "end_frame"):
+            if name in row:
+                row[name] = int(row[name])
         rows.append(row)
     return rows
 
@@ -222,6 +248,26 @@ def validate_supplement(
     if cause == "double_fault" and score.server == score.winner:
         raise ValueError(
             f"{point.clip_id}: a double fault must lose the point for the server"
+        )
+    start, end = point.start_frame, point.end_frame
+    if any(
+        frame >= scored.v4.clip.num_frames
+        for frame in (start, end)
+        if frame is not None
+    ):
+        raise ValueError(
+            f"{point.clip_id}: a manually confirmed point bound is outside the clip"
+        )
+    if any(
+        event.in_point
+        and (
+            (start is not None and event.frame < start)
+            or (end is not None and event.frame > end)
+        )
+        for event in scored.v4.events
+    ):
+        raise ValueError(
+            f"{point.clip_id}: a manually confirmed point bound excludes an in-point V4 event"
         )
     event_frames = {
         event.source_event_id: event.frame
