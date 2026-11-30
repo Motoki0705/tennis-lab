@@ -1,5 +1,5 @@
 {
-  "code_commit": "32cb2983ba41d934f9258fe143a9351ca7cd009a",
+  "code_commit": "d15ac847079f389129777fc8e661af941ce9ef35",
   "mask_commit": "08bff9311183555ade7423b68dea5984672f63fe",
   "replay_code_commit": "3f81fda3a8c7055cfe440226a5e155e47cf00cda",
   "diagnostics_bundle": {
@@ -9,7 +9,8 @@
       "study.py": "c590837199b6f2ff52001cddf231d0b67c737d7b69ede77a8d29daa01edec266",
       "diagnose.py": "eb632e724f7bfcf334892fc3fc0801d7c0755d5944df15f059184ed4be8e4be0",
       "render_diagnostics.py": "48b91ac8401e5cacfe1bb22fb537a292b233b8318006f73b54dcc1bafc628d38",
-      "split.json": "2298103b54759eae32a8a4ac2bfdd4af2374f42d7615a2bc20fcc95f29fa8acd"
+      "split.json": "2298103b54759eae32a8a4ac2bfdd4af2374f42d7615a2bc20fcc95f29fa8acd",
+      "s0-audit.json": "bcc346a590acba5f7671e76300bdc334a52b4e6e406c87de328deeafc78289a5"
     }
   },
   "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
@@ -2355,5 +2356,5 @@
       "heading_archive_sha256": "b1670ebd38f2070790b9039fe4e6c09e5e11ed1ed9d40bbf79f255fbd411a18b"
     }
   },
-  "analysis_and_render_wall_s": 39.35392262699315
+  "analysis_and_render_wall_s": 17.43078775401227
 }
