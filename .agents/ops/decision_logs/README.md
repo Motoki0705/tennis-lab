@@ -158,8 +158,8 @@ State, recovery and model choices follow the [automatic progression contract](..
 Run from the same configured parent state and assigned session:
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decision-log-status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decide --spec tmp/decision.json
+tl parent --repo OWNER/REPO --parent N decision-log-status
+tl parent --repo OWNER/REPO --parent N decide --spec tmp/decision.json
 ```
 
 The spec supplies `inputs` (one or more captured result IDs), `evaluation`,
@@ -206,8 +206,8 @@ when a decision ID was supplied, and leave a persistent missing-source diagnosti
 Delivery replay cannot clear facts lost before a result could be captured.
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N decision-log-status
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N retry-decision-capture
+tl parent --repo OWNER/REPO --parent N decision-log-status
+tl parent --repo OWNER/REPO --parent N retry-decision-capture
 ```
 
 Status lists the source, action/result IDs, pending/open receipts, missing capture
@@ -286,10 +286,10 @@ From the assigned parent session, after recording a decision or receiving a grou
 of results, explicitly run:
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log
+tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
+tl parent --repo OWNER/REPO --parent N publish-decision-log
 # After checking and repairing a blocked publication:
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent N publish-decision-log --retry
+tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
 There is no timer, polling or implicit publication on each capture. The command
@@ -312,10 +312,10 @@ failures. Status and dry-run create neither captures nor locks.
 An active parent can explicitly publish another, unassigned parent's records:
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-decision-log --unassigned-parent SOURCE_PARENT --dry-run
 # Publish after inspecting the preview; add --retry only after repairing blocked input:
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-decision-log --unassigned-parent SOURCE_PARENT
 ```
 

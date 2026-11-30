@@ -2,12 +2,27 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import sys
 from pathlib import Path
 
-from . import StatusError, collect_status
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
+
+    require()
+
+from .collector import collect_status  # noqa: E402
+from .safety import StatusError  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

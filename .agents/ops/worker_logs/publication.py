@@ -14,7 +14,6 @@ from typing import Any
 from uuid import uuid4
 
 from lib.git_environment import git_environment
-
 from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
 from worktree_cleanup.storage import CleanupError
 

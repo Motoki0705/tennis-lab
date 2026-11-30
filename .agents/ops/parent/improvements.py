@@ -727,7 +727,8 @@ def execution_status(
 ) -> str:
     if not owner or target is None:
         return "not_started"
-    from worker_status import StatusError, collect_status
+    from worker_status.collector import collect_status
+    from worker_status.safety import StatusError
 
     try:
         observed = collect_status(

@@ -15,6 +15,7 @@ import re
 import xml.etree.ElementTree as ET
 from html import escape
 from itertools import pairwise
+
 from runtime.context import ops_root
 
 from .document import inspect_document

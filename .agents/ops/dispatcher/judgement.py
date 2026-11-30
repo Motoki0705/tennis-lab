@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import math
@@ -11,19 +20,28 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from lib.checkout_lock import require_checkout_job
-from lib.state_files import StateFileError, create_state_directory
-from parent.execution import POLICY_VERSION, execution_input, record_autonomous, sha256
-from parent.github import GitHub
-from parent.policy import digest, nonempty, number, object_value
-from parent.record_writer import write_record
-from parent.session import ParentSession
-from parent.state import RegistryStateError, Store, state_directory
-from runtime.context import git_cwd
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
 
-from .agent import RUNNER, StopRequest, judge
-from .agent_input import write_agent_input
-from .collect import (
+    require()
+
+from lib.state_files import StateFileError, create_state_directory  # noqa: E402
+from parent.execution import (  # noqa: E402
+    POLICY_VERSION,
+    execution_input,
+    record_autonomous,
+    sha256,
+)
+from parent.github import GitHub  # noqa: E402
+from parent.policy import digest, nonempty, number, object_value  # noqa: E402
+from parent.record_writer import write_record  # noqa: E402
+from parent.session import ParentSession  # noqa: E402
+from parent.state import RegistryStateError, Store, state_directory  # noqa: E402
+from runtime.context import repo_root  # noqa: E402
+
+from .agent import StopRequest, judge, standard_runner  # noqa: E402
+from .agent_input import write_agent_input  # noqa: E402
+from .collect import (  # noqa: E402
     InputsChanged,
     SnapshotGitHub,
     assert_fresh,
@@ -34,10 +52,16 @@ from .collect import (
     material,
     source_references,
 )
-from .diagnostics import report_failure
-from .records import DETAIL_KEYS, comment_body, owned_comment, read_json
-from .schema import REQUIREMENTS, execution_context, source_url, strings, validate
-from .state import client_for, repository_scope, require_client
+from .diagnostics import report_failure  # noqa: E402
+from .records import DETAIL_KEYS, comment_body, owned_comment, read_json  # noqa: E402
+from .schema import (  # noqa: E402
+    REQUIREMENTS,
+    execution_context,
+    source_url,
+    strings,
+    validate,
+)
+from .state import client_for, repository_scope, require_client  # noqa: E402
 
 RESULT_VERSION = 2
 CANDIDATE_KEYS = {
@@ -284,7 +308,7 @@ def run(
     *,
     apply: bool = False,
     timeout: float = 1800,
-    runner: Path = RUNNER,
+    runner: Path | None = None,
     stop: StopRequest | None = None,
 ) -> dict[str, Any]:
     if not math.isfinite(timeout) or timeout <= 0:
@@ -389,7 +413,7 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help="owner/repo; default: gh repo view")
-    parser.add_argument("--cwd", type=Path, default=git_cwd())
+    parser.add_argument("--cwd", type=Path, default=repo_root())
     parser.add_argument(
         "--run-dir", type=Path, required=True, help="new private artifact directory"
     )
@@ -402,9 +426,8 @@ def main(argv: list[str] | None = None) -> int:
         help="publish judgments/bases; never assign or launch parents",
     )
     parser.add_argument("--timeout", type=float, default=1800)
-    parser.add_argument("--agent-exec", type=Path, default=RUNNER)
+    parser.add_argument("--agent-exec", type=Path)
     args = parser.parse_args(argv)
-    require_checkout_job()
     os.umask(0o077)
     try:
         store = Store(args.parent_state_dir or state_directory())
@@ -415,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
             args.run_dir,
             apply=args.apply,
             timeout=args.timeout,
-            runner=args.agent_exec.resolve(),
+            runner=(args.agent_exec or standard_runner()).resolve(),
         )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         if isinstance(exc, (StateFileError, RegistryStateError)):

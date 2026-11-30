@@ -22,6 +22,7 @@ from tests.support.agents_ops.explain_editor import candidate, schema
 from tests.support.agents_ops.explain_editor import editor_env as editor_env
 from tests.support.agents_ops.explain_html import require_playwright
 from tests.support.agents_ops.explain_html_visuals import images, png
+from tests.support.agents_ops.runtime_dev import path_launcher
 
 REPO = Path(__file__).resolve().parents[4]
 SCRIPTS = REPO / ".agents/skills/explain-html/scripts"
@@ -30,6 +31,8 @@ author: Any = importlib.import_module("explain_html_author")
 
 
 def cli(root: Path, command: str, *options: str, success: bool = True) -> Any:
+    # The skill runs the explain-html entry with the installed tl on PATH.
+    launcher = path_launcher(root.parent / "tl-bin")
     completed = subprocess.run(
         [
             str(REPO / ".venv/bin/python"),
@@ -40,7 +43,10 @@ def cli(root: Path, command: str, *options: str, success: bool = True) -> Any:
             *options,
         ],
         cwd=REPO,
-        env=os.environ,
+        env={
+            **os.environ,
+            "PATH": f"{launcher.parent}{os.pathsep}{os.environ['PATH']}",
+        },
         capture_output=True,
         text=True,
         timeout=60,
@@ -400,3 +406,22 @@ def test_failed_codex_review_requires_new_writer_and_all_checks(
         in author.RevisionStore(root).current("geometry").document.html
     )
     assert len([call for call in env.calls() if call["prompt"] is not None]) == 4
+
+
+def test_skill_runtime_commands_start_the_tl_entry(tmp_path: Path) -> None:
+    root = tmp_path / "runtime"
+    assert cli(root, "status") == {"running": False, "url": None}
+    # Without an installed tl the skill fails closed instead of running ops code.
+    script = [str(REPO / ".venv/bin/python"), str(SCRIPTS / "explain_html_author.py")]
+    missing = subprocess.run(
+        [*script, "status", "--root", str(root)],
+        cwd=REPO,
+        env={**os.environ, "PATH": os.path.dirname(sys.executable)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert missing.returncode == 1
+    assert json.loads(missing.stdout)["error"]["code"] == "invalid_request"
+    log = (root / "private/author.log").read_text()
+    assert "tl is not installed" in log

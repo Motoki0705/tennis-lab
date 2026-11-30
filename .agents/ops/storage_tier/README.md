@@ -233,29 +233,24 @@ This stage implements the procedure only: no sudo or unit operations are perform
 
 ## CLI
 
-Run from the checkout containing the desired implementation. The finite
-[checkout launcher](../lib/README.md#既存cliと新規jobの接続) is mandatory, including dry-runs.
+Every subcommand, including dry-runs, starts through `tl storage-tier`
+([entry launch](../lib/README.md#運用入口の起動)). `tl` runs the active runtime
+generation against the configured main checkout.
 
-A linked checkout can supply the code/config while `--repo` selects its main
-checkout, without updating that checkout:
+To try a linked checkout's code/config against the main checkout without
+updating either, use an explicit development launch:
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops" PYTHONDONTWRITEBYTECODE=1
-R="$(git rev-parse --path-format=absolute --git-common-dir)"
-R="$(dirname "$R")"
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier --repo "$R")
+S=(tl --dev "$PWD" storage-tier)
 "${S[@]}" scan
 ```
 
-The user service still imports the main checkout. Before enabling it, its deployed
-code/config must include the reviewed resident/reference declarations; a successful
-linked-checkout CLI does not upgrade the service. Preserve others' dirty main files
-and coordinate deployment with their owner.
+The user service runs the active generation, built from `origin/main`. Before
+enabling it, the reviewed resident/reference declarations must be merged; a
+successful development-launch CLI does not upgrade the service.
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops"
-export PYTHONDONTWRITEBYTECODE=1
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier)
+S=(tl storage-tier)
 "${S[@]}" scan
 "${S[@]}" mirror data/ball_detection/example-v1 --dry-run
 "${S[@]}" mirror data/ball_detection/example-v1
@@ -280,7 +275,7 @@ assets remain outside eviction. `index --dry-run` hashes only the selected E: un
 and reports byte/file counts, a tree digest and whether atime was preserved.
 Dry-runs create no lock, manifests, directories, audit records or copies.
 Exit codes: 0 success or expected retention; 1 failed safety/verification; 2 syntax;
-75 missing checkout launcher. Missing E: fails even in dry-run.
+78 launched outside `tl`. Missing E: fails even in dry-run.
 
 After migration, run `activate` to publish `.storage-tier/active.json` locally.
 An actual automatic `cycle` without explicit units requires that activation.

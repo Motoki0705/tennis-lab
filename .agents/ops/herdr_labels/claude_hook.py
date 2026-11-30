@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import os
@@ -10,12 +19,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-if not __package__:
-    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1]))
+from lib.identity import session_identity
 
-from lib.identity import session_identity  # noqa: E402
-
-from herdr_labels.service import VerifiedSessionStartError, registry, sync  # noqa: E402
+from herdr_labels.service import VerifiedSessionStartError, registry, sync
 
 
 def main() -> int:
@@ -115,4 +121,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

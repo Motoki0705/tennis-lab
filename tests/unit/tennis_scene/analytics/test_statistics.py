@@ -1018,6 +1018,48 @@ def _routes(record: MetricRecord) -> set[str]:
     return set(record.filters["confirmation_evidence"]["by_route"])
 
 
+def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["B"] * 4)
+    for point in fixture.tables["points"]:
+        point.update(
+            score_status="auto",
+            score_source="auto_score",
+            outcome_prediction_id=point["id"],
+        )
+    fixture.point(
+        fixture.clip(),
+        score_status="unknown",
+        outcome_prediction_id=5,
+        evidence_json={"score_reconstruction": {"hold_reason": "winner_side_unresolved"}},
+    )
+    fixture.point(
+        fixture.clip(),
+        score_status="unknown",
+        outcome_prediction_id=6,
+        evidence_json={"score_reconstruction": {"hold_reason": "score_chain_interrupted"}},
+    )
+    _, cells = fixture.aggregate()
+    game = _cell(cells, "game.return_win_rate", "B")
+    assert (game.record.value, game.record.estimate_kind, game.record.denominator) == (
+        None, "bounds", 0,
+    )
+    assert (game.record.lower_bound, game.record.upper_bound) == (0, 1)
+    assert game.record.source_ids["excluded_game_ids"] == [4]
+    assert game.record.source_ids["excluded_support_point_ids"] == [1, 2, 3, 4]
+    assert _routes(game.record) == {"auto_game_ledger", "unconfirmed"}
+    assert game.unknown_by_reason == {"winner_side_unresolved": 1}
+    converted = _cell(cells, "score.break_point_conversion_rate", "B")
+    assert (converted.record.numerator, converted.record.denominator) == (0, 0)
+    assert (converted.record.estimate_kind, converted.record.lower_bound, converted.record.upper_bound) == (
+        "bounds", 0, 1,
+    )
+    assert converted.record.source_ids["excluded_point_ids"] == [4]
+    assert converted.unknown_by_reason == {
+        "score_chain_interrupted": 1, "winner_side_unresolved": 1,
+    }
+
+
 def _inferred_point(
     fixture: MatchFixture,
     *,

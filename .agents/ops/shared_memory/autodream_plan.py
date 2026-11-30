@@ -8,13 +8,12 @@ import shutil
 import tarfile
 from collections.abc import Mapping
 from pathlib import Path
-
-from runtime.context import ops_root, runner_command
 from tempfile import TemporaryDirectory
 from typing import Protocol, TypedDict, cast
 from uuid import uuid4
 
 from lib.opsproc import CommandError, run_process_group
+from runtime.context import ops_root, runner_command
 
 from .git import Git
 from .layout import DEDICATED_PATH, SHARED_LAYERS

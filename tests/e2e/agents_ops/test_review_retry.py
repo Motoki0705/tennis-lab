@@ -25,6 +25,7 @@ from tests.e2e.agents_ops.test_progression_cli import (
     request,
 )
 from tests.support.agents_ops.capacity_admission import late_capacity_runner
+from tests.support.agents_ops.runtime_dev import INJECTED
 
 SERVICE_UNAVAILABLE = "Codex backend 503 Service Unavailable"
 
@@ -33,7 +34,13 @@ def startup_hook(p: ParentEnv, source: str, **env: str) -> dict[str, str]:
     hook = p.root / "startup-hook"
     hook.mkdir()
     (hook / "sitecustomize.py").write_text(source)
-    return {**env, "PYTHONPATH": os.pathsep.join((str(hook), p.env["PYTHONPATH"]))}
+    # Direct Python children read PYTHONPATH; entries launched by tl, such as
+    # the common runner, get the hook from the test launcher (see INJECTED).
+    return {
+        **env,
+        "PYTHONPATH": os.pathsep.join((str(hook), p.env["PYTHONPATH"])),
+        INJECTED: str(hook),
+    }
 
 
 def retry_args(
@@ -149,7 +156,7 @@ def test_retry_after_503_obeys_current_head_ci(parent_env: ParentEnv, ci: str) -
             """import fcntl, os, subprocess, sys
 from pathlib import Path
 
-if Path(sys.argv[0]).name == 'merge_gate.py':
+if 'review.merge_gate' in sys.orig_argv:
     from lib.ops_review import parent_review_impl as review
     from parent.policy import digest
 
@@ -178,15 +185,19 @@ if Path(sys.argv[0]).name == 'merge_gate.py':
 
     review.save = checked_save
     subprocess.Popen = checked_popen
+    Path(os.environ['REVIEW_HOOK_LOADED']).touch()
 """,
             REVIEW_PARENT_STORE=str(state_file.parents[2]),
             REVIEW_EXPECTED_RUNNER=str(fake),
+            REVIEW_HOOK_LOADED=str(p.root / "lock-check-loaded"),
         )
         if ci == "SUCCESS"
         else None
     )
     result = json.loads(p.cli(*args, extra=env).stdout)
     join_controller(state_file)
+    # The lock checks ran in the controller, not nowhere.
+    assert (p.root / "lock-check-loaded").is_file() == (ci == "SUCCESS")
     assert result["review"]["round"] == 2
     assert "result" in result["review"], result["review"]
     assert result["review"]["result"]["reviewed_heads"] == {str(numbers[0]): head}
@@ -313,11 +324,11 @@ def test_retry_rechecks_after_worktrees_are_ready(
     observed = p.root / "worktrees-ready"
     env = startup_hook(
         p,
-        """import json, os, subprocess, sys
+        """import json, os, sys
 from contextlib import contextmanager
 from pathlib import Path
 
-if Path(sys.argv[0]).name == 'merge_gate.py':
+if 'review.merge_gate' in sys.orig_argv:
     from lib.ops_review import parent_review_impl as review
     workspace = review.workspace
 
@@ -331,11 +342,13 @@ if Path(sys.argv[0]).name == 'merge_gate.py':
                 remote['prs'][0]['head']['sha'] = 'f' * 40
                 path.write_text(json.dumps(remote))
             else:
-                subprocess.run(
-                    [sys.executable, '-m', 'parent', '--repo', 'o/r', '--parent', '1',
-                     'basis-revoke', '--reason-file', os.environ['REVIEW_REVOCATION_FILE']],
-                    check=True, timeout=30, capture_output=True, text=True,
-                )
+                # A launch of its own: the controller's environment is not one.
+                from runtime.context import child_command
+
+                child_command(
+                    'parent', '--repo', 'o/r', '--parent', '1',
+                    'basis-revoke', '--reason-file', os.environ['REVIEW_REVOCATION_FILE'],
+                ).run(check=True, timeout=30, capture_output=True, text=True)
             Path(os.environ['REVIEW_WORKSPACE_CHANGED']).touch()
             yield cwd
 
@@ -489,7 +502,7 @@ signal.pause()
     ready_fd = os.open(ready, os.O_RDWR | os.O_NONBLOCK)
     child = None
     proc = subprocess.Popen(
-        [sys.executable, str(OPS / "review/merge_gate.py"), "--state", str(state_file)],
+        [sys.executable, "-m", "review.merge_gate", "--state", str(state_file)],
         cwd=p.repo,
         env={**p.env, "REVIEW_READY_PIPE": str(ready)},
         stdout=subprocess.DEVNULL,

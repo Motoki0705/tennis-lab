@@ -12,11 +12,10 @@ import uuid
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-
-from runtime.context import ops_root
 from typing import Any
 
 from jsonschema import Draft7Validator  # type: ignore[import-untyped]
+from runtime.context import ops_root
 
 from .records import EvidenceRecorder
 from .repro_isolation import LinuxRunner, TestJob, TestRunner, clean_environment
