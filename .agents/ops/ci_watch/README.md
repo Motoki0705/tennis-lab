@@ -50,6 +50,7 @@ timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
 `recovery.completed_at` は回復の根拠となったActions attemptの更新時刻、`recorded_at` はその保存時刻。
 APIの失敗は `last_poll.errors`、回復証拠の取得エラーは `recovery_evidence_errors` で確認する。
 未配送とagyの未受領は `pending_delivery` とincidentの `delivery` に表示される。
+保存済み宛先の親番号が欠損・不正の場合は `parent: null` と表示する。
 原本を読むには `--state-dir` に監視状態の `main/` を指定して `evidence` を実行する。
 
 定期取得はmainのrefと両workflowのrun一覧を起点とし、ETagを次回起動でも再利用する。

@@ -18,15 +18,21 @@ from lib.identity import session_identity
 from parent.policy import digest
 from parent.state import Store as ParentStore
 
+from .github import positive_int
 from .watch_store import WatchStore
 
 
+def _parent_store(env: Mapping[str, str]) -> ParentStore:
+    return ParentStore(directory(env).parent / "parent-sessions")
+
+
 def _targets(
-    store: ParentStore,
+    env: Mapping[str, str],
     repo: str,
     candidates: list[dict[str, Any]],
 ) -> tuple[str, list[dict[str, Any]], list[int]]:
     repo = repo.casefold()
+    store = _parent_store(env)
     with store.snapshot():
         owners = {
             key: owner
@@ -88,24 +94,33 @@ def _summary(repo: str, incident: Mapping[str, Any]) -> str:
 
 def _deliver(
     env: Mapping[str, str],
-    parents: ParentStore,
     repo: str,
     incident: dict[str, Any],
     target: dict[str, Any],
     notice_id: str,
 ) -> tuple[str, bool]:
+    try:
+        parents = _parent_store(env)
+        parent = positive_int(target["parent"])
+        generation = positive_int(target["generation"])
+        token, engine = target["owner"], target["engine"]
+        if not isinstance(token, str) or not isinstance(engine, str):
+            raise ValueError("invalid saved owner token or engine")
+    except (OSError, ValueError, TypeError, KeyError):
+        # Registry and target diagnostics can contain private data.
+        return "route_unavailable", True
+
     def prepare_message(owners: Mapping[str, Any]) -> str:
         message = _summary(repo, incident)
         public(message, owners, env)
         return message
 
-    generation = target["generation"]
     return parent_bells.deliver_result(
         env,
         parents,
         repo=repo,
-        parent=target["parent"],
-        owner=parent_bells.OwnerToken(target["owner"], target["engine"]),
+        parent=parent,
+        owner=parent_bells.OwnerToken(token, engine),
         generation=generation,
         make_idempotency_key=lambda identity: digest(
             ["main-ci", notice_id, identity, generation]
@@ -123,12 +138,11 @@ def notify(
     notice: dict[str, Any],
 ) -> None:
     repo = repo.casefold()
-    parents = ParentStore(directory(env).parent / "parent-sessions")
     resolved = notice.get("delivery", {})
     targets = resolved.get("targets")
     if not targets:
         try:
-            mode, targets, unresolved = _targets(parents, repo, incident["candidates"])
+            mode, targets, unresolved = _targets(env, repo, incident["candidates"])
         except (OSError, ValueError, TypeError, KeyError):
             mode, targets, unresolved = "parent_registry_unavailable", [], []
         resolved = {
@@ -153,7 +167,7 @@ def notify(
         )
         with store.db:
             store.put("notice", notice["id"], notice)
-        state, retryable = _deliver(env, parents, repo, incident, target, notice["id"])
+        state, retryable = _deliver(env, repo, incident, target, notice["id"])
         target.update(state=state, retryable=retryable)
         with store.db:
             store.put("notice", notice["id"], notice)
@@ -181,7 +195,11 @@ def delivery_view(store: WatchStore, notice: dict[str, Any]) -> dict[str, Any]:
     targets = []
     for target in delivery["targets"]:
         row = {key: value for key, value in target.items() if key != "owner"}
-        if target["state"] == "awaiting_hook":
+        try:
+            row["parent"] = positive_int(target.get("parent"))
+        except ValueError:
+            row["parent"] = None
+        if row["parent"] is not None and target["state"] == "awaiting_hook":
             receipt = store.get("agy_receipt", _receipt_key(notice, target))
             if receipt is not None:
                 row.update(state="acknowledged", **receipt)

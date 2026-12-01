@@ -286,7 +286,10 @@ def _pending_delivery(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if target["state"] == "awaiting_hook"
         )
         pending = [
-            {"parent": parent, "state": state} for parent, state in sorted(states)
+            {"parent": parent, "state": state}
+            for parent, state in sorted(
+                states, key=lambda pair: (pair[0] or 0, pair[1])
+            )
         ]
         if pending or not targets:
             result.append(

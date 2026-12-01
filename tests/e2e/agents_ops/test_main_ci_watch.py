@@ -696,6 +696,104 @@ def test_main_watch_retries_known_unsent_with_the_same_key(watch: Watch) -> None
     assert before.idempotency_key == after.idempotency_key
 
 
+@pytest.mark.parametrize("pinned", [False, True], ids=["new-notice", "saved-target"])
+def test_main_watch_keeps_polling_when_parent_registry_path_is_invalid(
+    watch: Watch, monkeypatch: pytest.MonkeyPatch, pinned: bool
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    watch.delivery = watch.result(False, "receiver_not_accepting", True)
+    options = () if pinned else ("--detect-only",)
+    before = watch.poll(*options, start=True)
+    (identifier,) = before["opened"]
+    watch.run(3, None)
+
+    state = ("--state-dir", str(watch.ci.local))
+    with monkeypatch.context() as patch:
+        patch.setenv("XDG_STATE_HOME", "relative-state")
+        result = watch.command(*state, "watch", "--repo", "o/r")
+        detail = watch.command(*state, "main-status", "--incident", identifier)
+
+    assert result["head_sha"] == sha(3) != before["head_sha"]
+    assert result["errors"] == []
+    assert detail["last_poll"] == result
+    delivery = detail["incidents"][0]["delivery"]
+    if pinned:
+        (target,) = delivery["targets"]
+        assert (target["state"], target["retryable"]) == ("route_unavailable", True)
+    else:
+        assert delivery["mode"] == delivery["reason"] == "parent_registry_unavailable"
+        assert delivery["targets"] == []
+    assert len(watch.bells) == int(pinned)
+
+    watch.delivery = watch.result(True)
+    assert watch.poll()["pending_delivery"] == []
+    assert [bell.parent for bell in watch.bells] == ([10, 10] if pinned else [10])
+    if pinned:
+        first, retry = watch.bells
+        assert first.idempotency_key == retry.idempotency_key
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("generation", None, id="missing-generation"),
+        pytest.param("generation", True, id="boolean-generation"),
+        pytest.param("parent", None, id="missing-parent"),
+        pytest.param("parent", [10], id="noninteger-parent"),
+        pytest.param("owner", [], id="nontext-owner"),
+        pytest.param("engine", 1, id="nontext-engine"),
+    ],
+)
+def test_main_watch_keeps_invalid_saved_targets_retryable(
+    watch: Watch, field: str, value: object
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.delivery = watch.result(False, "receiver_not_accepting", True)
+    before = watch.poll(start=True)
+    (identifier,) = before["opened"]
+    watch_store = importlib.import_module("ci_watch.watch_store").WatchStore
+    with closing(watch_store(watch.ci.local / "main")) as store, store.db:
+        notice = store.get("notice", identifier)
+        invalid, _ = notice["delivery"]["targets"]
+        assert invalid["parent"] == 10
+        if value is None:
+            del invalid[field]
+        else:
+            invalid[field] = value
+        store.put("notice", identifier, notice)
+
+    if field == "parent":
+        (pending,) = watch.status("--incident", identifier)["pending_delivery"]
+        assert pending["targets"] == [
+            {"parent": None, "state": "receiver_not_accepting"},
+            {"parent": 20, "state": "receiver_not_accepting"},
+        ]
+
+    watch.run(3, None)
+    watch.delivery = watch.result(True)
+    result = watch.poll()
+    detail = watch.status("--incident", identifier)
+    assert result["head_sha"] == sha(3) != before["head_sha"]
+    assert result["errors"] == []
+    assert detail["last_poll"] == result
+    invalid, delivered = detail["incidents"][0]["delivery"]["targets"]
+    parent = None if field == "parent" else 10
+    assert (invalid["parent"], invalid["state"], invalid["retryable"]) == (
+        parent,
+        "route_unavailable",
+        True,
+    )
+    (pending,) = result["pending_delivery"]
+    assert pending["targets"] == [{"parent": parent, "state": "route_unavailable"}]
+    assert (delivered["parent"], delivered["state"]) == (20, "notified")
+    assert [bell.parent for bell in watch.bells] == [10, 20, 20]
+
+
 @pytest.mark.parametrize("raised", [True, False], ids=["exception", "not-retryable"])
 def test_main_watch_does_not_retry_without_proof_of_non_delivery(
     watch: Watch, raised: bool
