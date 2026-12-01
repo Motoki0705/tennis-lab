@@ -442,15 +442,15 @@ def make_ingest_fixture(
         winners.append("A")
         servers.append("A")
     if full_match:
-        for i in range(3, 7):
+        for i in range(3, 8):
             names.append(f"clip_{30 + i:03d}")
             times.append(10.0 * (i + 1))
             point_events.append([])
             excluded.append([])
             unlabelable.append([])
-        before_points = [[i, 0] for i in range(7)]
-        winners = ["A"] * 7
-        servers = ["A", "A", "B", "B", "A", "A", "B"]
+        before_points = [[i % 4, 0] for i in range(8)]
+        winners = ["A"] * 8
+        servers = ["A"] * 4 + ["B"] * 4
     clips, project_clips = [], []
     splits: dict[str, list[str]] = {"train": [], "val": [], "test": []}
     for i, (name, start, events, omitted, gaps) in enumerate(
@@ -475,7 +475,10 @@ def make_ingest_fixture(
                     "server": servers[i],
                     "server_source": "auto",
                     "winner": winners[i],
-                    "before": {"games": [0, 0], "points": before_points[i]},
+                    "before": {
+                        "games": [i // 4 if full_match else 0, 0],
+                        "points": before_points[i],
+                    },
                     "note": "free text about an out ball" if i == 1 else "",
                 },
             }
@@ -517,7 +520,7 @@ def make_ingest_fixture(
                         "first_server": "A",
                         "rules": {
                             "type": "soft_tennis",
-                            "match_games": 1 if full_match else 3,
+                            "match_games": 3,
                         },
                     },
                     "sources": [

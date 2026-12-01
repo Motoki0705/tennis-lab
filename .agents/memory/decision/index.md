@@ -12,3 +12,4 @@
 - [特定の実験だけを進めるためのscript・controllerは、常設のsrcに残さない](one-off-experiment-code-not-in-src.md)
 - [公開向け文書は英語版を既定にして日本語・簡体字中国語版を別ファイルに分け、ハッシュ値は書かない](public-docs-english-default.md)
 - [機能や方式が伝わる命名を優先し、Issue番号は追跡情報に使う](semantic-implementation-names.md)
+- [学習用Web資料は、収集禁止のない公開資料を著作権法30条の4で非公開の内部学習に使う](web-text-training-use-policy.md)

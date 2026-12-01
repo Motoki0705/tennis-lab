@@ -9,7 +9,8 @@ from src.tennis_scene.clip_studio.project import (
     MatchSettings,
 )
 from src.tennis_scene.clip_studio.score_csv import export_scores, import_scores
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
 HEADER = "clip_name,status,sets_a,sets_b,games_a,games_b,points_a,points_b,server,winner,note\n"
 
@@ -18,7 +19,7 @@ def test_csv_round_trip_preserves_values_and_defines_import_sources(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("青", "赤", SoftTennisRules(7), "A")
+    project.match = MatchSettings("青", "赤", ScoringRules.soft_tennis(7), "A")
     clip = project.clips[0]
     clip.score = ClipScore(
         "confirmed",
@@ -84,7 +85,7 @@ def test_invalid_late_row_never_applies_earlier_row(
     two_camera_project: ClipStudioProject, second_row: str, message: str
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", SoftTennisRules(7), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A")
     project.clips.append(Clip("second", 4, 5))
     with pytest.raises(ValueError, match=f"CSV 3 行目.*{message}"):
         import_scores(
@@ -97,7 +98,7 @@ def test_hard_csv_requires_set_pair_and_leaves_omitted_clips_untouched(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     omitted = ClipScore(
         "unknown", ScoreCount(sets=(0, 0)), "anchor", "A", "manual", None, "見えず"
     )

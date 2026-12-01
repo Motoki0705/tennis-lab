@@ -1077,11 +1077,16 @@ def test_ci_measurements_are_retained_when_preparation_or_tests_fail() -> None:
         ("cached", 0, None),
         ("corrupt_download", 1, "SHA-256 mismatch"),
         ("corrupt_cache", 1, "SHA-256 mismatch"),
+        ("dangling_cache_link", 1, "cache archive is a symlink"),
+        ("live_cache_link", 1, "cache archive is a symlink"),
+        ("interrupted_cache_download", 28, "interrupted cache download"),
         ("download_failure", 42, "download unavailable"),
         ("timeout", 28, "download timed out"),
         ("bad_archive", 1, "preparation failed"),
         ("version_failure", 44, "broken executable"),
         ("missing_codec", 1, "libx264"),
+        ("missing_probe", 1, "ffprobe"),
+        ("bad_probe_version", 1, "unexpected ffprobe version"),
         ("signature_failure", 43, "invalid signature"),
         ("wrong_signer", 1, "pinned signer"),
         ("signed_pin_mismatch", 1, "differs from signed SHA256SUMS"),
@@ -1124,6 +1129,20 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
                 info = tarfile.TarInfo(row["member"])
                 info.size = len(source)
                 tar.addfile(info, io.BytesIO(source))
+                if scenario != "missing_probe":
+                    probe_source = (
+                        f"#!{sys.executable}\nimport sys\n"
+                        + (
+                            "print('invalid probe version')\n"
+                            if scenario == "bad_probe_version"
+                            else f"print('ffprobe version {row['version']} fixture')\n"
+                        )
+                    ).encode()
+                    probe_info = tarfile.TarInfo(
+                        row["member"].removesuffix("ffmpeg") + "ffprobe"
+                    )
+                    probe_info.size = len(probe_source)
+                    tar.addfile(probe_info, io.BytesIO(probe_source))
         else:
             with zipfile.ZipFile(archive, "w") as zipped:
                 zipped.writestr(row["member"], source)
@@ -1141,6 +1160,10 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         rclone["sha256"] = "0" * 64
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest))
+    cache = tmp_path / "cache"
+    ffmpeg_archive = manifest["binaries"][0]["url"].rsplit("/", 1)[-1]
+    outside_cache = tmp_path / "outside-cache"
+    interruption = tmp_path / "interrupted"
     common = (
         "import json, os, sys, shutil\nfrom pathlib import Path\n"
         f"scenario = {scenario!r}\n"
@@ -1156,6 +1179,7 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
     executable("sudo", "sys.exit('Ubuntu unavailable: sudo must never run')\n")
     executable("apt-get", "sys.exit('Ubuntu unavailable: apt must never run')\n")
     executable("ffmpeg", "sys.exit('unverified host binary must never run')\n")
+    executable("ffprobe", "sys.exit('unverified host binary must never run')\n")
     executable("rclone", "sys.exit('unverified host binary must never run')\n")
     executable(
         "curl",
@@ -1165,24 +1189,35 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         "if scenario == 'download_failure': print('download unavailable', file=sys.stderr); sys.exit(42)\n"
         "if scenario == 'timeout': print('download timed out', file=sys.stderr); sys.exit(28)\n"
         "destination = Path(sys.argv[sys.argv.index('--output') + 1])\n"
+        "if scenario == 'interrupted_cache_download':\n"
+        f"    assert destination.parent == Path({str(cache)!r})\n"
+        "    assert destination.name != sys.argv[-1].rsplit('/', 1)[-1]\n"
+        f"    interruption = Path({str(interruption)!r})\n"
+        "    if not interruption.exists():\n"
+        "        destination.write_bytes(b'partial archive')\n"
+        "        interruption.touch()\n"
+        "        print('interrupted cache download', file=sys.stderr)\n"
+        "        sys.exit(28)\n"
         f"shutil.copyfile(Path({str(archives)!r}) / sys.argv[-1].rsplit('/', 1)[-1], destination)\n"
         "if scenario == 'corrupt_download': destination.write_bytes(b'corrupt')\n",
     )
     executable(
         "gpg",
-        "assert '--no-auto-key-retrieve' in sys.argv\n"
+        "assert '--no-auto-key-retrieve' in sys.argv and '--no-autostart' in sys.argv\n"
         "if '--decrypt' in sys.argv:\n"
         "    if scenario == 'signature_failure': print('invalid signature', file=sys.stderr); sys.exit(43)\n"
         f"    print('[GNUPG:] VALIDSIG {('0' * 40 if scenario == 'wrong_signer' else manifest['rclone_signer'])} 2026 fixture')\n"
         "    shutil.copyfile(sys.argv[-1], sys.argv[sys.argv.index('--output') + 1])\n",
     )
-    cache = tmp_path / "cache"
     if scenario in {"cached", "corrupt_cache"}:
         shutil.copytree(archives, cache)
         if scenario == "corrupt_cache":
-            (cache / manifest["binaries"][0]["url"].rsplit("/", 1)[-1]).write_bytes(
-                b"corrupt"
-            )
+            (cache / ffmpeg_archive).write_bytes(b"corrupt")
+    if scenario in {"dangling_cache_link", "live_cache_link"}:
+        cache.mkdir()
+        if scenario == "live_cache_link":
+            shutil.copyfile(archives / ffmpeg_archive, outside_cache)
+        (cache / ffmpeg_archive).symlink_to(outside_cache)
     output = tmp_path / "installed"
     github_path = tmp_path / "github-path"
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
@@ -1192,33 +1227,38 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         if s["name"] == "Install pinned system dependencies"
     )
     assert step["timeout-minutes"] == 8
-    completed = subprocess.run(
-        [
-            "/bin/bash",
-            *shlex.split(step["run"])[1:],
-            "--manifest",
-            str(manifest_path),
-            "--cache",
-            str(cache),
-            "--output",
-            str(output),
-        ],
-        cwd=REPO_ROOT,
-        env={**os.environ, "PATH": str(binary), "GITHUB_PATH": str(github_path)},
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
+    def install() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "/bin/bash",
+                *shlex.split(step["run"])[1:],
+                "--manifest",
+                str(manifest_path),
+                "--cache",
+                str(cache),
+                "--output",
+                str(output),
+            ],
+            cwd=REPO_ROOT,
+            env={**os.environ, "PATH": str(binary), "GITHUB_PATH": str(github_path)},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    completed = install()
     assert completed.returncode == expected, completed.stdout + completed.stderr
     if reason:
         assert reason in completed.stdout + completed.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert not any(
-        Path(row[0]).name in {"apt-get", "sudo", "ffmpeg", "rclone"} for row in calls
+        Path(row[0]).name in {"apt-get", "sudo", "ffmpeg", "ffprobe", "rclone"} for row in calls
     )
     if scenario in {
         "cached",
         "corrupt_cache",
+        "dangling_cache_link",
+        "live_cache_link",
         "signature_failure",
         "wrong_signer",
         "signed_pin_mismatch",
@@ -1226,11 +1266,25 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
         assert not any(Path(row[0]).name == "curl" for row in calls)
     if expected == 0:
         assert github_path.read_text().strip() == str(output / "bin")
-        assert (output / "bin/ffmpeg").is_file() and (output / "bin/rclone").is_file()
+        assert all((output / "bin" / name).is_file() for name in ("ffmpeg", "ffprobe", "rclone"))
         assert "Verified rclone SHA256SUMS signature" in completed.stdout
     else:
         assert not github_path.exists()
         assert not (output / "bin").exists()
+    if scenario == "dangling_cache_link":
+        assert not outside_cache.exists() and (cache / ffmpeg_archive).is_symlink()
+    if scenario == "live_cache_link":
+        assert outside_cache.read_bytes() == (archives / ffmpeg_archive).read_bytes()
+        assert (cache / ffmpeg_archive).is_symlink()
+    if scenario == "interrupted_cache_download":
+        assert interruption.is_file()
+        assert not list(cache.iterdir())
+        # An installer killed without unwinding can leave an unpublished part.
+        (cache / f".{ffmpeg_archive}.previous.part").write_bytes(b"partial archive")
+        retry = install()
+        assert retry.returncode == 0, retry.stdout + retry.stderr
+        assert (cache / ffmpeg_archive).read_bytes() == (archives / ffmpeg_archive).read_bytes()
+        assert github_path.read_text().strip() == str(output / "bin")
 
 
 def test_cpu_dependency_group_preserves_default_gpu_environment() -> None:

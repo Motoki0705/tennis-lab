@@ -8,10 +8,11 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
 )
 from src.tennis_scene.analytics.point_outcome.scoring import ConfirmedAnchor, ScoreInput
 from src.tennis_scene.clip_studio.project import MatchSettings
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
 pytestmark = pytest.mark.unit
-MATCH = MatchSettings("A", "B", SoftTennisRules(9), "A")
+MATCH = MatchSettings("A", "B", ScoringRules.soft_tennis(9), "A")
 
 
 def test_next_service_resolves_the_previous_unknown_winner() -> None:
@@ -121,7 +122,7 @@ def test_soft_tennis_final_game_changes_ends_after_two_points() -> None:
 
 
 def test_normalized_hard_tiebreak_retains_end_phase_alternatives() -> None:
-    match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     [step] = reconstruct_score_candidates(
         match,
         [ScoreInput("p1", winner_team="A")],

@@ -11,7 +11,8 @@ from src.tennis_scene.clip_studio.score_chain import (
     set_match,
 )
 from src.tennis_scene.clip_studio.score_csv import export_scores, import_scores
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
 
 def score_edit(
@@ -40,7 +41,7 @@ def test_recompute_chronological_chain_up_to_stop(
     two_camera_project: ClipStudioProject, stop: str
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", SoftTennisRules(7), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A")
     first, gap, second, third, blocked, next_clip = [
         Clip(name, index, index + 0.5)
         for index, name in enumerate(
@@ -98,7 +99,7 @@ def test_anchor_discontinuity_and_clearing_leave_saved_counts_in_place(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", SoftTennisRules(7), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A")
     first = project.clips[0]
     second, anchor = Clip("second", 4, 5), Clip("anchor", 5, 6)
     project.clips.extend([second, anchor])
@@ -127,7 +128,7 @@ def test_hard_next_set_uses_tiebreak_opening_side_and_preserves_manual_override(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     first = project.clips[0]
     second = Clip("second", 4, 5)
     project.clips.append(second)
@@ -141,7 +142,7 @@ def test_hard_next_set_uses_tiebreak_opening_side_and_preserves_manual_override(
     assert first.score is not None and first.score.server == "B"
     assert second.score is not None and second.score.before == ScoreCount(sets=(1, 0))
     assert second.score.server == "B"
-    set_match(project, MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "B"))
+    set_match(project, MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "B"))
     assert first.score.server == "B"
     assert score_views(project)["second"]["chain_available"]
     updated = project.clips[1].score
@@ -164,7 +165,7 @@ def test_hard_disconnected_anchor_needs_observed_service_order(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     first = project.clips[0]
     second = Clip("second", 4, 5)
     project.clips.append(second)
@@ -179,7 +180,7 @@ def test_hard_next_set_anchor_keeps_its_server_when_previous_set_parity_changes(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     first = project.clips[0]
     anchor, third = Clip("anchor", 4, 5), Clip("third", 5, 6)
     project.clips.extend([anchor, third])
@@ -215,7 +216,7 @@ def test_soft_final_automatic_server_stays_known_at_the_same_normalised_count(
     two_camera_project: ClipStudioProject,
 ) -> None:
     project = two_camera_project
-    project.match = MatchSettings("A", "B", SoftTennisRules(7), "A")
+    project.match = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A")
     first = project.clips[0]
     anchor, third = Clip("anchor", 4, 5), Clip("third", 5, 6)
     project.clips.extend([anchor, third])
