@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, TypeAlias, cast
@@ -730,7 +730,12 @@ class SyntheticCourtDatasetSubsetSourceConfig:
     court_scope: Literal["target_court"]
     manifest: Path
     validation_manifest: Path
-    appearance_manifest: Path | None = None
+    appearance_manifest: Path | None = field(
+        metadata={
+            "configuration_required": False,
+            "configuration_absence_policy": "optional-input-omitted-as-none",
+        }
+    )
 
     def __post_init__(self) -> None:
         if (self.kind, self.schema, self.court_scope) != (

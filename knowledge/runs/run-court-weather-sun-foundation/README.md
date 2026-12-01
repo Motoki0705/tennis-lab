@@ -43,9 +43,26 @@ export PYTHONPATH=.
 
 W/Sの学習はA0と同じtrain/val subsetに加え、 `data.source.appearance_manifest=pool/appearance/$CONDITION/variant.json` を指定する。残り1,024件のバイト列は同じA0 storeから読み、教師と順序も元のsubsetに従う。4手法の画像をそろえた段階で、32視点のno-editの交点変位と露出、および雨・霧や影の強度を別途照合する。 [下流の入力契約](../../../src/tasks/court_detection/scaling/README.md#appearance-variants-of-ordered-subsets)
 
+### 公開した入力の照合
+
+B00の採択キャッシュ6,935枚を再利用して新規描画0枚で公開した。学習2,048枚は18軌道で、QA・stress・fit用合成valは相互に独立した各1軌道。学習の編集集合と全体の比率差は、焦点距離の区分で最大0.10ポイント、renderer-visible KP数の区分で最大1.17ポイントだった。学習の天候128状態について各8視点の時刻とseedの一致も確認した。A0のJPEGで差し替えた試験では、学習2,048件すべてでRGBと疎教師がA0と一致した。
+
+次のファイルは `outputs/court_detection/campaign/weather-sun-ablation-v1/inputs` からの相対パス。
+
+| ファイル | SHA-256 |
+|---|---|
+| `view-manifest.json` | `a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b` |
+| `pool/A0.train.subset.json` | `1a87b296bb5cd812bd3d9fb3269ae44ccebb3467ebdb499d551c6173a1f95382` |
+| `pool/common.val.subset.json` | `ace54e2a11e7efaee7f2351cedffa393994166930cbfba9bdfdfb686beabb28e` |
+| `pool/stress.val.subset.json` | `fa0642aeef80ed5156c157137d1efc6e0c353791c425eb38f81818c25ceecef6` |
+| `foundation.json` | `3cdf7b274b9fbbe68f391c8e41ea994504d617b419b0beb5dc51dbc374881b8d` |
+| `registry.json` | `b642a2dd84e4b9d0d68cdd61747dade1ef449cf86174daa163f6fc28ec7ede93` |
+
 ## 実画像の層別案
 
 `real-video-v1`、seed 42は既存の固定版を使う。valは4,468枚・249動画、testは4,372枚・249動画。B00の `raw/B00.mp4` は元の `raw/tennis_court.mp4` を示すsceneの `source/video.mp4` とSHA-256で照合する。2026-05-24の撮影時刻と、2024-03-15に公開済みのトーナメント動画からなる元TCDの収録元を照合し、画像類似度は定量の補助証拠に使う。 [TCDの収録元](https://github.com/yastrebksv/TennisCourtDetector/blob/e5cd4f1ce26b15361700d3d89e068cbf0e82749e/README.md#dataset-collection)
+
+TCDのdescriptor・index・全8 shardを検証し、動画のval/test重複は0だった。B00撮影491フレームとTCD全8,840枚の画像ハッシュの最小Hamming距離は14/63 bitで、閾値6以下の組は0。収録日の前後関係と併せて、B00元動画の混入を示す組は見つからなかった。会場名単位の照合は未実施。
 
 モデル予測を見ずに両splitの全件を動画・フレーム順のコンタクトシートから判定する。暗部や細い雨筋は原寸で確認する。異なる悪条件が同時に見える場合は複数タグを付ける。通常は悪条件が見えず判断に十分な画質がある画像、unknownは判定材料が不足した画像とする。
 

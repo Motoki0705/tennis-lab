@@ -665,7 +665,12 @@ def prepare(args: argparse.Namespace, destination: Path) -> None:
     print("Validating A0 through the Court training input.", flush=True)
     a0 = SyntheticCourtDatasetSubsetInput(
         SyntheticCourtDatasetSubsetSourceConfig(
-            "synthetic_court_dataset_subset", "v3", "target_court", train, val
+            "synthetic_court_dataset_subset",
+            "v3",
+            "target_court",
+            train,
+            val,
+            appearance_manifest=None,
         )
     )
     identity = verify_identity(a0, samples["train"], train_sha)

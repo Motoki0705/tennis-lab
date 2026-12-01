@@ -163,7 +163,12 @@ def publish(
         raise FileExistsError(output)
     a0 = SyntheticCourtDatasetSubsetInput(
         SyntheticCourtDatasetSubsetSourceConfig(
-            "synthetic_court_dataset_subset", "v3", "target_court", train, val
+            "synthetic_court_dataset_subset",
+            "v3",
+            "target_court",
+            train,
+            val,
+            appearance_manifest=None,
         )
     )
     rows = manifest["samples"]["train"]
