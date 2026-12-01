@@ -62,9 +62,9 @@ copy/moveにはoverwriteを提供しない。
   --expected-manifest ./expected-files.json --progress-file ./download-progress.json
 ```
 
-期待manifestは `schema_version: 1` と `files` objectを持つJSON。
-`files` はdirectory内の相対ファイルpathから、信頼する元の記録のSHA-256文字列への対応とする。
-期待値を取得後のbytesから作り直さない。`--expected-manifest` を省略した場合もDriveとの全内容照合は必須だが、
+期待manifestの配置・形式・期待値の出典は
+[Driveの管理方針](storage-policy.md#一括取得の期待manifest)を参照する。
+`--expected-manifest` を省略した場合もDriveとの全内容照合は必須だが、
 過去の期待集合・SHA-256との一致を証明したことにはならない。来歴の意味検証は呼出し側が引き続き行う。
 
 祖先の各階層を1回ずつ解決し、subtreeを再帰listingしてpath・ID・size・hashを集め、
