@@ -1,0 +1,515 @@
+"""Run the stride-1 control and temporal timings consecutively in one exclusive queue job."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from itertools import pairwise
+from pathlib import Path
+from threading import Event, Thread
+from time import monotonic
+from typing import Any
+
+from protocol import RUN_DIR
+from speed import expected_ids
+
+from src.tennis_scene.evaluation.player_pose.bundle import pinned_file
+from src.utils.checksum import dual_sha256
+from src.utils.inference_benchmark_inputs import timed_batch_sha256
+from src.utils.io import write_json_atomic
+
+SCHEMA = "meiji_paired_detector_speed_suite_v1"
+SAMPLE_INTERVAL_SEC = 2.0
+EXTERNAL_CPU_CORE_LIMIT = 1.0
+CONDITION_ORDER = (
+    "dino-swin-l/pt16",
+    "taq-pt16-stride1",
+    "rfdetr-l/trt16",
+    "ecdet-l-o365/pt16",
+    "taq-trt16-stride1",
+    "rtdetrv4-l/pt16",
+    "dino-swin-l/trt16",
+    "memotr-pt16-stride1",
+    "rfdetr-l/pt16",
+    "ecdet-x-o365/pt16",
+    "memotr-trt16-stride1",
+    "rtdetrv4-x/pt16",
+)
+OPTIONAL_TRT = ("taq-trt16-stride1", "memotr-trt16-stride1")
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+@dataclass(frozen=True)
+class ProcessTime:
+    pid: int
+    parent: int
+    start: int
+    ticks: int
+    command: str
+
+
+def _process_times() -> dict[int, ProcessTime]:
+    result = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal():
+            continue
+        try:
+            stat = (entry / "stat").read_text(errors="replace")
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        head, tail = stat.rsplit(")", 1)
+        fields = tail.split()
+        pid = int(entry.name)
+        result[pid] = ProcessTime(
+            pid,
+            int(fields[1]),
+            int(fields[19]),
+            int(fields[11]) + int(fields[12]),
+            head.partition("(")[2],
+        )
+    return result
+
+
+def external_cpu(
+    previous: Mapping[int, ProcessTime],
+    current: Mapping[int, ProcessTime],
+    *,
+    observer_pid: int,
+    seconds: float,
+    ticks_per_sec: int,
+) -> dict[str, Any]:
+    ancestry = {pid: row.parent for pid, row in current.items()}
+    internal = {observer_pid}
+    while children := {
+        pid
+        for pid, parent in ancestry.items()
+        if parent in internal and pid not in internal
+    }:
+        internal.update(children)
+    processes = []
+    for pid, now in current.items():
+        prior = previous.get(pid)
+        if pid in internal or prior is None or now.start != prior.start:
+            continue
+        used = (now.ticks - prior.ticks) / (ticks_per_sec * seconds)
+        if used > 0:
+            processes.append({"pid": pid, "command": now.command, "cpu_cores": used})
+    return {
+        "seconds": seconds,
+        "external_cpu_cores": sum(row["cpu_cores"] for row in processes),
+        "external_top": sorted(processes, key=lambda row: -row["cpu_cores"])[:10],
+    }
+
+
+def _sample_cpu(stop: Event, samples: list[dict[str, Any]]) -> None:
+    try:
+        ticks = os.sysconf("SC_CLK_TCK")
+        since, previous = monotonic(), _process_times()
+        while not stop.wait(SAMPLE_INTERVAL_SEC):
+            now, current = monotonic(), _process_times()
+            samples.append(
+                {
+                    "at_utc": _utc_now(),
+                    **external_cpu(
+                        previous,
+                        current,
+                        observer_pid=os.getpid(),
+                        seconds=now - since,
+                        ticks_per_sec=ticks,
+                    ),
+                }
+            )
+            since, previous = now, current
+    except (OSError, ValueError, IndexError) as error:
+        samples.append({"at_utc": _utc_now(), "error": str(error)})
+
+
+def _gpu_processes() -> dict[str, Any]:
+    try:
+        query = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,process_name",
+                "--format=csv,noheader",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"available": False, "processes": [], "error": str(error)}
+    lines = query.stdout.strip().splitlines()
+    if any(not line.partition(",")[0].strip().isdigit() for line in lines):
+        return {"available": False, "processes": [], "query_output": lines}
+    return {"available": True, "processes": lines}
+
+
+def _snapshot() -> dict[str, Any]:
+    processes = subprocess.run(
+        ["ps", "-eo", "pid,ppid,pcpu,comm", "--sort=-pcpu"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    ).stdout.splitlines()
+    return {
+        "at_utc": _utc_now(),
+        "loadavg": os.getloadavg(),
+        "available_cpus": len(os.sched_getaffinity(0)),
+        "top_processes_by_cpu_since_start": processes[:13],
+        "gpu_compute_processes": _gpu_processes(),
+    }
+
+
+def assess_load(
+    samples: Sequence[Mapping[str, Any]],
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+) -> dict[str, Any]:
+    gpu = (before["gpu_compute_processes"], after["gpu_compute_processes"])
+    other = [
+        row.get("external_cpu_cores", 0.0) >= EXTERNAL_CPU_CORE_LIMIT for row in samples
+    ]
+    reasons = []
+    if any(a and b for a, b in pairwise(other)):
+        reasons.append("external_cpu_sustained")
+    if any(row["processes"] for row in gpu):
+        reasons.append("external_gpu_compute_process")
+    if reasons:
+        return {"status": "contended", "reasons": reasons}
+    if len(samples) < 2 or any("error" in row for row in samples):
+        reasons.append("cpu_load_unobserved")
+    if not all(row["available"] for row in gpu):
+        reasons.append("gpu_process_list_unavailable")
+    return {"status": "unobserved" if reasons else "clean", "reasons": reasons}
+
+
+def steady_metrics(
+    receipt: Mapping[str, Any], condition: str, plan: Mapping[str, Any]
+) -> dict[str, Any]:
+    schema = (
+        "meiji_contiguous_control_speed_v1"
+        if "/" in condition
+        else "meiji_temporal_detection_speed_v1"
+    )
+    if (
+        receipt["schema"] != schema
+        or receipt["condition"] != condition
+        or receipt["manifest_sha256"] != plan["manifest_sha256"]
+        or receipt["environment"]["execution_head"] != plan["execution_head"]
+        or receipt["environment"]["execution_tracked_changes"]
+    ):
+        raise ValueError(f"Speed receipt differs from the pinned plan for {condition}")
+    steady = receipt["short"]["steady"]
+    statistics = steady["summary"]["stage_wall"]
+    if (
+        steady["ordered_ids_sha256"] != plan["steady_ids_sha256"]
+        or len(receipt["short"]["samples"]) != 390
+        or statistics["samples"] != 300
+        or statistics["items"] != 300
+    ):
+        raise ValueError(
+            f"Speed receipt lacks the fixed steady samples for {condition}"
+        )
+    return statistics
+
+
+def _command(
+    condition: str, plan: Mapping[str, Any], attempt: Path
+) -> tuple[list[str], Path]:
+    base = ["--cohort", plan["cohort"], "--source", plan["source"]]
+    if "/" in condition:
+        model, backend = condition.split("/")
+        return [
+            plan["control_python"],
+            "-B",
+            "-u",
+            str(RUN_DIR / "speed.py"),
+            *base,
+            "--artifacts",
+            plan["artifacts"],
+            "--output",
+            str(attempt),
+            "case",
+            "--model",
+            model,
+            "--backend",
+            backend,
+            "--paired-short",
+            "--manifest",
+            plan["manifest"],
+            "--plan-sha256",
+            plan["manifest_sha256"],
+        ], attempt / model / backend / "paired-speed.json"
+    command = [
+        plan["temporal_python"],
+        "-B",
+        "-u",
+        str(RUN_DIR / "temporal_speed.py"),
+        *base,
+        "--assets",
+        plan["assets"],
+        "--output",
+        str(attempt / "timing"),
+        "--manifest",
+        plan["manifest"],
+        "--condition",
+        condition,
+    ]
+    if trt := plan["trt16"].get(condition):
+        command += ["--graphs", trt["graphs"], "--parity", trt["parity"]]
+    return command, attempt / "timing" / "speed.json"
+
+
+def _run_attempt(
+    root: Path, condition: str, job_id: str, plan: Mapping[str, Any]
+) -> dict[str, Any]:
+    folder = root / condition
+    folder.mkdir(exist_ok=True, parents=True)
+    attempt = folder / f"attempt-{len(list(folder.glob('attempt-*'))) + 1:03}"
+    attempt.mkdir()
+    command, receipt = _command(condition, plan, attempt)
+    samples: list[dict[str, Any]] = []
+    environment = {
+        **os.environ,
+        "PYTHONPATH": f"{Path.cwd()}:{RUN_DIR}",
+        "OMP_NUM_THREADS": "4",
+        "OPENBLAS_NUM_THREADS": "2",
+        "MKL_NUM_THREADS": "2",
+        "HF_HUB_OFFLINE": "1",
+    }
+    log = attempt / "command.log"
+    before = _snapshot()
+    start_error = None
+    try:
+        with (
+            log.open("xb") as handle,
+            subprocess.Popen(
+                command,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                env=environment,
+            ) as process,
+        ):
+            stop = Event()
+            sampler = Thread(target=_sample_cpu, args=(stop, samples), daemon=True)
+            sampler.start()
+            try:
+                code = process.wait()
+            finally:
+                stop.set()
+                sampler.join()
+    except OSError as error:
+        code = None
+        start_error = str(error)
+    after = _snapshot()
+    info = {
+        "job_id": job_id,
+        "condition": condition,
+        "exit_code": code,
+        "start_error": start_error,
+        "attempt": str(attempt.relative_to(root)),
+        "log": str(log.relative_to(root)),
+        "load": assess_load(samples, before, after),
+    }
+    if code == 0:
+        try:
+            stats = steady_metrics(json.loads(receipt.read_bytes()), condition, plan)
+            info.update(
+                status="ok",
+                stage_wall=stats,
+                receipt={
+                    "path": str(receipt.relative_to(root)),
+                    "sha256": dual_sha256(receipt),
+                },
+            )
+        except (OSError, ValueError, KeyError) as error:
+            info.update(status="failed", receipt_error=str(error))
+    else:
+        info["status"] = "failed"
+    write_json_atomic(
+        attempt / "attempt.json",
+        {
+            **info,
+            "before": before,
+            "after": after,
+            "cpu_samples": samples,
+        },
+    )
+    print(
+        f"{condition} {info['status']} {info['load']['status']} {info['attempt']}",
+        flush=True,
+    )
+    return info
+
+
+def select_attempt(run: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    first = run()
+    if first["status"] != "ok" or first["load"]["status"] != "contended":
+        return first
+    retry = run()
+    if retry["status"] == "ok":
+        return {**retry, "replaces_attempt": first["attempt"]}
+    return {**first, "failed_load_retry": retry["attempt"]}
+
+
+def _plan(args: argparse.Namespace) -> dict[str, Any]:
+    manifest = json.loads(args.manifest.read_bytes())
+    steady = expected_ids(
+        [
+            {**block, "start": block["start"] + block["warmup_frames"]}
+            for block in manifest["blocks"]
+        ]
+    )
+    if len(steady) != 300 or manifest["measured_before_warmup_filter"] != 390:
+        raise ValueError("The paired suite requires the fixed 390-frame plan")
+    trt = {}
+    for name, directory, receipt in args.trt16:
+        if name not in OPTIONAL_TRT or name in trt:
+            raise ValueError(f"Unexpected optional TRT16 condition {name}")
+        graphs, parity = (
+            Path(directory).resolve(strict=True),
+            Path(receipt).resolve(strict=True),
+        )
+        if json.loads(parity.read_bytes())["passed"] is not True:
+            raise ValueError(f"TRT16 parity must pass before measuring {name}")
+        trt[name] = {
+            "graphs": str(graphs),
+            "parity": str(parity),
+            "parity_sha256": dual_sha256(parity),
+            "export_sha256": dual_sha256(graphs / "export-receipt.json"),
+        }
+    return {
+        "execution_head": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True
+        ).strip(),
+        **{
+            name: str(getattr(args, name).resolve())
+            for name in (
+                "cohort",
+                "source",
+                "artifacts",
+                "assets",
+                "manifest",
+            )
+        },
+        "control_python": sys.executable,
+        "temporal_python": str(args.temporal_python.absolute()),
+        "manifest_sha256": dual_sha256(args.manifest),
+        "steady_ids_sha256": timed_batch_sha256(steady, len(steady)),
+        "conditions": [
+            name for name in CONDITION_ORDER if name not in OPTIONAL_TRT or name in trt
+        ],
+        "trt16": trt,
+        "load_policy": {
+            "sample_interval_sec": SAMPLE_INTERVAL_SEC,
+            "external_cpu_core_limit": EXTERNAL_CPU_CORE_LIMIT,
+            "consecutive_intervals": 2,
+            "load_retries_per_condition": 1,
+        },
+    }
+
+
+def run_suite(root: Path, job_id: str, plan: dict[str, Any]) -> bool:
+    root.mkdir(parents=True, exist_ok=True)
+    plan_path = root / "plan.json"
+    if plan_path.is_file():
+        if json.loads(plan_path.read_bytes()) != plan:
+            raise ValueError(
+                "Resume requires the original code, input and condition plan"
+            )
+    else:
+        write_json_atomic(plan_path, plan)
+    outcomes = {}
+    for condition in plan["conditions"]:
+        path = root / condition / "selected.json"
+        previous = json.loads(path.read_bytes()) if path.is_file() else None
+        if previous is not None and previous["status"] == "ok":
+            receipt = pinned_file(root, previous["receipt"])
+            stats = steady_metrics(json.loads(receipt.read_bytes()), condition, plan)
+            if stats != previous["stage_wall"] or previous["condition"] != condition:
+                raise ValueError(f"Resume found an altered selection for {condition}")
+            selected = previous
+        else:
+            selected = select_attempt(
+                partial(_run_attempt, root, condition, job_id, plan)
+            )
+            write_json_atomic(path, selected)
+        outcomes[condition] = selected
+        write_json_atomic(
+            root / "suite.json",
+            {
+                "schema": SCHEMA,
+                "plan": plan,
+                "last_job_id": job_id,
+                "conditions": outcomes,
+            },
+        )
+    return all(row["status"] == "ok" for row in outcomes.values())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in (
+        "cohort",
+        "source",
+        "artifacts",
+        "assets",
+        "manifest",
+        "output",
+        "temporal-python",
+    ):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument(
+        "--trt16",
+        action="append",
+        default=[],
+        nargs=3,
+        metavar=("CONDITION", "GRAPHS", "PARITY"),
+    )
+    parser.add_argument("--plan-only", action="store_true")
+    args = parser.parse_args()
+    plan = _plan(args)
+    if args.plan_only:
+        print(json.dumps(plan, indent=2))
+        return
+    job_id = os.environ.get("TENNIS_RUN_ID")
+    capture_path = os.environ.get("TENNIS_REPRO_DIR")
+    if not job_id or not capture_path or os.environ.get("TENNIS_GPU_RESOURCE") != "all":
+        raise RuntimeError(
+            "Run this payload through the shared queue with --resource all"
+        )
+    capture = Path(capture_path)
+    reproduction = json.loads((capture / "run.json").read_bytes())
+    if (
+        reproduction["run_id"] != job_id
+        or reproduction["resource"] != "all"
+        or reproduction["logical_gpu_slot"] != "all"
+        or reproduction["commit"] != plan["execution_head"]
+    ):
+        raise RuntimeError(
+            "The exclusive queue reservation and checked-out HEAD must match the capture"
+        )
+    if subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=no"]
+    ):
+        raise RuntimeError("The paired speed run requires a clean tracked checkout")
+    output = args.output.resolve()
+    (capture / "output_dir.txt").write_text(str(output) + "\n", encoding="utf-8")
+    if not run_suite(output, job_id, plan):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -273,6 +273,30 @@ def test_sequential_condition_resets_and_round_trips_stride_two_rows(run, tmp_pa
         assert all(step.raw.query_kind.tolist() == [0, 1] for step in observed)
         assert all(step.tracks.raw_index.tolist() == [1] for step in observed)
 
+    full = _series(run, "004", "cam0", 6, grid)
+    full_path = tmp_path / "full"
+    run.sequence_outputs.write_condition(
+        full_path,
+        [run.run_sequence.run_series(DelayedDetector(), full, 1, decode=_pixels)],
+        expected_frames={full.key(frame) for frame in grid},
+        model_id="fake",
+        backend="pt16",
+        settings={},
+        provenance={},
+    )
+    unscored = full.key(1)
+    ((source_key, scoring, step),) = run.sequence_outputs.read_sidecar(
+        full_path,
+        run.sequence_outputs.read_receipt(full_path),
+        selected={unscored},
+    )
+    assert (source_key, scoring, step.source_frame, step.last_consumed_frame) == (
+        unscored,
+        False,
+        1,
+        2,
+    )
+
     # Detect a sidecar whose hash is correct but whose row numbers no longer
     # identify the same BBox and score as the canonical predictions.
     receipt_path, rows_path = path / "receipt.json", path / "sequence-rows.jsonl"
@@ -551,3 +575,61 @@ def test_speed_keeps_300_ordered_steady_samples_and_includes_terminal_sync(
         run.speed.summarize_steady(
             [report.samples[1], report.samples[0], *report.samples[2:]], manifest
         )
+
+
+def test_paired_control_and_temporal_share_the_exact_prefix_and_timed_input_count(
+    run, monkeypatch
+):
+    series = [
+        _series(run, clip, camera, n, ())
+        for clip, camera, n in (
+            ("003", "cam0", 369),
+            ("004", "cam3", 586),
+            ("028", "cam1", 1288),
+            ("028", "cam3", 1288),
+        )
+    ]
+    manifest = run.speed.speed_manifest(series)
+    clock = _Clock()
+    seen: list[int] = []
+    measured = run.temporal_speed.measure_window
+
+    @contextmanager
+    def open_runtime(*args, **kwargs):
+        yield clock
+
+    def infer(images, stages):
+        assert len(images) == 1 and clock.pending == 0
+        value = images[0]
+        seen.append(value)
+        stages.measure_forward(Backend.PT16, clock.forward)
+        clock.pending = 7 if value % 130 < 30 else 2
+
+    monkeypatch.setattr(benchmark_harness, "perf_counter_ns", lambda: clock.ns)
+    monkeypatch.setattr(run.temporal_speed, "_cuda_measurements", open_runtime)
+    monkeypatch.setattr(
+        run.temporal_speed,
+        "measure_window",
+        lambda *args, **kwargs: measured(*args, **kwargs, clock=lambda: clock.ns),
+    )
+    ids = run.speed.expected_ids(manifest["blocks"])
+    monkeypatch.setattr(
+        run.temporal_speed,
+        "_short_batches",
+        lambda *args: [Batch(key, (index,)) for index, key in enumerate(ids)],
+    )
+    result = run.temporal_speed.measure_control(
+        BenchmarkAdapter(Backend.PT16, lambda: infer, {}),
+        series,
+        manifest,
+        "a" * 64,
+        "model/pt16",
+        {},
+    )
+    assert seen == list(range(390))
+    assert [
+        row["first_output_ms_from_first_step"] for row in result["short"]["windows"]
+    ] == [10] * 3
+    steady = result["short"]["steady"]["summary"]["stage_wall"]
+    assert steady.samples == 300 and steady.p50_ms == 5
+    assert "long" not in result

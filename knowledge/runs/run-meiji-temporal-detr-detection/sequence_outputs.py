@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -387,10 +387,7 @@ def _read_step(record: dict[str, Any], size_wh: Sequence[int]) -> StepOutput:
     return result
 
 
-def read_condition(
-    destination: Path, *, expected_frames: set[FrameKey]
-) -> ScoringArchive:
-    """Verify both v1 projections and recover aligned raw and track scoring rows."""
+def read_receipt(destination: Path) -> dict[str, Any]:
     receipt = json.loads((destination / "receipt.json").read_bytes())
     if receipt["schema"] != "meiji_temporal_detection_receipt_v1":
         raise ValueError(f"Unrecognized sequence receipt: {destination}")
@@ -399,24 +396,16 @@ def read_condition(
         "manifest_sha256": EVALUATION_SHA256,
     }:
         raise ValueError("Sequence receipt uses a different evaluation manifest")
-    canonical = {}
-    for kind, suffix in (("raw", ""), ("tracks", "/native-track")):
-        pin = receipt["outputs"][kind]
-        header = prediction_rows.PredictionHeader(
-            EVALUATION_ID,
-            EVALUATION_SHA256,
-            receipt["model_id"] + suffix,
-            receipt["backend"],
-            False,
-        )
-        if pin["header"] != header.as_json():
-            raise ValueError(f"Sequence receipt header mismatch for {kind}")
-        canonical[kind] = prediction_rows.read_predictions(
-            _checked_path(destination, f"{kind}-predictions.jsonl", pin),
-            header,
-            expected_frames=expected_frames,
-        )
+    return receipt
 
+
+def read_sidecar(
+    destination: Path,
+    receipt: Mapping[str, Any],
+    *,
+    selected: set[FrameKey] | None = None,
+) -> Iterator[tuple[FrameKey, bool, StepOutput]]:
+    """Read native rows, including source frames outside the scoring grid."""
     path = _checked_path(destination, "sequence-rows.jsonl", receipt["rows"])
     planned = {
         (row["clip_id"], row["camera_id"]): row for row in receipt["input"]["series"]
@@ -424,7 +413,6 @@ def read_condition(
     boundaries = {(row["clip_id"], row["camera_id"]): row for row in receipt["series"]}
     if boundaries.keys() != planned.keys():
         raise ValueError("Sequence receipts and the input plan disagree on series")
-    frames: dict[FrameKey, StepOutput] = {}
     with path.open(encoding="utf-8") as handle:
         for series in sorted(planned):
             entry = planned[series]
@@ -443,6 +431,8 @@ def read_condition(
                 line = handle.readline()
                 if not line:
                     raise ValueError(f"Missing sequence row at {key}")
+                if selected is not None and key not in selected:
+                    continue
                 row = json.loads(line)
                 if (
                     row["clip_id"],
@@ -459,17 +449,46 @@ def read_condition(
                     > boundary["lookahead_source_frames"]
                 ):
                     raise ValueError(f"Sequence row violates its lookahead at {key}")
-                if frame not in scoring:
-                    continue
-                for kind in ("raw", "tracks"):
-                    expected = canonical[kind][key]
-                    saved = getattr(step, kind)
-                    if not (
-                        np.array_equal(expected.boxes_xyxy, saved.boxes_xyxy)
-                        and np.array_equal(expected.scores, saved.scores)
-                    ):
-                        raise ValueError(f"{kind} row order or values differ at {key}")
-                frames[key] = step
-        if handle.readline() or frames.keys() != expected_frames:
-            raise ValueError("Sequence sidecar differs from the scoring cohort")
+                yield key, frame in scoring, step
+        if handle.readline():
+            raise ValueError("Unexpected extra sequence sidecar rows")
+
+
+def read_condition(
+    destination: Path, *, expected_frames: set[FrameKey]
+) -> ScoringArchive:
+    """Verify both v1 projections and recover aligned raw and track scoring rows."""
+    receipt = read_receipt(destination)
+    canonical = {}
+    for kind, suffix in (("raw", ""), ("tracks", "/native-track")):
+        pin = receipt["outputs"][kind]
+        header = prediction_rows.PredictionHeader(
+            EVALUATION_ID,
+            EVALUATION_SHA256,
+            receipt["model_id"] + suffix,
+            receipt["backend"],
+            False,
+        )
+        if pin["header"] != header.as_json():
+            raise ValueError(f"Sequence receipt header mismatch for {kind}")
+        canonical[kind] = prediction_rows.read_predictions(
+            _checked_path(destination, f"{kind}-predictions.jsonl", pin),
+            header,
+            expected_frames=expected_frames,
+        )
+    frames: dict[FrameKey, StepOutput] = {}
+    for key, scoring, step in read_sidecar(destination, receipt):
+        if not scoring:
+            continue
+        for kind in ("raw", "tracks"):
+            expected = canonical[kind][key]
+            saved = getattr(step, kind)
+            if not (
+                np.array_equal(expected.boxes_xyxy, saved.boxes_xyxy)
+                and np.array_equal(expected.scores, saved.scores)
+            ):
+                raise ValueError(f"{kind} row order or values differ at {key}")
+        frames[key] = step
+    if frames.keys() != expected_frames:
+        raise ValueError("Sequence sidecar differs from the scoring cohort")
     return ScoringArchive(receipt, frames)

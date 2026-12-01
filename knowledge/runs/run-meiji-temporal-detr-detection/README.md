@@ -4,7 +4,7 @@ Compare candidate temporal detectors with the published single-frame controls on
 
 ## Inputs and decisions
 
-- `protocol.py` pins both manifests, the 24 sources, the eight single-frame conditions and the analysis thresholds. Stride 1 consumes all 13,656 display frames, independently for each clip and camera. Stride 2 is a PT16 sensitivity condition that consumes exactly the 6,844 planned scoring images at nominal 29.97 fps. The published grid changes phase at 500→501 in clips 004 and 028. Report the ordered source indices and use their true per-frame timing. All six clips start at scoring frame zero. Actual external warm-up is zero source frames.
+- `protocol.py` pins both manifests, the 24 sources, the original eight single-frame conditions and the analysis thresholds. The two Co-DINO accuracy conditions are pinned in `baseline_inputs.py`. Stride 1 consumes all 13,656 display frames, independently for each clip and camera. Stride 2 is a PT16 sensitivity condition that consumes exactly the 6,844 planned scoring images at nominal 29.97 fps. The published grid changes phase at 500→501 in clips 004 and 028. Report the ordered source indices and use their true per-frame timing. All six clips start at scoring frame zero. Actual external warm-up is zero source frames.
 - Evaluate decoder person rows before lifecycle filtering. Detection and tracking queries are included with their query kind. Native tracks receive their own JSONL header and condition. The sidecar stores the exact frame and row order of both outputs, the decoder row index for linked native tracks, track ID and origin, and the last consumed source frame at emission. An output that official boundary policy suppresses needs an explicit reason. Its fixed-cohort projection is an empty prediction row. `SeriesLedger` checks the reset and input/output boundary and `write_condition()` publishes the checksummed projections and sidecar together.
 - Use the published candidate scores and a second comparison at person score ≥0.50. Approved difficulty settings are 10 px for image edge, IoU >0.10 for reference pair overlap, 0.10 mean box height for crossing order, and 0.296 / 1.179 mean box heights per second for motion. Duplicate candidates use IoU ≥0.50. Merge candidates use both reference coverages ≥0.70 and envelope IoU ≥0.50.
 - Report miss runs and state-recovery delays on the scoring sample sequence. The reference has no three consecutive eligible source frames for one player and view, so complete native-frame miss runs are N/A. Physical reappearance delay is N/A because the reference only observes the scoring grid and visibility states.
@@ -32,6 +32,17 @@ done
 
 The CPU report verifies published prediction and accuracy hashes and reproduces the overall Recall at both IoUs before publishing temporal and stratified diagnostics. It contains the cluster comparisons and the best condition selected for each metric. [Archived evidence](../run-meiji-player-model-comparison/comparison-evidence.json)
 
+### Co-DINO controls
+
+Set `codino_source` to the absolute path of #2702's `co-detr-dinov3/full-v1` output. The source is opened read-only. Obtain the pinned Git object with `git fetch origin pull/3197/head` if necessary. The comparison adds both Co-DINO models to the bootstrap baseline pool in both score modes and checks every field of each Co-DINO score receipt before running the time diagnostics. [Co-DINO results and source hashes](CODINO_BASELINES.md)
+
+```bash
+.venv/bin/python -B "$run/baseline_inputs.py" --source "$codino_source" --output "$out/codino-stage1"
+.venv/bin/python -B "$run/score_baselines.py" --cohort "$bench/multiview-player-evaluation-v1" \
+  --artifacts "$artifacts" --codino "$out/codino-stage1" \
+  --output "$out/codino-comparison-v1/baselines.json" --table "$out/codino-comparison-v1/comparison.csv"
+```
+
 ## Queue speed reproduction
 
 Run the command below in the shared training queue with `--resource all`. Define the variables above in the queued environment and use a fresh output directory. The worker runs one process per pinned condition, with PyTorch four threads, OpenCV one thread, batch one and the published detector settings.
@@ -43,6 +54,45 @@ export OMP_NUM_THREADS=4 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 HF_HUB_OFFLINE
 ```
 
 The speed manifest uses `003/cam0 0–129`, `004/cam3 200–329` and `028/cam1 550–679`, in that order. Each block has 30 prefix frames and 100 steady samples. The single-frame harness also performs its cold call and 30 initial warm-up calls. `short.json` holds the full synchronized measurements and `steady.json` aggregates the 300 steady samples. `long.json` records load, first output, processing time, total wall time with streaming decode, and NVML and allocator memory through all 1,288 frames of `028/cam3`. [Original benchmark harness](../../../src/utils/inference_benchmark.md) · [Continuous-input baseline results](baseline-speed-results.json) · [Timing investigation](BASELINE_TIMING.md)
+
+### Same-job speed comparison
+
+After approval, use one shared training queue reservation with `--resource all` for `paired_speed.py`. Its fixed order interleaves the two standard PT16 temporal models with eight single-frame controls. Passing TRT16 configurations can be inserted at the indicated positions by supplying the corresponding `--trt16 CONDITION GRAPHS PARITY`. One interleaved pass spreads the model families across the run and limits GPU time. Each model executes in a fresh process. The common short path calls each model exactly 390 times, with 30 prefix calls and 100 steady calls per window. The temporal cases additionally profile the long sequence for state persistence. [Execution order](paired_speed.py)
+
+Before and after each attempt the runner records UTC, loadavg, top CPU processes and the GPU compute process list. The interval sampler uses per-process CPU deltas every two seconds and excludes the benchmark process tree. Two consecutive intervals with external processes totaling at least one logical core flag contention. A sustained one-core burden can compete with the four Torch threads or the one OpenCV thread. One burst by itself leaves the timing eligible. Another GPU compute process at either boundary also flags contention. A flagged successful attempt is measured once more. The selected receipt retains its load status and the first attempt remains on disk. The Pareto calculation uses timings with observed clean load. Conditions with incomplete observations or persistent contention remain in the report with an exclusion reason. The sampler can miss a process that starts and exits between two reads.
+
+```bash
+# Define assets and TENNIS_LAB_DINO_EXTENSION as in the temporal condition setup.
+paired_job=(env "PYTHONPATH=$PWD"
+  "TENNIS_LAB_DINO_EXTENSION=${TENNIS_LAB_DINO_EXTENSION:-}"
+  "$PWD/.venv/bin/python" -B -u "$run/paired_speed.py"
+  --cohort "$bench/multiview-player-evaluation-v1" --source "$bench/multiview-v1"
+  --artifacts "$artifacts" --assets "$assets" --manifest "$out/speed-inputs.json"
+  --temporal-python "$assets/temporal-adapter-venv/bin/python" --output "$out/paired")
+"${paired_job[@]}" --plan-only
+printf -v paired_payload '%q ' "${paired_job[@]}"
+```
+
+Use the same output folder and unchanged plan to resume failed cases. The suite retains the original queue job ID on each successful case. An interrupted run can therefore produce a suite with several job IDs. The Pareto command requires a single job selection and records exclusions from the other jobs. Use a fresh output folder to measure a complete comparison group together.
+
+The eight archived controls used 390.19 s of synchronized step wall and 47.33 s to load. Their CUDA event intervals total 193.11 s. Applying the TAQ and MeMOTR PT16 planning ranges below to 1,678 temporal inputs each gives a combined estimate of about 10.6–14.2 minutes for the ten-condition load and measurement work, plus temporal model loading, decoding, process startup and telemetry. One repeat per contended case can add up to another pass. Each eligible TRT16 condition adds 0.28 minutes per 10 ms of per-frame latency plus initialization. TensorRT build and parity are prior jobs. [Control traces](baseline-speed-results.json)
+
+### Pareto and crossing review
+
+`pareto.py` uses common score ≥0.50 Recall@0.50, Recall@0.75 and small-person Recall@0.50. It calculates one speed frontier per metric and the joint frontier. Speed is median synchronized wall time per frame across the 300 steady samples of one queue job. The archived continuous-control option produces a smoke result. [Pareto script](pareto.py)
+
+```bash
+.venv/bin/python -B "$run/pareto.py" --baselines "$out/codino-comparison-v1/baselines.json" \
+  --paired-suite "$out/paired/suite.json" --output "$out/paired/pareto.json"
+
+for clip in 004 028; do
+  .venv/bin/python -B "$run/render_overlay.py" --cohort "$bench/multiview-player-evaluation-v1" \
+    --source "$bench/multiview-v1" --artifacts "$artifacts" --clip "$clip" \
+    --output "$out/overlays/$clip-cam3.mp4"
+done
+```
+
+Pass a temporal `accuracy.json` with `--temporal` to include its raw common-score results in the frontier. Pass the temporal detector's `sequence` archive with `--sequence` to add raw and native-track panels to the overlay. `004/cam3` is centered at frame 282 and `028/cam3` at frame 641. The H.264 review videos preserve consecutive source frames and play at one-quarter speed. An unscored reference projection is labeled for review only. A missing archived prediction is explicitly labeled. Track IDs are colored within the camera and held/unknown rows use dashed outlines. [Downstream integration notes](TENNIS_SCENE.md)
 
 ## Sequential conditions
 

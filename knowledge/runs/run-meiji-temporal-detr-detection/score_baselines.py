@@ -1,8 +1,9 @@
-"""Apply the fixed temporal diagnostics to the eight published single-frame conditions."""
+"""Score the published single-frame controls on the fixed temporal cohort."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import subprocess
 from dataclasses import asdict
@@ -10,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from baseline_inputs import CODINO_CONDITIONS, legacy_evidence, open_baseline
 from protocol import (
     BASELINE_CONDITIONS,
-    BASELINE_RUN,
     BOOTSTRAP_POLICY,
     COMMON_SCORE,
     EVALUATION_BOXES,
@@ -22,7 +23,6 @@ from protocol import (
     FPS_DENOMINATOR,
     FPS_NUMERATOR,
     TEMPORAL_POLICY,
-    prediction_rows,
 )
 
 from src.tennis_scene.evaluation.player_pose.bundle import (
@@ -32,7 +32,7 @@ from src.tennis_scene.evaluation.player_pose.bundle import (
 )
 from src.tennis_scene.evaluation.player_pose.detection_bootstrap import compare_recall
 from src.tennis_scene.evaluation.player_pose.reference import BoxQuality
-from src.tennis_scene.evaluation.player_pose.scoring import FrameKey
+from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, score_players
 from src.tennis_scene.evaluation.player_pose.temporal_detection import (
     DetectionEvaluation,
     FrameContext,
@@ -115,53 +115,62 @@ def _verify_published_score(
             )
 
 
-def score_baselines(bundle: Path, artifacts: Path) -> dict[str, Any]:
+def score_baselines(
+    bundle: Path, artifacts: Path, codino: Path | None = None
+) -> dict[str, Any]:
     reference = open_reference(bundle)
-    path = BASELINE_RUN / "comparison-evidence.json"
-    evidence_sha256 = dual_sha256(path)
-    evidence = json.loads(path.read_bytes())
-    if (
-        evidence["evaluation"]["id"] != EVALUATION_ID
-        or evidence["evaluation"]["sha256"] != EVALUATION_SHA256
-    ):
-        raise ValueError("Baseline evidence uses a different scoring cohort")
-    records = {(row["model_id"], row["backend"]): row for row in evidence["conditions"]}
+    evidence_sha256, records = legacy_evidence()
     expected = set(reference.frames)
     conditions = {}
     modes: dict[str, dict[str, DetectionEvaluation]] = {
         "published_rows": {},
         "score_ge_0_50": {},
     }
-    for model, backend in BASELINE_CONDITIONS:
+    additions = () if codino is None else CODINO_CONDITIONS
+    for model, backend in (*additions, *BASELINE_CONDITIONS):
         condition_id = f"{model}/{backend}"
-        record = records[model, backend]
-        pin = record["predictions"]
-        predictions = prediction_rows.read_predictions(
-            pinned_file(artifacts, pin),
-            prediction_rows.PredictionHeader(
-                EVALUATION_ID, EVALUATION_SHA256, model, backend, False
-            ),
-            expected_frames=expected,
+        rows = open_baseline(
+            model, backend, expected, artifacts, codino=codino, legacy_records=records
         )
-        receipt = json.loads(pinned_file(artifacts, record["accuracy"]).read_bytes())
-        if receipt["predictions_sha256"] != pin["sha256"]:
-            raise ValueError(
-                f"Accuracy receipt and prediction hash disagree for {condition_id}"
+        replay = {}
+        if (model, backend) in CODINO_CONDITIONS:
+            spatial = json.loads(
+                json.dumps(score_players(reference.frames, rows.predictions))
             )
-        archived = evaluate_detections(reference, predictions)
-        common = evaluate_detections(reference, predictions, min_score=COMMON_SCORE)
-        _verify_published_score(receipt, archived, common)
+            if spatial != rows.receipt["score"]:
+                actual = spatial["overall"]["detection"]["recall_by_iou"]
+                raise ValueError(
+                    f"Co-DINO spatial score differs for {condition_id}. "
+                    f"Recall {actual}, published {rows.evidence['published_recall']}"
+                )
+            replay = {"entire_published_score_matches": True}
+        archived = evaluate_detections(reference, rows.predictions)
+        common = evaluate_detections(
+            reference, rows.predictions, min_score=COMMON_SCORE
+        )
+        _verify_published_score(rows.receipt, archived, common)
         modes["published_rows"][condition_id], modes["score_ge_0_50"][condition_id] = (
             archived,
             common,
         )
         conditions[condition_id] = {
-            "predictions": pin,
-            "accuracy": record["accuracy"],
+            "predictions": rows.evidence["predictions"],
+            "accuracy": rows.evidence["accuracy"],
+            **{
+                key: rows.evidence[key]
+                for key in (
+                    "provenance",
+                    "score_policy",
+                    "soft_nms_min_decayed_score",
+                    "added_score_cutoff",
+                )
+                if key in rows.evidence
+            },
+            **replay,
             "diagnostics": {},
         }
         print(
-            f"Verified and scored {condition_id} ({len(predictions)} scoring images)",
+            f"Verified and scored {condition_id} ({len(rows.predictions)} scoring images)",
             flush=True,
         )
 
@@ -198,6 +207,10 @@ def score_baselines(bundle: Path, artifacts: Path) -> dict[str, Any]:
                 ["git", "status", "--porcelain", "--untracked-files=no"]
             )
         ),
+        "scoring_script_sha256": {
+            name: dual_sha256(Path(__file__).with_name(name))
+            for name in ("score_baselines.py", "baseline_inputs.py")
+        },
         "evaluation": {"id": EVALUATION_ID, "manifest_sha256": EVALUATION_SHA256},
         "comparison_evidence_sha256": evidence_sha256,
         "scoring_images": len(expected),
@@ -214,15 +227,70 @@ def score_baselines(bundle: Path, artifacts: Path) -> dict[str, Any]:
     }
 
 
+def comparison_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for name, entry in sorted(report["conditions"].items()):
+        for mode, diagnostic in entry["diagnostics"].items():
+            strata = diagnostic["strata"]
+            temporal = diagnostic["temporal_by_start_or_end_stratum"]["overall"]
+            misses = temporal["miss_runs"]
+            rows.append(
+                {
+                    "condition": name,
+                    "score_policy": mode,
+                    "recall_iou_0_50": strata["overall"]["recall"]["0.50"],
+                    "recall_iou_0_75": strata["overall"]["recall"]["0.75"],
+                    "small_recall_iou_0_50": strata["small"]["recall"]["0.50"],
+                    "miss_runs_completed": misses["completed"],
+                    "miss_runs_all": misses["all_runs"],
+                    "miss_run_p95_scoring_samples": misses["missed_scoring_samples"][
+                        "p95"
+                    ],
+                    "miss_to_hit_p95_sec": misses["seconds_first_miss_to_next_hit"][
+                        "p95"
+                    ],
+                    "occluded_recovery_p95_sec": temporal["reference_state_recovery"][
+                        ReferenceState.OCCLUDED.value
+                    ]["seconds_to_hit"]["p95"],
+                    "crossing_independent_pairs": diagnostic["crossing"][
+                        "independent_box_pair_samples"
+                    ],
+                    "crossing_pair_samples": diagnostic["crossing"]["pair_samples"],
+                    "duplicate_matches": diagnostic["duplicates"][
+                        "matched_players_with_duplicate_candidates"
+                    ],
+                    "paired_center_residual_p95_bbox_heights": diagnostic[
+                        "residuals_with_all_conditions_matched"
+                    ]["center_displacement_error_in_heights"]["p95"],
+                }
+            )
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cohort", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True)
+    parser.add_argument(
+        "--codino", type=Path, help="Hash-verified Co-DINO stage 1 copy"
+    )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--table", type=Path)
     args = parser.parse_args()
-    if args.output.exists():
-        raise FileExistsError(args.output)
-    write_json_atomic(args.output, score_baselines(args.cohort, args.artifacts))
+    for path in (args.output, args.table):
+        if path is not None and path.exists():
+            raise FileExistsError(path)
+    if args.output == args.table:
+        raise ValueError("Use different paths for JSON and CSV output")
+    report = score_baselines(args.cohort, args.artifacts, args.codino)
+    write_json_atomic(args.output, report)
+    if args.table is not None:
+        rows = comparison_rows(report)
+        args.table.parent.mkdir(parents=True, exist_ok=True)
+        with args.table.open("x", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
 
 
 if __name__ == "__main__":

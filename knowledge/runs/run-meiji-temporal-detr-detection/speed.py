@@ -250,7 +250,7 @@ def _case(args: argparse.Namespace) -> None:
     phase = "preflight"
     try:
         series = open_series(args.cohort, args.source)
-        plan = args.output / "speed-manifest.json"
+        plan = args.manifest or args.output / "speed-manifest.json"
         manifest = json.loads(plan.read_bytes())
         if manifest != speed_manifest(series) or dual_sha256(plan) != args.plan_sha256:
             raise ValueError(
@@ -265,6 +265,21 @@ def _case(args: argparse.Namespace) -> None:
         cv2.setNumThreads(1)
         adapter, provenance = open_adapter(args.artifacts, args.model, backend)
         phase = "short"
+        if args.paired_short:
+            from temporal_speed import measure_control
+
+            write_json_atomic(
+                destination / "paired-speed.json",
+                measure_control(
+                    adapter,
+                    series,
+                    manifest,
+                    args.plan_sha256,
+                    f"{args.model}/{args.backend}",
+                    provenance,
+                ),
+            )
+            return
         case = BenchmarkCase(
             args.model,
             backend,
@@ -368,6 +383,8 @@ def main() -> None:
     case.add_argument("--model", required=True)
     case.add_argument("--backend", choices=("pt16", "trt16"), required=True)
     case.add_argument("--plan-sha256", required=True)
+    case.add_argument("--manifest", type=Path)
+    case.add_argument("--paired-short", action="store_true")
     args = parser.parse_args()
     if args.action == "suite":
         _suite(args)

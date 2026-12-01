@@ -6,27 +6,29 @@ import argparse
 import json
 import os
 import subprocess
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter_ns
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
 import numpy as np
 import torch
-from media_plan import decode_frames, open_series
+from media_plan import MediaSeries, decode_frames, open_series
 from numpy.typing import NDArray
 from run_sequence import configure_threads, execution
-from sequence_contract import SequentialDetector, SeriesKey, StepOutput
+from sequence_contract import SequentialDetector, SeriesKey
 from speed import _series_at, _short_batches, speed_manifest, summarize_steady
 from temporal_conditions import CONDITIONS, DECISION, open_detector
 
 from src.utils.checksum import dual_sha256
 from src.utils.inference_benchmark import (
     Backend,
+    Batch,
     BatchSample,
     BatchStages,
+    BenchmarkAdapter,
     Stage,
     StageSample,
     _cuda_measurements,
@@ -36,8 +38,16 @@ from src.utils.io import write_json_atomic
 
 T = TypeVar("T")
 Step = Callable[
-    [NDArray[np.uint8], int, bool], tuple[list[StepOutput], tuple[StageSample, ...]]
+    [NDArray[np.uint8], int, bool], tuple[tuple[int, int], tuple[StageSample, ...]]
 ]
+
+
+class WindowState(Protocol):
+    lookahead_frames: int
+
+    def reset(self, series: SeriesKey) -> None: ...
+
+    def flush(self) -> Sequence[object]: ...
 
 
 class FrameTiming:
@@ -64,12 +74,12 @@ class FrameTiming:
         image: NDArray[np.uint8],
         frame: int,
         timed: bool,
-    ) -> tuple[list[StepOutput], tuple[StageSample, ...]]:
+    ) -> tuple[tuple[int, int], tuple[StageSample, ...]]:
         stages = BatchStages(self.cuda, self.backend, timed=timed)
         self.stages = stages
         try:
-            output = detector.step(image, frame)
-            return output, stages._finish()
+            (output,) = detector.step(image, frame)
+            return (output.source_frame, output.last_consumed_frame), stages._finish()
         finally:
             self.stages = None
 
@@ -79,7 +89,7 @@ def _utc_now() -> str:
 
 
 def measure_window(
-    detector: SequentialDetector,
+    detector: WindowState,
     window: Mapping[str, Any],
     frames: Iterable[tuple[int, NDArray[np.uint8]]],
     step: Step,
@@ -116,10 +126,10 @@ def measure_window(
         if frame != expected:
             raise ValueError(f"Speed window did not decode {key} frame {expected}")
         started = clock()
-        (output,), stages = step(image, frame, collect_samples)
+        frame_identity, stages = step(image, frame, collect_samples)
         synchronize()
         ended = clock()
-        if (output.source_frame, output.last_consumed_frame) != (frame, frame):
+        if frame_identity != (frame, frame):
             raise ValueError(f"Unexpected speed output at {key} frame {frame}")
         elapsed_ms = (ended - started) / 1_000_000
         processing_ms += elapsed_ms
@@ -166,6 +176,116 @@ def measure_window(
     }
 
 
+def measure_short(
+    detector: WindowState,
+    batches: Sequence[Batch[Sequence[NDArray[np.uint8]]]],
+    manifest: dict[str, Any],
+    step: Step,
+    *,
+    cuda: _CudaMeasurements,
+    sample_memory: Callable[[], dict[str, int]],
+    before_load: int,
+    after_load: int,
+) -> dict[str, Any]:
+    inputs = iter(batches)
+    samples = []
+    windows = []
+    for block, window in enumerate(manifest["blocks"], 1):
+        frames = (
+            (index, next(inputs).data[0])
+            for index in range(window["start"], window["stop_exclusive"])
+        )
+        result, measured = measure_window(
+            detector,
+            window,
+            frames,
+            step,
+            block=block,
+            synchronize=cuda.synchronize,
+            sample_memory=sample_memory,
+            collect_samples=True,
+        )
+        samples.extend(result)
+        windows.append(measured)
+    if next(inputs, None) is not None:
+        raise ValueError("Extra predecoded short speed inputs")
+    allocated, reserved = cuda.torch_peak_bytes()
+    return {
+        "samples": [asdict(sample) for sample in samples],
+        "steady": summarize_steady(samples, manifest),
+        "windows": windows,
+        "nvml_before_load_bytes": before_load,
+        "nvml_after_load_bytes": after_load,
+        "nvml_sampled_peak_delta_bytes": max(
+            after_load, *(row["sampled_nvml_peak_bytes"] for row in windows)
+        )
+        - before_load,
+        "torch_peak_allocated_bytes": allocated,
+        "torch_peak_reserved_bytes": reserved,
+    }
+
+
+class FrameIndependent:
+    """A single-image adapter has no state at a series boundary."""
+
+    lookahead_frames = 0
+
+    def reset(self, series: SeriesKey) -> None:
+        pass
+
+    def flush(self) -> Sequence[object]:
+        return ()
+
+
+def measure_control(
+    adapter: BenchmarkAdapter,
+    series: Sequence[MediaSeries],
+    manifest: dict[str, Any],
+    manifest_sha256: str,
+    condition_id: str,
+    assets: dict[str, Any],
+) -> dict[str, Any]:
+    batches = _short_batches(series, manifest)
+    environment: dict[str, object] = {}
+    device = torch.device("cuda:0")
+    with _cuda_measurements(device, environment, dedicated_stream=True) as cuda:
+        before_load = cuda.memory_used_bytes()
+        load_start = perf_counter_ns()
+        infer = adapter.load()
+        cuda.synchronize()
+        load_ms = (perf_counter_ns() - load_start) / 1_000_000
+        after_load = cuda.memory_used_bytes()
+
+        def step(
+            image: NDArray[np.uint8],
+            frame: int,
+            timed: bool,
+        ) -> tuple[tuple[int, int], tuple[StageSample, ...]]:
+            stages = BatchStages(cuda, adapter.backend, timed=timed)
+            infer((image,), stages)
+            return (frame, frame), stages._finish()
+
+        short = measure_short(
+            FrameIndependent(),
+            batches,
+            manifest,
+            step,
+            cuda=cuda,
+            sample_memory=lambda: {"nvml_used_bytes": cuda.memory_used_bytes()},
+            before_load=before_load,
+            after_load=after_load,
+        )
+    return {
+        "schema": "meiji_contiguous_control_speed_v1",
+        "condition": condition_id,
+        "manifest_sha256": manifest_sha256,
+        "environment": {**execution(), **environment},
+        "load_ms": load_ms,
+        "assets": assets,
+        "short": short,
+    }
+
+
 def _host_snapshot() -> dict[str, Any]:
     processes = subprocess.check_output(
         ["ps", "-eo", "pid,ppid,pcpu,comm", "--sort=-pcpu"], text=True
@@ -184,7 +304,7 @@ def _measure(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str, An
     if manifest != speed_manifest(series):
         raise ValueError("Speed inputs differ from the pinned contiguous windows")
     started = _utc_now()
-    batches = iter(_short_batches(series, manifest))
+    batches = _short_batches(series, manifest)
     host_before = _host_snapshot()
     environment: dict[str, object] = {}
     device = torch.device("cuda:0")
@@ -206,7 +326,7 @@ def _measure(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str, An
 
         def timed_step(
             image: NDArray[np.uint8], frame: int, timed: bool
-        ) -> tuple[list[StepOutput], tuple[StageSample, ...]]:
+        ) -> tuple[tuple[int, int], tuple[StageSample, ...]]:
             return timer.step(detector, image, frame, timed)
 
         def memory() -> dict[str, int]:
@@ -216,28 +336,17 @@ def _measure(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str, An
                 "torch_reserved_bytes": torch.cuda.memory_reserved(device),
             }
 
-        short_samples = []
-        short_windows = []
-        for block, window in enumerate(manifest["blocks"], 1):
-            frames = (
-                (index, next(batches).data[0])
-                for index in range(window["start"], window["stop_exclusive"])
-            )
-            samples, measured = measure_window(
-                detector,
-                window,
-                frames,
-                timed_step,
-                block=block,
-                synchronize=cuda.synchronize,
-                sample_memory=memory,
-                collect_samples=True,
-            )
-            short_samples.extend(samples)
-            short_windows.append(measured)
-        if next(batches, None) is not None:
-            raise ValueError("Extra predecoded short speed inputs")
-        short_peak = cuda.torch_peak_bytes()
+        short = measure_short(
+            detector,
+            batches,
+            manifest,
+            timed_step,
+            cuda=cuda,
+            sample_memory=memory,
+            before_load=before_load,
+            after_load=after_load,
+        )
+        del batches
         host_between = _host_snapshot()
         torch.cuda.reset_peak_memory_stats(device)
         long_before = memory()
@@ -284,19 +393,7 @@ def _measure(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str, An
             "cuda_events": "PT frame and memory calls or TRT engine calls including its device input transfers",
         },
         "load_ms": load_ms,
-        "short": {
-            "samples": [asdict(sample) for sample in short_samples],
-            "steady": summarize_steady(short_samples, manifest),
-            "windows": short_windows,
-            "nvml_before_load_bytes": before_load,
-            "nvml_after_load_bytes": after_load,
-            "nvml_sampled_peak_delta_bytes": max(
-                after_load, *(row["sampled_nvml_peak_bytes"] for row in short_windows)
-            )
-            - before_load,
-            "torch_peak_allocated_bytes": short_peak[0],
-            "torch_peak_reserved_bytes": short_peak[1],
-        },
+        "short": short,
         "long": {
             **long,
             "memory_before_reset": long_before,
