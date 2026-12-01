@@ -386,26 +386,6 @@ def test_corrupt_state_is_not_reinitialized(lab: Lab) -> None:
     assert (lab.repo / ".claude/worktrees/task").is_dir()
 
 
-def test_stop_failure_preserves_registration_and_returns_failure(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = lab.add()
-    lab.now += LIFETIME
-    monkeypatch.setattr(
-        lab.lifecycle.Stopper,
-        "stop",
-        lambda *a: (_ for _ in ()).throw(
-            lab.storage.CleanupError("runner still active")
-        ),
-    )
-    code, report = lab.cleaner().run(cleanup=True)
-    assert code == 1
-    assert path.is_dir()
-    assert report["results"][0]["deleted"] is False
-    assert "runner still active" in report["results"][0]["error"]
-    assert str(path) in lab.git("worktree", "list", "--porcelain")
-
-
 def test_public_spin_scan_and_dry_run_do_not_delete(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -487,10 +467,15 @@ directory=pathlib.Path(sys.argv[sys.argv.index("--run-dir")+1])
 path=directory/"result.json"
 record=json.loads(path.read_text())
 if sys.argv[1]=="stop":
+    with open(os.environ["EXPIRY_RUN_CALLS"],"a") as stream: stream.write(str(directory)+"\\n")
+    if os.environ.get("EXPIRY_STOP_FAILS"):
+        sys.exit(2)
     record.update(result="failed",turn_end_reason="stopped",cleanup_complete=not bool(os.environ.get("EXPIRY_UNCONFIRMED")))
     path.write_text(json.dumps(record))
-    with open(os.environ["EXPIRY_RUN_CALLS"],"a") as stream: stream.write(str(directory)+"\\n")
-print(json.dumps({"schema_version":1,"run_id":record["run_id"],"runner_alive":False,"agent_alive":False,"agent_group_alive":False}))
+elif os.environ.get("EXPIRY_STATUS_FAILS"):
+    sys.exit(2)
+group_alive=bool(os.environ.get("EXPIRY_GROUP_ALIVE"))
+print(json.dumps({"schema_version":1,"run_id":record["run_id"],"runner_alive":False,"agent_alive":False,"agent_group_alive":group_alive}))
 """
 
 
@@ -522,6 +507,61 @@ def fake_run(
         lab.lifecycle, "Runtime", lambda original: runtime_class(runner)
     )
     return directory, calls
+
+
+@pytest.mark.parametrize(
+    "cleanup_complete,group_alive,deleted",
+    [
+        pytest.param(True, False, True, id="reclaimed"),
+        pytest.param(False, False, False, id="cleanup-unconfirmed"),
+        pytest.param(True, True, False, id="group-alive"),
+    ],
+)
+def test_expiry_skips_stop_only_for_reclaimed_runs(
+    lab: Lab,
+    monkeypatch: pytest.MonkeyPatch,
+    cleanup_complete: bool,
+    group_alive: bool,
+    deleted: bool,
+) -> None:
+    path = lab.add()
+    directory, calls = fake_run(lab, path, monkeypatch)
+    result_file = directory / "result.json"
+    record = json.loads(result_file.read_text())
+    record.update(result="failed", runner_lost=True, cleanup_complete=cleanup_complete)
+    result_file.write_text(json.dumps(record))
+    monkeypatch.setenv("EXPIRY_STOP_FAILS", "1")
+    if group_alive:
+        monkeypatch.setenv("EXPIRY_GROUP_ALIVE", "1")
+
+    lab.now += LIFETIME
+    code, report = lab.cleaner().run(cleanup=True)
+
+    (result,) = report["results"]
+    assert code == (0 if deleted else 1), result
+    assert result["deleted"] is deleted
+    assert path.is_dir() is not deleted
+    assert (str(path) in lab.git("worktree", "list", "--porcelain")) is not deleted
+    if deleted:
+        assert not calls.exists()
+    else:
+        assert calls.read_text().splitlines() == [str(directory)]
+        assert "related runner stop failed" in result["error"]
+
+
+def test_expiry_attempts_stop_when_runner_status_fails(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = lab.add()
+    directory, calls = fake_run(lab, path, monkeypatch)
+    monkeypatch.setenv("EXPIRY_STATUS_FAILS", "1")
+
+    lab.now += LIFETIME
+    report = lab.run(cleanup=True)
+
+    assert str(directory) in calls.read_text().splitlines()
+    assert report["results"][0]["deleted"] is True
+    assert not path.exists()
 
 
 @pytest.mark.parametrize("unconfirmed", [False, True])
