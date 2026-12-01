@@ -69,8 +69,15 @@ digestを記録する。少なくとも次を追跡できるようにする。
 既存の正本manifest、公開カタログ、または信頼する原本のbytesから生成し、配置先を照合してから公開する。
 manifest自体のSHA-256、来歴、対象のID、件数、バイト数を配置receiptに記録する。
 
-取得側は信頼するreceiptのSHA-256でsidecarを照合し、同じファイルを
-`download-tree --expected-manifest` に渡す。[取得・照合の手順](commands.md#閉じたdirectoryの一括取得照合)を参照する。
+sidecar全体の期待SHA-256は、repoで追跡する [manifest-pins.json](manifest-pins.json) を正本とする。
+`schema_version: 1` の `manifests` に、取得単位のDrive root相対path（末尾スラッシュなし）と
+sidecarのbytesのSHA-256（小文字64桁）を記録する。新しい版を配置するときは、Driveに置いた
+sidecarを配置時の原本と照合し、確定した値を新しい版のpathとともにPRで追加する。
+同じ版のpathと期待値は固定する。配置receiptとissueコメントには配置の経緯と検証結果を残す。
+
+取得側は承認済みのrepo commitから一覧を取り出す。`download-tree --manifest-pins` は、
+その一覧の期待値でDrive上のsidecarのSHA-256を照合し、一致したsidecarで取得単位の全ファイルの
+集合とSHA-256を検証する。[取得・照合の手順](commands.md#閉じたdirectoryの一括取得照合)を参照する。
 実行中の `last.ckpt` やheartbeatは保存receiptで追跡し、確定した世代または終了後のrunを一括取得単位にする。
 
 ## 実行中と確定済みの成果物
