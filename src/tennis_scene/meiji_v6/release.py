@@ -232,7 +232,7 @@ def _stage_assembly(
             )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.hardlink_to(source)
-    target_root = staging / record.clip.index.relative_to(inputs.v5.root).parent
+    target_root: Path = staging / record.clip.index.relative_to(inputs.v5.root).parent
     target_root.mkdir()
     shutil.copyfile(record.store.index_path, target_root / "scene.json")
     for artifact in record.components.values():
@@ -255,7 +255,8 @@ def _stage_assembly(
 
 def _event_base(root: Path, store: StoreReader) -> Path:
     artifact_id = store.references[EVENT_DETECTION]["artifact_id"]
-    return regular_file(root, Path("exports") / artifact_id / "scene.npz")
+    archive: Path = regular_file(root, Path("exports") / artifact_id / "scene.npz")
+    return archive
 
 
 def _adopt_gt(store: StoreReader, archive: Path, gt: GroundTruth) -> None:
@@ -651,7 +652,7 @@ def build_release(
                     start = perf_counter()
                     with (
                         recording_context(clip_id=clip.clip.key),
-                        span("v6_event_detection"),
+                        span("publication", operation="replay_event_annotations"),
                     ):
                         destination = _stage_assembly(staging, inputs, v4, clip)
                         _, archive, _ = replay_scene_events(

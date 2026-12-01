@@ -112,7 +112,7 @@ def configure_body(
 
 
 def body_source_files(source: Path) -> dict[str, str]:
-    """Keep reconstruction code in the key and exclude release and analysis consumers."""
+    """Keep reconstruction code in the key and exclude release, analysis and audit declarations."""
     consumer_paths = (
         "tennis_scene/meiji_v6/",
         "tennis_scene/player_identity/",
@@ -123,6 +123,7 @@ def body_source_files(source: Path) -> dict[str, str]:
         name: digest
         for name, digest in source_digests(source).items()
         if not name.startswith(consumer_paths)
+        and name != "utils/configuration/inventory.py"
     }
 
 
@@ -427,7 +428,10 @@ def run_phase(
     ):
         for row in rows:
             key = row["clip_id"]
-            with recording_context(clip_id=key), span("v6_fixed_input_verification"):
+            with (
+                recording_context(clip_id=key),
+                span("artifact_load", operation="verify_fixed_inputs"),
+            ):
                 start = perf_counter()
                 clip = inputs.read_clip(row, verify_upstream=phase == "prepare")
                 timing[key] = {"fixed_inputs_seconds": perf_counter() - start}
@@ -436,14 +440,20 @@ def run_phase(
             body = body_store(work, clip)
             if phase == "prepare" and not _has_component(root, TRACK_NODE):
                 start = perf_counter()
-                with recording_context(clip_id=key), span("v6_tracking"):
+                with (
+                    recording_context(clip_id=key),
+                    span("preprocess", operation="multiview_tracking"),
+                ):
                     _build_tracking(clip, root)
                 timing[key]["tracking_seconds"] = perf_counter() - start
             track = verified_track(clip, root, inputs.checks)
             tracking[key] = track
             if phase == "prepare" and not _has_component(body, INPUT_NODE):
                 start = perf_counter()
-                with recording_context(clip_id=key), span("v6_bind_players"):
+                with (
+                    recording_context(clip_id=key),
+                    span("preprocess", operation="bind_player_observations"),
+                ):
                     frozen = _bind_players(clip, track, root, config)
                     prepared = prepare_store(
                         body,

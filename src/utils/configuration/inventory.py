@@ -566,6 +566,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.multiview_scene",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.meiji_v6.__main__": (
+        "tennis_scene.meiji_v6",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.unsegmented.__main__": (
         "tennis_scene.unsegmented",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -887,6 +891,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         domain="tennis_scene",
         executable_module=True,
         optional_policy="the tracks and candidate stores are required for prepare/run",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.meiji_v6.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="the v4 base is used for release and identity GT is required for publication",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.unsegmented.__main__",
