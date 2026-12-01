@@ -8,24 +8,26 @@ import secrets
 import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from herdr_labels.service import registry
 from lib.identity import PARENT_ENGINES
 
 from .access import as_parent, as_participant, parent_state
 from .delivery import Notifiers, dispatch
-from .errors import BoardError
+from .errors import BoardError, QuestionAlreadyAnswered
 from .names import Assignment, load_names, resolve_name, timestamp
 from .participants import HUMAN, Human, Participant
 from .prose import without_code
+from .questions import Details
 from .records import (
+    human_question,
     post_row,
     post_view,
     require_participant,
     require_thread_participant,
 )
-from .safety import public, text
+from .safety import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH, public, text, truncate
 from .service import _assigned, _reference, _runtime_states
 from .storage import Store, directory
 
@@ -137,6 +139,14 @@ def _created(env: Mapping[str, str], post_id: str) -> dict[str, Any]:
         return result
 
 
+def _active_owners(parents: Mapping[str, Any]) -> dict[str, tuple[str, int]]:
+    return {
+        key: (row["session"], row["generation"])
+        for key, row in parents.items()
+        if row["status"] == "active"
+    }
+
+
 def _create(
     env: Mapping[str, str],
     *,
@@ -148,40 +158,68 @@ def _create(
     notifiers: Notifiers | None,
     now: datetime | None,
     human: bool,
+    question_action: Literal["ask", "resolve"] | None = None,
+    question_details: Details | None = None,
 ) -> dict[str, Any]:
     if notifiers is not None and set(notifiers) - {"claude", "codex"}:
         raise BoardError("unknown board notification engine")
-    destinations = [*to, *_mentions(body)]
-    observed_parents = None
+    destinations = [HUMAN.name] if question_action else [*to, *_mentions(body)]
+    observed_owners = None
     live_sessions = None
     if any(value.casefold() == "all" for value in destinations):
         # Herdr subprocesses must run before taking the registry/SQLite locks.
-        observed_parents = registry(env)
+        observed_owners = _active_owners(registry(env))
         states = _runtime_states(
-            env,
-            [
-                row["session"]
-                for row in observed_parents.values()
-                if row["status"] == "active"
-            ],
+            env, [session for session, _ in observed_owners.values()]
         )
         live_sessions = {
             identity for identity, state in states.items() if state != "unknown"
         }
     with as_participant(env, human=human, write=True) as (connection, sender, parents):
-        if observed_parents is not None and parents != observed_parents:
+        if observed_owners is not None and _active_owners(parents) != observed_owners:
             raise BoardError("parent registry changed during recipient lookup; retry")
         original = (
             post_row(connection, original_id) if original_id is not None else None
         )
         if original is not None:
             require_participant(connection, original, sender.id)
-            subject = ("Re: " + original["subject"])[:200]
-        text(body, parents, env)
+            subject = "Re: " + original["subject"]
+            public(subject, parents, env)
+            subject = truncate(subject, MAX_SUBJECT_LENGTH)
+        if original_id is not None and (human or question_action == "resolve"):
+            question = human_question(connection, original_id)
+            if question_action == "resolve" and (
+                question is None or question.assignment_id != sender.id
+            ):
+                raise BoardError(
+                    "only the asking parent may record a conversation answer"
+                )
+            if question is not None and question.answer_id is not None:
+                raise QuestionAlreadyAnswered("the human question is already answered")
+        if body or question_details is None:
+            text(body, parents, env)
         text(subject, parents, env, subject=True)
         recipients, broadcast = _destinations(
             connection, parents, sender, destinations, original, live_sessions
         )
+        is_human_question = kind == "question" and HUMAN in recipients
+        fields = None
+        if is_human_question:
+            if question_details is None:
+                raise BoardError(
+                    "human questions require --operation, --options and --while-waiting"
+                )
+            fields = (
+                question_details.operation,
+                question_details.options,
+                question_details.while_waiting,
+            )
+            for value in fields:
+                text(value, parents, env)
+            if len(body) + sum(map(len, fields)) > MAX_BODY_LENGTH:
+                raise BoardError("combined question text is too long")
+        elif question_details is not None:
+            raise BoardError("question details require a question addressed to human")
         post_id, stamp = _identity(
             connection, now if now is not None else datetime.now(UTC)
         )
@@ -202,6 +240,11 @@ def _create(
                 original["thread_id"] if original else post_id,
             ),
         )
+        if fields is not None:
+            connection.execute(
+                "INSERT INTO question_details(post_id,operation,options,while_waiting) VALUES(?,?,?,?)",
+                (post_id, *fields),
+            )
         for recipient in recipients:
             state = _recipient(recipient, parents)
             recipient_key = "human" if recipient.id is None else str(recipient.id)
@@ -230,11 +273,12 @@ def _create(
                 ),
             )
         if original is not None:
-            _mark_read(connection, original["id"], sender.id, stamp)
+            respondent = HUMAN.id if question_action == "resolve" else sender.id
+            _mark_read(connection, original["id"], respondent, stamp)
             connection.execute(
                 """UPDATE recipients SET response_state='answered', responded_at=?
                    WHERE post_id=? AND assignment_id IS ? AND response_state IS NULL""",
-                (stamp, original_id, sender.id),
+                (stamp, original_id, respondent),
             )
         public(post_view(connection, post_id), parents, env)
     # Commit the post and all recipient rows before attempting any bells.
@@ -254,6 +298,7 @@ def post(
     notifiers: Notifiers | None = None,
     now: datetime | None = None,
     human: bool = False,
+    question_details: Details | None = None,
 ) -> dict[str, Any]:
     if kind not in {"info", "question", "request"}:
         raise BoardError("invalid board post kind")
@@ -267,6 +312,7 @@ def post(
         notifiers=notifiers,
         now=now,
         human=human,
+        question_details=question_details,
     )
 
 
@@ -290,6 +336,51 @@ def reply(
         notifiers=notifiers,
         now=now,
         human=human,
+    )
+
+
+def ask_human(
+    env: Mapping[str, str],
+    *,
+    subject: str,
+    operation: str,
+    options: str,
+    while_waiting: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    return _create(
+        env,
+        to=(),
+        kind="question",
+        subject=subject,
+        body="",
+        original_id=None,
+        notifiers=None,
+        now=now,
+        human=False,
+        question_action="ask",
+        question_details=Details(operation, options, while_waiting),
+    )
+
+
+def resolve_human(
+    env: Mapping[str, str], *, post_id: str, source: str, answer: str
+) -> dict[str, Any]:
+    if not source.strip() or "\n" in source or "\t" in source or not answer.strip():
+        raise BoardError(
+            "conversation answer requires a one-line source and answer text"
+        )
+    return _create(
+        env,
+        to=(),
+        kind="reply",
+        subject="",
+        body=f"会話で得た人間の回答\n出典 {source}\n\n{answer}",
+        original_id=post_id,
+        notifiers=None,
+        now=None,
+        human=False,
+        question_action="resolve",
     )
 
 

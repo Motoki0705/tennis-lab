@@ -14,8 +14,7 @@ dependencies and Python's standard library.
 
 [schema.py](schema.py) is the sole source of wire models, HTTP paths, response
 types, job transitions, public errors and JSON/Python usage examples. Import it
-directly; generate OpenAPI 3.1 with the repository Python and `PYTHONPATH=.agents/ops`
-using `python -m explain_html.schema`. Do not copy generated schemas into adapters
+directly; generate OpenAPI 3.1 with `tl explain-html-schema`. Do not copy generated schemas into adapters
 or web assets. `contract_schema()` returns the same contract in memory;
 `examples()` includes an initial candidate and a deliberately incomplete verdict.
 Use `parse()` for strict JSON parsing: unknown fields and type coercions fail.
@@ -119,7 +118,7 @@ insufficient for publication.
 
 ## Gemini writing and editing
 
-With `PYTHONPATH=.agents/ops`, construct `Gemini(private_root, agy=...)` from
+With `.agents/ops` as the import root, construct `Gemini(private_root, agy=...)` from
 `explain_html.gemini`, then `GeminiEditor(gemini, compile_document=compiler)` from
 `explain_html.editor`. The required keyword argument has type
 `DocumentCompiler = Callable[[Document], Document]`. Supply a trusted compiler that
@@ -280,7 +279,7 @@ The controller must still synchronize cancellation with its later commit.
 
 ## Local service and trusted integrations
 
-With `PYTHONPATH=.agents/ops`, construct
+With `.agents/ops` as the import root, construct
 `JobController(store, editor_factory, validator, prepare=...)` and
 `create_app(controller, port=actual_bound_port, ui_files=...)`. The CLI always binds
 **127.0.0.1**, defaults to an OS-assigned port, and has no wildcard/LAN bind option.
@@ -327,11 +326,10 @@ Run with the repository Python. Replace the example validator with an
 operator-controlled module implementing BundleValidator:
 
 ```bash
-export PYTHONPATH=.agents/ops
-.venv/bin/python -m explain_html start --root outputs/explain-html --document triangulation --validator my_rendering:validate_bundle
-.venv/bin/python -m explain_html status --root outputs/explain-html
-.venv/bin/python -m explain_html stop --root outputs/explain-html
-.venv/bin/python -m explain_html export --root outputs/explain-html --document triangulation
+tl explain-html start --root outputs/explain-html --document triangulation --validator my_rendering:validate_bundle
+tl explain-html status --root outputs/explain-html
+tl explain-html stop --root outputs/explain-html
+tl explain-html export --root outputs/explain-html --document triangulation
 ```
 
 `serve` runs in the foreground with the same options as `start`. `--agy` selects
@@ -339,6 +337,9 @@ the adapter's pinned executable without changing its timeout/model/effort rules.
 `--prepare module:callable` and `--ui module:callable` load trusted local code; the
 latter returns a closed map of fixed UI filenames to bytes. No browser request
 chooses these modules. Without `--ui`, the root shows a service-ready placeholder.
+Under `tl`, the `--validator`, `--prepare`, `--ui` and `--compiler` modules are imported
+from the caller's `PYTHONPATH` (`TL_RUNTIME_CALLER_PYTHONPATH`), searched after the launched
+source, so ops modules always come from the launched generation.
 `--document` validates an existing document and includes its ID in the launch fragment.
 `start` waits for HTTP startup and prints a localhost URL. `status` checks
 PID/boot/start identity. `stop` signals that identity through a Linux pidfd and

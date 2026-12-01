@@ -31,18 +31,18 @@ from src.tasks.ball_detection.visualization.rendering.markers import (
     TrailStyle,
 )
 from src.tasks.base.visualization.gif import save_gif
-from src.tasks.base.visualization.orchestrator import (
-    parse_float_triplet as _parse_float_triplet,
-)
-from src.tasks.base.visualization.orchestrator import (
-    parse_hw as _parse_hw,
-)
-from src.tasks.base.visualization.orchestrator import (
-    parse_rgb as _parse_rgb,
-)
-from src.tasks.base.visualization.orchestrator import resolve_device
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, PathRole
+from src.utils.configuration.sequences import (
+    parse_float_triplet as _parse_float_triplet,
+)
+from src.utils.configuration.sequences import (
+    parse_hw as _parse_hw,
+)
+from src.utils.configuration.sequences import (
+    parse_rgb as _parse_rgb,
+)
+from src.utils.device import resolve_device
 from src.utils.io import save_json
 from src.utils.video.writer import VideoWriter
 

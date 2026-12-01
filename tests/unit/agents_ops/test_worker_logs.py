@@ -47,6 +47,31 @@ def test_publication_admission_rechecks_its_frozen_owner(
     assert store.path.read_bytes() == before
 
 
+def test_inventory_preserves_an_unreadable_namespace_without_entering_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reconciliation = importlib.import_module("worker_logs.reconciliation")
+    relative = Path("worker-logs") / schema.sha(b"o/r") / "12"
+    parent = tmp_path / relative
+    parent.mkdir(parents=True)
+    iterdir = Path.iterdir
+
+    def list_directory(path: Path) -> Any:
+        if path == parent:
+            raise PermissionError("private storage location")
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", list_directory)
+    inventory = reconciliation.remaining_publications("o/r", 12, state_dir=tmp_path)
+    assert len(inventory) == 1
+    row = inventory[0]
+    assert row["parent"] == 12 and row["journal_identity"] == "unknown"
+    assert row["state"] == "blocked" and row["error"] == "journal_unavailable"
+    assert row["namespace_sha256"] == schema.sha(str(relative).encode())
+    assert row["journal_reason"] == "journal_access_denied"
+    assert "private storage location" not in json.dumps(inventory)
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -120,6 +145,19 @@ def test_local_paths_are_detected_then_masked(
     assert result.text == expected
     assert result.replacements == 1 and result.local_paths == {kind: 1}
     guard.check(result.text)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "```text\n/ `reports`/`plan` draft.txt\n```",
+        "`` / `reports`/`plan` draft.txt ``",
+        "Use `reports`/`plan`",
+    ],
+)
+def test_worker_log_guard_keeps_its_path_check_for_markdown(value: str) -> None:
+    with pytest.raises(journal.PublicationError, match="absolute_path"):
+        safety.Guard().check(value)
 
 
 @pytest.mark.parametrize(

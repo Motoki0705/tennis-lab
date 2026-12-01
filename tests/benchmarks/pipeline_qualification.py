@@ -21,17 +21,18 @@ from pipeline_preflight import CODE, check_full_recipe  # type: ignore[import-no
 from pipeline_qualification_video import render  # type: ignore[import-not-found]
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import file_identity, standard_definition
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 
 
 def require_statuses(statuses: dict[str, str], order: list[str], expected: str) -> None:
@@ -169,7 +170,7 @@ def validate(report: Path) -> None:
         runner.run()
         require_statuses(runner.statuses, preflight['order'], 'loaded')
         scene = load_scene_result(store.index_path)
-        same_scene(scene, runner.output('scene_assembly'))
+        same_scene(scene, runner.output('event_detection'))
         receipt['outputs'] = audit_outputs(runner, source, scene)
         receipt['video'] = render(scene, source, report / 'three_camera_full.mp4')
         receipt.update(status='ok', frames=source.num_frames, artifacts=json_value(runner.references))

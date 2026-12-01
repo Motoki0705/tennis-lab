@@ -337,7 +337,7 @@ class TestTennisSceneRenderer:
         tennis_scene_assets: tuple[Path, Path],
     ) -> None:
         from src.tennis_scene.schema import SceneResult
-        from src.tennis_scene.visualization.rendering import (
+        from src.tennis_scene.visualization.rendering.tennis_scene_renderer import (
             TennisSceneRenderer,
             TennisSceneStyle,
         )

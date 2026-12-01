@@ -10,7 +10,7 @@ from typing import Any, Literal
 from herdr_labels.coordination import locked
 from lib.identity import PARENT_ENGINES, session_identity
 
-from .access import ownership_fence, parent_state
+from .access import ownership_fence, parent_registry, parent_state
 from .errors import BoardError
 from .names import for_parent, resolve_name, timestamp
 from .records import REASONS, post_row, recipient_views
@@ -41,7 +41,7 @@ class Notification:
             if self.sender_parent is None
             else f"{self.sender_name} ({self.sender_repo}#{self.sender_parent})"
         )
-        return f"[board:{self.post_id}] {sender} {self.kind}: board read {self.post_id}"
+        return f"[board:{self.post_id}] {sender} {self.kind}: tl parent board read {self.post_id}"
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class FakeNotifier:
         return NotificationResult(True)
 
 
-def _result(value: Any) -> NotificationResult:
+def notification_result(value: Any) -> NotificationResult:
     if (
         isinstance(value, NotificationResult)
         and type(value.accepted) is bool
@@ -298,7 +298,7 @@ def dispatch(
                     )
                 report["attempted"] = True
                 try:
-                    outcome = _result(notifier(notification))
+                    outcome = notification_result(notifier(notification))
                 except Exception:
                     # Exception text may contain private runtime destinations.
                     outcome = NotificationResult(False, "notification_uncertain")
@@ -315,14 +315,14 @@ def dispatch(
                             target_id,
                         ),
                     )
-        with parent_state(env) as parents, store.read() as connection:
+        with parent_registry(env) as registry, store.read() as connection:
             result = [
                 dict(post_id=p, **row, **(reports[p, a] if retry_only else {}))
                 for p, a in items
                 for row in recipient_views(connection, p)
                 if row["assignment_id"] == a
             ]
-            public(result, parents, env)
+            public(result, registry.ownership_index(), env)
             return result
 
 

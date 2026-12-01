@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import fcntl
 import importlib
 import json
 import os
@@ -116,8 +117,8 @@ if args[:2] == ["pr", "merge"]:
         fail()
     response({"merged": True})
 assert args[0] == "api", args
-method = args[args.index("--method") + 1]
-endpoint = next(a for a in args if a == "user" or a.startswith("repos/"))
+endpoint = next(a for a in args if a in ("user", "graphql") or a.startswith("repos/"))
+method = "POST" if endpoint == "graphql" else args[args.index("--method") + 1]
 if os.environ.get("PARENT_FAIL_PATH") == endpoint and method != "GET" and not (os.environ.get("PARENT_FAIL_AFTER_CHILD_RELATION") and state["parents"].get("10") != 1):
     fail()
 if os.environ.get("PARENT_FAIL_GET_PATH") == endpoint and method == "GET":
@@ -130,6 +131,35 @@ def paged(rows):
     return rows[(page-1)*100:page*100]
 if endpoint == "user":
     response({"login": "operator"})
+def knowledge_closing(pr):
+    return [
+        [m[1] or m[3] or "o/r", int(m[2] or m[4])]
+        for m in re.finditer(
+            r"\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))[: ]+"
+            r"(?:<?https://github.com/([\w.-]+/[\w.-]+)/issues/(\d+)|"
+            r"([\w.-]+/[\w.-]+)?#(\d+))",
+            pr["body"], re.I,
+        )
+    ]
+if endpoint == "graphql":
+    assert method == "POST" and "query KnowledgeClosingIssues" in payload["query"]
+    variables = payload["variables"]
+    assert variables["after"] is None
+    assert (variables["owner"], variables["name"]) == ("o", "r")
+    pr = next(p for p in state["prs"] if p["number"] == variables["number"])
+    refs = pr.get("closing_refs", knowledge_closing(pr))
+    nodes = [{"number": n, "repository": {"nameWithOwner": repo}} for repo, n in refs]
+    observation = {"data": {"repository": {"nameWithOwner": "o/r", "pullRequest": {
+        "number": pr["number"], "state": pr["state"].upper(), "isDraft": pr["draft"],
+        "headRefOid": pr["head"]["sha"], "baseRefOid": pr["base"]["sha"],
+        "baseRefName": pr["base"]["ref"], "title": pr.get("title"), "body": pr["body"],
+        "closingIssuesReferences": {"nodes": nodes, "totalCount": len(nodes),
+                                    "pageInfo": {"hasNextPage": False, "endCursor": None}},
+    }}}}
+    if "after_first_closing_read" in pr:
+        pr.update(pr.pop("after_first_closing_read"))
+        save()
+    response(observation)
 if path == "repos/o/r/labels/parent-evidence":
     response({"name": "parent-evidence"})
 if path == "repos/o/r/actions/variables/issue_supplement_enabled_since":
@@ -144,14 +174,71 @@ if path == "repos/o/r/actions/variables/issue_supplement_enabled_since":
 if path == "repos/o/r/actions/workflows/issue-supplement.yml/runs":
     response({"workflow_runs": paged(state.get("supplement_runs", []))}, state.get("supplement_workflow_status", 200))
 if path == "repos/o/r":
-    response({"default_branch": state["default_branch"]})
+    response({"default_branch": state["default_branch"], "owner": {"login": "operator"}})
+if path == "repos/o/r/branches/main":
+    import subprocess
+    tip = subprocess.check_output(["git", "rev-parse", "main"], text=True).strip()
+    advance = state.pop("knowledge_advance_after_base_read", None)
+    if advance:
+        subprocess.run(["git", "merge", "--ff-only", advance["sha"]], check=True, capture_output=True)
+        pr = next(p for p in state["prs"] if p["number"] == advance["pr"])
+        pr["base"]["sha"] = advance["sha"]
+        pr["merge_commit_sha"] = advance["test_merge"]
+        save()
+    response({"name": "main", "commit": {"sha": tip}})
+if path == "repos/o/r/actions/workflows/knowledge.yml/runs":
+    head = parse_qs(query)["head_sha"][0]
+    assert parse_qs(query)["event"] == ["pull_request"]
+    rows = [run for run in state["knowledge_runs"] if run["head_sha"] == head]
+    response({"total_count": len(rows), "workflow_runs": paged(rows)})
+artifacts = re.fullmatch(r"repos/o/r/actions/runs/(\d+)/artifacts", path)
+if artifacts:
+    rows = state["knowledge_artifacts"].get(artifacts[1], [])
+    response({"total_count": len(rows), "artifacts": paged(rows)})
+artifact_zip = re.fullmatch(r"repos/o/r/actions/artifacts/(\d+)/zip", path)
+if artifact_zip:
+    from pathlib import Path
+    sys.stdout.buffer.write(Path(state["artifact_zips"][artifact_zip[1]]).read_bytes())
+    sys.exit(0)
+knowledge_merge = re.fullmatch(r"repos/o/r/pulls/(\d+)/merge", path)
+if knowledge_merge:
+    import subprocess
+    assert method == "PUT" and payload["merge_method"] == "merge"
+    pr = next(p for p in state["prs"] if p["number"] == int(knowledge_merge[1]))
+    if os.environ.get("PARENT_KNOWLEDGE_SEND_FAILURE"):
+        fail()
+    if pr["state"] != "open" or pr["head"]["sha"] != payload["sha"]:
+        response({"message": "HEAD changed"}, 409)
+    advance = state.pop("knowledge_advance_on_merge", None)
+    if advance:
+        subprocess.run(["git", "merge", "--ff-only", advance], check=True, capture_output=True)
+    subprocess.run(["git", "merge", "--no-edit", "--no-ff", payload["sha"]], check=True, capture_output=True)
+    merge = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    pr.update(state="closed", merged=True, merged_at="2026-11-22T00:00:00Z", merge_commit_sha=merge)
+    for repo, child in pr.get("closing_refs", knowledge_closing(pr)):
+        assert repo.casefold() == "o/r"
+        state["issues"][str(child)].update(state="closed", state_reason="completed")
+    state.setdefault("knowledge_merges", []).append({"number": pr["number"], "payload": payload})
+    save()
+    if os.environ.get("PARENT_KNOWLEDGE_LOST_RESPONSE"):
+        fail()
+    response({"sha": merge, "merged": True})
 commit = re.fullmatch(r"repos/o/r/commits/([0-9a-f]{40})", path)
 if commit:
+    if state.get("knowledge_merges"):
+        import subprocess
+        parents = subprocess.check_output(["git", "show", "-s", "--format=%P", commit[1]], text=True).split()
+        response({"sha": commit[1], "parents": [{"sha": sha} for sha in parents]})
     response({"sha": commit[1]})
 checks = re.fullmatch(r"repos/o/r/commits/([0-9a-f]{40})/check-runs", path)
 if checks:
     assert method == "GET" and "check_name=Python&filter=latest" in query
     pr = next(p for p in state["prs"] if checks[1] in {p["head"]["sha"], p.get("merge_commit_sha")})
+    if advance := pr.pop("advance_base_after_python_checks", None):
+        import subprocess
+        subprocess.run(["git", "merge", "--ff-only", advance], check=True, capture_output=True)
+        pr["base"]["sha"] = advance
+        save()
     if "ci_response" in pr:
         response(pr["ci_response"])
     runs = pr.get("ci_check_runs")
@@ -167,7 +254,14 @@ if checks:
 if path == "repos/o/r/actions/runs":
     head = parse_qs(query).get("head_sha", [None])[0]
     prs = [p for p in state["prs"] if head in {p["head"]["sha"], p.get("merge_commit_sha")}]
-    rows = [{"id": p["number"], "check_suite_id": p["number"], "head_sha": head, "event": "push" if p.get("merged") else "pull_request", "run_attempt": 1} for p in prs]
+    rows = [
+        {"id": p["number"], "check_suite_id": p["number"], "head_sha": head,
+         "head_branch": p["base"]["ref"] if p.get("merged") else p["head"]["ref"],
+         "event": "push" if p.get("merged") else "pull_request",
+         "path": ".github/workflows/ci.yml", "run_number": p["number"], "run_attempt": 1,
+         "status": "completed", "conclusion": None}
+        for p in prs
+    ]
     response({"total_count": len(rows), "workflow_runs": rows})
 ci_jobs = re.fullmatch(r"repos/o/r/actions/runs/(\d+)/attempts/1/jobs", path)
 if ci_jobs:
@@ -200,18 +294,34 @@ if pull:
             if state["pull_reads"] == 2:
                 state["prs"][0]["head"]["sha"] = state["prs"][1]["head"]["sha"]
             save()
-    response(next(p for p in state["prs"] if p["number"] == int(pull[1])))
+    pr = next(p for p in state["prs"] if p["number"] == int(pull[1]))
+    if pr.get("merged") and os.environ.get("PARENT_KNOWLEDGE_LOST_RESPONSE"):
+        fail()
+    response(pr)
 comment_edit = re.fullmatch(r"repos/o/r/issues/comments/(\d+)", path)
 if comment_edit:
+    issue, comment = next((n, c) for n, rows in state["comments"].items() for c in rows if c["id"] == int(comment_edit[1]))
+    if method == "GET":
+        response({**comment, "html_url": f"https://github.com/o/r/issues/{issue}#issuecomment-{comment['id']}"})
     assert method == "PATCH"
-    comment = next(c for rows in state["comments"].values() for c in rows if c["id"] == int(comment_edit[1]))
     comment["body"] = payload["body"]
     save()
     response(comment)
 timeline = re.fullmatch(r"repos/o/r/issues/(\d+)/timeline", path)
 if timeline:
     rows = [{"event": "cross-referenced", "created_at": "2026-10-24T00:00:00Z", "source": {"issue": {"id": p["number"] + 10000, "number": p["number"], "body": p.get("body", ""), "repository_url": "https://api.github.com/repos/o/r", "pull_request": {"url": "pr"}}}} for p in state["prs"] if re.search(r"#" + timeline[1] + r"\b", p.get("body", ""))]
-    response(rows[(page-1)*100:page*100])
+    references_parent = re.compile(r"#" + timeline[1] + r"\b")
+    overrides = state.get("issue_listing_overrides", {})
+    for issue in state["issues"].values():
+        source = {**issue, **overrides.get(str(issue["number"]), {})}
+        body = source.get("body") or ""
+        if body.startswith("<!-- parent-evidence:") and references_parent.search(body):
+            source.setdefault("id", source["number"] + 10000)
+            rows.append({
+                "event": "cross-referenced", "created_at": source["created_at"],
+                "source": {"type": "issue", "issue": source},
+            })
+    response(paged(rows))
 if path == "repos/o/r/pulls":
     if os.environ.get("PARENT_CHANGE_CLOSING_ON_READ"):
         state["closing_reads"] = state.get("closing_reads", 0) + 1
@@ -234,9 +344,15 @@ if n is None:
         if "labels" in params:
             labels = set(params["labels"][0].split(","))
             rows = [r for r in rows if labels <= {label["name"] for label in r["labels"]}]
-        response(paged(rows))
+            if "parent-evidence" in labels:
+                rows = [r for r in rows if r["number"] not in state.get("unlisted_evidence", [])]
+        overrides = state.get("issue_listing_overrides", {})
+        response(paged([{**r, **overrides.get(str(r["number"]), {})} for r in rows]))
     assert method == "POST", method
     if payload["labels"] == ["parent-evidence"]:
+        if os.environ.get("PARENT_REJECT_EVIDENCE_CREATE"):
+            print("HTTP/1.1 403 Forbidden\n")
+            response({"message": "injected evidence creation rejection"}, 403)
         n = str(state.get("next_evidence", 9000))
         state["next_evidence"] = int(n) + 1
     else:
@@ -270,6 +386,9 @@ if tail == "sub_issues":
 if tail == "comments":
     if method == "GET":
         response(paged(state["comments"].get(n, [])))
+    if os.environ.get("PARENT_REJECT_COMMENT") == n:
+        print("HTTP/1.1 403 Forbidden\n")
+        response({"message": "injected comment rejection"}, 403)
     comment = {"id": 1 + max((c["id"] for rows in state["comments"].values() for c in rows), default=0), "user": {"login": "operator"}, "body": payload["body"]}
     state["comments"].setdefault(n, []).append(comment)
     save()
@@ -427,24 +546,13 @@ class ParentEnv:
     def cli(
         self,
         *args: str,
-        parent: str = "1",
+        parent: str | None = "1",
         repo: str = "o/r",
         ok: bool | None = True,
         extra: dict[str, str] | None = None,
         summary: str | None = "テスト親の要約",
         stdin: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        launcher = (
-            [
-                sys.executable,
-                str(OPS / "checkout_job.py"),
-                "--repo",
-                str(self.repo),
-                "--",
-            ]
-            if args and args[0] == "improvement-expire"
-            else []
-        )
         # Most callers exercise other parent contracts. Tests of missing/saved
         # summaries pass summary=None to send the command exactly as written.
         if (
@@ -455,14 +563,12 @@ class ParentEnv:
             args = (*args, "--summary", summary)
         result = subprocess.run(
             [
-                *launcher,
                 sys.executable,
                 "-m",
                 "parent",
                 "--repo",
                 repo,
-                "--parent",
-                parent,
+                *(("--parent", parent) if parent is not None else ()),
                 *args,
             ],
             cwd=self.repo,
@@ -620,7 +726,7 @@ class ParentEnv:
 @pytest.fixture
 def parent_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ParentEnv:
     monkeypatch.syspath_prepend(str(OPS))
-    monkeypatch.syspath_prepend(str(OPS / "ops-report"))
+    monkeypatch.syspath_prepend(str(OPS))
     formats = importlib.import_module("issues")
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -701,6 +807,10 @@ def parent_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ParentEnv:
         CLAUDE_CODE_SESSION_ID="private-session-a-unique",
         PARENT_GH_STATE=str(state_path),
         PARENT_GH_CALLS=str(calls_path),
+        AGENTS_TEST_DIRECT_MERGE_GATE="1",
+        # Processes started outside this test process (agy TUI fixtures) are
+        # development launches configured for the fixture repository.
+        TL_REPO_ROOT=str(repo),
     )
     # Parent operations must never reach the host Herdr executable. Display
     # integration tests explicitly replace this sentinel with their fake CLI.
@@ -796,6 +906,7 @@ def test_wait_supplement_watches_latest_exact_title_and_refreshes_labels(
         "parent": 1,
         "supplement_state": final.removeprefix("supplement:"),
         "run_id": 102,
+        "runtime": {"mode": "dev"},
     }
     assert [c for c in p.calls() if c[:2] == ["run", "watch"]] == [
         ["run", "watch", "102", "--repo", "o/r"]
@@ -879,6 +990,7 @@ def test_wait_supplement_pages_runs_once_and_skips_wait_for_final_state(
         "parent": 1,
         "supplement_state": "done",
         "run_id": None,
+        "runtime": {"mode": "dev"},
     }
     assert not any(c[:2] == ["run", "watch"] for c in p.calls()[offset:])
 
@@ -1533,7 +1645,14 @@ def test_handoff_retries_do_not_lose_claim_or_repeat_notice(
     p.cli("handoff", "--note-file", p.note())
     second = {"CLAUDE_CODE_SESSION_ID": "private-session-b-unique"}
     p.env["PARENT_FAIL_AFTER_COMMENT"] = str(evidence_number(p.state()))
-    p.cli("handoff", "--accept", "--note-file", p.note(), ok=False, extra=second)
+    failed = p.cli(
+        "handoff", "--accept", "--note-file", p.note(), ok=None, extra=second
+    )
+    assert failed.returncode == 1
+    receipt = json.loads(failed.stdout)
+    assert receipt["parent_action_applied"] is True
+    assert receipt["assignment_evidence"]["status"] == "error"
+    assert "uncertain" in receipt["assignment_evidence"]["error"]
     p.env.pop("PARENT_FAIL_AFTER_COMMENT")
     p.cli("handoff", "--accept", "--note-file", p.note(), extra=second)
     assert json.loads(p.cli("status", extra=second).stdout)["current_session_is_owner"]
@@ -2085,9 +2204,10 @@ events = [
     {"type":"item.completed", "item":{"type":"agent_message", "text":event_text}},
     {"type":"turn.completed", "usage":{"input_tokens":1,"output_tokens":1}},
 ]
+error = os.environ.get("REVIEW_RUNTIME_ERROR_MESSAGE")
 errors = []
 if exit_code and reason != "cli_error":
-    errors = [{"type":"error", "message":"transport failed after completed review"}]
+    errors = [{"type":"error", "message":error or "transport failed after completed review"}]
     events.extend(errors)
 (runtime / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
 choice = request.get("review_selection")
@@ -2098,7 +2218,7 @@ if os.environ.get("REVIEW_EFFECTIVE_UNAVAILABLE"):
 (runtime / "result.json").write_text(json.dumps({
     "schema_version": 1, "run_id": "review-" + request["review_run_id"],
     "result": "failed" if exit_code else "completed", "exit_code": exit_code, "cli_exit_code": exit_code,
-    "turn_end_reason": reason,
+    "turn_end_reason": reason, "error": error,
     "agent_spawned": True, "cleanup_complete": not bool(os.environ.get("REVIEW_UNCONFIRMED_CLEANUP")), "finished_at": 1,
     "prompt_sha256": hashlib.sha256(pathlib.Path(opt("--prompt-file")).read_bytes()).hexdigest(),
     "run_dir": str(runtime), "output_path": opt("--out"), "final_path": str(runtime / "final.md"),
@@ -2216,19 +2336,32 @@ def make_review_env(
     )
     driver = p.root / "prepare-approved-fixture.py"
     driver.write_text(
-        "from pathlib import Path\nfrom lib.ops_review.progression import read,save\nfrom lib.ops_review.progression_backend import LiveBackend\nfrom parent.state import Store\np=Path("
-        + repr(str(path))
-        + ")\ns=read(p)\nb=LiveBackend(s,Store(p.parents[2]))\ns['review']['result']=b.review(s,p.parent)\ns['review']['stage']='accepted'\ns['events']=[]\ns['status']='parent_wait'\nsave(p,s)\n"
+        f"""\
+from pathlib import Path
+from lib.ops_review.progression import read, save
+from lib.ops_review.progression_backend import LiveBackend
+from parent.state import Store
+
+path = Path({str(path)!r})
+state = read(path)
+backend = LiveBackend(state, Store(path.parents[2]))
+state["review"].update(result=backend.review(state, path.parent), stage="accepted")
+state["status"] = "parent_wait"
+# Event IDs are shared with the registry outbox and must remain append-only.
+save(path, state)
+"""
     )
-    completed = subprocess.run(
-        [sys.executable, str(driver)],
-        cwd=p.repo,
-        env=p.env,
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=90,
-    )
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        completed = subprocess.run(
+            [sys.executable, str(driver)],
+            cwd=p.repo,
+            env=p.env,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=90,
+        )
     assert completed.returncode == 0, completed.stderr
     request = json.loads(path.read_text())["request"]
     return ReviewEnv(p, request, path, fake, output, calls)
@@ -2321,6 +2454,5 @@ def independent_pair_review_env(
 
 
 def review_policy_module(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.syspath_prepend(str(OPS / "review"))
     monkeypatch.syspath_prepend(str(OPS))
     return importlib.import_module("lib.ops_review.parent_review_policy")

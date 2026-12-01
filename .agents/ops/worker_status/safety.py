@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from board.errors import BoardError
-from board.safety import public
+from board.safety import public, truncate
 from parent.worker_slots import workers
 
 PRIVATE_ENV_KEYS = (
@@ -28,9 +28,11 @@ class StatusError(ValueError):
 
 
 class Guard:
-    def __init__(self, parents: Mapping[str, Any]) -> None:
+    def __init__(
+        self, parents: Mapping[str, Any], env: Mapping[str, str] | None = None
+    ) -> None:
         self.parents = parents
-        self.env = dict(os.environ)
+        self.env = dict(os.environ if env is None else env)
         self.private: set[str] = set()
         # Logs can quote arbitrary environment values. Do not expose them just
         # because their variable name is not one of the board's identity keys.
@@ -42,7 +44,7 @@ class Guard:
         """Keep all observed owners/run references private across a handoff retry."""
         for row in parents.values():
             self.remember(row["session"].partition(":")[2])
-            for _, _, task in workers(row["tasks"]):
+            for _, _, task in workers(row.get("tasks", {})):
                 self.remember(task.get("delegation_id"))
                 self.remember_path(task.get("worktree"))
                 runs = task.get("worker_runs", [])
@@ -95,17 +97,19 @@ class Guard:
             return {"status": "unavailable", "text": None, "truncated": False}
         if not isinstance(value, str):
             raise ValueError("invalid free text")
+        hidden = {"status": "hidden", "text": None, "truncated": False}
+        if any(secret in value for secret in self.text_environment):
+            return hidden
         try:
             self.check(value)
+            shown = value.split("\n", 1)[0] if first_line else value
+            prefix = truncate(shown, limit)
+            if prefix != value:
+                self.check(prefix)
         except StatusError:
-            safe = False
-        else:
-            safe = not any(secret in value for secret in self.text_environment)
-        if not safe:
-            return {"status": "hidden", "text": None, "truncated": False}
-        shown = value.split("\n", 1)[0] if first_line else value
+            return hidden
         return {
             "status": "visible",
-            "text": shown[:limit],
-            "truncated": len(shown) > limit,
+            "text": prefix,
+            "truncated": len(prefix) < len(shown),
         }

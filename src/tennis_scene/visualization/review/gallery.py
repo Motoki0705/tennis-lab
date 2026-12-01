@@ -365,11 +365,14 @@ class Review(StoreReader):
             ])
         return [image, timeline], details
 
-    @renders("ball_points", "ball_points", (3, 4))
+    @renders("ball_points", "ball_points", (3, 4, 5))
     def render_ball_points(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
         positions = _array(value["uv_px"])
         observed: np.ndarray = _array(value["observed"]).astype(bool)
         confidence = _array(value["confidence"])
+        selection = value.get("selection")
+        track_start = None if selection is None else selection.get("track_start")
+        reacquired = set() if track_start is None else set(np.flatnonzero(_array(track_start))[1:])
 
         def draw(image: np.ndarray, frame: int) -> None:
             if observed[frame]:
@@ -377,6 +380,8 @@ class Review(StoreReader):
                 cv2.circle(image, pixel, 15, (30, 220, 255), 4)
             label = "observed" if observed[frame] else "missing"
             _text(image, f"{label}: confidence={confidence[frame]:.3f}", (60, 110))
+            if frame in reacquired:
+                _text(image, "track reacquired", (60, 145))
 
         image = self.sheet(node, camera, draw)
         self.movie(node, camera, draw)
@@ -389,6 +394,10 @@ class Review(StoreReader):
             details.append(("point", "LOESS at accepted real observations; fills are diagnostic only"))
         else:
             details.append(("point", "detector observations only (historical v3)"))
+        if selection is not None:
+            details.extend([("selector", selection["method"]), ("reselected frames", str(_count(_array(selection["reselected"]))))])
+        if track_start is not None:
+            details.append(("reacquired frames", str(len(reacquired))))
         return [image], details
 
     @renders("person_detection", "person_detections", 2)
@@ -827,6 +836,17 @@ class Review(StoreReader):
                          ("valid ball frames", f"{_count(ball_valid)}/{self.frame_count}"),
                          ("valid player frames", str(_count(player_valid))),
                          ("trajectory policy", "source-frame axis retained; no line across missing frames")]
+
+    @renders("event_detection", "scene_result", 3)
+    def render_event_detection(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
+        events = value["metadata"]["ball_events"]
+        kinds = _array(value["ball_event_kind"])
+        coverage = _array(value["ball_event_coverage"])
+        return [], [
+            ("event source", str(events["source"])),
+            ("covered frames", f"{_count(coverage)}/{len(coverage)}"),
+            *((kind, str(_count(kinds == code))) for code, kind in enumerate(events["classes"])),
+        ]
 
     def build(self) -> Path:
         nodes: list[str] = []

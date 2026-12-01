@@ -6,7 +6,9 @@ import pytest
 
 from src.tasks.person_tracking.sequence import TrackingConfig, track_sequence
 from src.tasks.person_tracking.strongsort_offline import AFLink
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from tests.unit.tasks.person_tracking.test_strongsort_pose import two_people
 

@@ -12,6 +12,7 @@ import pytest
 
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def test_register_returns_assignment_without_unrelated_status_traversal(
@@ -48,6 +49,34 @@ def test_status_keeps_distinct_binding_family_and_pr_observations(
     # These 12 distinct facts cannot be removed as duplicate observations.
     assert len(endpoints) == len(set(endpoints)) == 12
     assert f"repos/o/r/issues/{evidence_number(p.state())}" in endpoints
+
+
+def test_review_preflight_checks_child_listing_despite_stale_summary(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    p.agreed()
+    p.child("implementation")
+    state = p.state()
+    child = state["issues"]["10"]
+    child["sub_issues_summary"] = {"total": 0}
+    state["issues"]["11"] = {
+        **child,
+        "number": 11,
+        "id": 10011,
+        "repository_url": "https://api.github.com/repos/other/repo",
+    }
+    state["parents"]["11"] = 10
+    p.save(state)
+    offset = len(p.calls())
+    check = p.cli("review-preflight", "--issues", "10", ok=None)
+    result = json.loads(check.stdout)
+    assert check.returncode == 2 and result["ready"] is False
+    assert result["errors"] == [
+        "cross-repository sub-issues are outside this contract; inspect them explicitly"
+    ]
+    endpoints = {arg for call in p.calls()[offset:] for arg in call}
+    assert "repos/o/r/issues/10/sub_issues?per_page=100&page=1" in endpoints
 
 
 @pytest.mark.parametrize("change", ["proposal-label", "evidence-marker"])
@@ -113,7 +142,7 @@ def test_delegation_shares_inputs_within_its_independent_fresh_check(
     p.agreed()
     p.child("implementation")
     worktree = p.worktree("cost")
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     store = importlib.import_module("parent.state").Store(

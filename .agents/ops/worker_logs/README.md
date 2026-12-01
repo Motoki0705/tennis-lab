@@ -14,7 +14,7 @@ runnerの契約・終了判定・終了値は共通ランナーの記録に従�
 3. 親側がrunnerの正常終了・cleanup・runner/CLI/groupの不在とcontract・prompt digestを照合する。
    その時点のfinal.mdを読み、原文とdigestをjournalへ固定してから公開検査を行う。
    finalがあるだけ、exit 0だけでは公開しない。失敗・欠測・未終了は別の状態として残す。
-4. 公開検査を通った3ファイルだけを、固定したmainから作る専用worktreeへ追加する。
+4. 固定したmainと公開検査を通った3ファイルから、一時Git indexで公開用commitを作る。
 
 stateはparent stateの `worker-logs/<repo digest>/<親>/<担当issue>/<公開キー>/<turn>/journal.json`。
 新規ディレクトリ0700、journal/lockは0600。ターン単位のflock、fsyncとatomic replaceを使う。
@@ -98,6 +98,7 @@ URLは原文と復号後の両方から取り出し、query/fragmentも復号し
 新規ターンは終了時に指示・受信証拠・公開用3ファイルを固定する。レビュー依頼、workflow報告、担当終了・引継ぎ、明示公開で、同じ委任の準備済みターンを1本のPRへまとめる。1本は最大32ターン（96ファイル）。1ターンだけの場合と旧journalは従来の専用PR形式を使う。
 
 - 複数ターンは `worker-log-batch/d-<公開キー>/<先頭turn>`。委任のlock内で対象連番を `batches/<先頭turn>.json` に固定してからGit/GitHubへ書く。中断後は同じ対象とHEADから続け、mainに保存されたPR番号を各ターンに記録する。
+- 新たにbaseを固定するjournalは一時indexでcommitを作り、検査したHEADを公開branchのローカルrefに固定してからjournalへ記録する。refの固定後に中断した場合は同じ1 commitを再検査して使う。旧版が公開branchをbaseに予約して中断した場合は、元のbaseを固定したまま旧worktreeの復旧経路に引き継ぐ。
 - ログ専用のmerge例外は、元の指示・受信記録から再生成し公開検査を通ったファイルに限定する。固定baseを唯一の親に持つ1 commit、Git上の全差分とGitHubが返す変更一覧が、各ターンの3ファイルの追加に完全一致することを照合する。既存ファイルの変更、rename、symlink、実行可能ファイルを拒否する。
 - merge直前にrepo、branch、marker、最新HEADを照合する。merge後はHEADとmerge commitがmainの祖先であること、全ファイルがmainで元の内容と一致することを確認し、`saved_to_main=true` を記録する。
 
@@ -140,7 +141,7 @@ workerの終了値はrunnerの結果であり、公開CLIも保留なら0を返�
 | `blocked / stage=merge_rejected` | 確定したHTTP拒否。405は `merge_conflict`、409はHEAD再照合、403/404/422等は `merge_rejected`。405だけは次の書込み操作で全検査を再実行する |
 | `merged` | PRとorigin/mainの保存を確認済み |
 | `worker_failed / missing_final` | 正常な最終報告の受信を確認できない。元runを確認し、未保存を成功へ変更しない |
-| `blocked` | 公開検査、全差分、HEAD/base、dirty worktree等が不合格。固定原文を変えず原因を確認 |
+| `blocked` | 公開検査、全差分、HEAD/base、dirty worktree等が不合格。明示的な再試行が必要な場合は `next_action` に `--retry` の案内が出る |
 | `blocked / base_not_ancestor` | 固定baseが現在のmainの祖先ではない。自動rebaseやbaseの書換えは行わず親へ返す |
 | `blocked / pr_identity_changed` | PRのrepo/base ref/branch/HEAD/marker/件数等が不一致。private journalの `diagnostic` で不一致項目を確認。旧実装の `base.sha` とmainの不一致だけなら、`--retry` で全条件を再検査して同じPRを再利用 |
 | `pr_creation_uncertain` | POSTを試みたが結果不明。固定branchの全状態PRを再照合し、未確認なら再POSTしない |
@@ -149,30 +150,37 @@ workerの終了値はrunnerの結果であり、公開CLIも保留なら0を返�
 | `legacy / pre_capture_turn` | 導入前。公開せず次の正規turnから記録 |
 
 起動前に拒否され実行されなかった指示は `worker_failed / not_started` として残す。
-`--retry` はその記録の最終報告を探さず、後続の公開可能なログを処理する。指示の再試行には別のsequenceを使う。
+未起動が確認されて取り消した指示も同じ状態で終結し、親の公開残件から外す。
+`--retry` は後続の公開可能なログを処理する。指示の再試行には別のsequenceを使う。
 
 commit直後のjournal中断は期待した親・内容からcommitを再利用する。PR作成直後・merge直後の応答喪失も
-同じbranch・marker・HEADを照合して再利用する。dirtyな専用worktreeや破損journalを自動reset・初期化しない。
-親が対象worktreeだけを明示修復してから再検査する。非公開原文、固定payload、HEADを書き換えて復旧を装わない。
+同じbranch・marker・HEADを照合して再利用する。PRのHEADが固定revisionに一致しない観測は短い間隔で最大3回再取得する。
+専用worktreeは、固定branch・baseで `locked (initializing)`、空indexかつGitリンクだけの状態なら作り直す。
+旧checkoutとGit登録はそれぞれのファイルシステム上で非公開の `.worker-log-recovery-<id>` へ移動し、移動した個体を再検査する。
+変更を見つけた場合は公開を拒否し、元の場所が空いていれば復元する。隔離した旧個体は手動プロセスからの書込みも保全するため保持する。
+移動途中の中断はprivate journalに保存した復旧記録から続ける。
+その他のdirty worktreeや破損journalは、親が原因を確認してから再検査する。
 旧blocked記録に診断が無くても `--retry` は現在のPR・main・全差分を再検査する。
 古いPRのbase SHAを許容してmergeへ進む場合は、private `diagnostic` に `stale_pr_base_sha` と
 PRのbase SHA・固定base・観測したmainを残す。他のidentity不一致はその項目を診断に残して拒否する。
+汎用 `publication_failed` のprivate `diagnostic` には例外の型、固定の要約、利用可能なerrno名を記録する。
 診断原文は通常出力には含めない。
 
 定期poll、新しいtimer、追加agent、通常gateの変更は導入しない。
 
 ## 続行・一括回収・終了checkpoint
 
-新規turnの公開時点は上記の節目に集約する。移行前のturnは従来どおり、親の書込み操作で続行し、次のworker予約前にも照合する。
+新規turnの公開時点は上記の節目に集約する。移行前のturnは親の書込み操作で続行する。
+手動 `run-worker` では実行環境の拒否を先に処理し、公開の続行はターンの結果を返すときに行う。
 所有確認は親operation lock→registry lockで行い、公開中は両方を解放する。
-各journalの公開開始直前にも担当・generationを照合し、引継ぎ後は以降のjournalを開始しない。
+各journalの公開開始直前にも担当・generationを照合し、引継ぎ後は以降のjournalを開始しない。準備済みjournalを直接公開する場合、この照合は `service.publish` の入口で行う。
 同じ照合をsupervisorと明示的な一括回収にも渡し、orphan PRの巡回も世代変更で停止する。
 結果の記録時にgenerationを照合し、後任のregistryを上書きしない。公開失敗は元操作やworkerの終了値を変えない。
 
 worker公開の最終入口は `service.publish(owner_check=...)`。
 `ownership.publication_owner` は開始時の担当session・generationを固定した照合を作り、
 `ownership.require_owner` が各公開の直前に検査する。引継ぎ後の世代へ照合対象を取り直さない。
-拒否は `log_owner_mismatch` で返し、未公開journalをblockedへ書き換えず後任から続行できる状態で残す。
+拒否は `log_owner_mismatch` で返し、未公開journalを後任が続行できる状態で残す。公開試行の判断記録は担当照合に通った試行から作る。
 明示公開後の共通続行も当初の世代に固定し、同じsessionでの再登録を旧操作への新しい公開権限に読み替えない。
 開始時の世代を取得できなかった場合も、後処理で新しい世代を採用せず公開を保留する。
 運用入口はすべて照合を渡す。低層のPublisherは親registryの所有者を決めず、既存の公開安全検査を担当する。
@@ -201,10 +209,10 @@ HTTP応答があったmergeはjournalとCLIのmerge_http_statusへ保存する�
 
 ```bash
 # 担当中の回収親が、元の親の担当を取得せず既存journalを続行する
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-worker-log --all-parents --source-parent SOURCE_PARENT --dry-run
 # journalが失われたopenログPRを公開内容だけで再検査する
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --repo OWNER/REPO --parent RECOVERY_PARENT \
+tl parent --repo OWNER/REPO --parent RECOVERY_PARENT \
   publish-worker-log --adopt-orphan-prs --pr PR_NUMBER --dry-run
 ```
 
@@ -225,7 +233,9 @@ dry-runはlock・capture・journal・ref・worktreeを作成/更新せず、GitH
 remaining_publications(repo: str, parent: int, *, state_dir: Path) -> list[RemainingPublication]
 ```
 
-ロック・subprocess・ネットワーク・captureを使わない。破損を空一覧へ変換しない。
+ロック・subprocess・ネットワーク・captureを使わない。一括照合と残件一覧は、読み取れない名前空間を `journal_unavailable` として返す。
+`journal_reason` は固定の理由、`namespace_sha256` はstateディレクトリからの相対パスのSHA-256。
+`journal_identity` はパスから識別した `path_only` または `unknown`。識別子として返すのは判明した親番号だけ。
 未mergeの判断ログbatchは、payloadのIDと内容を捕捉journalの固定済み公開envelopeと照合する。
 捕捉・prepareの欠落や不一致はinput_capture_failedとして一覧取得を失敗させ、終了checkpointでは
 remaining_complete=falseを残す。判断ログの公開入口も、未公開ゼロを返す前に同じ照合を行う。
@@ -239,7 +249,8 @@ remaining_complete=falseを残す。判断ログの公開入口も、未公開�
 | pr_number / pr_head | PR番号・固定HEAD、欠測はNone | 現在のbatchのPR・最新revision、欠測はNone |
 | unpublished_count / batch_key | 両方None | 未公開記録数、batch keyまたはNone |
 
-release/handoffは担当変更を確定後、worker続行→終了結果のcapture完了→判断ログ公開の順で処理する。
+`release --ended` は担当終了を確定したロック内で担当世代を照合し、その世代の終了結果と残件・再開先を保存する。公開は明示的な再開操作で行う。
+`--ended` なしのrelease・handoffは担当変更を確定後、worker続行→終了結果のcapture完了→判断ログ公開の順で処理する。
 typed終了観測は `record_exit(persist=False)` の公開直前snapshotを捕捉する。
 同世代の構造化completion・終了コメントへ結び、supervisorは既存の世代別終了結果も参照する。
 残件は観測時点の値で、公開後の最終checkpointは別に保存する。公開処理自身を再捕捉して次の公開を作らない。
@@ -254,11 +265,15 @@ start/continue-workerのsupervisor照合は親operation lockの前に行い、�
 `worker_logs.lifecycle.record_exit()` がprivateな
 `publication-exits/<repo digest>/<parent>/<generation>-<event>.json` にcheckpointを保存し、CLIの
 `publication_exit` へ返す。supervisorではregistryにも保存しstatusから参照できる。
+CLIの終了応答の `remaining_publications` は `publication_exit.remaining` と一致する。
+終了済みの親に対する判断記録の明示公開と、単一の `--source-parent` に絞ったworkerログの明示公開は、公開後にその世代のcheckpointを更新して返す。
+checkpointに照合エラーがある場合、明示公開の応答のトップレベルにも `error` を返し、終了コードは2となる。
 fieldは `repo, parent, generation, event, observed_at, main_revision, remaining, remaining_complete, publication_actor,
 resume_command, decision_resume_command, error`。eventはended/handoff_pending/handoff_accepted、時刻はUTC、revision欠測はNone。
 remainingは上記APIの一覧。publication_actorはactiveな親番号、担当者不在ならunassigned。
 破損等で全件を読めないときはremaining_complete=falseとerrorを保存し、空一覧を残件ゼロの証拠にしない。
-親statusの一覧も読めなければNoneとpublication_inventory_errorを返す。
+名前空間を特定できる診断行はprivate checkpointの `unavailable_namespaces` にも保存する。
+親statusは読み取れた残件と `journal_unavailable` の行を併記する。照合の欠測は `publication_inventory_error` にも示す。
 resume_commandはworkerログ、decision_resume_commandは判断ログの再開先。終了済みの元担当sessionも
 自分の親の公開を再開できる。別の担当中の親はworkerログを一括回収できる。
 担当なし親の判断ログは、担当を変えずに[明示的な公開入口](../decision_logs/README.ja.md#git公開と閲覧)から回収できる。

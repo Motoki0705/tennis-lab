@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
@@ -105,6 +106,11 @@ def evaluate(raw: str, *, workspace: Path | None = None) -> dict[str, Any]:
 
 
 def main() -> None:
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argparse.ArgumentParser(
+            description=__doc__, usage="%(prog)s WORKSPACE AUDIT_FILE"
+        ).print_help()
+        return
     entry = evaluate(sys.stdin.read(), workspace=Path(sys.argv[1]))
     try:
         # The controller creates this private file exclusively before starting agy.
@@ -119,4 +125,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if __package__:
+        # ``tl agy-tool-hook`` (the --help probe) checks its launch first.
+        from runtime.entry import require
+
+        require()
+    # The PreToolUse hook runs this file by path with ``python -I -B`` from the
+    # tree that wrote the hook (install_command_hook), so it needs neither tl
+    # nor the caller's environment.
     main()

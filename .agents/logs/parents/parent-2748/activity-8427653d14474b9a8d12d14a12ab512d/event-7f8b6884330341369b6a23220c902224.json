@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "23a8f247032548649f17d9eb88fb4787",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=5f7c69a9e52dd997504dec0a25b7e8bafbcca1cd7e3cae4b16c22dd54ed4ad5a; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "2329a26aa9c44caf9131d732a66aa45f",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; 同一 HEAD の CI run 46181209717 の失敗ジョブを再実行し、結果を確認してください。注釈テストが再度失敗した場合は、注釈ランタイムの調査を #2760 から独立した修正として扱ってください。",
+      "verifies": []
+    },
+    "id": "7f8b6884330341369b6a23220c902224",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8427653d14474b9a8d12d14a12ab512d",
+      "delegation": null,
+      "issue": null,
+      "parent": 2748,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "f683af39cbdd42f5ad88d5fbe518721e"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-28T19:51:09.956307+00:00"
+      },
+      "recorded_at": "2026-11-28T19:51:09.956326+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

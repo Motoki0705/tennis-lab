@@ -47,6 +47,25 @@ read-only Actions APIで直近30件までの成功したmain pushを探索し、
 証拠の欠落・期限切れ・非互換・API失敗は理由付きの **unknown** として残します。
 coverage artifactは90日保存し、成功indexをrepoへcommitしません。
 
+## Push 前の規約テスト
+
+コミット後、作業worktreeのルートで変更に関係する規約テストを実行します。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+既定は `origin/main...HEAD` のコミット済み差分です。別の比較元には `--base REF`、
+差分を直接渡すときにはリポジトリ相対パスを使います。名前変更は新旧両方のパスで判定します。
+選択時にはレーンに登録済みの規約テストの依存先を使い、architecture・設定・導入文書・再現手順などの
+検査には [ローカル入口](prepush.py) の条件も適用します。出力には HEAD・比較元または入力パス・
+各suiteの選択理由・pytestの終了コードと所要が含まれます。`--list` は選択内容を表示します。
+pytestの実行は [ローカルjobの共有資源枠](../../.agents/ops/parent/README.md#ローカルjobの資源枠) を使います。
+
+PR CIで未選択の規約テストが失敗したら、失敗したnode ID、CI runとattemptのURL、
+該当HEADの選択出力をPRに残し、選択規則の不具合として記録します。
+
 ## 追加のテスト実行環境
 
 `player-publication` レーンでは固定済み `third_party/DINO` を準備し、
@@ -66,9 +85,10 @@ GPUと `local_data and not cuda` の手動受入は
 
 ## 固定したシステム実行環境
 
-実ffmpeg/rcloneを使うテストは `system_deps` で宣言します。PR・main push・manualのすべてで、
-通常CPU群に加えて専用の **System dependency tests** jobを必須にします。
-marker付きcaseはfileの通常caseがpath選別で繰延べられても毎回実行します。
+実ffmpeg/rcloneを使うテストは `system_deps` で宣言します。通常のCPU suiteでは、
+CPU分割ジョブに加えて専用の **System dependency tests** jobを実行します。
+[ナレッジ記録専用PR](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)はマージ前にKnowledge libraryの検査を使います。
+marker付きcaseは、通常CPU suiteで同じfileの通常caseがpath選別で繰延べられても実行します。
 専用へ移すのはmarker付きcaseだけで、依存不要の隣接caseは登録表のfile方針を保ちます。
 Driveのconfig拒否2件はlocal config fixtureで検証し、rcloneを必要としません。
 専用jobも必須 `Python` 集約に含めます。準備失敗、証拠の欠落・重複、誤った経路、skip・xfailを
@@ -127,6 +147,13 @@ fixture行にはscope・実setup回数・setup合計・最長の単発setupを�
 fixture時間はcase setupの内数で、phase合計へ再加算しません。setup skipに伴うcall欠測は
 未計測のままstatusを表示します。profileは実際の分割に使ったfingerprintと照合し、
 欠落・不一致は理由を示し、新規fileはprofile未計測と表示します。
+
+同じレポートに分割profileのrun・commit・case件数・分割file数を表示します。要求対象と
+計測済みfile・分割caseを照合し、全件要求ならprofile計測時からのcase件数差も示します。
+通常shardについて、分配時の推定値とsetup・call・teardownの実測合計秒を並べ、
+それぞれの最小・最大・平均・最大/平均を示します。専用runtime jobは偏りの集計から外します。
+未計測率の増加や実測負荷の偏りが続く場合は、
+[profile更新コマンド](sharding.ja.md#実測profileの再生成)で更新候補を確認します。
 
 `cpu-test-coverage-<run>-<attempt>` artifactには、`growth.json`（schema 1、完全な要求対象
 inventory/詳細/results/fixtureコストとrun identity、または不完全な理由）、`growth-summary.json`（全レポート行）、
@@ -261,4 +288,6 @@ APIの正本は [pytest hooks](https://docs.pytest.org/en/stable/reference/refer
 [Actions attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、
 [`setup-uv`出力](https://github.com/astral-sh/setup-uv#outputs)です。
 
-同じrunの最新の完全なshard成果物からの重み再生成は[`profile`コマンド](sharding.ja.md#実測profileの再生成)を使います。妥当なattempt混在は出典を残して受理し、失敗caseを保持して、不完全な観測は拒否します。
+監査済みの成功main CIから分割重みを更新するには
+[`update-profile` コマンド](sharding.ja.md#実測profileの再生成)を使います。
+同じガイドに診断用の `profile` と同一条件のActions比較も記載しています。

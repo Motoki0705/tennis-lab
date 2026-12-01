@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .artifacts import read_manifest
-from .growth import SCHEMA_VERSION, aggregate_snapshot, analyze
+from .growth import SCHEMA_VERSION, aggregate_snapshot, analyze, shard_balance
 from .growth import markdown as growth_markdown
 from .growth_baseline import previous_main
 from .lanes import parse_attempt, read_plan, validate_plan
@@ -121,6 +121,7 @@ def inspect_shards(
     attempt: str,
     lane_plan: dict[str, Any] | None = None,
     source_root: Path | None = None,
+    raise_io_errors: bool = False,
 ) -> dict[str, Any]:
     """Audit latest shards for one run/plan; attempt is the aggregate job attempt."""
     issues: list[str] = []
@@ -155,6 +156,8 @@ def inspect_shards(
                 raise ValueError("lane plan attempt is newer than aggregate attempt")
             plan_attempt = lane_plan["attempt"]
         except (OSError, ValueError, KeyError, TypeError) as error:
+            if raise_io_errors and isinstance(error, OSError):
+                raise
             issues.append(f"invalid fixed lane plan: {error}")
     for directory in directories:
         try:
@@ -277,7 +280,7 @@ def inspect_shards(
                 or plan["profile_sha256"] != profile
             ):
                 raise ValueError("shards disagree on full inventory or timing profile")
-            summary = summarize(directory)
+            summary = summarize(directory, raise_io_errors=raise_io_errors)
             inventory = json.loads((directory / "inventory.json").read_text())
             if (
                 summary["issues"]
@@ -308,6 +311,8 @@ def inspect_shards(
                 }
             )
         except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+            if raise_io_errors and isinstance(error, OSError):
+                raise
             issues.append(f"{directory.parent.name}: {error}")
     expected_count = count + int(schema == 3)
     if len(directories) != expected_count:
@@ -391,6 +396,7 @@ def verify_shards(
     needs: dict[str, Any],
     lane_plan: dict[str, Any] | None = None,
     source_root: Path | None = None,
+    require_postgres: bool = False,
 ) -> dict[str, Any]:
     """Require successful jobs and observations up to the aggregate job attempt."""
     result = inspect_shards(
@@ -413,6 +419,8 @@ def verify_shards(
             result["issues"].append(
                 "required system dependency coverage is unavailable"
             )
+    if require_postgres or "postgres" in needs:
+        expected_jobs.add("postgres")
     if set(needs) != expected_jobs or any(
         row.get("result") != "success" for row in needs.values()
     ):
@@ -477,12 +485,20 @@ def write_growth_report(
         except (OSError, ValueError, KeyError, TypeError) as error:
             profile = None
             profile_reason = f"{type(error).__name__}: {error}"
+        balance = None
+        balance_reason = None
+        try:
+            balance = shard_balance(root, audit["shard_count"])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            balance_reason = f"{type(error).__name__}: {error}"
         report = analyze(
             snapshot,
             baseline,
             baseline_reason=reason,
             profile=profile,
             profile_reason=profile_reason,
+            balance=balance,
+            balance_reason=balance_reason,
         )
     document = growth_markdown(report)
     (root / "growth-summary.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -496,6 +512,7 @@ def main() -> int:
     parser.add_argument("--count", required=True, type=int)
     parser.add_argument("--lane-plan", required=True, type=Path)
     parser.add_argument("--artifact-manifest", required=True, type=Path)
+    parser.add_argument("--require-postgres", action="store_true")
     parser.add_argument(
         "--timing-profile",
         type=Path,
@@ -519,6 +536,7 @@ def main() -> int:
         needs=json.loads(os.environ["CI_JOB_RESULTS"]),
         lane_plan=lane_plan,
         source_root=Path.cwd(),
+        require_postgres=args.require_postgres,
     )
     try:
         manifest = read_manifest(

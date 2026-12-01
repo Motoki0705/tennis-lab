@@ -13,8 +13,11 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.inference_runtime import InferenceRuntime, ModelSpec
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceRuntime,
+    ModelSpec,
+)
 
 
 def spec(tmp_path: Path, **changes: Any) -> ModelSpec[Any]:

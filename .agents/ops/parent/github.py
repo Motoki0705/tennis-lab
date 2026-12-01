@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from issues.cli import GitHub as IssueGitHub
 from issues.evidence import EVIDENCE_LABEL, is_evidence_issue, require_work_issue
 from issues.polling import GETResponse, JobLog
+from issues.transport import HTTPResponse
 
 from . import metrics
 from .judgement_comments import read_json
@@ -23,6 +24,20 @@ if TYPE_CHECKING:
     from .evidence import EvidenceIssues
     from .history import History
     from .state import Store
+
+
+class GitHubWriteError(ValueError):
+    """Write failure with a status only when the HTTP response was complete."""
+
+    def __init__(self, message: str, *, status: int | None) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def creation_rejected(self) -> bool:
+        # Issue and comment creation can be retried after these rejections.
+        # A transport failure or an unclassified status leaves the write uncertain.
+        return self.status in {400, 401, 403, 404, 410, 422, 429}
 
 
 class GitHub(IssueGitHub):
@@ -74,7 +89,8 @@ class GitHub(IssueGitHub):
             and key in self._cache
         ):
             metrics.count("cache_hits")
-            return copy.deepcopy(self._cache[key])
+            with metrics.timed("github.cache_copy"):
+                return copy.deepcopy(self._cache[key])
         with self.io_scope():
             started = time.monotonic()
             metrics.count("github_requests")
@@ -85,7 +101,8 @@ class GitHub(IssueGitHub):
             finally:
                 metrics.count("github_seconds", time.monotonic() - started)
         if self._store is not None or self._read_only_cache:
-            self._cache[key] = copy.deepcopy(result)
+            with metrics.timed("github.cache_copy"):
+                self._cache[key] = copy.deepcopy(result)
         if (
             (self._store is not None or self._read_only_cache)
             and "/sub_issues?" in endpoint
@@ -131,7 +148,7 @@ class GitHub(IssueGitHub):
         # gh auth token can block before /user enters get()'s I/O scope.
         # Revalidate the registry after credential lookup, before the callback
         # uses the transaction client; it cannot run in a suspended transaction.
-        with self.io_scope():
+        with self.io_scope(), metrics.timed("github.auth"):
             self._http.prepare_authentication()
         return self._http.authenticated_login(
             lambda: nonempty(object_value(self.get("user")).get("login"), "gh login")
@@ -284,20 +301,32 @@ class GitHub(IssueGitHub):
     def write(
         self, method: str, endpoint: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
+        response = self._write_response(method, endpoint, payload)
+        return object_value(json.loads(self._http.redact_json(response.body)))
+
+    def _write_response(
+        self, method: str, endpoint: str, payload: dict[str, Any]
+    ) -> HTTPResponse:
         self._require_scope()
         self.invalidate(endpoint)
         with self.io_scope():
             started = time.monotonic()
             metrics.count("github_requests")
             try:
-                result = self._http.request(method, endpoint, payload)
+                response = self._http.request_response(method, endpoint, payload)
             finally:
                 metrics.count("github_seconds", time.monotonic() - started)
-        if result.returncode:
-            raise ValueError(
-                f"gh {method} {self._http.redact(endpoint)} failed: {self._http.redact(result.stderr.strip())}"
+        if (
+            response.error
+            or response.status is None
+            or not 200 <= response.status < 300
+        ):
+            detail = response.error or response.http_error()
+            raise GitHubWriteError(
+                f"gh {method} {self._http.redact(endpoint)} failed: {self._http.redact(detail)}",
+                status=None if response.error else response.status,
             )
-        return object_value(json.loads(self._http.redact_json(result.stdout)))
+        return response
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         """Read GraphQL without caching or holding the registry lock remotely."""
@@ -377,7 +406,8 @@ class GitHub(IssueGitHub):
         from .history import read_history
 
         publisher = login or self.authenticated_login()
-        return read_history(self, parent, publisher, **kwargs)
+        with metrics.timed("evidence.history"):
+            return read_history(self, parent, publisher, **kwargs)
 
     def parent_comments(
         self, parent: int, login: str | None = None

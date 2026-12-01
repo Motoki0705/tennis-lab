@@ -1,0 +1,1396 @@
+{
+  "cohort": {
+    "B0": {
+      "clips": 65,
+      "coverage": {
+        "root": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 168865,
+          "all_times": 42887,
+          "all_players_valid_times": 40372,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 40372,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 0,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 0
+        },
+        "heading": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 168865,
+          "all_times": 42887,
+          "all_players_valid_times": 40372,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 40372,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 0,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 0
+        },
+        "mesh": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 168284,
+          "all_times": 42887,
+          "all_players_valid_times": 39831,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 39831,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 0,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 0
+        }
+      },
+      "new_speed_player_frames": 0,
+      "new_speed_clip_times": 0,
+      "missing_by_reason": {
+        "no_id_observation": {
+          "player_frames": 2314,
+          "times_any_player": 2261,
+          "times_exclusive": 2261
+        },
+        "no_body_camera_unobserved": {
+          "player_frames": 115,
+          "times_any_player": 115,
+          "times_exclusive": 115
+        },
+        "no_body_sampling_or_selection": {
+          "player_frames": 230,
+          "times_any_player": 141,
+          "times_exclusive": 117
+        },
+        "insufficient_joints": {
+          "player_frames": 24,
+          "times_any_player": 24,
+          "times_exclusive": 22
+        },
+        "unobservable_yaw": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "insufficient_scale": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "scale_out_of_range": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "solver_failed": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "excessive_root_speed": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "heading_degenerate": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "mesh_reprojection": {
+          "player_frames": 581,
+          "times_any_player": 568,
+          "times_exclusive": 541
+        }
+      },
+      "solver_effort": {
+        "intervals": 349,
+        "converged_intervals": 349,
+        "work_totals": {
+          "nfev": 4665,
+          "njev": 4665,
+          "frame_evaluations": 2693569,
+          "solve_residual_values": 148613649,
+          "diagnostic_residual_values": 0,
+          "residual_values": 148613649,
+          "wall_seconds": 250.10828581871465
+        }
+      },
+      "replay_cpu_seconds": 1559.8581890849996,
+      "replay_wall_seconds": {
+        "count": 65,
+        "median": 20.898404441017192,
+        "p95": 61.83340946980749,
+        "max": 87.18734594099806
+      }
+    },
+    "R1": {
+      "clips": 65,
+      "coverage": {
+        "root": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 168239,
+          "all_times": 42887,
+          "all_players_valid_times": 39756,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 39756,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 626,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 616
+        },
+        "heading": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 168239,
+          "all_times": 42887,
+          "all_players_valid_times": 39756,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 39756,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 626,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 616
+        },
+        "mesh": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 167717,
+          "all_times": 42887,
+          "all_players_valid_times": 39274,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 39274,
+          "recovered_player_frames": 123,
+          "newly_missing_player_frames": 690,
+          "recovered_all_players_times": 119,
+          "newly_missing_all_players_times": 676
+        }
+      },
+      "new_speed_player_frames": 0,
+      "new_speed_clip_times": 0,
+      "missing_by_reason": {
+        "no_id_observation": {
+          "player_frames": 2314,
+          "times_any_player": 2261,
+          "times_exclusive": 2261
+        },
+        "no_body_camera_unobserved": {
+          "player_frames": 115,
+          "times_any_player": 115,
+          "times_exclusive": 115
+        },
+        "no_body_sampling_or_selection": {
+          "player_frames": 230,
+          "times_any_player": 141,
+          "times_exclusive": 117
+        },
+        "insufficient_joints": {
+          "player_frames": 24,
+          "times_any_player": 24,
+          "times_exclusive": 22
+        },
+        "unobservable_yaw": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "insufficient_scale": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "scale_out_of_range": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "solver_failed": {
+          "player_frames": 626,
+          "times_any_player": 626,
+          "times_exclusive": 616
+        },
+        "excessive_root_speed": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "heading_degenerate": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "mesh_reprojection": {
+          "player_frames": 522,
+          "times_any_player": 509,
+          "times_exclusive": 482
+        }
+      },
+      "solver_effort": {
+        "intervals": 349,
+        "converged_intervals": 348,
+        "work_totals": {
+          "nfev": 7541,
+          "njev": 7541,
+          "frame_evaluations": 4647923,
+          "solve_residual_values": 261945498,
+          "diagnostic_residual_values": 0,
+          "residual_values": 261945498,
+          "wall_seconds": 389.09336305537727
+        }
+      },
+      "replay_cpu_seconds": 1786.008213202,
+      "replay_wall_seconds": {
+        "count": 65,
+        "median": 23.772896748007042,
+        "p95": 69.77848238580627,
+        "max": 85.25792975499644
+      }
+    },
+    "R2": {
+      "clips": 65,
+      "coverage": {
+        "root": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 166324,
+          "all_times": 42887,
+          "all_players_valid_times": 38029,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 38029,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 2541,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 2343
+        },
+        "heading": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 166324,
+          "all_times": 42887,
+          "all_players_valid_times": 38029,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 38029,
+          "recovered_player_frames": 0,
+          "newly_missing_player_frames": 2541,
+          "recovered_all_players_times": 0,
+          "newly_missing_all_players_times": 2343
+        },
+        "mesh": {
+          "all_player_frames": 171548,
+          "valid_player_frames": 165742,
+          "all_times": 42887,
+          "all_players_valid_times": 37558,
+          "common_support_times": 40372,
+          "all_players_valid_on_common_support_times": 37558,
+          "recovered_player_frames": 117,
+          "newly_missing_player_frames": 2659,
+          "recovered_all_players_times": 86,
+          "newly_missing_all_players_times": 2359
+        }
+      },
+      "new_speed_player_frames": 0,
+      "new_speed_clip_times": 0,
+      "missing_by_reason": {
+        "no_id_observation": {
+          "player_frames": 2314,
+          "times_any_player": 2261,
+          "times_exclusive": 2261
+        },
+        "no_body_camera_unobserved": {
+          "player_frames": 115,
+          "times_any_player": 115,
+          "times_exclusive": 115
+        },
+        "no_body_sampling_or_selection": {
+          "player_frames": 230,
+          "times_any_player": 141,
+          "times_exclusive": 117
+        },
+        "insufficient_joints": {
+          "player_frames": 24,
+          "times_any_player": 24,
+          "times_exclusive": 22
+        },
+        "unobservable_yaw": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "insufficient_scale": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "scale_out_of_range": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "solver_failed": {
+          "player_frames": 2541,
+          "times_any_player": 2541,
+          "times_exclusive": 2343
+        },
+        "excessive_root_speed": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "heading_degenerate": {
+          "player_frames": 0,
+          "times_any_player": 0,
+          "times_exclusive": 0
+        },
+        "mesh_reprojection": {
+          "player_frames": 582,
+          "times_any_player": 569,
+          "times_exclusive": 471
+        }
+      },
+      "solver_effort": {
+        "intervals": 349,
+        "converged_intervals": 346,
+        "work_totals": {
+          "nfev": 11878,
+          "njev": 11878,
+          "frame_evaluations": 7854160,
+          "solve_residual_values": 435832383,
+          "diagnostic_residual_values": 0,
+          "residual_values": 435832383,
+          "wall_seconds": 681.1551892799325
+        }
+      },
+      "replay_cpu_seconds": 2043.007987039,
+      "replay_wall_seconds": {
+        "count": 65,
+        "median": 22.54901435697684,
+        "p95": 88.97789719620484,
+        "max": 141.97101882999414
+      }
+    }
+  },
+  "resolved_configs": {
+    "506fca04b5724d10b8ec62f70213054d875442361ccbfbf6744ee5778b09c342": {
+      "data_sigma_m": 0.1,
+      "max_nfev": 800,
+      "max_reprojection_rms_px": 10.0,
+      "max_scale": 1.4,
+      "min_joints": 5,
+      "min_scale": 0.7,
+      "min_scale_pairs": 6,
+      "orientation_mode": "correction_yaw",
+      "orientation_weight": null,
+      "reprojection_weight_sigma_px": 5.0,
+      "root_acceleration_sigma": 10.0,
+      "solver_method": "whole",
+      "temporal_weight": 0.05,
+      "window_max_nfev": 200,
+      "window_overlap_seconds": 0.5,
+      "window_seconds": 2.0,
+      "yaw_acceleration_sigma": 20.0
+    },
+    "013448eae71501a68ca5171d744b631ad2bc17a0af79195dd5135037f00f45ea": {
+      "data_sigma_m": 0.1,
+      "max_nfev": 800,
+      "max_reprojection_rms_px": 10.0,
+      "max_scale": 1.4,
+      "min_joints": 5,
+      "min_scale": 0.7,
+      "min_scale_pairs": 6,
+      "orientation_mode": "final_rotation",
+      "orientation_weight": 0.05,
+      "reprojection_weight_sigma_px": 5.0,
+      "root_acceleration_sigma": 10.0,
+      "solver_method": "whole",
+      "temporal_weight": 0.05,
+      "window_max_nfev": 200,
+      "window_overlap_seconds": 0.5,
+      "window_seconds": 2.0,
+      "yaw_acceleration_sigma": 20.0
+    },
+    "1f93ac5d064c3c83032fa26e3cc12b5822874c35bcc28ff611a28c227f9d680c": {
+      "data_sigma_m": 0.1,
+      "max_nfev": 800,
+      "max_reprojection_rms_px": 10.0,
+      "max_scale": 1.4,
+      "min_joints": 5,
+      "min_scale": 0.7,
+      "min_scale_pairs": 6,
+      "orientation_mode": "final_rotation",
+      "orientation_weight": 0.2,
+      "reprojection_weight_sigma_px": 5.0,
+      "root_acceleration_sigma": 10.0,
+      "solver_method": "whole",
+      "temporal_weight": 0.05,
+      "window_max_nfev": 200,
+      "window_overlap_seconds": 0.5,
+      "window_seconds": 2.0,
+      "yaw_acceleration_sigma": 20.0
+    }
+  },
+  "before_heading_validation_gates": {
+    "B0": {
+      "minimum_coverage_delta_percentage_points": 0.0,
+      "minimum_single_clip_coverage_delta_percentage_points": 0.0,
+      "maximum_paired_reprojection_increase_px": 0.0,
+      "maximum_motion_error_increase": {
+        "turn_chest": 0.0,
+        "swing_chest": 0.0,
+        "swing_wrist": 0.0
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": true,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": false
+    },
+    "R1": {
+      "minimum_coverage_delta_percentage_points": 0.0,
+      "minimum_single_clip_coverage_delta_percentage_points": -0.39331366764995085,
+      "maximum_paired_reprojection_increase_px": 0.6152428455797292,
+      "maximum_motion_error_increase": {
+        "turn_chest": 4.675801118521292,
+        "swing_chest": -0.14771409122658952,
+        "swing_wrist": 0.08256356097434292
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": true,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": true
+    },
+    "R2": {
+      "minimum_coverage_delta_percentage_points": -0.05646527385657821,
+      "minimum_single_clip_coverage_delta_percentage_points": -1.27826941986234,
+      "maximum_paired_reprojection_increase_px": 1.5401025395714072,
+      "maximum_motion_error_increase": {
+        "turn_chest": 9.502962952007536,
+        "swing_chest": 1.730059759362149,
+        "swing_wrist": 0.08249076304826097
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": false,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": true
+    }
+  },
+  "diagnostic_windows": {
+    "jump_clip_008": {
+      "B0": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.15845880463489
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.08790287788266
+      },
+      "R1": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 0,
+          "heading": 0,
+          "mesh": 0
+        },
+        "root_step_deg": [
+          null
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": null
+      },
+      "R2": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          56.48579635785774
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 45.87812839979212
+      }
+    },
+    "jump_clip_064": {
+      "B0": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.14476175903921
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87290619473647
+      },
+      "R1": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          77.4185460153461
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -69.20449919592222
+      },
+      "R2": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 0,
+          "heading": 0,
+          "mesh": 0
+        },
+        "root_step_deg": [
+          null
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": null
+      }
+    },
+    "turn_clip_065": {
+      "B0": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108247587910903,
+          3.2238586232054174,
+          3.2065836556874547,
+          5.050083520962706,
+          5.025330210900831,
+          5.707799605778053,
+          5.691621333743385,
+          7.687203878227904,
+          7.685942824124803,
+          6.874561695744494,
+          6.892871513241583,
+          7.271997372474789
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4603678264896
+      },
+      "R1": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          3.1124742614714034,
+          3.7592413216538176,
+          4.158495248722359,
+          4.425863518142908,
+          4.787418951491133,
+          5.141554776682488,
+          5.4310406114134055,
+          5.788405445492459,
+          5.971178620043954,
+          5.94249925879602,
+          6.013687155914528,
+          6.0239485959889825
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -106.61137106106737
+      },
+      "R2": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.9602290119082864,
+          3.523307329509174,
+          3.8199400493983506,
+          3.9706457371628514,
+          4.230388138995767,
+          4.492431619410526,
+          4.695808778188536,
+          4.997786758780129,
+          5.124787035093488,
+          5.032723405237487,
+          5.0844066617321655,
+          5.090613290548691
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -98.78303134527127
+      }
+    },
+    "turn_clip_001": {
+      "B0": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2608000973424245,
+          3.5419735980163707,
+          3.5476273878396976,
+          3.617990800209511,
+          3.6320019270617743,
+          4.096029719985381,
+          4.09435462215581,
+          5.545440268708097,
+          5.5182631370849204,
+          5.691893067064284,
+          5.653742831609239,
+          5.5744594465718675
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.18760244607829
+      },
+      "R1": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.759152034038199,
+          3.0107316051751694,
+          3.256800706730692,
+          3.497026754393888,
+          3.737456362454263,
+          4.099982004203972,
+          4.289898551467167,
+          4.468341994728981,
+          4.582838449824188,
+          4.711643446392098,
+          4.749278144313677,
+          4.659272604356728
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -75.06249864503908
+      },
+      "R2": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.926975600443648,
+          3.114939685576307,
+          3.2852199653164806,
+          3.44234328614347,
+          3.600168323208571,
+          3.8943982205195935,
+          4.023276489250174,
+          4.159670790194371,
+          4.24891691169407,
+          4.3738286936523885,
+          4.417130450817421,
+          4.335865761497681
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -72.96354865642041
+      }
+    },
+    "swing_clip_050": {
+      "B0": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.1687906620369141,
+          0.15183843708080488,
+          0.17184803624798756,
+          0.18181002143942435,
+          0.209781794490334,
+          0.280575429101225
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1231814469073484,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14050945658051392
+      },
+      "R1": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.04155586857722939,
+          0.0935541555554042,
+          0.1106322805049456,
+          0.11510874024768991,
+          0.14285321818788785,
+          0.172748109817862
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -0.5977871001137475,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.13253656473276
+      },
+      "R2": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.022013936120244836,
+          0.07806686092517118,
+          0.08155939325846086,
+          0.05242353026148993,
+          0.0645791557121822,
+          0.09022692883950527
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -0.2522514993287086,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.1274098215217433
+      }
+    },
+    "swing_clip_000": {
+      "B0": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.9152006129531536,
+          1.9110486860944043,
+          1.8374729645365095,
+          1.8364901279661454,
+          2.0511826215015065,
+          2.043451752051685
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.416279161990449,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.511312663324609
+      },
+      "R1": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          2.2326553004063885,
+          2.205976003921142,
+          2.2163232404394066,
+          2.207941178883438,
+          2.221087318646856,
+          2.214469084238352
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 10.217285187553617,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.5786413773932029
+      },
+      "R2": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          2.442083345756911,
+          2.409221698486452,
+          2.401710924097243,
+          2.371114206299713,
+          2.356676561621008,
+          2.3235264987289495
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 11.268063341533644,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.6202351777156856
+      }
+    }
+  },
+  "swing_geometry_for_phase1_centered_windows": {
+    "swing_clip_050": {
+      "B0": {
+        "phase1_sha256": "f2a87de704ccdfc53a932909670fc38b8d5d38882154f2d45540e1326445879c",
+        "s1_sha256": "f2a87de704ccdfc53a932909670fc38b8d5d38882154f2d45540e1326445879c"
+      },
+      "R1": {
+        "phase1_sha256": "3f2edc9af135b03dcdd54c988b05abf107257d2c10e214d01cc4dd01fb2e53b1",
+        "s1_sha256": "3f2edc9af135b03dcdd54c988b05abf107257d2c10e214d01cc4dd01fb2e53b1"
+      },
+      "R2": {
+        "phase1_sha256": "09fcbf27f3b5cdb690274296c099f58ef5245c8af4aac899de5743ab0a678c76",
+        "s1_sha256": "09fcbf27f3b5cdb690274296c099f58ef5245c8af4aac899de5743ab0a678c76"
+      }
+    },
+    "swing_clip_000": {
+      "B0": {
+        "phase1_sha256": "b8f2a832dc53950d742734a0ee32f6d9b4b4d2f3e6e4ba017538e4a88c2f0922",
+        "s1_sha256": "b8f2a832dc53950d742734a0ee32f6d9b4b4d2f3e6e4ba017538e4a88c2f0922"
+      },
+      "R1": {
+        "phase1_sha256": "8fb81e4814a7ebf7163f5f8cc3b047e3cc5820265af6668e88199e8cd4da0f3b",
+        "s1_sha256": "8fb81e4814a7ebf7163f5f8cc3b047e3cc5820265af6668e88199e8cd4da0f3b"
+      },
+      "R2": {
+        "phase1_sha256": "5e73aecfed0c3ea8793746e107b87b571cf8b70ba4f11bcbf4a8754c0993d8bb",
+        "s1_sha256": "5e73aecfed0c3ea8793746e107b87b571cf8b70ba4f11bcbf4a8754c0993d8bb"
+      }
+    }
+  },
+  "failed_intervals": [
+    {
+      "clip": "clip_008",
+      "condition": "R1",
+      "player": 4,
+      "start_frame": 0,
+      "end_frame": 626,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 626,
+        "variable_count": 2504,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0,
+          10,
+          11,
+          40,
+          66,
+          74,
+          423
+        ],
+        "initial_cost": 158.311607541634,
+        "final_cost": 2.3107109193884052,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 3858.2699399359635,
+          "triplets": 624,
+          "position_denominator": 1872,
+          "orientation_denominator": 624,
+          "position_residual_factor": 2.6259195928158627,
+          "orientation_residual_factor": 2.2741130756738266,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.05,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 625,
+          "z_acceleration_rms_rad_s2": 1093.290755618783,
+          "horizontal_acceleration_rms_rad_s2": 202.13283607547035
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 158.311607541634,
+              "final_cost": 2.3107109193884052,
+              "optimality": 0.0010229310203350162,
+              "nonfinite": false,
+              "nfev": 800,
+              "njev": 800,
+              "max_nfev": 800,
+              "residual_count": 34365,
+              "variable_count": 2504,
+              "frame_count": 626,
+              "residual_calls": 801,
+              "residual_values": 27526365,
+              "wall_seconds": 42.568216419022065
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 625,
+              "z_acceleration_rms_rad_s2": 42.735054126889345,
+              "horizontal_acceleration_rms_rad_s2": 114.86405813428779
+            }
+          }
+        ],
+        "work": {
+          "nfev": 800,
+          "njev": 800,
+          "frame_evaluations": 500800,
+          "solve_residual_values": 27526365,
+          "diagnostic_residual_values": 0,
+          "residual_values": 27526365,
+          "wall_seconds": 42.57239827001467
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "clip": "clip_064",
+      "condition": "R2",
+      "player": 4,
+      "start_frame": 0,
+      "end_frame": 1252,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 1252,
+        "variable_count": 5008,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          6,
+          5,
+          13,
+          29,
+          32,
+          71,
+          168,
+          926
+        ],
+        "initial_cost": 86.21376996996524,
+        "final_cost": 9.45486851609855,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 9196.008952792125,
+          "triplets": 1250,
+          "position_denominator": 3750,
+          "orientation_denominator": 1250,
+          "position_residual_factor": 1.8553195118363752,
+          "orientation_residual_factor": 3.213507658774489,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.2,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 1251,
+          "z_acceleration_rms_rad_s2": 389.54635734481263,
+          "horizontal_acceleration_rms_rad_s2": 131.64146242369338
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 86.21376996996524,
+              "final_cost": 9.45486851609855,
+              "optimality": 0.004320676029214154,
+              "nonfinite": false,
+              "nfev": 800,
+              "njev": 800,
+              "max_nfev": 800,
+              "residual_count": 69315,
+              "variable_count": 5008,
+              "frame_count": 1252,
+              "residual_calls": 801,
+              "residual_values": 55521315,
+              "wall_seconds": 82.7211309389968
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 1251,
+              "z_acceleration_rms_rad_s2": 33.62140328426917,
+              "horizontal_acceleration_rms_rad_s2": 130.09095186369902
+            }
+          }
+        ],
+        "work": {
+          "nfev": 800,
+          "njev": 800,
+          "frame_evaluations": 1001600,
+          "solve_residual_values": 55521315,
+          "diagnostic_residual_values": 0,
+          "residual_values": 55521315,
+          "wall_seconds": 82.72399890000816
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "clip": "clip_015",
+      "condition": "R2",
+      "player": 2,
+      "start_frame": 0,
+      "end_frame": 828,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 828,
+        "variable_count": 3312,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          7,
+          17,
+          32,
+          44,
+          45,
+          47,
+          60,
+          166,
+          409
+        ],
+        "initial_cost": 849.1928713150876,
+        "final_cost": 2.992419191660032,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 3687.396417071707,
+          "triplets": 826,
+          "position_denominator": 2478,
+          "orientation_denominator": 826,
+          "position_residual_factor": 2.2823576214185115,
+          "orientation_residual_factor": 3.953159361338914,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.2,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 827,
+          "z_acceleration_rms_rad_s2": 1298.445698334333,
+          "horizontal_acceleration_rms_rad_s2": 78.94022193927482
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 849.1928713150876,
+              "final_cost": 2.992419191660032,
+              "optimality": 0.00016549373103263987,
+              "nonfinite": false,
+              "nfev": 800,
+              "njev": 800,
+              "max_nfev": 800,
+              "residual_count": 43575,
+              "variable_count": 3312,
+              "frame_count": 828,
+              "residual_calls": 801,
+              "residual_values": 34903575,
+              "wall_seconds": 44.943665366998175
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 827,
+              "z_acceleration_rms_rad_s2": 15.006111527091345,
+              "horizontal_acceleration_rms_rad_s2": 72.96205653658139
+            }
+          }
+        ],
+        "work": {
+          "nfev": 800,
+          "njev": 800,
+          "frame_evaluations": 662400,
+          "solve_residual_values": 34903575,
+          "diagnostic_residual_values": 0,
+          "residual_values": 34903575,
+          "wall_seconds": 44.94571806601016
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "clip": "clip_068",
+      "condition": "R2",
+      "player": 1,
+      "start_frame": 0,
+      "end_frame": 461,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 461,
+        "variable_count": 1844,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          9,
+          15,
+          32,
+          86,
+          316
+        ],
+        "initial_cost": 1335.1630873138895,
+        "final_cost": 19.750881778941274,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 3349.781373628684,
+          "triplets": 459,
+          "position_denominator": 1377,
+          "orientation_denominator": 459,
+          "position_residual_factor": 3.06173342680245,
+          "orientation_residual_factor": 5.303077854453809,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.2,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 460,
+          "z_acceleration_rms_rad_s2": 1610.3610565821957,
+          "horizontal_acceleration_rms_rad_s2": 253.25419426464674
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 1335.1630873138895,
+              "final_cost": 19.750881778941274,
+              "optimality": 0.006914188118871456,
+              "nonfinite": false,
+              "nfev": 800,
+              "njev": 800,
+              "max_nfev": 800,
+              "residual_count": 25515,
+              "variable_count": 1844,
+              "frame_count": 461,
+              "residual_calls": 801,
+              "residual_values": 20437515,
+              "wall_seconds": 24.147678203997202
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 460,
+              "z_acceleration_rms_rad_s2": 48.99092602324318,
+              "horizontal_acceleration_rms_rad_s2": 190.66948061594871
+            }
+          }
+        ],
+        "work": {
+          "nfev": 800,
+          "njev": 800,
+          "frame_evaluations": 368800,
+          "solve_residual_values": 20437515,
+          "diagnostic_residual_values": 0,
+          "residual_values": 20437515,
+          "wall_seconds": 24.148966578010004
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    }
+  ]
+}

@@ -265,7 +265,7 @@ def process_usage(
         except PermissionError:
             # A process can exit or change identity between stat and procfs reads.
             # Skip only a confirmed stale observation, never an unreadable live one.
-            current = process_snapshot(item.pid)
+            current = process_snapshot(item.pid, omit_exiting=True)
             if current is None or current[0] != item or current[1] in {"Z", "X"}:
                 continue
             raise

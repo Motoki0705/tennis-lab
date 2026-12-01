@@ -66,12 +66,13 @@ def _bootstrap(checkout: Path) -> None:
 def prepare_fixture(checkout: Path, root: Path, patch: Any) -> dict[str, Any]:
     """Reuse the selected revision's predictors; use real assembly and storage."""
     from src.tennis_scene.generate_dataset.manifest import register_exported_clip
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.preflight import standard_requirements
     from src.utils.io import save_json_atomic
 
     fixture = importlib.import_module(FIXTURE_MODULE)
     pipeline, paths, stages = fixture.setup_pipeline(root, patch)
-    fixture.materialize_assets(enabled_model_assets(pipeline.config).values(), root, court=pipeline.config.court_kp)
+    assets = standard_requirements(pipeline.config)
+    fixture.materialize_assets((asset.path for asset in assets), root, court=pipeline.config.court_kp)
     dataset = root / "dataset"
     clip = dataset / "videos/video_000/clips/clip_000"
     clip.mkdir(parents=True)
@@ -239,11 +240,15 @@ def render_record(base: dict[str, Any], head: dict[str, Any], comparison: dict[s
         f"- Production code identities: `{base['production_code_identity']}` / `{head['production_code_identity']}`.",
         f"- Runtime: `{json.dumps(base['runtime'], sort_keys=True)}`; same runtime: {base['runtime'] == head['runtime']}.",
         "", "| Role | Loaded code | Git blob | SHA-256 |", "|---|---|---|---|"]
-    modules = ("src.tennis_scene.pipeline.runner", "src.tennis_scene.pipeline.orchestrator",
-               "src.tennis_scene.pipeline.definition", "src.tennis_scene.generate_dataset.pseudo_annotation", FIXTURE_MODULE)
+    modules = ("src.tennis_scene.pipeline.runtime.runner", "src.tennis_scene.pipeline.orchestration.orchestrator",
+               "src.tennis_scene.generate_dataset.pseudo_annotation", FIXTURE_MODULE)
     for role, snapshot in (("base", base), ("head", head)):
-        for module in modules:
-            row = snapshot["code"]["loaded_modules"][module]
+        loaded = snapshot["code"]["loaded_modules"]
+        recipe_modules = sorted(module for module in loaded if module.startswith("src.tennis_scene.pipeline.recipes."))
+        for module in (*modules, *recipe_modules):
+            if module not in loaded:
+                continue
+            row = loaded[module]
             lines.append(f"| {role} | `{row['path']}` | `{row['git_blob']}` | `{row['sha256']}` |")
     lines += ["", "| Output | Equal | Base digest | Head digest |", "|---|---|---|---|"]
     for name, row in comparison["documents"].items():

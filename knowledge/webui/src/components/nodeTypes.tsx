@@ -5,20 +5,26 @@ import { Handle, Position, type NodeProps } from "reactflow";
 import type { KnowledgeNode } from "@/lib/types";
 import { formatValue } from "@/lib/explorer";
 
-export const PROVIDER_COLOR: Record<string, string> = {
-  claude: "#d97757",
-  codex: "#10a37f",
-  gemini: "#4285f4",
-  human: "#9b59b6",
-  other: "#7f8c8d",
-};
+const OTHER_PROVIDER_COLOR = "#7f8c8d";
+const PROVIDER_COLOR: ReadonlyMap<string, string> = new Map([
+  ["claude", "#d97757"],
+  ["codex", "#10a37f"],
+  ["gemini", "#4285f4"],
+  ["human", "#9b59b6"],
+  ["other", OTHER_PROVIDER_COLOR],
+]);
+/** Accent for a provider; unlisted providers share the "other" colour. */
+export function providerColor(provider?: string): string {
+  return PROVIDER_COLOR.get(provider ?? "other") ?? OTHER_PROVIDER_COLOR;
+}
 
-const STATUS_COLOR: Record<string, string> = {
-  done: "#2ecc71",
-  failed: "#e74c3c",
-  running: "#f1c40f",
-  planned: "#95a5a6",
-};
+// A Map so that frontmatter values like `constructor` never hit Object.prototype.
+const STATUS_COLOR: ReadonlyMap<string, string> = new Map([
+  ["done", "#2ecc71"],
+  ["failed", "#e74c3c"],
+  ["running", "#f1c40f"],
+  ["planned", "#95a5a6"],
+]);
 
 function issueLabel(issue?: number | number[]): string | null {
   if (issue == null) return null;
@@ -58,7 +64,7 @@ function headlineMetrics(metrics?: KnowledgeNode["metrics"]): [string, string][]
 }
 
 export function RunNode({ data, selected }: NodeProps<KnowledgeNode>) {
-  const accent = PROVIDER_COLOR[data.provider ?? "other"] ?? PROVIDER_COLOR.other;
+  const accent = providerColor(data.provider);
   const issue = issueLabel(data.issue);
   const metrics = headlineMetrics(data.metrics);
   return (
@@ -75,7 +81,7 @@ export function RunNode({ data, selected }: NodeProps<KnowledgeNode>) {
         {data.status && (
           <span
             className="run-node__status"
-            style={{ color: STATUS_COLOR[data.status] ?? "#bbb" }}
+            style={{ color: STATUS_COLOR.get(data.status) ?? "#bbb" }}
             title={data.status}
           >
             ●

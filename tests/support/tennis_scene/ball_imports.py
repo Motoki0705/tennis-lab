@@ -22,33 +22,40 @@ from src.tasks.ball_detection.annotation.video import (
 from src.tasks.base.annotation.contracts import FrameRange
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.court_side.hypothesis import CourtSideConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionModule
-from src.tennis_scene.pipeline.components.ball_points import BallPointsModule
-from src.tennis_scene.pipeline.components.camera_alignment import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionModule
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsModule
+from src.tennis_scene.pipeline.components.ball.triangulation import (
+    BallTriangulationModule,
+)
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentModule,
     CameraAlignmentOutput,
 )
-from src.tennis_scene.pipeline.components.camera_geometry import CameraGeometryConfig
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CameraGeometryConfig,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationModule,
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule, CourtKPResult
-from src.tennis_scene.pipeline.components.court_side import (
+from src.tennis_scene.pipeline.components.court.court_kp import (
+    CourtKPModule,
+    CourtKPResult,
+)
+from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideModule,
     CourtSideOutput,
 )
-from src.tennis_scene.pipeline.components.triangulation import BallTriangulationModule
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, ComponentIO
-from src.tennis_scene.pipeline.imports import (
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.imports.video_ball_annotations import (
     BallAnnotationImporter,
-    FixedGeometryImporter,
 )
-from src.tennis_scene.pipeline.runner import ComponentNode
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from tests.support.ball3d_evaluation import make_inputs, make_store
 
 

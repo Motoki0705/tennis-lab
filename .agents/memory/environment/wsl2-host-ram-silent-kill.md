@@ -1,11 +1,11 @@
 ---
-title: "WSL2 のホストRAM不足では、学習プロセスがtracebackなしで黙って殺される"
-summary: "WSL2のRAM不足で学習や親のbackground workerがtracebackなしで止まった。WSL内の上限と同時に動くプロセスを調べる。"
+title: WSL2で学習がtracebackなしに停止したらRAM上限と同時実行を確認する
+summary: WSL2で学習がtracebackなしに複数回止まり、RAM上限への到達が疑われた。別件ではメモリ不足で親のbackground workerが終了した。
 applies_to: all
-source: "DINOv3 LoRA-SSL 学習（2026-06-30）、court 学習中のWSL2再起動（2026-07-05）、#2010 の親セッションで worker が止められた件と人間による上限変更（2026-11-15 の会話）"
+source: DINOv3 LoRA-SSL 学習（2026-06-30）、court 学習中のWSL2再起動（2026-07-05）、#2010 の親セッションで worker が止められた件と人間による上限変更（2026-11-15 の会話）
 created: 2026-06-30
 last_verified: 2026-11-20
-evidence: "free -g で2026-11-20も total は39。Windows側の設定は2026-11-15の人間による変更（memory=40GB）。停止は過去の観察で、再現していない。"
+evidence: free -g で2026-11-20も total は39。Windows側の設定は2026-11-15の人間による変更（memory=40GB）。停止は過去の観察で、再現していない。
 citations: []
 ---
 

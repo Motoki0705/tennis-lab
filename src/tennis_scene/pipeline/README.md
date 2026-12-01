@@ -3,33 +3,84 @@
 各componentは、自身のInput/Output型と必要な成果物schemaを`ComponentIO`で宣言する。
 `process(input)`は組み立て済みのInputを受け取る。runnerにモデル名・配列key・カメラ選択を実装しない。
 
+```mermaid
+flowchart TD
+    CLI["CLI・アプリ入口"] --> Configuration["configuration/"]
+    CLI --> Orchestration["orchestration/"]
+    Orchestration --> Recipes["recipes/"]
+    Orchestration --> Runtime["runtime/"]
+    Recipes --> Components["components/"]
+    Recipes --> Assembly["input_assembly/"]
+    Recipes --> Runtime
+    Components --> Runtime
+    Runtime --> Provenance["provenance/"]
+    Runtime --> Storage["storage/"]
+```
+
+recipeが具体的なcomponent・入力組立と依存を宣言し、runtimeが共通の宣言を実行する。
+runtimeは具体的なcomponent・recipe・UI・CLIから独立し、pipelineのモジュールはCLIから呼び出す。
+`recipes` と `configuration` のシンボルはそれぞれの定義元モジュールからimportする。
+
 | 場所 | 責務 |
 |---|---|
-| `components/` | 検出、追跡、pose、人物対応、幾何、身体復元・配置。各IO契約の所有者 |
+| [`contracts.py`](contracts.py) | `ComponentIO`、入力portの宣言、標準component名 |
+| `components/court/` | コート検出と資産、校正、コート向き、カメラ幾何・整列の実装とIO契約 |
+| `components/ball/` | ボール検出、観測・注釈、2D点処理、ボール三角測量の実装とIO契約 |
+| `components/people/` | 人物検出・特徴抽出・追跡・選手選別・pose・カメラ間対応・骨格三角測量の実装とIO契約 |
+| `components/body/` | 身体view選択、HMR2特徴抽出、GVHMR・FastHMR・ECPose、身体復元・配置の実装とIO契約 |
+| `components/events/` | `ball_events/` を使うボールイベントcomponentの実装とIO契約 |
+| `components/scene/` | シーン組立・単眼PLCSの実装とIO契約 |
 | `input_assembly/` | 宣言済み成果物のcamera/frame/track照合とInput構築。store全体へ自由に問い合わせない |
-| `definition.py` | 実装の選択、入力portとproducerの明示的な接続、モデル資産・設定の束縛 |
-| `execution_plan.py` | 複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
-| `runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの互換入口 |
-| `batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
-| `inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
-| `model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
-| `clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
-| `dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
+| [`recipes/registry.py`](recipes/registry.py) | recipe名の検証と出力パスの解決 |
+| [`recipes/assets.py`](recipes/assets.py) | モデルcomponentの選択と、計画・公開・preflightが使う資産の束縛 |
+| [`recipes/standard.py`](recipes/standard.py) | standard系のDAG、入力portとproducerの接続、component overrideの検証 |
+| `runtime/execution_plan.py` | `ComponentNode`、複数clipの依存計画、宣言の互換性・循環検査、nodeごとのcache/load判定 |
+| `runtime/runner.py` | 依存が揃ったnodeの実行・公開、clipの最終化。`ComponentRunner`は単一clipの入口 |
+| `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
+| `runtime/inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
+| `runtime/model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
+| [`provenance/`](provenance/) | source digestと互換manifest、成果物・外観media・固定動画観測のidentity |
+| `orchestration/clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
+| `orchestration/dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
 | `storage/codec.py` | componentが宣言したOutput型をJSONと数値配列へ保存・復元。pickleや動的class importは使わない |
 | `storage/clip_store.py` | clipを正本とする永続store、原子的な成果物公開、`scene.json`、メモリcache |
+| `storage/scene_pointers.py` | 公開・復元時に `scene.json` と `annotation.json` を切り替え、保留中の読み込みを止める |
 | `storage/scene_export.py` | 統合sceneのimmutableなexportと`scene.json`への採用 |
-| `orchestrator.py` | 共通入力部品への動画束縛、標準recipeから1clipの計画を作成・実行・最終化、実行receipt |
-| `video_batch.py` | 同じvideoの固定clip群を1計画へ束縛し、失敗を分離してclip完成直後に公開する入口 |
+| `orchestration/orchestrator.py` | 共通入力部品への動画束縛、標準recipeから1clipの計画を作成・実行・最終化、実行receipt |
+| `orchestration/video_batch.py` | 同じvideoの固定clip群を1計画へ束縛し、失敗を分離してclip完成直後に公開する入口 |
 | `direct_annotation/` | 白紙注釈request・固定幾何参照と、scene完了・公開だけの再開 |
-| `feature_flags.py` | 無効化できる出力機能（`OPTIONAL_FEATURES`）とその依存関係 |
+| `orchestration/feature_flags.py` | 無効化できる出力機能（`OPTIONAL_FEATURES`）とその依存関係 |
 
 component名の一覧は`contracts.STANDARD_COMPONENTS`が正本で、`pipeline.yaml`の`execution`はその全てを1回ずつ持つ。
 `ball_detection.method=model`が既定。`gpt_annotation`の設定・分離したreceipt・復旧・後続受入は
 [一連実行のREADME](direct_annotation/README.ja.md)を正本とする。
 
+## ボールイベントの設定
+
+`event_detection` は `scene_assembly` のSceneResult v2を受け取り、次の版を `exports.scene` へ渡す。
+シーンを生成・採用する全recipeで `event_detection.method` を明示する。
+TensorRTのモデルexportではイベント方式の指定は不要。
+
+| `event_detection.method` | 注釈ディレクトリのスキーマ | 固定manifest（DATA root相対） | 出力 |
+|---|---|---|---|
+| `rule` | — | — | [SceneResult v3](../README.md#sceneresult-v3) |
+| `refiner` | — | — | SceneResult v3 |
+| `annotation` | `meiji_event_labels.v1.schema.json` | `tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2/manifest.json` | SceneResult v3 |
+| `annotation` | `meiji_event_labels.v2.schema.json` | `tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3/manifest.json` | [SceneResult v4](../README.md#sceneresult-v4) |
+
+`rule` は[コート座標の規則](../ball_events/README.md)を使う。前後の速度を照合できたフレームと、短い欠測で接触位置を推定できたフレームが判定可能。
+`refiner` の `checkpoint` はCHECKPOINT root相対、`checkpoint_sha256` は完全ハッシュ、`fps_tolerance` は許容差Hz。
+実測59.94 fpsを許容するには `event_detection.fps_tolerance=0.06` を使う。3クラスの確率を返した全フレームが判定可能。
+
+`annotation` は `event_detection.annotation_directory` と `event_detection.annotation_benchmark_manifest` をDATA root相対で指定する。
+注釈ディレクトリに対応するスキーマを1つ置き、表の固定manifestのSHA-256、clip ID、全カメラのIDと映像SHA-256、元FPSと全フレーム数を照合する。
+注釈v2はmanifestに記録された元v1注釈のSHA-256も照合する。`unlabelable` は両端を含む範囲を判定不能とする。
+注釈のID・カメラ・根拠文は `payload.event_evidence` に、manifestのSHA-256は注釈の来歴に保存する。
+ベンチマークがDATA root外を指すローカルリンク上にある場合は、同じ内容のmanifestをDATA root内に置いて指定する。
+
 ## 実行計画と入口
 
-`ExecutionPlan`は`ClipExecution(clip_id, nodes, store, overwrite, targets)`の列を受け取り、
+`ExecutionPlan`は`ClipExecution`の列を受け取り、
 nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducerだけを参照し、
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
@@ -46,7 +97,9 @@ cache/load判定は依存artifactが確定してから1回だけ行い、完了�
 計画中のclip一覧・実行順・選択方針はidentityに加えず、componentの設定全体
 （モデル種別・前処理を含む）・資産・実装・source・上流参照の既存identityを保持する。
 
-`finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点でsceneをexportする。
+シーンを公開するrecipeは、`ClipExecution.scene_node`に終端ノードを指定する。
+`finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点で、指定ノードの`SceneResult`をexportする。
+終端ノードの宣言と成果物参照が同じ`scene_result`の版を示し、`SceneResult.schema_version`も一致する場合に公開する。
 `run(on_clip_complete=callback)`はclipが完成した直後に1回通知するため、
 callbackから最終化とdataset公開を呼び、後続clipの処理を待たずに公開できる。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を
@@ -60,6 +113,16 @@ callbackの例外はそのまま呼出し側へ伝わる。同じexecutorを再�
 dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manifestとrecordの時間軸・mediaを検証し、
 同じ単一clip入口を呼ぶ。完成markerの呼出し順序と失敗継続は
 [generate_dataset](../generate_dataset/README.md)を参照する。共通関数は複数clip入口からも個別に呼び出せる。
+
+## 経路の選択
+
+`recipe` は [`recipes/standard.py`](recipes/standard.py) のノードと依存bindingを選ぶ。省略時は `recipe=standard` を使う。FastHMRは身体復元の接続を、ECPoseは人物検出とpose特徴の接続を差し替え、他のノードは共通の宣言を使う。component overrideは選択した経路にあるノードへ適用する。
+
+別経路では、component store、dataset publication、単体実行の出力がそれぞれ従来の保存先の `recipes/<recipe>` に入る。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
+
+`recipe=fasthmr` の入力、必要な資産、実行可能条件は [FastHMR](FASTHMR.md) を参照。
+`recipe=ecpose` の人物検出・COCO17出力の契約と設定は [ECPose](ECPOSE.md) を参照。
+[保存済み3D追跡を使う入口](../multiview_scene/README.md)は、別の入力契約で身体を再構成し、共通のruntimeとstoreを利用する。
 
 ## 横断バッチの設定
 
@@ -200,15 +263,65 @@ ball_points＋court または player_selection＋court → court_side
 人物観測＋camera → player_triangulation
 ball_points＋camera → ball_triangulation
 人物対応＋2D観測＋camera → body_view_selection → hmr2_features → gvhmr
-GVHMRパラメータ＋3D関節 → body_placement → scene_assembly
+GVHMRパラメータ＋3D関節 → body_placement → scene_assembly → event_detection
 ```
 
-人物検出はDINOに固定し、標準設定は**COCO DINOの全画面、score ≥ 0.30、入力800/1333**（#964の2026-09-30判断）。
+既定の人物検出は **COCO DINO の全画面、score ≥ 0.30、入力800/1333**（#964の2026-09-30判断）。
 ROI gateを置かず、選手以外も2D候補として保存する。#937は
 `people_models.dino_checkpoint=player_detection/chat-player-v1-e8-best-pr937.pth`を明示した場合に使用できる。
 指定重みが無い・DINO形式でない場合は停止し、別の重みを選び直さない。
 `person_detections` v2のcheckpoint hash・全画面scopeがartifact identityと下流の依存参照を変える。
 旧ROI検出・pose・文脈を新しい経路の成果物として再利用できない。
+
+### 人物モデルの選択
+
+`people_models.detector` は `dino` / `rfdetr-l`、`people_models.pose` は
+`vitpose-h` / `rtmpose-x` を独立に選びます。既定は DINO Swin-L と ViTPose-H の PyTorch FP32 です。
+RF-DETR-L の PyTorch FP16 は CUDA autocast、RTMPose-X の PyTorch FP16 は FP16 の重みと入力を使います。
+導入手順は [submodules README](../../submodules/README.md#rf-detr-l-と-rtmpose-x-の重みの取得) を参照してください。
+
+```yaml
+people_models:
+  detector: rfdetr-l
+  pose: rtmpose-x
+  runtime:
+    rfdetr_l:
+      confidence: 0.30
+      backend: tensorrt
+      precision: fp16
+      batch_size: 1
+      engines: [tensorrt/rfdetr-l/704x704/b1]
+    rtmpose_x:
+      flip_test: true
+      backend: tensorrt
+      precision: fp16
+      batch_size: 8
+      engines: [tensorrt/rtmpose-x/384x288/b1-16]
+```
+
+RF-DETR-L は全画面を 704×704 に変換し、全 query/class の上位300組から COCO person
+の box を元画素へ戻します。`runtime.rfdetr_l.confidence` の初期値は DINO と同じ 0.30 です。
+固定ベンチマークの TRT16 で 0.25 から 0.30 に上げると 50,862 box 中 2,917 box が外れ、
+選手の疑似 GT に対する Recall@IoU 0.50 は 96.81% から 96.66% になりました。
+設定値と score の意味はモデル識別に保存します。 [棚卸しと再採点](https://github.com/Motoki0705/tennis-lab/issues/2664#issuecomment-7195383283)
+
+RTMPose-X は元の矩形 box に 1.25 の余白を適用し、384×288 の affine crop を作ります。
+Halpe26 の先頭17点を COCO17 として返します。flip 有効時は元画像と反転画像を別々に forward し、
+左右を戻して SimCC logits を FP32 で平均します。関節 confidence は x/y の小さいほうの
+ピーク値で、成果識別に `raw_simcc_peak` を保存します。ピークが非正の場合は座標を
+`(-1,-1)` とし、生の score を保持します。固定26,276 box での TRT16 のスコア範囲は
+RTMPose-X 0.00983–1.08398、ViTPose-H 0.00422–1.04492 でした。
+
+| 利用箇所 | 検出 score・関節 confidence の用途 |
+|---|---|
+| 重複 box 統合 | 任意の IoU ≥ 0.8 の統合で score 降順、同点は元行順。#1739 の全検出行を使う場合は統合を無効にする。 |
+| StrongSORT++・CLIP | Kalman 更新は基準ノイズを `1 − score` 倍。pose 距離は両側が 0.30 以上の共通4関節を要求し、各対の小さい confidence で重み付けする。CLIP は画像 crop を使い、AFLink/GSI の補間を実観測と区別する。 |
+| 選手選別・カメラ間対応 | 足元、滞在時間、CLIP を使用する。score の影響は検出・追跡を経由する。 |
+| 観測 mask・校正 | 既定は実検出かつ画面内で confidence ≥ 0.15。人物による校正の検証は ≥ 0.30。 |
+| 標準三角測量・身体配置 | 0.30 以上の観測を使い、group 化で `[0,1]` に収めた score を DLT と残差に使う。身体配置は inlier の score と再投影誤差で重み付けする。 |
+| #1739 の3D候補・追跡・選別 | レイに 0.25、強い観測に 0.55 を使う。後者の通過率は RTMPose-X 80.44%、ViTPose-H 88.02%。3D追跡と選別は幾何・時間と3D候補スコアを使う。 |
+| 代表 view・GVHMR | coverage と平均 confidence で view を選ぶ。GVHMR の `> 0.50` を通る関節は RTMPose-X 86.53%、ViTPose-H 91.21%。 |
+| SceneResult・可視化・SLCS | `human_kp_vis` はマスク済み confidence。可視化は主に 0.15。SLCS は視点・関節平均 0.30 を既定の閾値とし、同平均をラベル重みに使う。 |
 
 ### 人物特徴の保存とCPU追跡
 
@@ -240,7 +353,7 @@ appearanceは従来のrounded/clipped box、RGB crop、画像対角に応じた�
 動画は各passで順次decodeし、RGB/crop全体を保持しない。空frame・端数batch・空の末尾も保ち、
 各cameraの数値特徴をnode完了時に直ちに原子的に保存する。clip/cameraをまたぐcrop batchは扱わない。
 
-`people_models.runtime.dino_detector.precision` と `people_models.runtime.vitpose.precision` に
+`backend=pytorch` の `people_models.runtime.dino_detector.precision` と `people_models.runtime.vitpose.precision` に
 `fp32`（既定）、`bf16`、`fp16` を個別に指定できる。半精度はモデルforwardのautocastで選び、
 ViTPoseのheatmap復号とDINOのscore・box復号はFP32で行う。DINOの変形可能アテンションは
 CUDA拡張の入力dtypeに合わせて、混合精度条件でもブロック全体をFP32で実行する。
@@ -277,6 +390,10 @@ v2の`source_rows`は間引き前のclip/camera通番、`duplicate_merges`はfra
 `player_selection` は校正z=0の足元から選手候補を選ぶ。固定規則の正本は
 [`court_linking.py`](../../tasks/person_tracking/court_linking.py)のdocstringと`LinkingConfig`。
 連結後のdistinct core滞在で選別し、`person_observations.max_tracks_per_camera`は最後のgroup上限だけに使う。
+シングルスとダブルスのどちらもコアは `|x| ≤ 5.485 m`、`|y| ≤ 16.885 m`。必要滞在はクリップの25%。
+選別領域とチェーンごとの滞在フレーム数・選別理由は `diagnostics.linking` に保存する。
+対応付けで求める人数は `player_association.players_per_side=1`（シングルス）または
+`player_association.players_per_side=2`（ダブルス）で指定する。
 CLIP-ReIDは既定on。欠測は明記し、encoder/重みエラーを幾何だけの成功に変えない。
 `selected_player_tracks` v3の`selected`は元track軸の全実観測を保持し、領域外・無効足元を削らない。
 追跡特徴は選別側のencoder名とモデルidentityが一致するときだけ再利用する。不一致・identity不明なら
@@ -287,7 +404,7 @@ poseと既存v3人物対応へ渡す`tracks`は1 group/frameの時系列で、ha
 `origin_rows`と連結診断に出自を保存する。group IDとraw tracker IDを混同しない。
 追跡前のViTPose/CLIPを元rowでgroup軸へ移し替える。欠落を実観測として補間しない。
 
-`player_association`（`components/identity.py`、`person_identities` schema version 3）は
+`player_association`（`components/people/identity.py`、`person_identities` schema version 3）は
 [src/tasks/player_association](../../tasks/player_association/README.md)の対応付けを、校正済みcameraのtrackのboxと
 `court_side`が決めたsideに適用する。方式のパラメータはtaskの採用済みdefault YAMLを読み、
 シングルス/ダブルスは`player_association.players_per_side`で明示する。CLIPの重みを資産identityに含める。
@@ -329,8 +446,117 @@ HMR2・GVHMR・body geometry資産は各段階の最終需要まで共有し、�
 保存特徴のあるclipと未計算のclipが混在する再開でも、HMR2の解放をGVHMRの読込より先に行う。
 この順序制約はclipをまたぐartifact依存には含めず、部分targetでは選択していないclipを実行しない。
 両推論nodeのModelSpecは共通のcomponent生成表から成果物settingsと完成markerへ束縛する。
-DINO・ViTPoseの精度設定とは独立して、HMR2特徴・GVHMR・身体配置はFP32を使う。
+HMR2特徴とGVHMRは既定でFP32を使い、DINO・ViTPoseとは別に推論バックエンドを指定する。
+身体配置はFP32を使う。
 上流の精度変更は依存artifactのidentityを通じて身体段のcacheへ反映する。
+
+## TensorRT FP16
+
+人物検出、2D pose、CLIP-ReID ViT-B/16、HMR2、GVHMR SIGA24 の TensorRT FP16 を個別に選択できます。
+既定のバックエンドはPyTorch FP32です。TensorRTの任意依存はLinux x86-64とCUDA 13用です。
+
+```bash
+uv sync --locked --extra tensorrt
+```
+
+各設定は `people_models.runtime` にあります。TensorRTを使うモデルに
+`backend=tensorrt`、`precision=fp16`、`engines`、`batch_size` を指定します。
+`engines` は `paths.artifact_root`（既定 `outputs`）相対のディレクトリ一覧です。
+
+| 設定キー | `batch_size` の単位 | エンジンの入力 |
+|---|---|---|
+| `vitpose` | pose crop | 256×192。flip有効時の入力はcrop数の2倍 |
+| `dino_detector` | 同じresize後shapeのフレーム | H×Wごとに1ディレクトリ。MSDAは標準GridSample |
+| `rfdetr_l` | 全画面フレーム | 704×704。バッチ1から上限まで各サイズの固定エンジンを登録 |
+| `rtmpose_x` | pose crop | 384×288。flip を有効にしても入力 profile のバッチ軸は元crop数 |
+| `clip_reid` | RGBの人物crop | 256×128。追跡特徴と人物対応のCLIP-ReIDで共用 |
+| `hmr2` | 身体viewのcrop | 256×256 |
+| `gvhmr` | 同じ長さの人物系列 | 人数・系列長はprofileの範囲。復号・静止カメラ補正・IKはFP32 |
+
+TensorRTを選んだモデルの `batch_size` は単一clipと横断バッチで共通です。
+横断バッチを有効にしたとき、RF-DETR-L と RTMPose-X には各モデルの `batch_size` が適用され、
+既定モデルの PyTorch 実行には `batching.sizes` が適用されます。
+各バッチの端数を処理します。GVHMRは連続する同じ長さの人物系列をまとめ、人物ごとに復号します。
+5モデルを同時に使った評価時の `batch_size`、必要なprofile、メモリ実測は[全クリップ評価](../../../knowledge/runs/run-i2363-trt-player-video/README.md#バッチサイズの根拠)に記録しています。
+
+### DINO GridSampleの単体精度
+
+DINOのTensorRT FP16は明示設定で選択でき、既定はPyTorch FP32です。
+固定64画像の実測ではIoU P05が0.93056、score差P95が0.01724で、
+単体基準のIoU P05 ≥ 0.98、score差P95 ≤ 0.01をともに満たしていません。
+常設化前のPhase 1でもIoU P05は0.93252、score差P95は0.01726で、同じ2項目が基準外でした。
+採用は全クリップE2Eで判断します。
+[実測記録](../../../knowledge/nodes/tennis_scene/000081-run-i2362-tensorrt-pipeline.md)・
+[全クリップE2E #2363](https://github.com/Motoki0705/tennis-lab/issues/2363)
+
+### エンジンの作成と配置
+
+保存規約は `outputs/tensorrt/<model>/<shape>/<build-tag>/` です。
+`<model>` は `vitpose`、`dino`、`rfdetr-l`、`rtmpose-x`、`clip`、`hmr2`、`gvhmr` のいずれかです。
+`<shape>` は前処理後のH×W、GVHMRでは系列長のmin・opt・maxを表します。
+ビルドごとに新しいタグを使います。
+
+```bash
+bundle=outputs/tensorrt/vitpose/256x192/example-b2
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt export vitpose "$bundle"
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$bundle" --opt-batch 2 --max-batch 2
+```
+
+新しい人物モデルの変換は次のとおりです。RF-DETR-L の export には `rfdetr` extra もインストールします。
+設定で (N > 1) のバッチを使う場合は、RF-DETR-L の `export` に
+`--override people_models.runtime.rfdetr_l.batch_size=N` を渡し、同じ値を `build` の opt/max に渡します。
+端数も同じ方式で実行できるよう 1 から上限までのエンジンを登録します。
+
+```bash
+rf=outputs/tensorrt/rfdetr-l/704x704/b1
+rtm=outputs/tensorrt/rtmpose-x/384x288/b1-16
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt export rfdetr-l "$rf"
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$rf" --opt-batch 1 --max-batch 1 --workspace-mib 2048
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt export rtmpose-x "$rtm"
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$rtm" --opt-batch 8 --max-batch 16 --workspace-mib 1536
+```
+
+RF-DETR-L の plan は FP32 bindings の型付き FP16、RTMPose-X の plan は FP16 bindings の型付き FP16 です。
+エンジンは実行する GPU に合わせて作成します。
+
+保存先はworktreeルートからの相対パス、または絶対パスで指定します。
+ローカルの変換・ビルドは[共有training queue](../../../.agents/skills/training-queue/SKILL.md)で実行します。
+exportはcheckpointやViTPose headの設定を `pipeline.yaml` から読みます。
+個別設定は `--override KEY=VALUE` で渡し、DINOにはresize後の `--image-size HEIGHT WIDTH` を指定します。
+GVHMRのbuildには `--frames MIN OPT MAX` が必要です。長さのprofileに加えて
+`--opt-batch` と `--max-batch` で人数を指定します。
+新しいONNX exportはattention maskを `scores + Where(mask, -32768, 0)` に書き換えます。
+加算mask導入前のB=1 planは、元の設定とprofileを照合したうえでB=1の実行に使えます。
+新しいplanを検証する場合は `export gvhmr` に `--keep-mask-reference` を追加し、
+build後に次を実行します。ONNX Runtimeで書換え前後の全出力をバイト比較し、
+TensorRTでprofile境界とL=177（範囲内の場合）の有限性・層精度を調べます。
+`--progress` で実行receiptに含まれる全shapeを追加できます。
+
+```bash
+.venv/bin/python -m src.tennis_scene.scripts.qualify_gvhmr_tensorrt "$bundle" outputs/gvhmr-qualification.json
+```
+
+動的 profile の画像モデルは最小バッチ1です。profile内のバッチサイズは設定だけで変更できます。
+
+```yaml
+people_models:
+  runtime:
+    vitpose:
+      backend: tensorrt
+      precision: fp16
+      batch_size: 2
+      engines:
+      - tensorrt/vitpose/256x192/example-b2
+```
+
+`export.json` は重み・外部実装、精度、`model.onnx` と外部重みのSHA-256、入出力shapeと型を固定します。
+`engine.json` はそのexport、`engine.plan` のSHA-256、TensorRT版、GPU名・compute capabilityと
+各入力のmin/opt/maxを固定します。実行前にこれらを照合し、ロード後にplanのbindingsとprofileを再確認します。
+ファイル欠落、識別不一致、未登録shape、profile範囲外のバッチや系列長はエラーになります。
+バックエンド・精度・バッチサイズ・エンジンの識別は `ModelSpec` とcomponent・publicationのidentityに含まれます。
+既定のFP32では、バッチ化・計測の `batched_tensorrt_fp32_cache_compatibility.json`、初回導入の
+`tensorrt_fp32_cache_compatibility.json` の順に照合します。各manifestの変更ファイルがすべて一致した場合に、
+その変更を導入前のソースハッシュで表します。
 
 ## ball検出証拠
 
@@ -384,6 +610,7 @@ PYTHONPATH=. .venv/bin/python knowledge/runs/run-scene-x3d-dpt-20261116/prepare.
 # GPU実行は共有training queueへ登録する。動画はDATA root相対。
 .venv/bin/python -m src.tennis_scene.scripts.run_pipeline --config-name pipeline_x3d_dpt \
   'video_paths=[match/cam0.mp4,match/cam1.mp4,match/cam2.mp4]' \
+  event_detection.method=rule \
   'camera_ids=[cam0,cam1,cam2]'
 ```
 
@@ -409,17 +636,51 @@ maskedは除外し、位置誤差条件は含めない。同じvalidationで較�
 ## ボール点と欠損
 
 `ball_detection → ball_points → camera_alignment / ball_triangulation` を使う。既定の `court_side.evidence=ball` でも `ball_points` を使う。
-`ball_points` schema v4は、`ball_smoothing`設定で局所的な2次運動consensusによる外れ値除去と、
-confidence重み付きの頑健な2次LOESSをCPUで実行する。時間窓は元動画のFPS、
-距離閾値は画像の対角長に合わせる。短い急な方向転換は近傍の実測移動量で再検査する。
-`observed`は採用した**実検出だけ**で、confidenceも元検出値を保持する。
-`smoothing`には`source_observed`・`accepted`・`rejected`・`interpolated`・`smoothed`・
-`consensus_supported`・`restored_turn`を個別に保存する。補間座標はこの診断だけに保持し、
-side・alignment・三角測量へ渡す`uv_px/confidence`は欠損をゼロ、maskをfalseにする。
-長い欠損と両端は埋めず、局所支持の少ない実観測は元の座標と`smoothed=false`を明示して保持する。
-有効な観測が2view未満の時刻は3Dでも欠損のまま保持する。
-旧v1/v2/v3 storeは現行pipelineへload不可。executeで再生成する。galleryは履歴v3とv4を区別して表示する。
-`ball_smoothing.enabled=false`は実観測だけを返す明示的な比較設定。2D Refinerのbundleは不要。
+`ball_points.method=current` が既定。検出器のscore閾値と線形gateを通過した観測に、
+局所2次運動consensusと短い方向転換の復帰を適用する。`wasb` と `tracklet_dp` は
+同じ検出器のgate前heatmapと保存済み候補を使い、入力カメラの実PTSを秒に変換して選択する。
+Hydraで `ball_points.max_candidates=1|8` を選択する。各方式の初期値は以下の設定に記載している。[pipeline.yaml](../configs/pipeline.yaml)
+
+| 方法 | 観測選択 |
+|---|---|
+| `current` | 保存済み検出器出力の採否を開始点とし、従来のconsensusと方向転換復帰を適用 |
+| `wasb` | 連続3観測から予測した位置の近くで、最もscoreの高い候補を採用。短い欠測では3点の実PTSから外挿し、時間かframe数の上限を超えると最高scoreから再捕捉する。欠測を挟んで採用したときは連続3観測を集め直す [WASB §3.3 / Eq. 4](https://arxiv.org/pdf/2311.05237) |
+| `tracklet_dp` | 4点以上の連続候補を局所2次式で検証し、score・運動残差・欠測・開始終了costを使うDAGで接続。短い欠測は前後のfitが支持すれば接続し、長い欠測後はnull状態から再捕捉する。前後のfitが接触付近で一致し、速度の向きが変わる遷移は `ball_points.tracklet_dp.enable_turns=false` で無効化できる [Zhou et al.](https://doi.org/10.1109/TMM.2014.2380914) |
+
+tracklet生成は各開始frameで、延長候補をscoreと局所残差で順位付けし、各長さで `beam_width` に絞る。
+各開始・終了ペアから `max_tracklets_per_span` 件まで保存するため、終了frameごとの上限は
+`(max_tracklet_points - 3) × max_tracklets_per_span` 件になる。各軌道片から調べる先行軌道片は、
+欠測上限内にある終了frameとその上限で決まる。接続可能な遷移を運動costの小さい順に
+`max_transitions_per_tracklet` 件まで保持し、残ったDAG上で経路を求める。探索件数と脱落数は `selection.search` に保存する。
+
+`ball_points` schema v5では、`selection.candidates` の0列目がKの値にかかわらず同一のraw argmaxになる。
+復号には検出器のsubpixel設定とsource W−1/H−1変換を使う。K=8の残りは保存済みNMSからnative cellが
+重複しない局所peakを採り、`origin` と `local_peak_slot` に由来を保存する。
+`nms_top1_available` と `nms_top1_matches_argmax` でNMS先頭の有無とnative cellの一致を確認できる。
+候補の `origin` は `missing=0`、`argmax=1`、`local_peak=2`。
+`eligible` は同じ検出器score閾値を通った候補を示す。scoreは未較正の検出器値。
+
+`selection` は選択index（0始まり、未割当は−1）、順位（1始まり、未割当は0）、再選択mask、
+理由コードと `before_loess_uv_px` を保持する。[理由コードの定義](components/ball/selection/contracts.py)
+平滑化後の実観測は `uv_px`、confidenceは選択した候補の元scoreになる。
+注釈由来の現行経路では候補表と候補indexが未割当になり、採用した実観測は `smoothing.accepted` で追える。
+`smoothing.accepted/rejected` は `source_observed` を分割する。開始点のmaskは `current` では
+線形gate後の実観測、候補方式ではscore閾値を通った候補が1個以上あるframeになる。
+
+3方式で同じconfidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
+候補方式の `selection.track_start` は、初回捕捉と再捕捉で新しい軌道を始める採用フレームを示すbool配列。
+LOESSはselectorが記録した境界で区間を分け、再捕捉の前後で座標補正と補間をまたがせない。
+selectorが接続した短い欠測や方向転換は同じ軌道に含まれる。`current` の `track_start` は `null`。
+局所支持の少ない実観測は元の座標と `smoothed=false` を保持する。
+短い区間の補間は `smoothing.coordinates` と `smoothing.interpolated` に保存する。
+`observed` は採用した実検出だけで、side・alignment・三角測量へ渡す欠測の `uv_px/confidence` はゼロになる。
+有効な観測が2view未満の時刻は3Dでも欠測。 `ball_smoothing.enabled=false` で座標補正を止められ、
+`current` では従来どおりconsensusと方向転換復帰も止まる。WASB着想selectorは因果的で、
+共通LOESSと検出器の重複窓は未来のframeを使う。
+
+現行pipelineのloadにはv5が必要。galleryは履歴v3/v4も表示できる。実験用のCPU replayでv2検出storeを
+読むときは、当時の検出器設定から `BallCandidateDecoder` を作り、`BallPointsInputAssembler` に渡す。
+候補方式では `require_timestamps=True` とし、照合した元動画からPTSを読む。
 
 保存済みREADME sceneの比較では、通常runnerのcode fingerprint検証を迂回して旧artifactを
 新しい実行identityへ付け替えない。カメラ・人物を固定する実験用replayを別出力として保存し、
@@ -429,8 +690,11 @@ side・alignment・三角測量へ渡す`uv_px/confidence`は欠損をゼロ、m
 
 ## 成果物
 
-構造化clipでは`<clip>/annotations/tennis_scene/`をstoreとし、呼び出し側が`store_root`で明示する。
-単独動画の入口（`store_root=None`）は`cache.directory/<source digest>`を使う。
+構造化clipのstoreの基点は`<clip>/annotations/tennis_scene/`で、呼び出し側が`store_root`で明示する。
+単独動画の入口（`store_root=None`）の基点は`cache.directory/<source digest>`。
+DINO＋ViTPose-H はこの基点に保存する。RF-DETR-L または RTMPose-X を選ぶ場合は、
+基点の `people-models/<detector>+<pose>/` に `scene.json`、export、公開マーカー、失敗記録を保存する。
+単一clip CLI の出力ディレクトリと、一括実行の既定の進捗ディレクトリにも同じ組合せ名を使う。
 storeの場所を動画パスの形から推測しない。`cache.directory`はrun IDを含まないARTIFACT pathで、`cache.source=load`で再開できる。
 
 ```text
@@ -451,19 +715,55 @@ camera scopeはnode名（例`ball_detection/cam0`）と実行identityに含む�
 
 出力は一時directoryで完了してから公開し、clip単位のlockを取って`scene.json`を更新する。
 中断途中の出力を下流へ渡さず、既存の完成artifactを上書きしない。
-`scene.json`の`artifacts`は採用版、`exports.scene`は完成した統合出力とその入力版を指す。
+`scene.json`の`artifacts`は採用版、`exports.scene`は完成した統合出力とその生成元を指す。
+v2では`scene_assembly`、v3・v4では`scene_assembly`に依存する`event_detection`を生成元とする。
+[明治4カメラのv5派生版](../README.md#明治4カメラの選手同一性注釈版)はv4のcomponent参照を引き継ぎ、exportを差し替える。
 採用componentが差し替わった時点で旧exportへの公開参照を外す。既存のimmutableなexportファイルは保持し、
 `scene.json`から統合sceneを読む際にも上流artifactの依存鎖が現採用版と一致するか検証する。
 `scene.npz`は派生した統合結果で、component間の受け渡しには使わない。
-`load_scene_result(scene.json)`またはstore directoryを指定すると、checksum検証後にその統合結果を読める。
-datasetの完成marker（`annotation.json`）は`dataset_publication.py`が公開し、
+[`archive.load_scene_result`](../archive.py)に`scene.json`またはstore directoryを指定すると、checksum検証後にその統合結果を読める。
+datasetの完成marker（`annotation.json`）は[`orchestration/dataset_publication.py`](orchestration/dataset_publication.py)が公開し、
 [generate_dataset](../generate_dataset/README.md)がclipごとの呼出しと結果を管理する。
+公開・復元で二つの参照を切り替える共通の入口は `storage.scene_pointers` の
+`replace_scene_pointers(root, *, scene, annotation, receipt, recovery)`。
+`root` と保存済み `receipt` は `Path`、`scene` と `annotation` は切替先のUTF-8文字列とする。
+元のmarkerがない状態に戻す場合は `annotation=None` を渡す。`recovery` は読込エラーに含める復旧操作の文字列。
+呼び出し側は `clip_store_lock(root)` 内で切替前後の参照を検証してから呼ぶ。
+`.scene-pointer-update.json` は両参照の読み戻しが済むまで復旧記録を指す。
+読込中の保留、他の記録による切替、読み戻しの不一致は `ScenePointerUpdateError`（`ValueError` の派生型）を返す。
+復旧する書き手は同じロック内で `read_pending_scene_update(root)` の `receipt` を照合し、同じ入口で公開・復元を続ける。
 標準pipelineのmarker発行・再利用では、公開するsceneの依存を`body_placement`から
 `body_parameters` v2、`hmr2_features` v1、共通の`body_view_selection`までたどり、
 採用参照・checksumとclip/人物/segment/frameの対応を検証する。旧身体成果物は明示的に拒否する。
 
-モデル/設定/上流artifact/入力組立の変更は再計算を必要とする。現行のコードfingerprintは`src`全体を保守的に含むため、
-コード変更は全componentを無効化する。設定・checkpointだけの変更は、そのcomponentと依存先だけを無効化する。
+### 動画の選手 ID 連結の公開と復旧
+
+同じ動画・recipe・人物モデルの `run_video_batch` は公開ロックで直列化する。
+連結を有効にするときと、公開済みの連結を解除するときは、全クリップで同じ切替を行う。
+既存の component store を使い、計画中の採用参照はメモリ上の index に置く。
+`load` 指定の成果物は全クリップで記述子と配列の読み込み契約を検証してから計画を実行する。
+どれかのクリップで失敗した場合、既存の `scene.json` と `annotation.json` から旧版を読み続けられる。
+完成 marker は再構成の識別に加え、連結を有効にしたときの解決済み設定・KPR checkpoint 等の
+資産内容を識別する。連結設定を変えても、再構成の component の実行キーは共有する。
+
+全 export とサイドカーを検証してから、公開クリップのロック内で切替前後の参照を保存する。
+公開中の index が計画開始後に変わった場合は切替を止める。
+動画の `player_identity/.video-scene-update.json` を `prepared` で記録し、変更対象に
+`.scene-pointer-update.json` をそろえてから参照を書く。
+全クリップの参照を読み戻した後に動画の記録を `committed` にし、各保留を解除する。
+保留中の参照は標準の読み込み API が拒否する。
+中断後は全クリップを指定して同じ動画を再実行すると、保留の所有者と保存した参照を照合し、
+`prepared` なら全クリップを旧版に戻し、`committed` なら新版の採用を完了する。
+他の書き手の参照や壊れた復旧記録を検出した場合はエラーを返す。
+
+モデル/設定/上流artifact/入力組立の変更は再計算を必要とする。実行キーの実装識別と公開識別の
+`code_sha256` は、`src` 全体のPythonソースのSHA-256を [`provenance/source_identity.py`](provenance/source_identity.py) の互換表で
+正規化して求める。互換表は対象ファイルの全ハッシュが一致する変更だけを基準版へ対応づける。
+ソース識別が変わると全componentが無効になり、設定・checkpointだけの変更はそのcomponentと依存先を無効にする。
+同じソース識別・設定・入力ならcheckoutのcommitをまたいで再利用できる。`event_detection` の
+`metadata.ball_events.provenance.code_commit` は計算時のcommitを記録し、cache/loadによる再利用時も保持する。
+設定に `code_commit` を含む旧実行キーの `event_detection` には、一度 `execute` が必要になる。
+旧公開識別の完成markerを更新するdatasetでは `overwrite=true` を使う。
 新しい実装を差す場合は`ComponentNode`へ実装、IO、assembler、bindings、設定を登録する。runner変更は不要。
 
 ## execute / load
@@ -472,3 +772,12 @@ datasetの完成marker（`annotation.json`）は`dataset_publication.py`が公�
 `execution.<component>=load`は採用済みartifactを必須とし、モデルを実行しない。schema/version・node名・
 入力artifact参照が宣言と一致しなければ停止する。componentが生成したartifactは実行identityも一致を要求する。
 `cache.source=load`は全componentの再開検証用。入力や設定が違う通常artifactを暗黙採用しない。
+
+## 単眼 PLCS（＋HTD-Refine）骨格推定の明示選択
+
+既定パイプライン（多視点三角測量＋GVHMR/SMPL-X）は変更せず、`standard_definition(..., overrides=...)` の明示的な差し替えで HMR2・SMPL-X 非依存の単眼 PLCS（＋HTD-Refine Stage B）経路を選択できます。`gvhmr.enabled=false` と組み合わせると HMR2・SMPL-X 資産を要求せずに `scene_assembly` で骨格sceneを生成します。
+
+- **多視点クリップの差し替え**: `monocular_plcs_overrides(camera_ids, config, path_resolver=cfg.resolver)` が `player_triangulation`（`MonocularPLCSReconstructionModule`）と `body_placement`（`SkeletonOnlyPlacementModule`）を差し替え、`standard_definition` が対応する入力アセンブラ（`MonocularPLCSInputAssembler` / `SkeletonOnlyPlacementInputAssembler`）と `skeleton` 単一結合へ自動切替します。
+- **単視点クリップの差し替え**: `monocular_plcs_overrides(camera_ids, config, path_resolver=cfg.resolver, single_view_camera_id=cam_id)` はさらに `player_association`（`SingleViewIdentityModule`）と `camera_alignment`（`SingleViewCameraAlignmentModule`）を単視点ローカルコート基準へ差し替え、2視点以上の証拠なしで宣言型 `ComponentRunner` からscene exportまで実行できます（直接呼出し入口 `reconstruct_single_view_monocular_scene` も利用可能）。
+- 相対 checkpoint パスは `PathResolver`（`PathRole.CHECKPOINT`）で `ModelSpec.weights` と `factory` の双方から同一ファイルへ解決され、`MonocularPLCSConfig.cache_identity()` は `HTDRefinerConfig` の全パラメータを含みます。
+

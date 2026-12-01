@@ -6,7 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.tasks.court_detection.geometry.video_drift import summarize_clip
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 
 
 def validate_unobservable_policy(value: str) -> str:

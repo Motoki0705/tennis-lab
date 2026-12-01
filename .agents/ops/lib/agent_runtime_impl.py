@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agent_events import (
     Events,
@@ -41,7 +40,10 @@ from opsproc import (
     process_identity,
     terminate_descendants,
 )
+from runtime.context import checkout_environment
 
+from lib.d_capacity import REFUSED, CapacityError, require_capacity  # noqa: E402
+from lib.git_environment import git_environment
 from lib.review_settings import read_object as read_review_selection  # noqa: E402
 
 VERSION = 1
@@ -98,9 +100,11 @@ def public_summary(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def branch_at(cwd: Path, required: bool) -> str | None:
+    env = git_environment()
     proc = subprocess.run(
         ["git", "rev-parse", "--is-inside-work-tree"],
         cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -112,6 +116,7 @@ def branch_at(cwd: Path, required: bool) -> str | None:
     proc = subprocess.run(
         ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
         cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -418,6 +423,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         head = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
             cwd=cwd,
+            env=git_environment(),
             capture_output=True,
             text=True,
             check=False,
@@ -562,13 +568,14 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             "error": None,
         }
 
-        def save() -> None:
+        def save(*, update_session: bool = True) -> None:
             result["runtime"] = events.snapshot()
             if events.session is not None:
                 state["session_id"] = events.session
             state["last_turn_id"] = events.turn or previous_turn
             write_json(run_dir / "result.json", result)
-            write_json(root / "session.json", state)
+            if update_session:
+                write_json(root / "session.json", state)
 
         (run_dir / "prompt.md").write_bytes(prompt)
         schema_path = (
@@ -584,12 +591,12 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if mcp_path is not None:
             assert mcp_bytes is not None
             mcp_path.write_bytes(mcp_bytes)
-        save()
         env = {
             k: v
-            for k, v in os.environ.items()
+            for k, v in checkout_environment(os.environ).items()
             if k not in IDENTITY_ENV | {RUNTIME_ENV, RETRIEVAL_ENV}
         }
+        removed_environment_keys = sorted(os.environ.keys() - env.keys())
         env.update(
             AGENT_RUNTIME_RUN_DIR=str(run_dir),
             AGENT_RUNTIME_TASK_ID=contract["task_id"],
@@ -597,6 +604,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         status: int = 1
         reason: str | None = "invalid_output"
         try:
+            require_capacity()
+            save()
             enable_child_subreaper()
             out.parent.mkdir(parents=True, exist_ok=True)
             out.unlink(missing_ok=True)
@@ -616,10 +625,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                     "schema_version": VERSION,
                     "contract": contract,
                     "argv": cmd,
-                    "removed_environment_keys": sorted(
-                        (IDENTITY_ENV | {RUNTIME_ENV, RETRIEVAL_ENV})
-                        & os.environ.keys()
-                    ),
+                    "removed_environment_keys": removed_environment_keys,
                 },
             )
             status, reason = capture(
@@ -667,6 +673,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                     result["error"] = (
                         f"CLI exited with status {status}; stderr: {stderr_head or '(empty)'}"
                     )
+        except CapacityError as exc:
+            status, reason = REFUSED, "capacity_blocked"
+            result["cleanup_complete"] = True
+            result["error"] = str(exc)
         except FileNotFoundError:
             status, reason = 127, "startup_failed"
             result["error"] = "required executable or runtime file is missing"
@@ -679,7 +689,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if result["process"] is not None and not result["cleanup_complete"]:
             status, reason = 1, "cleanup_failed"
         # Keep whatever runtime evidence exists even on interruption/CLI failure.
-        if reason != "completed" and events.session:
+        if reason not in {"completed", "capacity_blocked"} and events.session:
             try:
                 events.evidence(home, cwd, previous_turn)
             except (ValueError, OSError) as exc:
@@ -690,7 +700,8 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
             exit_code=status if status >= 0 else 128 - status,
             finished_at=time.time(),
         )
-        save()
+        # A capacity refusal leaves the previous turn and any repair slot intact.
+        save(update_session=reason != "capacity_blocked")
         print(
             f"agent_exec: agent={agent} mode={args.mode}"
             + (f" profile={args.profile}" if args.profile else "")
@@ -699,7 +710,9 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         )
         if result["error"]:
             message = (
-                "empty final message"
+                result["error"]
+                if reason == "capacity_blocked"
+                else "empty final message"
                 if "empty final message" in result["error"]
                 else "inspect local result.json and stderr.log for details"
             )

@@ -33,7 +33,29 @@ def source_frame_index(
     return None
 
 
-def source_coverage_sec(*, offset_sec: float, duration_sec: float) -> tuple[float, float]:
+@dataclass(frozen=True)
+class ExportFrameGrid:
+    """One output frame axis shared by all cuts of a synchronized interval."""
+
+    origin_sec: float
+    fps: float
+
+    def frame(self, seconds: float) -> int:
+        return round((seconds - self.origin_sec) * self.fps)
+
+    def time(self, frame: int) -> float:
+        return self.origin_sec + frame / self.fps
+
+    def source_frame(self, frame: int, offset_sec: float, source_fps: float) -> int:
+        if source_fps == self.fps:
+            # A half-frame sync offset must resolve the same way at every cut.
+            return round((self.origin_sec + offset_sec) * source_fps) + frame
+        return round((self.time(frame) + offset_sec) * source_fps)
+
+
+def source_coverage_sec(
+    *, offset_sec: float, duration_sec: float
+) -> tuple[float, float]:
     """Global interval ``[start, end]`` covered by a source."""
     if duration_sec < 0:
         raise ValueError(f"duration_sec must be non-negative, got {duration_sec}")
@@ -82,7 +104,9 @@ class TimelineGeometry:
 
     def __post_init__(self) -> None:
         if self.width <= 0 or self.height <= 0:
-            raise ValueError(f"timeline rect must be positive, got {self.width}x{self.height}")
+            raise ValueError(
+                f"timeline rect must be positive, got {self.width}x{self.height}"
+            )
         if self.view_end_sec <= self.view_start_sec:
             raise ValueError(
                 "view_end_sec must be greater than view_start_sec, "
@@ -111,6 +135,7 @@ class TimelineGeometry:
 
 
 __all__ = [
+    "ExportFrameGrid",
     "TimelineGeometry",
     "format_timecode",
     "source_coverage_sec",

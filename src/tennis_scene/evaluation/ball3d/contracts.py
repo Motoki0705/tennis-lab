@@ -11,9 +11,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_points import BallPointsOutput
-from src.tennis_scene.pipeline.components.camera_geometry import LocalCourtCalibration
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsV4
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    LocalCourtCalibration,
+)
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.geometry.triangulation import PinholeCamera
 
@@ -57,7 +59,7 @@ class ViewInput:
     local_calibration: LocalCourtCalibration
     half_turn: bool
     detections: BallDetectionOutput
-    points: BallPointsOutput
+    points: BallPointsV4
     detector_config: DetectorReplayConfig
     smoothing_config: TemporalSmoothingConfig
     court: CourtViewObservations

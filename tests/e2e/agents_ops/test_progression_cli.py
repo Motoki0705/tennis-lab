@@ -21,6 +21,8 @@ from tests.e2e.agents_ops.test_parent_session import (
 from tests.e2e.agents_ops.test_parent_session import (
     parent_env as parent_env,
 )
+from tests.support.agents_ops.capacity_admission import late_capacity_runner
+from tests.support.agents_ops.runtime_dev import INJECTED
 
 
 def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
@@ -43,6 +45,10 @@ def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
             ],
         )
     p.save(state)
+    return numbers, *fake_reviewer(p)
+
+
+def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
     fake = p.root / "reviewer"
     fake.write_text(f"#!{sys.executable}\n" + FAKE_PARENT_REVIEWER)
     fake.chmod(0o755)
@@ -57,7 +63,7 @@ def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
         REVIEW_AGENT_CALLS=str(calls),
         REVIEW_AGENT_OUTPUT=str(output),
     )
-    return numbers, fake, calls
+    return fake, calls
 
 
 def request(
@@ -78,6 +84,102 @@ def request(
         extra=extra,
     )
     return cast(dict[str, Any], json.loads(result.stdout))
+
+
+def progression_path(p: ParentEnv, value: dict[str, Any]) -> Path:
+    return (
+        Path(p.env["XDG_STATE_HOME"])
+        / "tennis-lab-agents/parent-sessions/progressions"
+        / str(value["review_run_id"])
+        / "state.json"
+    )
+
+
+def pending_python() -> dict[str, Any]:
+    return {
+        "__typename": "CheckRun",
+        "name": "Python",
+        "status": "IN_PROGRESS",
+        "conclusion": None,
+    }
+
+
+def complete_pending_python(p: ParentEnv) -> dict[str, str]:
+    hook = p.root / "ci-clock"
+    hook.mkdir()
+    # Advance the fake check at the real controller's poll boundary. Saving the
+    # state first lets callers verify what was persisted while CI was pending.
+    (hook / "sitecustomize.py").write_text("""\
+import json
+import os
+import sys
+from pathlib import Path
+
+# The controller is the tl launch of the merge-gate entry (python -m).
+if "review.merge_gate" in sys.orig_argv:
+    from lib.ops_review import merge_gate_impl
+
+    class EngineWithCIClock(merge_gate_impl.Engine):
+        def __init__(self, path, backend, *, state):
+            self.now = 1000.0
+            super().__init__(path, backend, state=state, clock=lambda: self.now,
+                             sleep=self.advance)
+
+        def advance(self, delay):
+            with self.path.with_name("pending-ci.json").open("xb") as record:
+                record.write(self.path.read_bytes())
+            remote = Path(os.environ["PARENT_GH_STATE"])
+            state = json.loads(remote.read_text())
+            (pr,) = state["prs"]
+            (check,) = pr["statusCheckRollup"]
+            assert check["status"] == "IN_PROGRESS"
+            check.update(status="COMPLETED", conclusion="SUCCESS")
+            remote.write_text(json.dumps(state))
+            self.now += delay
+
+    merge_gate_impl.Engine = EngineWithCIClock
+""")
+    # tl drops the caller's PYTHONPATH; the test launcher adds INJECTED.
+    return {INJECTED: str(hook)}
+
+
+def join_controller(state_file: Path) -> None:
+    with state_file.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+
+
+def interrupt_review(p: ParentEnv, state_file: Path, *, when: str) -> None:
+    # Run the production controller with a process exit at one atomic write.
+    entry = """
+import os
+import sys
+from lib.ops_review import merge_gate_impl, parent_review_impl
+
+save = parent_review_impl.save
+boundary = sys.argv[2]
+
+def interrupt(path, value):
+    match = path.parent.name == 'review-1' and path.name == boundary
+    if match and boundary == 'result.json':
+        os._exit(75)
+    save(path, value)
+    if match and boundary == 'execution.json':
+        os._exit(75)
+
+parent_review_impl.save = interrupt
+sys.argv[1:] = ['--state', sys.argv[1]]
+sys.exit(merge_gate_impl.main())
+"""
+    process = subprocess.run(
+        [sys.executable, "-c", entry, str(state_file), when],
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert process.returncode == 75, process.stdout + process.stderr
 
 
 @pytest.mark.parametrize("base", ["main", "trunk"])
@@ -117,6 +219,143 @@ def test_public_request_detached_review_merge_completion(
     assert len([c for c in p.comments(100) if "broad_review" in c["body"]]) == 1
 
 
+def test_ready_request_launches_review_while_python_ci_is_pending(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    numbers, fake, calls = prepared(p)
+    remote = p.state()
+    (pr,) = remote["prs"]
+    pr["statusCheckRollup"] = [pending_python()]
+    p.save(remote)
+    head = pr["head"]["sha"]
+    inspected = json.loads(p.cli("review-inspect", "--prs", str(numbers[0])).stdout)
+    assert inspected["review_candidates"] == numbers
+    assert inspected["prs"][0]["draft"] is False
+    assert "excluded_reason" not in inspected["prs"][0]
+
+    result = request(p, numbers, fake, **complete_pending_python(p))
+    assert result["status"] == "completed", result
+    (line,) = calls.read_text().splitlines()
+    launched = json.loads(line)
+    assert launched["args"][launched["args"].index("--mode") + 1] == "read-only"
+    assert launched["context"]["prs"][0]["pr"]["statusCheckRollup"] == [
+        pending_python()
+    ]
+    assert launched["context"]["prs"][0]["pr"]["head"]["sha"] == head
+    assert "change-0.txt" in launched["files"][str(numbers[0])]
+    assert "+new 0" in launched["diffs"][str(numbers[0])]
+
+    waiting = json.loads(
+        progression_path(p, result).with_name("pending-ci.json").read_text()
+    )
+    assert waiting["review"]["stage"] == "accepted"
+    target = waiting["targets"][str(numbers[0])]
+    assert target["stage"] == "ci_wait"
+    assert target["ci"]["status"] == "pending"
+    assert target["ci_head"] == head and not target["attempts"]
+    (merged,) = result["prs"]
+    assert merged["stage"] == "completed" and merged["merge_head"] == head
+
+
+@pytest.mark.parametrize(
+    ("draft", "reason", "message"),
+    [
+        (True, "draft", "Mark it ready for review"),
+        (None, "draft_status_unknown", "draft status is unavailable"),
+    ],
+)
+def test_review_inspect_and_request_explain_draft_exclusion(
+    parent_env: ParentEnv, draft: bool | None, reason: str, message: str
+) -> None:
+    p = parent_env
+    (number,), fake, calls = prepared(p)
+    remote = p.state()
+    remote["prs"][0]["draft"] = draft
+    p.save(remote)
+    inspected = json.loads(p.cli("review-inspect", "--prs", str(number)).stdout)
+    assert inspected["review_candidates"] == []
+    (item,) = inspected["prs"]
+    assert item["draft"] is draft
+    assert item["excluded_reason"] == reason
+
+    rejected = p.cli(
+        "review-request",
+        "--prs",
+        str(number),
+        *p.review_flags(),
+        "--instruction",
+        "受入条件を確認する。",
+        "--evidence-file",
+        p.note(),
+        "--agent-exec",
+        str(fake),
+        ok=False,
+    )
+    assert rejected.returncode == 2
+    assert f"PR #{number}" in rejected.stderr and message in rejected.stderr
+    assert calls.read_text() == ""
+    assert p.state()["prs"][0]["draft"] is draft
+    assert p.state()["issues"]["10"]["body"] == remote["issues"]["10"]["body"]
+
+
+@pytest.mark.parametrize(
+    ("review", "message"),
+    [
+        ({"schema_version": 99}, "unknown or malformed saved review request"),
+        (
+            {"schema_version": 2, "authorization": {"generation": 1}},
+            "malformed execution authorization",
+        ),
+    ],
+    ids=["unknown-schema", "invalid-authorization"],
+)
+def test_review_request_refuses_invalid_saved_peer_review(
+    parent_env: ParentEnv, review: dict[str, Any], message: str
+) -> None:
+    p = parent_env
+    (number,), fake, calls = prepared(p)
+    p.cli("state-migrate")
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    state = importlib.import_module("parent.state")
+    key = "o/r#2"
+    peer: dict[str, Any] = {
+        "session": "codex:peer",
+        "status": "active",
+        "generation": 1,
+        "tasks": {},
+        "reviews": [],
+    }
+    with state.Store(directory).locked() as store:
+        store.parents[key] = peer
+        store.save()
+    peer["reviews"].append({"request": {**review, "prs": [{"number": number}]}})
+    path = directory / "parents" / (state.digest(key) + ".json")
+    state.Store.write_json(path, peer)
+    index = directory / "registry.json"
+    before = (index.read_bytes(), path.read_bytes())
+
+    rejected = p.cli(
+        "review-request",
+        "--prs",
+        str(number),
+        *p.review_flags(),
+        "--instruction",
+        "受入条件を確認する。",
+        "--evidence-file",
+        p.note(),
+        "--agent-exec",
+        str(fake),
+        "--wait",
+        ok=False,
+    )
+    assert rejected.returncode == 2
+    assert "registry_format: " + message in rejected.stderr
+    assert not list((directory / "progressions").glob("*/state.json"))
+    assert not calls.read_bytes()
+    assert (index.read_bytes(), path.read_bytes()) == before
+
+
 def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
@@ -126,13 +365,43 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
                 "verdict": "major",
                 "summary": "修正が必要",
                 "major": [
-                    {"prs": numbers, "title": "誤動作", "detail": "修正して確認する。"}
+                    {
+                        "prs": [999, *numbers, 999],
+                        "title": "誤動作",
+                        "detail": "修正して確認する。",
+                    }
                 ],
             }
         )
     )
     result = request(p, numbers, fake)
     assert result["status"] == "parent_wait"
+    path = progression_path(p, result)
+    join_controller(path)
+    run = result["review_run_id"]
+    registry = path.parents[2] / "registry.json"
+    before = registry.read_bytes(), path.read_bytes()
+    status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
+    (major,) = status["progression_notifications"]
+    assert major["kind"] == "major" and major["acknowledged"] is False
+    assert major["delivery"]["state"] == "route_unavailable"
+    assert json.loads(p.cli("status").stdout)["progression_notifications"] == [major]
+    assert (
+        json.loads(p.cli("wait-merge", "--run-id", run, "--after", "0").stdout)[
+            "events"
+        ][0]["kind"]
+        == "major"
+    )
+    assert (registry.read_bytes(), path.read_bytes()) == before
+    finding = result["review"]["result"]["major"][0]
+    assert finding["prs"] == numbers and finding["related_prs"] == [999]
+    saved = json.loads(
+        (progression_path(p, result).parent / "review-1/result.json").read_text()
+    )
+    assert saved["major"] == [finding]
+    comment = p.comments(numbers[0])[0]["body"]
+    assert f"対象 PR #{numbers[0]}。参照 PR #999。" in comment
+    assert p.comments(999) == []
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps({"verdict": "approve", "summary": "修正確認済み", "major": []})
@@ -150,8 +419,20 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
         ).stdout
     )
     assert result["status"] == "completed", result
+    join_controller(path)
+    notices = json.loads(p.cli("merge-status", "--run-id", run).stdout)[
+        "progression_notifications"
+    ]
+    assert [(record["kind"], record["acknowledged"]) for record in notices] == [
+        ("major", True),
+        ("completed", False),
+    ]
+    assert (
+        json.loads(p.cli("status").stdout)["progression_notifications"] == notices[1:]
+    )
     assert len(calls.read_text().splitlines()) == 1
     inspected = json.loads(p.cli("review-inspect", "--prs", "100").stdout)
+    assert inspected["prs"][0]["excluded_reason"] == "not_open"
     assert inspected["prs"][0]["history"][0]["changes"]["100"]["files"] == 0
 
 
@@ -164,7 +445,7 @@ def test_partial_continue_reports_a_sibling_pr_lease_conflict(
     first, peer = numbers
     remote = p.state()
     for pr in remote["prs"]:
-        pr["draft"] = True
+        pr["mergeable"] = False  # Reviewable, but parked at the merge gate.
     p.save(remote)
     requested = request(p, numbers, fake)
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
@@ -206,19 +487,24 @@ def test_partial_continue_reports_a_sibling_pr_lease_conflict(
         # The ordinary CLI admits the continuation. Interpose only at launch
         # so the sibling's lease is acquired after saving "running".
         entry = """
+import json
 import subprocess
 import sys
-from pathlib import Path
 from lib.ops_review import merge_gate_impl as gate, review_locks
 from parent.cli_impl import main
+from runtime.context import child_command
 
 def start(path):
     assert gate.read(path)["status"] == "running"
     with review_locks.pr_lease(path.parents[2], "o/r", int(sys.argv[1])):
-        subprocess.run(
-            [sys.executable, str(Path(gate.__file__).with_name("merge_gate.py")), "--state", str(path)],
-            capture_output=True, check=False, timeout=5,
+        # The entry, not its file path (refused with 78): the controller
+        # itself stops at the sibling's lease and reports parent_wait.
+        controller = subprocess.run(
+            child_command("merge-gate", "--state", str(path)).argv,
+            capture_output=True, text=True, check=False, timeout=5,
         )
+        assert controller.returncode == 1, controller.stderr
+        assert json.loads(controller.stdout)["status"] == "parent_wait"
 
 gate.start = start
 sys.exit(main(sys.argv[2:]))
@@ -344,7 +630,9 @@ def test_github_get_count_depends_on_targets_not_repository_size(
     print(json.dumps(measurements))
 
 
-@pytest.mark.parametrize("fault", ["runtime_failure", "cleanup", "output"])
+@pytest.mark.parametrize(
+    "fault", ["runtime_failure", "cleanup", "output", "launched_capacity_exit"]
+)
 def test_failed_or_incomplete_reviewer_does_not_merge(
     parent_env: ParentEnv, fault: str
 ) -> None:
@@ -355,6 +643,10 @@ def test_failed_or_incomplete_reviewer_does_not_merge(
         env["REVIEW_AGENT_FINAL_EXIT"] = "3"
     elif fault == "cleanup":
         env["REVIEW_UNCONFIRMED_CLEANUP"] = "1"
+    elif fault == "launched_capacity_exit":
+        env.update(
+            REVIEW_AGENT_FINAL_EXIT="75", REVIEW_RUNTIME_REASON="capacity_blocked"
+        )
     else:
         Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text("unstructured answer")
     result = request(p, numbers, fake, **env)
@@ -365,6 +657,18 @@ def test_failed_or_incomplete_reviewer_does_not_merge(
     repeated = request(p, numbers, fake)
     assert repeated["status"] == "parent_wait"
     assert len(calls.read_text().splitlines()) == 1
+    if fault == "launched_capacity_exit":
+        continued = json.loads(
+            p.cli(
+                "merge-continue",
+                "--instruction-file",
+                p.note("空き容量が戻った。起動済みのレビューは照合する。"),
+                "--wait",
+            ).stdout
+        )
+        assert continued["status"] == "parent_wait"
+        assert continued["review_usage"]["confirmed_launches"] == 1
+        assert len(calls.read_text().splitlines()) == 1
 
 
 def test_effective_review_settings_are_observations(parent_env: ParentEnv) -> None:
@@ -516,6 +820,50 @@ def test_interrupted_reviewer_never_relaunches(parent_env: ParentEnv) -> None:
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
 
 
+def test_capacity_refusal_preserves_the_formal_review_invocation(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    numbers, fake, calls = prepared(p)
+    runner, low = late_capacity_runner(p.root, fake)
+    refused = request(p, numbers, runner)
+    assert refused["status"] == "parent_wait"
+    review_dir = (
+        Path(p.env["XDG_STATE_HOME"])
+        / "tennis-lab-agents/parent-sessions/progressions"
+        / refused["review_run_id"]
+        / "review-1"
+    )
+    record = json.loads((review_dir / "agent-runtime/result.json").read_text())
+    assert record["agent_spawned"] is False
+    assert record["turn_end_reason"] == "capacity_blocked"
+    assert calls.read_text() == ""
+    assert (
+        json.loads((review_dir / "execution.json").read_text())["agent_invocations"]
+        == 0
+    )
+
+    low.unlink()
+    continued = json.loads(
+        p.cli(
+            "merge-continue",
+            "--instruction-file",
+            p.note("空き容量が戻った。同じレビューを続ける。"),
+            "--wait",
+        ).stdout
+    )
+    assert continued["status"] == "completed", continued
+    assert continued["review_run_id"] == refused["review_run_id"]
+    assert continued["review_usage"]["launch_intents"] == 2
+    assert continued["review_usage"]["confirmed_launches"] == 1
+    assert len(calls.read_text().splitlines()) == 1
+    assert (
+        json.loads((review_dir / "execution.json").read_text())["agent_invocations"]
+        == 1
+    )
+    assert json.loads((review_dir / "agent-runtime/result.json").read_text()) == record
+
+
 def test_private_review_text_is_not_published_or_rereviewed(
     parent_env: ParentEnv,
 ) -> None:
@@ -557,25 +905,59 @@ def test_saved_terminal_review_recovers_after_controller_error(
             }
         )
     )
-    result = request(p, numbers, fake)
-    directory = (
-        Path(p.env["XDG_STATE_HOME"])
-        / "tennis-lab-agents/parent-sessions/progressions"
-        / result["review_run_id"]
+    result = request(p, numbers, fake, AGENT_AUTO_MERGE="0")
+    state_file = progression_path(p, result)
+    join_controller(state_file)
+    interrupt_review(p, state_file, when="result.json")
+    review_dir = state_file.parent / "review-1"
+    assert (
+        json.loads((review_dir / "execution.json").read_text())["status"] == "running"
     )
-    state_file = directory / "state.json"
-    state = json.loads(state_file.read_text())
-    state["review"] = {"round": 1, "stage": "parent_wait", "error": "interrupted"}
-    state_file.write_text(json.dumps(state))
-    (directory / "review-1/result.json").unlink()
+    runtime = json.loads((review_dir / "agent-runtime/result.json").read_text())
+    assert runtime["result"] == "completed" and runtime["cleanup_complete"]
+    assert not (review_dir / "result.json").exists()
+    assert p.comments(numbers[0]) == []
+    retry = p.cli(
+        "merge-continue",
+        "--run-id",
+        result["review_run_id"],
+        "--retry-review",
+        "1",
+        "--instruction-file",
+        p.note("recover"),
+        ok=False,
+    )
+    assert "review runtime completed" in retry.stderr
     recovered = json.loads(
         p.cli(
             "merge-continue", "--instruction-file", p.note("recover"), "--wait"
         ).stdout
     )
     assert recovered["review"]["result"]["verdict"] == "major"
+    assert (
+        json.loads((review_dir / "result.json").read_text())
+        == recovered["review"]["result"]
+    )
+    assert len(p.comments(numbers[0])) == 1
     assert len(calls.read_text().splitlines()) == 1
     assert "merge" not in [c[1] for c in p.calls() if c[:1] == ["pr"]]
+    join_controller(state_file)
+    adopted_state = state_file.read_bytes()
+    before_adoption = json.loads(adopted_state)
+    before_adoption["review"] = {"round": 1, "stage": "running"}
+    state_file.write_text(json.dumps(before_adoption))
+    rejected = p.cli(
+        "merge-continue",
+        "--run-id",
+        result["review_run_id"],
+        "--retry-review",
+        "1",
+        "--instruction-file",
+        p.note("recovery after saving the result"),
+        ok=False,
+    )
+    assert "without a saved result" in rejected.stderr
+    state_file.write_bytes(adopted_state)
     final = json.loads(
         p.cli(
             "merge-continue",

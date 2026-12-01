@@ -10,14 +10,15 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.video_artifact import (
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.video_artifact import (
     load_document,
     publish_document,
     store_lock,
     validate_digest,
 )
+from src.utils.io import write_json_atomic
 
 from .estimator import PROFILE
 

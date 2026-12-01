@@ -1,0 +1,10 @@
+[Unit]
+Description=Send a Windows toast for failed unit %i
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/tennis-lab
+ExecStart=%h/.local/bin/tl notify-unit-failure -- %i
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=30s

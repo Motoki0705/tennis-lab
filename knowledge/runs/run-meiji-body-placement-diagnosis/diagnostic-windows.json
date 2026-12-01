@@ -1,0 +1,7 @@
+{
+  "windows": {
+    "diagnostic_root_jump": {"clip_id": "video_000/clip_064", "player_id": 4, "frame": 1019},
+    "diagnostic_sustained_turn": {"clip_id": "video_000/clip_001", "player_id": 0, "frame": 360},
+    "diagnostic_wrist_motion": {"clip_id": "video_000/clip_000", "player_id": 6, "frame": 140}
+  }
+}

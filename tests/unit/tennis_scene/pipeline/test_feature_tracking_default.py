@@ -8,17 +8,18 @@ import pytest
 import torch
 
 from src.tasks.person_tracking.sequence import TrackingConfig
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.components import person_features, pose_estimation
-from src.tennis_scene.pipeline.components import person_tracking as module
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
+from src.tennis_scene.pipeline.components.people import person_features, pose_estimation
+from src.tennis_scene.pipeline.components.people import person_tracking as module
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
 )
-from src.tennis_scene.pipeline.runner import ComponentRunner
+from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
+from src.utils.io import json_value
 from tests.unit.tennis_scene.pipeline.config_factories import (
     fake_encoder_spec,
     make_people_config,
@@ -174,7 +175,10 @@ def test_pipeline_consumes_detection_features_once_and_reuses_pose(tmp_path: Pat
 @pytest.mark.parametrize('name,version', [('person_tracking/cam0', 5), ('person_tracking/cam0', 6), ('person_appearance_features/cam0', 1), ('person_appearance_features/cam0', 2), ('person_pose_features/cam0', 1), ('player_selection/cam0', 2), ('pose_estimation/cam0', 1)])
 def test_pre_split_schema_cannot_bind_to_new_pipeline(tmp_path: Path, name: str, version: int) -> None:
     from src.tennis_scene.pipeline.contracts import ClipSource
-    from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
+    from src.tennis_scene.pipeline.runtime.execution_plan import (
+        ClipExecution,
+        ExecutionPlan,
+    )
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     cfg = runtime(tmp_path, overrides=('gvhmr.enabled=false',))
     materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)

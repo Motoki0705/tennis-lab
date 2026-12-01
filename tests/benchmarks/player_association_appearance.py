@@ -46,11 +46,13 @@ from src.tasks.player_association.evaluation import (
 )
 from src.tasks.player_association.evaluation.dataset_labels import discover_labels
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.utils.io import json_value, write_json_atomic
 
 
 def roc_auc(positive: NDArray[np.float64], negative: NDArray[np.float64]) -> float | None:

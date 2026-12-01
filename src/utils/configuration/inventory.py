@@ -286,17 +286,17 @@ _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.slcs.scripts.precompute_dino_tokens": "src.tasks.slcs.configuration.validate_precompute_boundary",
     "src.tasks.slcs.scripts.predict_clip": "src.tasks.slcs.configuration.validate_prediction_boundary",
     "src.tasks.slcs.scripts.train": "src.tasks.slcs.configuration.validate_training_boundary",
-    "src.tennis_scene.scripts.clip_studio": "src.tennis_scene.configuration.validate_clip_studio_boundary",
-    "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.validate_blender_export_boundary",
+    "src.tennis_scene.scripts.clip_studio": "src.tennis_scene.configuration.clip_studio.validate_clip_studio_boundary",
+    "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.blender.validate_blender_export_boundary",
     "src.tennis_scene.scripts.export_blender_diffusion": "src.tennis_scene.visualization.blender.export.diffusion_configuration.validate_diffusion_boundary",
-    "src.tennis_scene.scripts.export_blender_placement": "src.tennis_scene.configuration.validate_blender_placement_boundary",
+    "src.tennis_scene.scripts.export_blender_placement": "src.tennis_scene.configuration.blender.validate_blender_placement_boundary",
     "src.tennis_scene.scripts.export_blender_rays": "src.tennis_scene.visualization.blender.export.rays_configuration.validate_rays_boundary",
-    "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.validate_generate_dataset_boundary",
-    "src.tennis_scene.scripts.run_video_batch": "src.tennis_scene.configuration.validate_video_batch_boundary",
-    "src.tennis_scene.scripts.run_pipeline": "src.tennis_scene.configuration.validate_pipeline_boundary",
+    "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.dataset.validate_generate_dataset_boundary",
+    "src.tennis_scene.scripts.run_video_batch": "src.tennis_scene.configuration.pipeline.validate_video_batch_boundary",
+    "src.tennis_scene.scripts.run_pipeline": "src.tennis_scene.configuration.pipeline.validate_pipeline_boundary",
     "src.tennis_scene.scripts.preflight": "src.tennis_scene.scripts.preflight.validate_preflight_boundary",
-    "src.tennis_scene.scripts.visualization": "src.tennis_scene.configuration.validate_visualization_boundary",
-    "src.tennis_scene.scripts.visualize_tasks": "src.tennis_scene.configuration.validate_visualize_tasks_boundary",
+    "src.tennis_scene.scripts.visualization": "src.tennis_scene.configuration.visualization.validate_visualization_boundary",
+    "src.tennis_scene.scripts.visualize_tasks": "src.tennis_scene.configuration.visualization.validate_visualize_tasks_boundary",
 }
 
 
@@ -406,8 +406,28 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "submodules.install_smpl_assets",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.submodules.scripts.install_people_model_checkpoint": (
+        "submodules.install_people_model_checkpoint",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.clip_studio.__main__": (
         "tennis_scene.clip_studio_review",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.tensorrt": (
+        "tennis_scene.tensorrt",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.qualify_gvhmr_tensorrt": (
+        "tennis_scene.gvhmr_tensorrt_qualification",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.setup_installation": (
+        "tennis_scene.setup_installation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.import_external_ball": (
+        "tennis_scene.external_ball_import",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.ball_refiner_3d.scripts.evaluate": (
@@ -416,6 +436,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tasks.ball_refiner_3d.scripts.predict": (
         "ball_refiner_3d.predict",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.ball_refiner_3d.scripts.post_train": (
+        "ball_refiner_3d.post_train",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.player_detection.annotation.pose.__main__": (
@@ -533,6 +557,66 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.component_gallery",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.multiview_pose.__main__": (
+        "tennis_scene.multiview_pose",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.multiview_tracking.__main__": (
+        "tennis_scene.multiview_tracking",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.multiview_scene.__main__": (
+        "tennis_scene.multiview_scene",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.unsegmented.__main__": (
+        "tennis_scene.unsegmented",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.__main__": (
+        "tennis_scene.analytics",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.comparison.__main__": (
+        "tennis_scene.analytics.comparison",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.ingest.cli": (
+        "tennis_scene.analytics.ingest",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.point_outcome.__main__": (
+        "tennis_scene.analytics.point_outcome",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.hitter_eval.__main__": (
+        "tennis_scene.hitter_evaluation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.geometry_cli": (
+        "tennis_scene.analytics.geometry",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.ball_events.__main__": (
+        "tennis_scene.rule_ball_events",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.build_loco_geometry": (
+        "tennis_scene.ball_loco_geometry",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.build_meiji_event_benchmark": (
+        "tennis_scene.meiji_event_benchmark",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.player_motion_refinement.__main__": (
+        "tennis_scene.player_motion_refinement",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.visualization.pose_comparison.__main__": (
+        "tennis_scene.pose_comparison",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.visualization.player_view.__main__": (
         "tennis_scene.player_view_bundle",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -628,9 +712,33 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
         optional_policy="gvhmr_root is required when installing; --list may omit it, but any supplied checkout is validated",
     ),
+    _non_hydra_boundary(
+        "src.submodules.scripts.install_people_model_checkpoint", "main", domain="submodules",
+        executable_module=True,
+    ),
     _non_hydra_boundary("src.tennis_scene.clip_studio.__main__", "main", domain="tennis_scene", executable_module=True),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.tensorrt", "main", domain="tennis_scene", executable_module=True,
+        optional_policy="build requires the ONNX export manifest in the caller-selected output directory",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.qualify_gvhmr_tensorrt", "main",
+        domain="tennis_scene", executable_module=True,
+        optional_policy="each supplied video progress receipt is an existing artifact input",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.setup_installation", "main",
+        domain="tennis_scene", executable_module=True,
+        optional_policy="scene asset directory and CUDA toolkit are explicit input roots when supplied; bootstrap creates the checkout-scoped log directory",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.import_external_ball", "main",
+        domain="tennis_scene", executable_module=True,
+        optional_policy="publish requires positions, side store, court store and report; drift store follows the pinned side decision",
+    ),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.evaluate", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.predict", "main", domain="ball_refiner_3d", executable_module=True),
+    _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.post_train", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.review_dataset", "main", domain="ball_refiner_3d", executable_module=True),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),
@@ -771,6 +879,110 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.visualize_component_store",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.multiview_pose.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="the drift store may be omitted unless required by the pinned decision",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.multiview_tracking.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.multiview_scene.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="the tracks and candidate stores are required for prepare/run",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.unsegmented.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy=(
+            "the selected subcommand requires its own input and output arguments; "
+            "court reconstruction requires a pinned base court, and release a versioned name"
+        ),
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="an explicit new output directory is required only for a scoped CSV export",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.comparison.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.ingest.cli",
+        "run",
+        domain="tennis_scene",
+        kind=BoundaryKind.CALLABLE,
+        optional_policy="the manual supplement is optional",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.point_outcome.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy=(
+            "evaluation requires projects, full evaluation also requires terminal "
+            "ground truth, and CSV output is optional"
+        ),
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.hitter_eval.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="render requires an output directory and evaluate requires a ground-truth file",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.geometry_cli",
+        "run_geometry_command",
+        domain="tennis_scene",
+        kind=BoundaryKind.CALLABLE,
+        optional_policy="profile overrides use an optional explicit JSON file",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.ball_events.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_loco_geometry",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_meiji_event_benchmark",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.player_motion_refinement.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.visualization.pose_comparison.__main__",
         "main",
         domain="tennis_scene",
         executable_module=True,

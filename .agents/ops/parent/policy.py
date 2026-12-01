@@ -10,9 +10,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from issues import Issue, parse_sections, task_status
+from issues.format import WORK_STATUS_HEADING, visible_lines
 from issues.format import raw_section as raw_section
 from issues.format import section_span as section_span
-from issues.format import visible_lines
+from issues.work_status import STATUS_MARKER
 
 PREFIX = "<!-- parent-session:v1 "
 MAX_NOTE_CHARS = 60_000
@@ -324,17 +325,27 @@ def progress(
     return result
 
 
+_REPOSITORY = r"[a-z0-9_.-]+/[a-z0-9_.-]+"
+_CLOSING_REFERENCE = re.compile(
+    rf"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)"
+    rf"(?:<?https://github\.com/({_REPOSITORY})/(?:issues|pull)/([1-9][0-9]*)"
+    rf"|(?:({_REPOSITORY}))?#([1-9][0-9]*))\b",
+    re.I,
+)
+
+
+def closing_references(
+    body: str, repo: str, *, markdown: bool = True
+) -> set[tuple[str, int]]:
+    text = "\n".join(visible_lines(body)) if markdown else body
+    return {
+        ((match[1] or match[3] or repo).casefold(), int(match[2] or match[4]))
+        for match in _CLOSING_REFERENCE.finditer(text)
+    }
+
+
 def closing_issues(body: str, repo: str) -> set[int]:
-    # Require a closing instruction, not an incidental issue mention or branch name.
-    result = set()
-    for match in re.finditer(
-        r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+(?:(https://github\.com/[^\s]+/issues/)([1-9][0-9]*)|#([1-9][0-9]*))\b",
-        "\n".join(visible_lines(body)),
-        re.I,
-    ):
-        if match[1] is None or match[1] == f"https://github.com/{repo}/issues/":
-            result.add(int(match[2] or match[3]))
-    return result
+    return {n for name, n in closing_references(body, repo) if name == repo.casefold()}
 
 
 def select_prs(
@@ -374,10 +385,7 @@ def replace_section(body: str, heading: str, content: str) -> str:
 
 
 def child_stopped(body: str, default: bool = False) -> bool:
-    section = raw_section(body, "作業状況・停止事項")
+    section = raw_section(body, WORK_STATUS_HEADING)
     last = section.splitlines()[-1] if section else ""
-    record = re.fullmatch(
-        r"<!-- parent-task-status:v1 state=(stopped|resumed) detail=[0-9a-f]{64} -->",
-        last,
-    )
+    record = STATUS_MARKER.fullmatch(last)
     return record[1] == "stopped" if record else default

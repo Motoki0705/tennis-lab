@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from dataclasses import dataclass
 from typing import Any
 
 from .errors import BoardError
@@ -29,6 +30,36 @@ def post_row(connection: sqlite3.Connection, post_id: str) -> dict[str, Any]:
     if row is None:
         raise BoardError("board post does not exist")
     return dict(zip((field[0] for field in cursor.description), row, strict=True))
+
+
+@dataclass(frozen=True)
+class HumanQuestion:
+    assignment_id: int
+    repo: str
+    parent: int
+    answer_id: str | None
+
+
+def human_question(
+    connection: sqlite3.Connection, post_id: str
+) -> HumanQuestion | None:
+    row = connection.execute(
+        """SELECT q.sender_assignment_id, q.sender_repo, q.sender_parent,
+                  r.response_state, a.id
+           FROM posts q JOIN recipients r ON r.post_id=q.id
+           LEFT JOIN posts a ON a.thread_id=q.id AND a.in_reply_to=q.id
+                AND a.created_at=r.responded_at
+                AND (a.sender_assignment_id IS NULL
+                     OR a.sender_assignment_id=q.sender_assignment_id)
+           WHERE q.id=? AND q.kind='question' AND r.assignment_id IS NULL""",
+        (post_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    assignment_id, repo, parent, state, answer_id = row
+    if state is not None and (state != "answered" or answer_id is None):
+        raise BoardError("board question response is inconsistent")
+    return HumanQuestion(assignment_id, repo, parent, answer_id)
 
 
 def recipient_views(
@@ -82,6 +113,19 @@ def post_view(
     }
     if body:
         result["body"] = row["body"]
+        if row["kind"] == "question":
+            details = connection.execute(
+                "SELECT operation, options, while_waiting FROM question_details WHERE post_id=?",
+                (post_id,),
+            ).fetchone()
+            if details is not None:
+                result["question_details"] = dict(
+                    zip(("operation", "options", "while_waiting"), details, strict=True)
+                )
+    if row["in_reply_to"] is not None:
+        question = human_question(connection, row["in_reply_to"])
+        if question and question.answer_id == post_id:
+            result["resolves"] = row["in_reply_to"]
     return result
 
 

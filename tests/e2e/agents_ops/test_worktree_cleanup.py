@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import dev_command, path_launcher
+
 ROOT = Path(__file__).resolve().parents[3]
 BORN = 1_790_000_000_123_456_789
 LIFETIME = 336 * 3600 * 10**9
@@ -330,27 +332,19 @@ def test_retry_does_not_delete_replacement_after_unregistration(
 def test_concurrent_scan_and_cleanup_fail_without_mutation(lab: Lab) -> None:
     path = lab.add()
     lab.state.mkdir()
-    environment = {**os.environ, "PYTHONPATH": str(ROOT / ".agents/ops")}
     with (lab.state / "cleanup.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         for command in ("scan", "cleanup"):
             result = subprocess.run(
-                [
-                    sys.executable,
-                    str(ROOT / ".agents/ops/checkout_job.py"),
-                    "--repo",
-                    str(lab.repo),
-                    "--",
-                    sys.executable,
-                    "-m",
-                    "worktree_cleanup",
+                dev_command(
+                    "worktree-cleanup",
                     command,
                     "--repo",
                     str(lab.repo),
                     "--state-dir",
                     str(lab.state),
-                ],
-                env=environment,
+                ),
+                cwd=lab.repo,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -407,10 +401,13 @@ def test_public_spin_scan_and_dry_run_do_not_delete(
     (lab.repo / "pyproject.toml").write_text(
         '[tool.spin]\npackage="src"\n[tool.spin.commands]\nEnvironment=[".spin/cmds.py:worktrees"]\n'
     )
+    launcher = path_launcher(lab.repo.parent / "bin", lab.repo)
+    env = {**os.environ, "PATH": f"{launcher.parent}{os.pathsep}{os.environ['PATH']}"}
     for args in (("scan",), ("cleanup", "--dry-run")):
         proc = subprocess.run(
             [sys.executable, "-m", "spin", "worktrees", *args, "--repo", str(worktree)],
             cwd=lab.repo,
+            env=env,
             capture_output=True,
             text=True,
             check=False,
@@ -1401,38 +1398,67 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         "generation": row["generation"],
     }
     registry = save_registry(lab, row)
-    Store = importlib.import_module("parent.state").Store
+    state = importlib.import_module("parent.state")
+    Store = state.Store
     store = Store(registry.parent)
     with store.locked():
         store.migrate()
     monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
-    ExpiryStore = lab.lifecycle.ExpiryStore
-    original = ExpiryStore.write_json
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    original = native.request
+    journal = registry.with_name("worktree-expiry-transaction.json")
 
     class Crash(BaseException):
         pass
 
-    def interrupt(target: Path, value: Any) -> None:
-        if (
-            target == registry
-            and value.get("parents", {}).get("o/r#1", {}).get("status") == "released"
-        ):
+    def interrupt(client: Any, op: str, **fields: Any) -> Any:
+        if client.path == registry and op == "publish":
+            staged = next(registry.parent.glob(f".{journal.name}.*.tmp"))
+            staged.replace(journal)
+            for change in json.loads(journal.read_text())["changes"]:
+                if change["path"] == registry.name:
+                    continue
+                path = registry.parent / change["path"]
+                pending = next(
+                    entry for entry in path.parent.glob(f".{path.name}.*.tmp")
+                    if json.loads(entry.read_text()) == change["after"]
+                )
+                pending.replace(path)
             raise Crash()
-        original(target, value)
+        return original(client, op, **fields)
 
     lab.now += LIFETIME
     with monkeypatch.context() as patch:
-        patch.setattr(ExpiryStore, "write_json", staticmethod(interrupt))
+        patch.setattr(native, "request", interrupt)
         with pytest.raises(Crash):
             lab.cleaner().run(cleanup=True)
     assert json.loads(registry.read_text())["parents"]["o/r#1"]["status"] == "active"
-    assert (registry.parent / "worktree-expiry-transaction.json").exists()
+    with pytest.raises(state.RegistryStateError) as mismatch:
+        store.read_record("o/r#1")
+    assert mismatch.value.reason == "registry_mismatch"
+
+    (record,) = (registry.parent / "parents").glob("*.json")
+    before = {path: path.read_bytes() for path in (registry, record, journal)}
+    peer = parent_row() | {"session": "codex:other-parent"}
+    with (
+        pytest.raises(state.RegistryStateError) as caught,
+        Store(registry.parent).locked() as writer,
+    ):
+        writer.parents["o/r#2"] = peer
+        writer.save()
+    assert caught.value.reason == "registry_expiry_journal"
+    assert before == {path: path.read_bytes() for path in before}
+    assert list(record.parent.glob("*.json")) == [record]
+
     report = lab.run(cleanup=True)
     assert report["results"][0]["deleted"] is True
-    assert (
-        Store(registry.parent).read_data()["parents"]["o/r#1"]["status"] == "released"
-    )
-    assert not (registry.parent / "worktree-expiry-transaction.json").exists()
+    released = store.read_data()["parents"]["o/r#1"]
+    assert released["status"] == "released"
+    assert not journal.exists()
+    with Store(registry.parent).locked() as writer:
+        writer.parents["o/r#2"] = peer
+        writer.save()
+    assert store.read_data()["parents"] == {"o/r#1": released, "o/r#2": peer}
 
 
 def test_runner_claimed_during_rename_is_stopped_using_original_contract(

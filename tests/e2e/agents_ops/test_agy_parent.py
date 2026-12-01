@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.test_board import run_board
+from tests.e2e.agents_ops.test_board import private_output_absent, run_board
 from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_human_agreement import delegation_args
@@ -30,8 +30,9 @@ from tests.support.agents_ops.agy_tui import (
     foreground,
 )
 from tests.support.agents_ops.hook_process import hook_command
+from tests.support.agents_ops.runtime_dev import create_home, path_launcher
 
-HOOK = OPS / "herdr_labels/agy_hook.py"
+HOOK = "-m:herdr_labels.agy_hook"
 LAUNCH_ENV = "TENNIS_LAB_AGY_PARENT"
 
 FAKE_AGY_LAUNCH = r"""
@@ -49,7 +50,16 @@ if "--add-dir" in args:
     roots.append(Path(args[args.index("--add-dir") + 1]))
 configs = [root / ".agents/hooks.json" for root in roots]
 discovered = [path for path in configs if path.exists()]
-snapshot = {"cwd": str(Path.cwd()), "roots": [str(root) for root in roots]}
+snapshot = {
+    "cwd": str(Path.cwd()),
+    "roots": [str(root) for root in roots],
+    # What agy and its commands inherit from the launch that started it.
+    "launcher_env": sorted(
+        key for key in os.environ
+        if key.startswith("TL_RUNTIME_") or key == "TL_REPO_ROOT"
+    ),
+    "pythonpath": os.environ.get("PYTHONPATH"),
+}
 if not discovered:
     print(json.dumps({**snapshot, "hooks": 0}))
     raise SystemExit(0)
@@ -57,10 +67,8 @@ assert len(discovered) == 1
 path = discovered[0]
 config = json.loads(path.read_text())
 command = config["tennis-lab-parent-board"]["PreInvocation"][0]["command"]
-if os.environ.get("TEST_REMOVE_AGY_VENV") == "1":
-    venv = Path.cwd() / ".venv"
-    assert venv.is_symlink()
-    venv.unlink()
+if os.environ.get("TEST_REMOVE_AGY_TL") == "1":
+    (Path(os.environ["HOME"]) / ".local/bin/tl").unlink()
 payload = {"hookEventName": "PreInvocation", "invocationNum": 0,
            "conversationId": os.environ["ANTIGRAVITY_CONVERSATION_ID"]}
 result = subprocess.run(
@@ -104,7 +112,7 @@ def _parent(
     return result
 
 
-def test_agy_launcher_scopes_native_hook_and_reports_missing_venv(
+def test_agy_launcher_scopes_native_hook_and_reports_missing_tl(
     tmp_path: Path,
 ) -> None:
     checkout = tmp_path / "manual parent checkout"
@@ -128,6 +136,8 @@ def test_agy_launcher_scopes_native_hook_and_reports_missing_venv(
         },
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "ANTIGRAVITY_CONVERSATION_ID": ROOT,
+        "HOME": str(tmp_path / "home"),
+        "TL_REPO_ROOT": str(checkout),
     }
 
     def launch(
@@ -146,23 +156,35 @@ def test_agy_launcher_scopes_native_hook_and_reports_missing_venv(
     for args, cwd in ((["-p", "test"], checkout), (["acp"], checkout), ([], other)):
         assert _value(launch([str(native), *args], cwd))["hooks"] == 0
     missing = launch([str(launcher)])
-    assert missing.returncode == 1 and ".venv/bin/python is required" in missing.stderr
+    assert missing.returncode == 78 and "~/.local/bin/tl is required" in missing.stderr
     assert missing.stdout == ""
 
-    (checkout / ".venv").symlink_to(Path(sys.prefix), target_is_directory=True)
+    # The installed launcher, here serving this checkout as a development launch.
+    # Like the installed one, it reads the repository from the runtime config.
+    home = create_home(tmp_path / "runtime", checkout)
+    path_launcher(tmp_path / "home/.local/bin", checkout, home)
     for args in (["-p", "test"], ["acp"]):
         excluded = launch([str(launcher), *args])
         assert excluded.returncode == 1 and "interactive TUI" in excluded.stderr
         assert excluded.stdout == ""
-    unverified = launch([str(launcher)])
+    caller_path = str(tmp_path / "caller-libs")
+    unverified = launch([str(launcher)], PYTHONPATH=caller_path)
     event = json.loads(unverified.stdout)
     assert unverified.returncode == event["status"] == 1 and event["hooks"] == 1
     assert "host process ancestry is unavailable" in event["stderr"]
-    missing_during_hook = launch([str(launcher)], TEST_REMOVE_AGY_VENV="1")
-    assert missing_during_hook.returncode == 1
+    # agy is not part of the tl launch: none of its variables, and the caller's
+    # own import path instead of the launched tree's.
+    assert event["launcher_env"] == []
+    # (The e2e harness adds its own bootstrap directory to every child.)
+    entries = event["pythonpath"].split(os.pathsep)
+    assert caller_path in entries
+    assert str(checkout / ".agents/ops") not in entries
+    assert str(checkout) not in entries
+    missing_during_hook = launch([str(launcher)], TEST_REMOVE_AGY_TL="1")
+    assert missing_during_hook.returncode == 78
     event = json.loads(missing_during_hook.stdout)
-    assert event["hooks"] == 1 and event["status"] == 1
-    assert ".venv/bin/python is required" in event["stderr"] and event["stdout"] == ""
+    assert event["hooks"] == 1 and event["status"] == 78
+    assert "~/.local/bin/tl is required" in event["stderr"] and event["stdout"] == ""
     assert event["cwd"] == str(checkout)
     working, hook_workspace = (Path(path) for path in event["roots"])
     assert working == checkout and not hook_workspace.is_relative_to(checkout)
@@ -470,6 +492,124 @@ def _pre_invocation(
     )
 
 
+@pytest.mark.parametrize(
+    ("command", "response"),
+    [
+        pytest.param(
+            "pane get",
+            {
+                "pane": {
+                    "pane_id": "w1:p1",
+                    "terminal_id": "term-a",
+                    "agent": "agy",
+                    "tokens": None,
+                }
+            },
+            id="pane-null-tokens",
+        ),
+        pytest.param(
+            "agent list",
+            {
+                "agents": [
+                    {
+                        "pane_id": "w1:p2",
+                        "terminal_id": "term-b",
+                        "agent": "agy",
+                        "tokens": None,
+                    }
+                ]
+            },
+            id="agent-null-tokens",
+        ),
+        pytest.param("pane process-info", {}, id="missing-process-info"),
+        pytest.param(
+            "pane process-info", {"process_info": {}}, id="missing-foreground-processes"
+        ),
+        pytest.param(
+            "pane process-info",
+            {"process_info": {"foreground_processes": [{"name": "agy"}]}},
+            id="missing-pid",
+        ),
+        pytest.param("session list", {"sessions": [None]}, id="invalid-session-entry"),
+        pytest.param("pane current", ["/private/checkout"], id="non-object-result"),
+    ],
+)
+def test_agy_status_line_reports_invalid_herdr_response(
+    labels: Labels, command: str, response: object
+) -> None:
+    with foreground(labels.root / "agy-home") as tui:
+        assert tui.lock(ROOT)
+        labels.set_registry({"o/r#42": labels.owner(identity=f"agy:{ROOT}")})
+        env = _agy_env(labels.env)
+        if command == "session list":
+            del env["HERDR_SOCKET_PATH"]
+        state = labels.read()
+        state["pid"] = tui.pid
+        state["panes"]["w1:p1"]["agent"] = "agy"
+        state["responses"] = {command: response}
+        labels.write(state)
+
+        hook = _status(tui, env, labels.root)
+        assert hook.returncode == 1 and hook.stdout == ""
+        assert hook.stderr == (
+            "agy parent hook: Herdr connection, command or response could not be verified\n"
+        )
+        assert not labels.mutations()
+
+
+def test_agy_status_line_survives_incomplete_register(
+    parent_env: ParentEnv, labels: Labels
+) -> None:
+    p = parent_env
+    with foreground(p.root / "agy-home") as tui:
+        assert tui.lock(ROOT)
+        tui.metadata(ROOT)
+        env = _place(p, labels, tui)
+        state = labels.read()
+        state["fail_call"] = "pane current"
+        labels.write(state)
+        summary = "試験の担当"
+        failed = _parent(
+            p,
+            tui,
+            "register",
+            "--summary",
+            summary,
+            env={**env, "PARENT_FAIL_AFTER_CREATE": "1"},
+        )
+        assert failed.returncode == 1, failed.stderr
+        receipt = json.loads(failed.stdout)
+        assert receipt["parent_action_applied"] is True
+        assert receipt["assignment"] == "active"
+        assert "creation uncertain" in receipt["assignment_evidence"]["error"]
+        assert receipt["display_sync"]["status"] == "error"
+        owners = Path(env["XDG_STATE_HOME"]) / "tennis-lab-agents/herdr-labels/owners"
+        assert not list(owners.glob("*.json"))
+
+        state = labels.read()
+        del state["fail_call"]
+        labels.write(state)
+        calls = p.calls()
+        for update in range(1, 31):
+            hook = _status(tui, env, p.repo)
+            assert hook.returncode == 0, (update, hook.stderr)
+            assert "parent display destination is unconfirmed" in hook.stdout
+            assert "parent register" in hook.stdout
+            assert ROOT not in hook.stdout and hook.stderr == ""
+            private_output_absent(hook.stdout, env)
+        assert not labels.mutations()
+        assert not list(owners.glob("*.json"))
+        assert p.calls() == calls
+
+        recovered = _value(_parent(p, tui, "register", "--summary", summary, env=env))
+        assert recovered["display_sync"]["status"] == "updated"
+        hook = _status(tui, env, p.repo)
+        assert (hook.returncode, hook.stdout, hook.stderr) == (0, "", "")
+        assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_issue"] == "#1"
+        assert len(list(owners.glob("*.json"))) == 1
+        assert sum("POST" in c and "repos/o/r/issues" in c for c in p.calls()) == 1
+
+
 def test_agy_herdr_switch_and_exit_clear_only_the_original_pane(
     parent_env: ParentEnv,
     labels: Labels,
@@ -484,6 +624,7 @@ def test_agy_herdr_switch_and_exit_clear_only_the_original_pane(
         env = _place(p, labels, tui)
         state = labels.read()
         state["fail_call"] = "pane get"
+        state["fail_stderr"] = f"cannot reach {env['HERDR_SOCKET_PATH']} for {ROOT}"
         labels.write(state)
         partial = _parent(p, tui, "register", "--summary", "試験の担当", env=env)
         assert partial.returncode == 1
@@ -491,6 +632,15 @@ def test_agy_herdr_switch_and_exit_clear_only_the_original_pane(
         assert failure["parent_action_applied"] is True
         assert "専用ランチャー" in failure["display_sync"]["repair"]
         assert "parent register" in failure["display_sync"]["repair"]
+        for disconnected in (
+            _status(tui, env, p.repo),
+            _status(tui, {**env, "PATH": str(p.root / "nonexistent")}, p.repo),
+        ):
+            assert disconnected.returncode == 1 and disconnected.stdout == ""
+            assert "Herdr connection" in disconnected.stderr
+            assert ROOT not in disconnected.stderr
+            assert env["HERDR_SOCKET_PATH"] not in disconnected.stderr
+            private_output_absent(disconnected.stderr, env)
         state = labels.read()
         del state["fail_call"]
         labels.write(state)
@@ -682,7 +832,7 @@ def test_agy_board_routes_unread_without_sending_or_reading_it(
         notice = _pre_invocation(tui, env, p.repo)["injectSteps"][0]["systemMessage"][
             "systemMessage"
         ]
-        assert "未読:1" in notice and "board inbox --unread" in notice
+        assert "未読:1" in notice and "parent board inbox --unread" in notice
         assert "通知に載せない本文" not in notice
         assert tui.lock(OTHER)
         assert (
@@ -720,6 +870,37 @@ def test_agy_board_routes_unread_without_sending_or_reading_it(
             "route_unavailable",
             1,
         )
+
+
+def test_agy_hooks_report_board_errors_without_private_state(
+    parent_env: ParentEnv, labels: Labels
+) -> None:
+    p = parent_env
+    with foreground(p.root / "agy-home") as tui:
+        assert tui.lock(ROOT)
+        tui.metadata(ROOT)
+        env = _place(p, labels, tui)
+        _value(_parent(p, tui, "register", "--summary", "試験の担当", env=env))
+        db = Path(env["XDG_STATE_HOME"]) / "tennis-lab-agents/board/board.sqlite3"
+        with sqlite3.connect(db) as connection:
+            connection.execute("PRAGMA user_version = 100000")
+
+        before = labels.mutations()
+        for hook in (
+            _status(tui, env, p.repo),
+            tui.run(
+                HOOK,
+                "pre-invocation",
+                env=env,
+                cwd=p.repo,
+                stdin=_hook_payload(ROOT),
+            ),
+        ):
+            assert hook.returncode == 1 and hook.stdout == ""
+            assert hook.stderr.startswith("agy parent hook: board state")
+            assert ROOT not in hook.stderr
+            private_output_absent(hook.stderr, env)
+        assert labels.mutations() == before
 
 
 def _prepare_agy_manual_worker(

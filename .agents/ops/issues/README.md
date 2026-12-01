@@ -43,7 +43,8 @@
 | 軸（マニフェストのキー） | 意味 | 付与主体 |
 |---|---|---|
 | 階層（`hierarchy`） | 親・子・単独・改善提案の役割（上表） | 起票者・担当親・テンプレート・親CLI・triage。`issues check` で正式な関係と照合する |
-| 作業種別（`work-type`） | バグ修正・機能改善・調査研究・文書・追補 | テンプレート、起票者・親CLIの明示指定、issue-labelerのタイトル先頭prefix |
+| 作業種別（`work-type`） | バグ修正・機能改善・調査研究・アブレーション・文書・追補 | テンプレート、起票者・親CLIの明示指定、issue-labelerのタイトル先頭prefix |
+| GPU負荷（`gpu-load`） | 完了に必要なGPU占有時間に基づく[並列着手の目安](#gpu負荷と並列着手) | 起票者・担当者が親または単独Issueに明示的に付ける |
 | 起票元（`origin`） | `ai-proposed` は運用レポートの採用提案からの起票、`agent:*` は起票agent | 前者はレポートtriage、後者は起票agent。通常のAI作業・親CLIの子起票には `ai-proposed` を付けない |
 | 対象領域（`area`） | 対象モジュール・CI・テスト・依存・外部コード・Python・知見 | issueは起票者・親CLIの明示指定だけ。PRは `.github/labeler.yml` が変更ファイルから付け、Dependabotは設定で指定する |
 | 状態（`status`） | `needs-human` は人間の承認待ち、`ops-report` と `parent-evidence` は記録容器、`supplement:*` は[本文補足追加の確定状態](#親issueの補足追加状態) | 承認を必要とする仕組み・担当者、各記録CLI、補足追加workflow（skipは人間） |
@@ -51,6 +52,8 @@
 issue-labelerは [.github/issue-labeler.yml](../../../.github/issue-labeler.yml) のタイトル先頭prefixから
 作業種別だけを付け、本文を読まない。対象領域をタイトルからも推測しない。
 親子の識別名prefixは作業種別を意味しないため、テンプレートや明示指定で補う。
+
+`ablation` は、比較条件を揃えてモデル・入力・処理などの要素の寄与を切り分ける実験の設計・実施・結果整理を扱うIssueに、起票者または担当者が明示的に付ける。`research` など他の作業種別と併用できる。
 
 同期と既存open issueの誤ラベル解除は次で計画を確認する。`--repo` 省略時は `gh repo view` を使う。
 
@@ -67,6 +70,23 @@ issue-labelerは [.github/issue-labeler.yml](../../../.github/issue-labeler.yml)
 人間・agentによる付与は残し、イベント・actorを特定できないものも理由を表示して残す。
 全対象の取得に成功してから書き込みを始め、解除直前にもissueの状態と全イベントを再確認する。
 取得失敗を空結果へ置き換えず、非ゼロで終了する。
+
+### GPU負荷と並列着手
+
+`issue:parent` または `issue:standalone` を持つ作業Issueごとに、見積もりが立った時点で1つ付ける。
+親と子を兼ねるIssueは親として扱う。親の見積もりは配下を含むため、実行計画では同じGPUジョブを一度だけ数える。
+学習・推論・評価・描画など、完了に必要な各GPUジョブの稼働時間を合計し、CPU作業とキュー待ちを除く。
+作業範囲や所要時間の見込みが変わったらラベルを更新する。
+
+| ラベル | GPU占有時間の合計 | 並列に進めるときの扱い |
+|---|---|---|
+| `light` | 30分未満（0分を含む） | 依存関係を満たしたIssueを空いている作業枠で並列に進める |
+| `heavy` | 30分以上12時間未満（典型は2〜3時間） | 準備や実装を並列に進め、GPU工程は空きに合わせる |
+| `super_heavy` | 12時間以上（一晩から1日規模） | 同じGPUで長時間枠を原則1件ずつ計画し、他IssueのGPU不要な工程を進める |
+
+ローカルGPUの同時実行は [training queue](../../skills/training-queue/SKILL.md) がジョブごとに制御する。
+`issues check` は対象外の役割や複数のGPU負荷ラベルを `label.gpu-load` として報告する。
+作業候補は GitHub で `is:issue is:open label:light` のように検索できる。
 
 ### 人間向けの検索
 
@@ -336,6 +356,7 @@ parent_body = render_parent_body(
 `issues.creation.create_issue_once` は固定draft・送信前receipt・出典照合を共有する。
 呼出側が一致条件・永続化・排他を提供する。応答不明で一致先も未観測なら再POSTしない。
 `issues.improvement.contract` は進捗以外の要件（前文・未知節・fence内も含む）を保護し、`execution_terms` が実行合意へ変換する。
+「作業状況・停止事項」では、停止・再開記録の書式と詳細ハッシュを照合した範囲だけを進捗として扱う。
 `_preamble` は予約済みで、同名見出しによる上書きを拒否する。
 `issues check` は `label.proposal` で役割ラベル混在、`relationship.proposal` で正式関係や親子の役割hintとの矛盾を報告する。
 提案本文に親子の必須節は要求しない。
@@ -373,9 +394,9 @@ actor/sessionの所有権を表さない。既存作業をreuseするときは�
 ## CLIと整合検査
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m issues check --issue 1216
-PYTHONPATH=.agents/ops .venv/bin/python -m issues check --repo Motoki0705/tennis-lab --issue 1225
-PYTHONPATH=.agents/ops .venv/bin/python -m issues render --spec tmp/1225.spec.json > tmp/1225.draft.json
+tl issues check --issue 1216
+tl issues check --repo Motoki0705/tennis-lab --issue 1225
+tl issues render --spec tmp/1225.spec.json > tmp/1225.draft.json
 ```
 
 `render` は常にdry-runで、`title` / `body` / `labels` / `dry_run: true` のJSONを標準出力へ返すだけ。
@@ -504,6 +525,7 @@ API上限なら `rate_limit` も返す。期限切れ・権限不足・空body�
 受信status別の `github_get_200` / `github_get_304`（他statusも同形式）、
 ETagなしの200件数 `github_get_without_etag` を追加する。
 既存GETの再試行と署名付きログのGETも実送信数に含む。本文・URL・認証情報は記録しない。
+endpoint別の内訳とrate limitの待ちは [親CLIの計測](../parent/README.md#計測parent_metrics_file) を参照する。
 親・dispatcher等の共有reader利用先にも同じGET契約が適用される。
 `parent.github.GitHub.rows()` の最大3回の取り直しはページ重複の整合対策であり、接続断の再試行とは別である。
 
@@ -523,6 +545,7 @@ standaloneの初回移行は [#1878](https://github.com/Motoki0705/tennis-lab/is
    その処理と照合・復旧してから移行する。公開途中の固定draftと異なるラベルを外付けしない。
 2. 昇格では親の識別名・必須節・子一覧を整え、子0件なら未分割表記を使う。
    編入では正式親を確認し、子のprefix付きタイトル・冒頭の親参照・必須節を整える。
+   親を兼ねない子へ編入する際はGPU負荷ラベルも同じ編集で外し、編入先の見積もりを見直す。
    共通APIまたは `issues render` のdraftを元の内容と比較し、合意・Acceptance・履歴の参照や追加節を保持する。
 3. UTF-8の本文ファイルを用意し、役割追加とstandalone除去を本文・タイトルと同じ1回の編集で行う。
    下の変数には再取得して確認した番号・タイトルを指定する。他のラベル・担当・状態・履歴は保つ。

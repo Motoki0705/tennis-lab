@@ -18,7 +18,7 @@ from person_tracking_linking import (  # type: ignore[import-not-found]
 from person_tracking_matrix_video import load_result  # type: ignore[import-not-found]
 
 from src.tasks.person_tracking.archive import load_features
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.utils.io import write_json_atomic
 
 
 def render(diagnosis: Path, matrix: Path, output: Path) -> None:

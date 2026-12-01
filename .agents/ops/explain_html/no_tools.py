@@ -2,19 +2,38 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+if __package__:
+    # ``tl explain-html-no-tools`` (the --help probe) checks its launch first.
+    if __name__ == "__main__":
+        from runtime.entry import require
+
+        require()
+    from runtime.context import ops_root
+
+    sys.path.insert(0, str(ops_root() / "lib"))
+else:
+    # The agy PreToolUse hook runs this file by path with ``python -I -B`` from
+    # the frozen generation that wrote the hook (explain_html/gemini.py), so it
+    # needs neither tl nor the caller's environment.
+    sys.path.insert(0, str(Path(sys.argv[0]).resolve().parents[1] / "lib"))
 
 from agent_events import parse_json  # noqa: E402
 from agent_output import OutputSchema  # noqa: E402
 
 
 def main() -> None:
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argparse.ArgumentParser(
+            description=__doc__, usage="%(prog)s AUDIT_FILE SCHEMA SHA256"
+        ).print_help()
+        return
     raw = sys.stdin.read()
     decision = "deny"
     reason = (

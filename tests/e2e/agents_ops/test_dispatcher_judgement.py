@@ -408,7 +408,7 @@ class Harness:
                 self.run_dir,
                 apply=apply,
                 timeout=15,
-                runner=runner or self.mod.RUNNER,
+                runner=runner or self.mod.standard_runner(),
             ),
         )
 
@@ -2055,24 +2055,21 @@ def test_preview_and_cli_print_no_candidates_or_local_private_information(
     umask = os.umask(0o022)
     os.umask(umask)
     try:
-        lock = importlib.import_module("lib.checkout_lock")
-        with lock.checkout_lock(h.work) as fd:
-            monkeypatch.setenv(lock.CHECKOUT_ROOT_ENV, str(h.work))
-            monkeypatch.setenv(lock.CHECKOUT_FD_ENV, str(fd))
-            code = h.mod.main(
-                [
-                    "--repo",
-                    "o/r",
-                    "--cwd",
-                    str(h.work),
-                    "--run-dir",
-                    str(h.root / "cli"),
-                    "--parent-state-dir",
-                    str(h.store.directory),
-                    "--timeout",
-                    "15",
-                ]
-            )
+        monkeypatch.setenv("TL_REPO_ROOT", str(h.work))
+        code = h.mod.main(
+            [
+                "--repo",
+                "o/r",
+                "--cwd",
+                str(h.work),
+                "--run-dir",
+                str(h.root / "cli"),
+                "--parent-state-dir",
+                str(h.store.directory),
+                "--timeout",
+                "15",
+            ]
+        )
     finally:
         os.umask(umask)
     output = capsys.readouterr().out
@@ -2096,6 +2093,40 @@ def test_dirty_code_and_broken_registry_fail_before_agent(h: Harness) -> None:
     result = h.run()
     assert result["result"] == "failed" and not h.calls.exists()
     assert h.gh.writes == []
+
+
+def test_judgement_cli_refuses_symlinked_run_parent(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    link = h.root / "judgements"
+    target = h.root / "private-judgements"
+    target.mkdir(mode=0o700)
+    link.symlink_to(target, target_is_directory=True)
+
+    def github(repo: str, *, store: Any) -> Any:
+        client = copy.copy(h.gh)
+        client._store = store
+        return client
+
+    monkeypatch.setattr(h.mod, "GitHub", github)
+    h.response(decision(1))
+    monkeypatch.setenv("TL_REPO_ROOT", str(h.work))
+    umask = os.umask(0o077)
+    try:
+        code = h.mod.main(
+            [
+                "--repo", "o/r", "--cwd", str(h.work),
+                "--run-dir", str(link / "run"),
+                "--parent-state-dir", str(h.store.directory),
+            ]
+        )  # fmt: skip
+    finally:
+        os.umask(umask)
+    output = capsys.readouterr()
+    assert code == 2 and json.loads(output.out)["result"] == "failed"
+    assert "symbolic link" in output.err and str(target) not in output.err
+    assert link.is_symlink() and list(target.iterdir()) == []
+    assert not h.calls.exists() and h.gh.writes == []
 
 
 def test_shared_transaction_clients_keep_parent_pr_scope_and_refresh_comments(

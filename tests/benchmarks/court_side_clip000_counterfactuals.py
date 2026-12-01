@@ -24,12 +24,12 @@ from omegaconf import OmegaConf
 from pipeline_stop_collection import load_completed  # type: ignore[import-not-found]
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import file_identity
 from src.tennis_scene.pipeline.imports.ball_annotations import convert_ball_annotation
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.storage.codec import restore_type
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 
 def source_top1(arrays: dict[str, Any], width: int, height: int,

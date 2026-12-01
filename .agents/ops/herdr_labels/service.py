@@ -14,9 +14,10 @@ from lib.identity import session_identity
 from parent.policy import digest
 from parent.state import Store
 
-from .client import Herdr
+from .client import Herdr, HerdrError
 from .coordination import Guard, owner_token, process_stamp, state_root
 
+WORKER_RESULT_LABEL = "tl_worker_result_label"
 TOKEN_KEYS = (
     "tl_name",
     "tl_parent",
@@ -24,6 +25,7 @@ TOKEN_KEYS = (
     "tl_topic",
     "tl_engine",
     "tl_owner",
+    WORKER_RESULT_LABEL,
 )
 INBOX_KEYS = ("tl_inbox", "tl_inbox_label")
 
@@ -101,26 +103,35 @@ def validate_summary(text: str) -> str:
     return text
 
 
-def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -> str:
-    """Read the summary saved with the parent record matching the ownership index."""
+def _parent_record(
+    env: Mapping[str, str], key: str, owner: Mapping[str, Any]
+) -> Mapping[str, Any]:
     if "tasks" in owner:  # version 1 keeps the full record in the index
-        record: Mapping[str, Any] = owner
-    else:
-        path = state_root(env) / "parent-sessions/parents" / (digest(key) + ".json")
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(record, dict) or any(
-            record.get(field) != owner.get(field)
-            for field in ("session", "status", "generation")
-        ):
-            raise ValueError("parent record disagrees with its index; retry sync")
+        return owner
+    path = state_root(env) / "parent-sessions/parents" / (digest(key) + ".json")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or any(
+        record.get(field) != owner.get(field)
+        for field in ("session", "status", "generation")
+    ):
+        raise ValueError("parent record disagrees with its index; retry sync")
+    return record
+
+
+def _display_summary(key: str, record: Mapping[str, Any]) -> str:
     value = record.get("display_summary")
     if value is None:
         number = key.rpartition("#")[2]
         raise ValueError(
             f"parent #{number} has no sidebar summary; register one with "
-            f"`python -m parent --parent {number} summary --text <summary>`"
+            f"`tl parent --parent {number} summary --text <summary>`"
         )
     return validate_summary(value)
+
+
+def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -> str:
+    """Read the summary saved with the parent record matching the ownership index."""
+    return _display_summary(key, _parent_record(env, key, owner))
 
 
 def registry(env: Mapping[str, str]) -> dict[str, Any]:
@@ -192,7 +203,7 @@ def target(
 ) -> tuple[Herdr, dict[str, Any]] | None:
     if env.get("HERDR_ENV") == "1":
         if not env.get("HERDR_PANE_ID"):
-            raise ValueError("HERDR_PANE_ID is missing in a Herdr environment")
+            raise HerdrError("HERDR_PANE_ID is missing in a Herdr environment")
         client = Herdr(env)
         # --current resolves the caller's pane even after it has moved workspaces.
         pane = client.pane()
@@ -307,15 +318,8 @@ def _bind_native(
 ) -> None:
     """Let daemon-hosted tools reuse the destination verified by their own TUI."""
     socket = client.socket_path()
-    sessions = client.call("session", "list", "--json").get("sessions", [])
-    matches = [
-        row
-        for row in sessions
-        if row.get("running")
-        and row.get("socket_path")
-        and str(Path(row["socket_path"]).resolve()) == socket
-    ]
-    if len(matches) != 1 or not matches[0].get("name"):
+    matches = [row for row in client.running_sessions() if row["socket_path"] == socket]
+    if len(matches) != 1:
         raise ValueError("cannot identify the inherited Herdr server for binding")
     record = {
         "version": 1,
@@ -388,14 +392,11 @@ def _sync(
         raise ValueError("invalid parent registry key")
     if expected_parent is not None and int(number) != expected_parent:
         raise ValueError("requested parent differs from the caller's registered parent")
-    agents = client.call("agent", "list").get("agents")
-    if not isinstance(agents, list) or not all(isinstance(p, dict) for p in agents):
-        raise ValueError("Herdr returned an invalid agent list")
     if any(
         p.get("terminal_id") != pane["terminal_id"]
         and p.get("agent") == identity.split(":", 1)[0]
         and p.get("tokens", {}).get("tl_owner") == token
-        for p in agents
+        for p in client.agents()
     ):
         raise ValueError(
             "the same session already labels another live pane; "
@@ -405,7 +406,11 @@ def _sync(
         allow_create=confirm_parent,
         allow_move=session_start and identity.partition(":")[0] in {"claude", "agy"},
     )
-    summary = parent_summary(env, key, row)
+    from parent import worker_notifications
+
+    record = _parent_record(env, key, row)
+    summary = _display_summary(key, record)
+    pending = worker_notifications.pending(record, identity)
     name = board_name(env, repo, int(number))
     # Do not project an assignment that changed while reading its record.
     if registry(env) != snapshot:
@@ -423,6 +428,7 @@ def _sync(
             "tl_topic": summary,
             "tl_engine": identity.split(":", 1)[0],
             "tl_owner": token,
+            WORKER_RESULT_LABEL: worker_notifications.label(pending),
         },
         validate=guard.check,
     )
@@ -432,4 +438,7 @@ def _sync(
         "summary": summary,
         "name": name,
         "name_status": "assigned" if name else "unassigned",
+        **(
+            {"worker_results": worker_notifications.summary(pending)} if pending else {}
+        ),
     }

@@ -1,0 +1,2042 @@
+{
+  "jump_clip_008": {
+    "S0": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.15845880463489
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.08790287788266
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 93.15845880463489,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "S1": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.15845880463489
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.08790287788266
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 93.15845880463489,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "S2": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.14903468344849
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.0779110301285
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 93.14903468344849,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "S3": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.15845880463489
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.08790287788266
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 93.15845880463489,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.15845880463489
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.08790287788266
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 93.15845880463489,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          93.15845880463489
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 86.08790287788266
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 93.15845880463489,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "B1": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          34.94610270588966
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 17.494397495981314
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 34.94610270588966,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "B2": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          90.28390953716043
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": 83.03554567285958
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": 90.28390953716043,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "R1": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 0,
+          "heading": 0,
+          "mesh": 0
+        },
+        "root_step_deg": [
+          null
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": null,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    },
+    "R2": {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525,
+        "valid_frames": {
+          "root": 0,
+          "heading": 0,
+          "mesh": 0
+        },
+        "root_step_deg": [
+          null
+        ],
+        "measured_chest_sweep_deg": 1.1739132780185555,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 524,
+          "category": "unsupported",
+          "step_deg": null,
+          "baseline_step_deg": 93.15845880463489,
+          "observed_chest_step_deg": 1.1739132780185555,
+          "observed_pelvis_step_deg": 1.047842325572401,
+          "geometry_heading_step_deg": 1.1108778017954797
+        }
+      ]
+    }
+  },
+  "jump_clip_064": {
+    "S0": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.14476175903921
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87290619473647
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.14476175903921,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.09967322539967,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "S1": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.14476175903921
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87290619473647
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.14476175903921,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.09967322539967,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "S2": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.1445830877257
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87268067368072
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.1445830877257,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.09978187898255,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "S3": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.14476175903921
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87290619473647
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.14476175903921,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.09967322539967,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.14476175903921
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87290619473647
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.14476175903921,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.09967322539967,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.14476175903921
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -81.87290619473647
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.14476175903921,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.09967322539967,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "B1": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          78.25250400334097
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -70.3272184059845
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 78.25250400334097,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 103.24225217122621,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "B2": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          87.38765318319291
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": -82.17928475378973
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": 87.38765318319291,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": 87.36167955746735,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "R1": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 0,
+          "heading": 0,
+          "mesh": 0
+        },
+        "root_step_deg": [
+          null
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": null,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": null,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    },
+    "R2": {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020,
+        "valid_frames": {
+          "root": 0,
+          "heading": 0,
+          "mesh": 0
+        },
+        "root_step_deg": [
+          null
+        ],
+        "measured_chest_sweep_deg": -0.010385760442970706,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": [
+        {
+          "player": 4,
+          "frame": 1019,
+          "category": "unsupported",
+          "step_deg": null,
+          "baseline_step_deg": 87.14476175903921,
+          "observed_chest_step_deg": 0.010385760442970706,
+          "observed_pelvis_step_deg": 1.4732837332851934,
+          "geometry_heading_step_deg": 0.7314489864211077
+        },
+        {
+          "player": 4,
+          "frame": 1018,
+          "category": "observed_change",
+          "step_deg": null,
+          "baseline_step_deg": 87.09967322539967,
+          "observed_chest_step_deg": 147.08906813815062,
+          "observed_pelvis_step_deg": null,
+          "geometry_heading_step_deg": null
+        }
+      ]
+    }
+  },
+  "turn_clip_065": {
+    "S0": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108247587910903,
+          3.2238586232054174,
+          3.2065836556874547,
+          5.050083520962706,
+          5.025330210900831,
+          5.707799605778053,
+          5.691621333743385,
+          7.687203878227904,
+          7.685942824124803,
+          6.874561695744494,
+          6.892871513241583,
+          7.271997372474789
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4603678264896
+      },
+      "acute_rows": []
+    },
+    "S1": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108247587910903,
+          3.2238586232054174,
+          3.2065836556874547,
+          5.050083520962706,
+          5.025330210900831,
+          5.707799605778053,
+          5.691621333743385,
+          7.687203878227904,
+          7.685942824124803,
+          6.874561695744494,
+          6.892871513241583,
+          7.271997372474789
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4603678264896
+      },
+      "acute_rows": []
+    },
+    "S2": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108500317363358,
+          3.224198573567128,
+          3.206971407029301,
+          5.05053093557592,
+          5.0257536020982805,
+          5.70818389974531,
+          5.691948359613544,
+          7.687481753263798,
+          7.686176916347369,
+          6.8747717333985765,
+          6.893067031855749,
+          7.272192638986985
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4642432072503
+      },
+      "acute_rows": []
+    },
+    "S3": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108247587910903,
+          3.2238586232054174,
+          3.2065836556874547,
+          5.050083520962706,
+          5.025330210900831,
+          5.707799605778053,
+          5.691621333743385,
+          7.687203878227904,
+          7.685942824124803,
+          6.874561695744494,
+          6.892871513241583,
+          7.271997372474789
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4603678264896
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108247587910903,
+          3.2238586232054174,
+          3.2065836556874547,
+          5.050083520962706,
+          5.025330210900831,
+          5.707799605778053,
+          5.691621333743385,
+          7.687203878227904,
+          7.685942824124803,
+          6.874561695744494,
+          6.892871513241583,
+          7.271997372474789
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4603678264896
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.108247587910903,
+          3.2238586232054174,
+          3.2065836556874547,
+          5.050083520962706,
+          5.025330210900831,
+          5.707799605778053,
+          5.691621333743385,
+          7.687203878227904,
+          7.685942824124803,
+          6.874561695744494,
+          6.892871513241583,
+          7.271997372474789
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -112.4603678264896
+      },
+      "acute_rows": []
+    },
+    "B1": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.674256411291879,
+          1.8473345638018517,
+          5.148267395848344,
+          4.880984269335379,
+          4.607135937789171,
+          5.5851535277796085,
+          4.085069133697206,
+          8.638076522054755,
+          9.085376153126656,
+          5.11502123135856,
+          6.74618553256577,
+          6.600788442468777
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -110.73302759414553
+      },
+      "acute_rows": []
+    },
+    "B2": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.052583743508605,
+          3.1863129854540757,
+          3.1891837076302814,
+          5.057259727450895,
+          5.059797077726194,
+          5.767988288605564,
+          5.773762242990144,
+          7.785975310592896,
+          7.796686897261356,
+          6.99345879694501,
+          7.010242064980565,
+          7.379336916173776
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -113.08652327932346
+      },
+      "acute_rows": []
+    },
+    "R1": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          3.1124742614714034,
+          3.7592413216538176,
+          4.158495248722359,
+          4.425863518142908,
+          4.787418951491133,
+          5.141554776682488,
+          5.4310406114134055,
+          5.788405445492459,
+          5.971178620043954,
+          5.94249925879602,
+          6.013687155914528,
+          6.0239485959889825
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -106.61137106106737
+      },
+      "acute_rows": []
+    },
+    "R2": {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.9602290119082864,
+          3.523307329509174,
+          3.8199400493983506,
+          3.9706457371628514,
+          4.230388138995767,
+          4.492431619410526,
+          4.695808778188536,
+          4.997786758780129,
+          5.124787035093488,
+          5.032723405237487,
+          5.0844066617321655,
+          5.090613290548691
+        ],
+        "measured_chest_sweep_deg": -98.12338406560363,
+        "mesh_chest_sweep_deg": -98.78303134527127
+      },
+      "acute_rows": []
+    }
+  },
+  "turn_clip_001": {
+    "S0": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2608000973424245,
+          3.5419735980163707,
+          3.5476273878396976,
+          3.617990800209511,
+          3.6320019270617743,
+          4.096029719985381,
+          4.09435462215581,
+          5.545440268708097,
+          5.5182631370849204,
+          5.691893067064284,
+          5.653742831609239,
+          5.5744594465718675
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.18760244607829
+      },
+      "acute_rows": []
+    },
+    "S1": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2608000973424245,
+          3.5419735980163707,
+          3.5476273878396976,
+          3.617990800209511,
+          3.6320019270617743,
+          4.096029719985381,
+          4.09435462215581,
+          5.545440268708097,
+          5.5182631370849204,
+          5.691893067064284,
+          5.653742831609239,
+          5.5744594465718675
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.18760244607829
+      },
+      "acute_rows": []
+    },
+    "S2": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2616630468665897,
+          3.542744898614906,
+          3.548245269489479,
+          3.6184410324607033,
+          3.6322806693483853,
+          4.09623656259693,
+          4.094565534919744,
+          5.545707974889603,
+          5.51850711059062,
+          5.692045267373173,
+          5.6537396352414815,
+          5.574279386396533
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.19158138512967
+      },
+      "acute_rows": []
+    },
+    "S3": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2608000973424245,
+          3.5419735980163707,
+          3.5476273878396976,
+          3.617990800209511,
+          3.6320019270617743,
+          4.096029719985381,
+          4.09435462215581,
+          5.545440268708097,
+          5.5182631370849204,
+          5.691893067064284,
+          5.653742831609239,
+          5.5744594465718675
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.18760244607829
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2608000973424245,
+          3.5419735980163707,
+          3.5476273878396976,
+          3.617990800209511,
+          3.6320019270617743,
+          4.096029719985381,
+          4.09435462215581,
+          5.545440268708097,
+          5.5182631370849204,
+          5.691893067064284,
+          5.653742831609239,
+          5.5744594465718675
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.18760244607829
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.2608000973424245,
+          3.5419735980163707,
+          3.5476273878396976,
+          3.617990800209511,
+          3.6320019270617743,
+          4.096029719985381,
+          4.09435462215581,
+          5.545440268708097,
+          5.5182631370849204,
+          5.691893067064284,
+          5.653742831609239,
+          5.5744594465718675
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -80.18760244607829
+      },
+      "acute_rows": []
+    },
+    "B1": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          3.2697635990080847,
+          1.938814919104655,
+          1.7677579441739373,
+          5.0004934170368855,
+          3.172876407148807,
+          5.679529052184459,
+          6.827759973063672,
+          6.81906558119387,
+          6.27361923382659,
+          5.129691839182055,
+          4.202776681741194,
+          5.79955419302728
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -79.64284470195844
+      },
+      "acute_rows": []
+    },
+    "B2": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.246301083460444,
+          3.5321078357346964,
+          3.532095322319213,
+          3.5896400956948016,
+          3.5894804489448573,
+          4.043766815329008,
+          4.038007646676307,
+          5.4933289036834525,
+          5.479739486072232,
+          5.6726429907350795,
+          5.655590910401871,
+          5.5967038413018475
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -79.87247523809495
+      },
+      "acute_rows": []
+    },
+    "R1": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.759152034038199,
+          3.0107316051751694,
+          3.256800706730692,
+          3.497026754393888,
+          3.737456362454263,
+          4.099982004203972,
+          4.289898551467167,
+          4.468341994728981,
+          4.582838449824188,
+          4.711643446392098,
+          4.749278144313677,
+          4.659272604356728
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -75.06249864503908
+      },
+      "acute_rows": []
+    },
+    "R2": {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366,
+        "valid_frames": {
+          "root": 13,
+          "heading": 13,
+          "mesh": 13
+        },
+        "root_step_deg": [
+          2.926975600443648,
+          3.114939685576307,
+          3.2852199653164806,
+          3.44234328614347,
+          3.600168323208571,
+          3.8943982205195935,
+          4.023276489250174,
+          4.159670790194371,
+          4.24891691169407,
+          4.3738286936523885,
+          4.417130450817421,
+          4.335865761497681
+        ],
+        "measured_chest_sweep_deg": -91.19837652352568,
+        "mesh_chest_sweep_deg": -72.96354865642041
+      },
+      "acute_rows": []
+    }
+  },
+  "swing_clip_050": {
+    "S0": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.1687906620369141,
+          0.15183843708080488,
+          0.17184803624798756,
+          0.18181002143942435,
+          0.209781794490334,
+          0.280575429101225
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1231814469073484,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14050945658051392
+      },
+      "acute_rows": []
+    },
+    "S1": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.1687906620369141,
+          0.15183843708080488,
+          0.17184803624798756,
+          0.18181002143942435,
+          0.209781794490334,
+          0.280575429101225
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1231814469073484,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14050945658051392
+      },
+      "acute_rows": []
+    },
+    "S2": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.16939038406135606,
+          0.15241388559222022,
+          0.17248017351139733,
+          0.18255704497890005,
+          0.2106143644760915,
+          0.2815250018184041
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1277077909528739,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14057898579960484
+      },
+      "acute_rows": []
+    },
+    "S3": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.1687906620369141,
+          0.15183843708080488,
+          0.17184803624798756,
+          0.18181002143942435,
+          0.209781794490334,
+          0.280575429101225
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1231814469073484,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14050945658051392
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.1687906620369141,
+          0.15183843708080488,
+          0.17184803624798756,
+          0.18181002143942435,
+          0.209781794490334,
+          0.280575429101225
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1231814469073484,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14050945658051392
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.1687906620369141,
+          0.15183843708080488,
+          0.17184803624798756,
+          0.18181002143942435,
+          0.209781794490334,
+          0.280575429101225
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.1231814469073484,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14050945658051392
+      },
+      "acute_rows": []
+    },
+    "B1": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          3.5080098929175834,
+          0.7250813404928329,
+          5.317097090828134,
+          5.799624260896227,
+          1.087803893753036,
+          0.20356424421261374
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": 2.457510006351179,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.09226173875149919
+      },
+      "acute_rows": []
+    },
+    "B2": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.22920999630490363,
+          0.19788261309820984,
+          0.20374265216494764,
+          0.19541862185560677,
+          0.20336898340943235,
+          0.2571353183420653
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -1.2530117516161978,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.14250908038152152
+      },
+      "acute_rows": []
+    },
+    "R1": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.04155586857722939,
+          0.0935541555554042,
+          0.1106322805049456,
+          0.11510874024768991,
+          0.14285321818788785,
+          0.172748109817862
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -0.5977871001137475,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.13253656473276
+      },
+      "acute_rows": []
+    },
+    "R2": {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          0.022013936120244836,
+          0.07806686092517118,
+          0.08155939325846086,
+          0.05242353026148993,
+          0.0645791557121822,
+          0.09022692883950527
+        ],
+        "measured_chest_sweep_deg": -17.43979391435021,
+        "mesh_chest_sweep_deg": -0.2522514993287086,
+        "hand": 1,
+        "measured_wrist_mps": 0.48989763855934143,
+        "mesh_wrist_mps": 0.1274098215217433
+      },
+      "acute_rows": []
+    }
+  },
+  "swing_clip_000": {
+    "S0": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.9152006129531536,
+          1.9110486860944043,
+          1.8374729645365095,
+          1.8364901279661454,
+          2.0511826215015065,
+          2.043451752051685
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.416279161990449,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.511312663324609
+      },
+      "acute_rows": []
+    },
+    "S1": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.9152006129531536,
+          1.9110486860944043,
+          1.8374729645365095,
+          1.8364901279661454,
+          2.0511826215015065,
+          2.043451752051685
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.416279161990449,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.511312663324609
+      },
+      "acute_rows": []
+    },
+    "S2": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.916000642768113,
+          1.9117102186517256,
+          1.837960902428415,
+          1.836820033160563,
+          2.0513756102368546,
+          2.0435375577567405
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.418997261147169,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.5114102099671343
+      },
+      "acute_rows": []
+    },
+    "S3": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.9152006129531536,
+          1.9110486860944043,
+          1.8374729645365095,
+          1.8364901279661454,
+          2.0511826215015065,
+          2.043451752051685
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.416279161990449,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.511312663324609
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.9152006129531536,
+          1.9110486860944043,
+          1.8374729645365095,
+          1.8364901279661454,
+          2.0511826215015065,
+          2.043451752051685
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.416279161990449,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.511312663324609
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.9152006129531536,
+          1.9110486860944043,
+          1.8374729645365095,
+          1.8364901279661454,
+          2.0511826215015065,
+          2.043451752051685
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.416279161990449,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.511312663324609
+      },
+      "acute_rows": []
+    },
+    "B1": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.512781955512922,
+          1.652226750195788,
+          2.472787621628206,
+          1.2495967955056835,
+          3.08032127836994,
+          2.206997759509655
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.975854468670907,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.531662317464276
+      },
+      "acute_rows": []
+    },
+    "B2": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          1.990443793119728,
+          1.975300566324602,
+          1.8864019410268622,
+          1.8710916922805887,
+          2.072313869647509,
+          2.0542087741594783
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 8.686803766880844,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.5210839126666371
+      },
+      "acute_rows": []
+    },
+    "R1": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          2.2326553004063885,
+          2.205976003921142,
+          2.2163232404394066,
+          2.207941178883438,
+          2.221087318646856,
+          2.214469084238352
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 10.217285187553617,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.5786413773932029
+      },
+      "acute_rows": []
+    },
+    "R2": {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147,
+        "valid_frames": {
+          "root": 7,
+          "heading": 7,
+          "mesh": 7
+        },
+        "root_step_deg": [
+          2.442083345756911,
+          2.409221698486452,
+          2.401710924097243,
+          2.371114206299713,
+          2.356676561621008,
+          2.3235264987289495
+        ],
+        "measured_chest_sweep_deg": 26.425415802163926,
+        "mesh_chest_sweep_deg": 11.268063341533644,
+        "hand": 1,
+        "measured_wrist_mps": 2.6416356563568115,
+        "mesh_wrist_mps": 1.6202351777156856
+      },
+      "acute_rows": []
+    }
+  },
+  "missingness_clip_016": {
+    "S0": {
+      "window": {
+        "id": "missingness_clip_016",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 1005,
+        "stop": 1008,
+        "valid_frames": {
+          "root": 1,
+          "heading": 1,
+          "mesh": 1
+        },
+        "root_step_deg": [
+          null,
+          null
+        ],
+        "measured_chest_sweep_deg": 8.882019943675251,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": []
+    },
+    "S1": {
+      "window": {
+        "id": "missingness_clip_016",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 1005,
+        "stop": 1008,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          null,
+          null
+        ],
+        "measured_chest_sweep_deg": 8.882019943675251,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": []
+    },
+    "S2": {
+      "window": {
+        "id": "missingness_clip_016",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 1005,
+        "stop": 1008,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          null,
+          null
+        ],
+        "measured_chest_sweep_deg": 8.882019943675251,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": []
+    },
+    "S3": {
+      "window": {
+        "id": "missingness_clip_016",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 1005,
+        "stop": 1008,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          null,
+          null
+        ],
+        "measured_chest_sweep_deg": 8.882019943675251,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s2": {
+      "window": {
+        "id": "missingness_clip_016",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 1005,
+        "stop": 1008,
+        "valid_frames": {
+          "root": 1,
+          "heading": 1,
+          "mesh": 1
+        },
+        "root_step_deg": [
+          null,
+          null
+        ],
+        "measured_chest_sweep_deg": 8.882019943675251,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": []
+    },
+    "whole_budget_s3": {
+      "window": {
+        "id": "missingness_clip_016",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 1005,
+        "stop": 1008,
+        "valid_frames": {
+          "root": 2,
+          "heading": 2,
+          "mesh": 2
+        },
+        "root_step_deg": [
+          null,
+          null
+        ],
+        "measured_chest_sweep_deg": 8.882019943675251,
+        "mesh_chest_sweep_deg": null
+      },
+      "acute_rows": []
+    }
+  }
+}

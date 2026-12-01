@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import importlib
 import json
@@ -18,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.test_parent_session import ParentEnv
+from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.hook_process import hook_command
 
@@ -26,23 +27,27 @@ ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
 
 FAKE_HERDR = r"""
-import json, os, sys
+import fcntl, json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 path = Path(os.environ['LABEL_FAKE_STATE'])
-state = json.loads(path.read_text())
-state['calls'].append(args)
+original_args = args
 session = 'default'
 if args[:1] == ['--session']: session, args = args[1], args[2:]
+if args == ['agent', 'list'] and os.environ.get('LABEL_PREPARE_ENTERED'):
+    # The coordination test needs other CLI calls to progress during this gate.
+    import time
+    Path(os.environ['LABEL_PREPARE_ENTERED']).touch()
+    deadline = time.monotonic() + 10
+    while not Path(os.environ['LABEL_PREPARE_RELEASE']).exists():
+        if time.monotonic() > deadline: raise SystemExit('test release timed out')
+        time.sleep(.01)
+# Concurrent requests share the mock's state and append to the same call log.
+guard = path.with_suffix('.lock').open('a')
+fcntl.flock(guard, fcntl.LOCK_EX)
+state = json.loads(path.read_text())
+state['calls'].append(original_args)
 if args == ['agent', 'list']:
-    # Label preparation sits between the registry snapshot and the write.
-    if os.environ.get('LABEL_PREPARE_ENTERED'):
-        import time
-        Path(os.environ['LABEL_PREPARE_ENTERED']).touch()
-        deadline = time.monotonic() + 10
-        while not Path(os.environ['LABEL_PREPARE_RELEASE']).exists():
-            if time.monotonic() > deadline: raise SystemExit('test release timed out')
-            time.sleep(.01)
     if os.environ.get('LABEL_PREPARE_RACE') == 'process': state['pid'] = os.getppid()
     elif os.environ.get('LABEL_PREPARE_RACE'):
         state['panes']['w1:p1'].update(display_agent='#99 · 親', tokens={'tl_owner': 'new-owner'})
@@ -51,6 +56,7 @@ if args == ['agent', 'list']:
         data = json.loads(p.read_text()); data['parents']['o/r#42']['status'] = 'ended'; p.write_text(json.dumps(data))
 command = ' '.join(args[:2])
 if state.get('fail_call') == command:
+    if state.get('fail_stderr'): print(state['fail_stderr'], file=sys.stderr)
     path.write_text(json.dumps(state)); sys.exit(3)
 pane_id = os.environ.get('HERDR_PANE_ID', 'w1:p1')
 if args[:2] == ['pane', 'get']: pane_id = args[2]
@@ -102,10 +108,14 @@ class Labels:
     registry: Path
 
     def read(self) -> dict[str, Any]:
-        return json.loads(self.state.read_text())  # type: ignore[no-any-return]
+        with self.state.with_suffix(".lock").open("a") as guard:
+            fcntl.flock(guard, fcntl.LOCK_SH)
+            return json.loads(self.state.read_text())  # type: ignore[no-any-return]
 
     def write(self, state: dict[str, Any]) -> None:
-        self.state.write_text(json.dumps(state))
+        with self.state.with_suffix(".lock").open("a") as guard:
+            fcntl.flock(guard, fcntl.LOCK_EX)
+            self.state.write_text(json.dumps(state))
 
     def set_registry(self, parents: dict[str, Any]) -> None:
         self.registry.parent.mkdir(parents=True, exist_ok=True)
@@ -143,7 +153,7 @@ class Labels:
         self, event: str, identity: str = "test-owner", **fields: str
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             input=json.dumps(
                 {"hook_event_name": event, "session_id": identity, **fields}
             ),
@@ -332,7 +342,7 @@ def assert_start_failure(result: subprocess.CompletedProcess[str], reason: str) 
     for message in (specific["additionalContext"], data["systemMessage"]):
         assert reason in message
         assert "失敗" in message
-        assert ".agents/skills/herdr-session-label/SKILL.md" in message
+        assert ".agents/skills/parent-session/references/display.md" in message
 
 
 @pytest.mark.parametrize("vacancy", ["missing", "replaced", "server_stopped"])
@@ -1102,7 +1112,7 @@ def test_parent_assignment_requires_summary_before_writes(
     assert response["parent_action_applied"] is True
     assert response["display_sync"]["status"] == "updated"
     with store.locked():
-        assert store.data["version"] == version
+        assert store.version == version
         assert store.parents["o/r#1"]["status"] == "active"
         assert store.parents["o/r#1"]["session"] == "claude:private-session-a-unique"
         assert store.parents["o/r#1"]["display_summary"] == "担当と表示の確認"
@@ -1240,7 +1250,7 @@ def test_duplicate_claude_session_cannot_turn_helper_into_parent(
         assert "another live pane" in result.stderr
     else:
         result = subprocess.run(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             input=json.dumps(
                 {"hook_event_name": "SessionStart", "session_id": "test-owner"}
             ),
@@ -1366,7 +1376,7 @@ def test_claude_start_replaces_stale_predecessor_in_current_pane(
         labels.set_registry({})
     before = labels.registry.read_bytes()
     result = subprocess.run(
-        hook_command(OPS / "herdr_labels/claude_hook.py"),
+        hook_command("-m:herdr_labels.claude_hook"),
         input=json.dumps(
             {"hook_event_name": "SessionStart", "session_id": "test-owner"}
         ),
@@ -1393,7 +1403,7 @@ def test_claude_hooks_use_real_payload_and_never_release_registry(
     env["CLAUDE_ENV_FILE"] = str(export)
     for event in ("SessionStart", "SessionEnd"):
         result = subprocess.run(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             input=json.dumps({"hook_event_name": event, "session_id": "test-owner"}),
             text=True,
             capture_output=True,
@@ -1585,7 +1595,7 @@ raise SystemExit(r.returncode)
             sys.executable,
             "-c",
             script,
-            *hook_command(OPS / "herdr_labels/claude_hook.py"),
+            *hook_command("-m:herdr_labels.claude_hook"),
         ],
         env=labels.env,
         text=True,
@@ -1638,7 +1648,7 @@ def test_session_start_is_serialized_after_inflight_old_sync(labels: Labels) -> 
     try:
         wait_file(entered)
         new = subprocess.Popen(
-            hook_command(OPS / "herdr_labels/claude_hook.py"),
+            hook_command("-m:herdr_labels.claude_hook"),
             env={**labels.env, "LABEL_WAITING_MARKER": str(waiting)},
             text=True,
             stdin=subprocess.PIPE,
@@ -1712,7 +1722,7 @@ def test_parent_success_and_display_failure_are_distinguished(
     assert response["assignment"] == "active"
     assert response["parent_action_applied"] is True
     assert response["display_sync"]["status"] == "error"
-    assert "herdr_labels sync" in response["display_sync"]["repair"]
+    assert "tl parent display sync" in response["display_sync"]["repair"]
     assert json.loads(parent_env.cli("status").stdout)["assignment"] == "active"
     state = labels.read()
     del state[failure]
@@ -1720,7 +1730,7 @@ def test_parent_success_and_display_failure_are_distinguished(
     env = {**parent_env.env, **extra}
     if failure == "fail_call":
         # The first connection failed before a display destination was confirmed.
-        assert "herdr_labels bind" in response["display_sync"]["repair"]
+        assert "parent display bind" in response["display_sync"]["repair"]
         bound = labels.run(
             "bind",
             "--herdr-session",
@@ -1736,3 +1746,96 @@ def test_parent_success_and_display_failure_are_distinguished(
     assert result.returncode == 0, result.stderr
     expected_owner = hashlib.sha256(b"claude:private-session-a-unique").hexdigest()
     assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_owner"] == expected_owner
+
+
+@pytest.mark.parametrize("event", ["assigned", "handoff"])
+def test_rejected_assignment_comment_still_syncs_and_can_be_retried(
+    parent_env: ParentEnv,
+    labels: Labels,
+    parent_display: dict[str, str],
+    event: str,
+) -> None:
+    p = parent_env
+    extra = dict(parent_display)
+    agreement = p.spec(
+        {
+            "purpose": "担当の証拠を照合する。",
+            "scope": "親の担当開始。",
+            "behavior": "欠落を回収する。",
+            "acceptance": "開始記録が一件ある。",
+            "human_confirmation": "この範囲で進めてください。",
+        }
+    )
+    command: tuple[str, ...]
+    if event == "handoff":
+        note = p.note()
+        p.cli("register", extra=extra)
+        p.cli("agree", "--spec", agreement, extra=extra)
+        p.cli("handoff", "--note-file", note, extra=extra)
+        command = ("handoff", "--accept", "--note-file", note)
+        extra.update(
+            HERDR_PANE_ID="w1:p2",
+            CLAUDE_CODE_SESSION_ID="",
+            CODEX_SESSION_ID="new-parent",
+            CODEX_THREAD_ID="new-parent",
+        )
+        generation = 2
+    else:
+        command = ("register",)
+        generation = 1
+
+    failure = p.cli(*command, ok=None, extra={**extra, "PARENT_REJECT_COMMENT": "9000"})
+    assert failure.returncode == 1, failure.stderr
+    receipt = json.loads(failure.stdout)
+    assert receipt["assignment"] == "active"
+    assert receipt["parent_action_applied"] is True
+    assert "HTTP 403" in receipt["assignment_evidence"]["error"]
+    retry = "register" if event == "assigned" else "handoff --accept"
+    assert retry in receipt["assignment_evidence"]["retry"]
+    assert receipt["board_sync"]["status"] in {"assigned", "retained"}
+    name = receipt["board_sync"]["name"]
+    assert receipt["display_sync"]["name"] == name
+
+    pane = extra["HERDR_PANE_ID"]
+    assert labels.read()["panes"][pane]["tokens"]["tl_name"] == name
+    synced = labels.run("sync", env={**p.env, **extra})
+    assert synced.returncode == 0, synced.stderr
+    assert json.loads(synced.stdout)["name"] == name
+
+    status = json.loads(p.cli("status", extra=extra).stdout)
+    assert status["assignment"] == "active" and status["current_session_is_owner"]
+    assert status["assignment_evidence"]["status"] == "missing"
+    assert (
+        "assignment record missing"
+        in p.cli("agree", "--spec", agreement, ok=False, extra=extra).stderr
+    )
+    if event == "handoff":
+        # The first owner's agreement remains in history. The successor still
+        # needs the record of the current generation before it can act on it.
+        blocked = p.cli("create-child", "--spec", agreement, ok=False, extra=extra)
+        assert "assignment record missing" in blocked.stderr
+        offset = len(p.calls())
+        wrong_retry = p.cli("register", ok=False, extra=extra)
+        retry_receipt = json.loads(wrong_retry.stdout)
+        assert "handoff --accept" in retry_receipt["assignment_evidence"]["retry"]
+        assert not any("POST" in call for call in p.calls()[offset:])
+
+    endpoint = f"repos/o/r/issues/{evidence_number(p.state())}/comments"
+    offset = len(p.calls())
+    p.cli(*command, extra=extra)
+    p.cli(*command, extra=extra)
+    assert sum("POST" in c and endpoint in c for c in p.calls()[offset:]) == 1
+    records = [
+        json.loads(
+            c["body"]
+            .splitlines()[0]
+            .removeprefix("<!-- parent-session:v1 ")
+            .removesuffix(" -->")
+        )
+        for c in p.comments()
+    ]
+    assert [e["generation"] for e in records if e["event"] == event] == [generation]
+    if event == "handoff":
+        p.cli("register", extra=extra)
+        assert sum("POST" in c and endpoint in c for c in p.calls()[offset:]) == 1
+    p.cli("agree", "--spec", agreement, extra=extra)

@@ -14,17 +14,20 @@ from src.tasks.player_association.appearance.sampling import (
     TrackAppearance,
 )
 from src.tasks.player_association.geometry.footpoints import FootpointConfig
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
-from src.tennis_scene.pipeline.components.player_selection import (
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
+from src.tennis_scene.pipeline.components.people.player_selection import (
     PlayerSelectionInput,
     PlayerSelectionModule,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
-from src.tennis_scene.pipeline.inference_runtime import ModelSpec
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
+from src.utils.io import json_value
 from tests.unit.tasks.person_tracking.test_court_candidates import camera_tracks
 
 
@@ -36,14 +39,14 @@ def _input(positions: list[tuple[float, float]], seen: np.ndarray) -> PlayerSele
     return PlayerSelectionInput(SourceVideo('cam0', Path('unused.mp4'), 'hash', seen.shape[1], 30., 1920, 1080), calibration, raw)
 
 
-def _module() -> PlayerSelectionModule:
-    return PlayerSelectionModule(LinkingConfig(), footpoints=FootpointConfig(), sampling=CropSamplingConfig(),
+def _module(config: LinkingConfig | None = None) -> PlayerSelectionModule:
+    return PlayerSelectionModule(config or LinkingConfig(), footpoints=FootpointConfig(), sampling=CropSamplingConfig(),
                                  encoder=None, encoder_name=None, device='cpu', enabled=True)
 
 
 @pytest.mark.parametrize('difference', ['same_content', 'weights', 'dtype', 'unknown'])
 def test_tracking_features_require_the_same_model_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, difference: str) -> None:
-    import src.tennis_scene.pipeline.components.player_selection as selection
+    import src.tennis_scene.pipeline.components.people.player_selection as selection
     inputs = _input([(0., 5.)], np.ones((1, 80), bool))
     first, second = tmp_path / 'tracking.pth', tmp_path / 'selection.pth'
     first.write_bytes(b'weights A')
@@ -115,9 +118,27 @@ def test_cap_applies_to_eligible_groups_not_all_person_input() -> None:
     assert result.diagnostics['linking']['groups'][-1]['reason'] == 'insufficient_dwell'
 
 
-def test_membership_boundary_is_singles_width_and_baseline_plus_five_metres() -> None:
-    points = np.array([[4.115, 16.885], [-4.115, -16.885], [4.116, 0.], [0., 16.886]])
+def test_membership_boundary_is_doubles_width_and_baseline_plus_five_metres() -> None:
+    points = np.array([[5.485, 16.885], [-5.485, -16.885], [5.486, 0.], [0., 16.886]])
     assert exclusive_region(points, LinkingConfig(), core=True).tolist() == [True, True, False, False]
+
+
+def test_doubles_width_and_shorter_dwell_recover_different_real_observations() -> None:
+    seen: np.ndarray = np.ones((3, 80), bool)
+    seen[1, 12:] = False  # Central, with a short real fragment.
+    inputs = _input([(5., 8.), (0., -8.), (5.6, 8.)], seen)
+    legacy = _module(LinkingConfig(core_half_width_m=4.115)).process(inputs)
+    standard = _module().process(inputs)
+    shorter = _module(LinkingConfig(min_presence_fraction=.125)).process(inputs)
+    assert legacy.selected.sum(axis=1).tolist() == [0, 0, 0]
+    assert standard.selected.sum(axis=1).tolist() == [80, 0, 0]
+    assert shorter.selected.sum(axis=1).tolist() == [80, 12, 0]
+    diagnostic = standard.diagnostics["linking"]
+    assert diagnostic["region"]["core_half_width_m"] == 5.485
+    assert diagnostic["required_frames"] == 20
+    assert [(group["in_core_frames"], group["reason"]) for group in diagnostic["groups"]] == [
+        (80, "selected"), (12, "insufficient_dwell"), (0, "insufficient_dwell"),
+    ]
 
 
 def test_wide_observations_survive_component_and_uncalibrated_camera_is_explicit() -> None:

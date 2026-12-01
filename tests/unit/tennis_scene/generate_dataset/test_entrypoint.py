@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import pytest
 from hydra import compose, initialize_config_dir
 
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline import TennisSceneOrchestrator
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts.generate_dataset import main
 from src.utils.configuration import PathRole
@@ -69,7 +69,7 @@ def test_dataset_cli_passes_data_videos_with_separate_artifact_root(
                 f"paths.data_root={structured_dataset.parent}",
                 f"paths.artifact_root={structured_dataset.parent / 'artifacts'}",
                 "dataset_directory=dataset",
-                'pipeline_overrides=[]',
+                'pipeline_overrides=["event_detection.method=rule"]',
             ],
         )
         assert inspect.unwrap(main)(cfg) == 0
@@ -87,7 +87,7 @@ def test_real_hydra_cli_fails_when_a_clip_fails(
 import runpy
 from types import SimpleNamespace
 from unittest.mock import patch
-from src.tennis_scene.pipeline import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 
 def fail(**kwargs):
     raise ValueError("deliberate clip failure")
@@ -106,7 +106,7 @@ with patch.object(TennisSceneOrchestrator, "from_runtime_config",
             f"paths.data_root={structured_dataset.parent}",
             f"paths.output_root={structured_dataset.parent / 'logs'}",
             "dataset_directory=dataset",
-            'pipeline_overrides=[]',
+            'pipeline_overrides=["event_detection.method=rule"]',
         ],
         cwd=PROJECT_ROOT,
         env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},

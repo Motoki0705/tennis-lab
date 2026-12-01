@@ -1,0 +1,530 @@
+"""Inspect the tennis scene analytics store and metric definitions."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from alembic import command
+from alembic.util import CommandError
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.tennis_scene.analytics.db.connection import analytics_engine, migration_config
+from src.tennis_scene.analytics.export import (
+    DOMAIN_TABLES,
+    export_records,
+    query_records,
+    write_csv_export,
+    write_json,
+    write_records,
+)
+from src.tennis_scene.analytics.identity.attribution import SHOT_ATTRIBUTION_FIELDS
+from src.tennis_scene.analytics.ingest import cli as ingest_cli
+from src.tennis_scene.analytics.ingest.input_files import json_object
+from src.tennis_scene.analytics.input_policy import MODES
+from src.tennis_scene.analytics.metrics import (
+    METRIC_DEFINITION_FIELDS,
+    METRIC_DEFINITIONS,
+)
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_CONFIDENCES,
+    GT_SOURCE_KINDS,
+    TERMINAL_GT_SHA256,
+)
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.paths import PROJECT_ROOT
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.analytics",
+    fields=(
+        BoundaryPathField(
+            "output_dir",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            allow_role_root=True,
+        ),
+    ),
+)
+
+
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return value
+
+
+def _gt_sources(text: str) -> tuple[str, ...]:
+    sources = tuple(text.split(","))
+    if not sources or any(source not in GT_SOURCE_KINDS for source in sources):
+        raise argparse.ArgumentTypeError(
+            f"expected comma-separated values from {','.join(GT_SOURCE_KINDS)}"
+        )
+    return sources
+
+
+_DEFAULT_GT_POLICY_ARGS = (
+    f"--terminal-gt-sha256 {TERMINAL_GT_SHA256} "
+    f"--terminal-gt-sources {','.join(GT_SOURCE_KINDS)} "
+    "--terminal-gt-min-confidence high"
+)
+
+
+def _gt_policy_args(parser: argparse.ArgumentParser, *, required: bool) -> None:
+    group = parser.add_argument_group(
+        "outcome GT policy",
+        (
+            "All three options are required."
+            if required
+            else "Give all three options to use the stored outcome GT, or none to "
+            "use no GT."
+        )
+        + " A run never falls back to a default policy. The documented default is "
+        + _DEFAULT_GT_POLICY_ARGS
+        + ".",
+    )
+    group.add_argument(
+        "--terminal-gt-sha256", required=required, help="SHA-256 of the stored GT file"
+    )
+    group.add_argument(
+        "--terminal-gt-sources",
+        required=required,
+        type=_gt_sources,
+        help=f"comma-separated label source kinds from {','.join(GT_SOURCE_KINDS)}",
+    )
+    group.add_argument(
+        "--terminal-gt-min-confidence",
+        required=required,
+        choices=GT_CONFIDENCES,
+        help="lowest admitted confidence. Held labels become unknown with a reason.",
+    )
+
+
+def _outcome_gt_policy(
+    args: argparse.Namespace, *, reference_below_high: bool = False
+) -> OutcomeGtPolicy | None:
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+    values = (
+        args.terminal_gt_sha256,
+        args.terminal_gt_sources,
+        args.terminal_gt_min_confidence,
+    )
+    if all(value is None for value in values):
+        if reference_below_high:
+            raise ValueError("--terminal-gt-reference-below-high requires an outcome GT selection")
+        return None
+    if any(value is None for value in values):
+        raise ValueError(
+            "Give --terminal-gt-sha256, --terminal-gt-sources and "
+            "--terminal-gt-min-confidence together, or none of them"
+        )
+    return OutcomeGtPolicy.from_args(*values, reference_below_high=reference_below_high)
+
+
+def _format_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--format", choices=("json", "csv"), default="json")
+
+
+def _parser() -> argparse.ArgumentParser:
+    from src.tennis_scene.analytics.geometry_cli import add_geometry_arguments
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    geometry = commands.add_parser(
+        "geometry", help="extract and audit pinned shot geometry"
+    )
+    add_geometry_arguments(geometry, _positive_int)
+
+    db = commands.add_parser("db", help="manage the Alembic schema")
+    db_commands = db.add_subparsers(dest="db_command", required=True)
+    for name, default in (("upgrade", "head"), ("downgrade", "base")):
+        migration = db_commands.add_parser(name)
+        migration.add_argument("revision", nargs="?", default=default)
+    db_commands.add_parser(
+        "check", help="check the revision and model for schema drift"
+    )
+
+    metrics = commands.add_parser(
+        "metrics", help="read definitions, generate snapshots or inspect evidence"
+    )
+    metric_commands = metrics.add_subparsers(dest="metrics_command", required=True)
+    metric_commands.add_parser("list")
+    _format_arg(metric_commands.add_parser("export"))
+    generate = metric_commands.add_parser(
+        "generate", help="build statistics from an ingested match"
+    )
+    generate.add_argument("--match-context", type=_positive_int, required=True)
+    generate.add_argument("--owner-team", type=_positive_int, required=True)
+    generate.add_argument("--manifest-sha256", required=True)
+    generate.add_argument("--identity-manifest-sha256")
+    generate.add_argument("--mode", choices=MODES, default="gt")
+    generate.add_argument("--input-policy", type=Path, help="JSON object mapping facts to allowed sources")
+    _gt_policy_args(generate, required=False)
+    generate.add_argument(
+        "--terminal-gt-reference-below-high", action="store_true",
+        help="mark scalar results using medium or low outcome GT as reference estimates",
+    )
+    generate.add_argument(
+        "--geometry-line-call-reference", action="store_true",
+        help="use observed S4 line calls for supported GT rates as reference estimates",
+    )
+    evidence = metric_commands.add_parser(
+        "evidence", help="read a snapshot's source rows"
+    )
+    evidence.add_argument("--id", type=_positive_int, required=True)
+    evidence.add_argument("--owner-team", type=_positive_int, required=True)
+    _format_arg(evidence)
+
+    query = commands.add_parser("query", help="read rows from a domain table")
+    query.add_argument("table", choices=sorted(DOMAIN_TABLES))
+    query.add_argument("--owner-team", type=_positive_int)
+    query.add_argument("--id", type=_positive_int)
+    query.add_argument("--limit", type=_positive_int)
+    _format_arg(query)
+
+    export = commands.add_parser(
+        "export", help="export a run or match and its evidence"
+    )
+    scope = export.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--ingest-run", type=_positive_int)
+    scope.add_argument("--match-context", type=_positive_int)
+    export.add_argument("--owner-team", type=_positive_int)
+    export.add_argument(
+        "--output-dir",
+        type=Path,
+        help="new directory for CSV tables (relative paths use the working directory)",
+    )
+    _format_arg(export)
+
+    attributions = commands.add_parser(
+        "attributions", help="read shot attribution for an ingest run or match"
+    )
+    attribution_scope = attributions.add_mutually_exclusive_group(required=True)
+    attribution_scope.add_argument("--ingest-run", type=_positive_int)
+    attribution_scope.add_argument("--match-context", type=_positive_int)
+    attributions.add_argument("--owner-team", type=_positive_int)
+    _format_arg(attributions)
+
+    ingest_cli.add_commands(commands, _positive_int)
+
+    hitter = commands.add_parser(
+        "hitter", help="store hitter estimates for a pinned ingest"
+    )
+    hitter.add_argument("--benchmark", required=True, type=Path)
+    hitter.add_argument(
+        "--manifest-sha256", help="required for an ingested SceneResult v5 release"
+    )
+    hitter.add_argument("--ingest-run", required=True, type=_positive_int)
+    hitter.add_argument("--owner-team", required=True, type=_positive_int)
+
+    outcome_gt = commands.add_parser(
+        "outcome-gt",
+        help="store and evaluate against the frozen point outcome GT (never read by Auto)",
+    )
+    gt_commands = outcome_gt.add_subparsers(dest="outcome_gt_command", required=True)
+    store = gt_commands.add_parser("store", help="store the GT beside an ingest run")
+    store.add_argument("--terminal-gt", required=True, type=Path)
+    store.add_argument(
+        "--terminal-gt-sha256",
+        default=TERMINAL_GT_SHA256,
+        help="expected GT file SHA-256 (defaults to the frozen v1 reference)",
+    )
+    store.add_argument("--serve-observations", type=Path, help="v1 visual serve observations TSV")
+    store.add_argument(
+        "--serve-observations-sha256",
+        help="expected TSV SHA-256 (optional with the frozen Meiji GT pin)",
+    )
+    store.add_argument(
+        "--benchmark",
+        required=True,
+        type=Path,
+        help="the ingested release, whose manifest pins the GT's annotation lineage",
+    )
+    store.add_argument("--manifest-sha256", required=True)
+    store.add_argument("--ingest-run", required=True, type=_positive_int)
+    store.add_argument("--owner-team", required=True, type=_positive_int)
+    line_calls = gt_commands.add_parser(
+        "line-calls",
+        help="evaluate geometric line calls by reference source under a GT policy",
+    )
+    line_calls.add_argument("--match-context", type=_positive_int, required=True)
+    line_calls.add_argument("--owner-team", type=_positive_int, required=True)
+    _gt_policy_args(line_calls, required=True)
+
+    identity = commands.add_parser(
+        "identity", help="store v5 identities, court pairs and confirmed serve attempts"
+    )
+    identity.add_argument("--benchmark", required=True, type=Path)
+    identity.add_argument("--manifest-sha256", required=True)
+    identity.add_argument("--auto-identity-dir", type=Path)
+    identity.add_argument("--identity-links-sha256")
+    identity.add_argument("--ingest-run", required=True, type=_positive_int)
+    identity.add_argument("--owner-team", required=True, type=_positive_int)
+    _format_arg(identity)
+    return parser
+
+
+def _run_metric_snapshots(args: argparse.Namespace) -> None:
+    engine = analytics_engine()
+    try:
+        from src.tennis_scene.analytics.db.statistics import (
+            generate_statistics,
+            statistics_evidence,
+        )
+
+        if args.metrics_command == "generate":
+            write_json(
+                sys.stdout,
+                generate_statistics(
+                    engine,
+                    match_context_id=args.match_context,
+                    owner_team_id=args.owner_team,
+                    manifest_sha256=args.manifest_sha256,
+                    outcome_gt=_outcome_gt_policy(
+                        args, reference_below_high=args.terminal_gt_reference_below_high
+                    ),
+                    identity_manifest_sha256=args.identity_manifest_sha256,
+                    mode=args.mode,
+                    input_sources=json_object(args.input_policy.read_bytes(), "input policy")
+                    if args.input_policy is not None else None,
+                    geometry_line_call_reference=args.geometry_line_call_reference,
+                ),
+            )
+        else:
+            with engine.connect() as connection:
+                connection.execution_options(isolation_level="REPEATABLE READ")
+                report = statistics_evidence(
+                    connection, owner_team_id=args.owner_team, snapshot_id=args.id
+                )
+            if args.format == "csv":
+                write_records(
+                    sys.stdout,
+                    ("group", "table", "id", "record"),
+                    [
+                        {
+                            "group": "snapshot",
+                            "table": "metric_snapshots",
+                            "id": args.id,
+                            "record": report["metric_snapshot"],
+                        },
+                        *report["evidence"],
+                    ],
+                    args.format,
+                )
+            else:
+                write_json(sys.stdout, report)
+    finally:
+        engine.dispose()
+
+
+def _run(args: argparse.Namespace) -> None:
+    if args.command in ("audit", "ingest"):
+        ingest_cli.run(args)
+        return
+    if args.command == "db":
+        config = migration_config()
+        if args.db_command == "upgrade":
+            command.upgrade(config, args.revision)
+        elif args.db_command == "downgrade":
+            command.downgrade(config, args.revision)
+        else:
+            command.check(config)
+        return
+
+    if args.command == "metrics":
+        if args.metrics_command in ("generate", "evidence"):
+            _run_metric_snapshots(args)
+            return
+        definitions = sorted(
+            METRIC_DEFINITIONS.values(), key=lambda item: item.metric_id
+        )
+        if args.metrics_command == "list":
+            for definition in definitions:
+                print(f"{definition.metric_id}\t{definition.definition_version}")
+        else:
+            rows = [definition.to_record() for definition in definitions]
+            write_records(sys.stdout, METRIC_DEFINITION_FIELDS, rows, args.format)
+        return
+
+    if args.command == "geometry":
+        from src.tennis_scene.analytics.geometry_cli import run_geometry_command
+
+        run_geometry_command(args)
+        return
+
+    engine = analytics_engine()
+    try:
+        if args.command == "identity":
+            from src.tennis_scene.analytics.db.identity import store_identity
+            from src.tennis_scene.analytics.ingest.auto import read_auto_identities
+
+            if (args.auto_identity_dir is None) != (args.identity_links_sha256 is None):
+                raise ValueError("Supply both --auto-identity-dir and --identity-links-sha256")
+            sidecars = None if args.auto_identity_dir is None else read_auto_identities(
+                args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256
+            )
+            with engine.begin() as transaction:
+                report = store_identity(
+                    transaction, args.benchmark,
+                    manifest_sha256=args.manifest_sha256, ingest_run_id=args.ingest_run,
+                    owner_team_id=args.owner_team, external_sidecars=sidecars,
+                )
+            if args.format == "json":
+                write_json(sys.stdout, report)
+            else:
+                rows = [
+                    {"section": "summary", "key": key, "data": value}
+                    for key, value in report.items()
+                    if key != "clips"
+                ]
+                rows.extend(
+                    {"section": "clip", "key": clip["clip_id"], "data": clip}
+                    for clip in report["clips"]
+                )
+                write_records(sys.stdout, ("section", "key", "data"), rows, args.format)
+            return
+        if args.command == "outcome-gt" and args.outcome_gt_command == "line-calls":
+            from src.tennis_scene.analytics.outcome_gt.line_calls import (
+                evaluate_line_calls,
+            )
+
+            policy = _outcome_gt_policy(args)
+            assert policy is not None
+            with engine.connect() as connection:
+                connection.execution_options(isolation_level="REPEATABLE READ")
+                tables = export_records(
+                    connection,
+                    match_context_id=args.match_context,
+                    owner_team_id=args.owner_team,
+                    include_metric_snapshots=False,
+                )
+            write_json(sys.stdout, evaluate_line_calls(tables, policy))
+            return
+        if args.command == "outcome-gt":
+            from src.tennis_scene.analytics.db.outcome_gt import store_outcome_gt
+
+            with engine.begin() as transaction:
+                report = store_outcome_gt(
+                    transaction,
+                    args.terminal_gt,
+                    gt_sha256=args.terminal_gt_sha256,
+                    benchmark=args.benchmark,
+                    manifest_sha256=args.manifest_sha256,
+                    ingest_run_id=args.ingest_run,
+                    owner_team_id=args.owner_team,
+                    serve_observations=args.serve_observations,
+                    serve_observations_sha256=args.serve_observations_sha256,
+                )
+            write_json(sys.stdout, report)
+            return
+        if args.command == "hitter":
+            from src.tennis_scene.analytics.db.hitters import store_hitters
+
+            with engine.begin() as transaction:
+                report = store_hitters(
+                    transaction,
+                    args.benchmark,
+                    ingest_run_id=args.ingest_run,
+                    owner_team_id=args.owner_team,
+                    manifest_sha256=args.manifest_sha256,
+                )
+            write_json(sys.stdout, report)
+            return
+        with engine.connect() as connection:
+            if args.command == "query":
+                table = DOMAIN_TABLES[args.table]
+                rows = query_records(
+                    connection,
+                    table,
+                    owner_team_id=args.owner_team,
+                    row_id=args.id,
+                    limit=args.limit,
+                )
+                write_records(sys.stdout, table.c.keys(), rows, args.format)
+                return
+
+            connection.execution_options(isolation_level="REPEATABLE READ")
+            records = export_records(
+                connection,
+                ingest_run_id=args.ingest_run,
+                match_context_id=args.match_context,
+                owner_team_id=args.owner_team,
+                include_metric_snapshots=args.command == "export",
+            )
+    finally:
+        engine.dispose()
+
+    if args.command == "attributions":
+        write_records(
+            sys.stdout,
+            SHOT_ATTRIBUTION_FIELDS,
+            records.get("shot_attributions", []),
+            args.format,
+        )
+    elif args.format == "csv":
+        write_csv_export(args.output_dir, records)
+    else:
+        write_json(sys.stdout, records)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "export" and (args.format == "csv") != (
+        args.output_dir is not None
+    ):
+        parser.error("--output-dir is required for CSV exports and only applies to CSV")
+    try:
+        if args.command == "export" and args.output_dir is not None:
+            destination = args.output_dir
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError(
+                    f"Export destination already exists: {destination}"
+                )
+            output_dir = destination.parent.resolve() / destination.name
+            roots = RuntimePathRoots(
+                project_root=PROJECT_ROOT,
+                data_root=PROJECT_ROOT,
+                checkpoint_root=PROJECT_ROOT,
+                artifact_root=PROJECT_ROOT,
+                output_root=output_dir,
+                cache_root=PROJECT_ROOT,
+                external_asset_root=PROJECT_ROOT,
+            )
+            paths = PATH_BOUNDARY.validate(
+                {"output_dir": output_dir}, resolver=PathResolver(roots)
+            )
+            args.output_dir = paths.declared("output_dir").path
+        _run(args)
+    except (
+        CommandError,
+        KeyError,
+        OSError,
+        SQLAlchemyError,
+        TypeError,
+        ValueError,
+    ) as error:
+        print(f"analytics: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

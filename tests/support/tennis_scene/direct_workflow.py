@@ -30,8 +30,8 @@ from src.tasks.base.annotation.contracts import FrameRange, content_digest
 from src.tasks.base.annotation.media import encode_video, probe_video
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import ProductPlan
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
 from tests.support.tasks.local_annotation import local_configuration
 from tests.support.tennis_scene.ball_imports import ImportFixture, make_import_fixture
@@ -196,6 +196,7 @@ def direct_fixture(root: Path, *, publish: bool = True) -> DirectWorkflowFixture
                 "output_directory=run",
                 "cache.directory=stages",
                 "ball_detection.method=gpt_annotation",
+                "event_detection.method=rule",
                 "ball_detection.checkpoint=null",
                 f"video_paths=[{','.join(Path(v.path).relative_to(root).as_posix() for v in videos)}]",
                 f"camera_ids=[{','.join(source.camera_ids)}]",

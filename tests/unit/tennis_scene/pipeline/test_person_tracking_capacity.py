@@ -6,10 +6,12 @@ import numpy as np
 import pytest
 
 from src.tasks.person_tracking.sequence import TrackingConfig
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.components import person_tracking as module
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people import person_tracking as module
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from tests.unit.tennis_scene.pipeline.config_factories import (
     fake_encoder_spec,
     fake_pose_spec,
@@ -27,7 +29,7 @@ def test_more_than_six_people_keep_their_raw_rows(tmp_path: Path, monkeypatch: p
     detection = PersonDetectionOutput('cam0', np.arange(0, 33, 8, dtype=np.int64), np.tile(boxes, (4, 1)),
         np.full(32, .9, np.float32), np.arange(32, dtype=np.int64))
     video = SourceVideo('cam0', tmp_path / 'x.mp4', 'hash', 4, 30., 800, 200)
-    from src.tennis_scene.pipeline.components.person_features import (
+    from src.tennis_scene.pipeline.components.people.person_features import (
         PersonAppearanceFeaturesOutput,
         PersonPoseFeaturesOutput,
         appearance_feature_settings,

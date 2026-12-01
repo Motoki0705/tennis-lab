@@ -5,13 +5,21 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
+from parent import metrics
 from worker_logs.journal import PublicationError, atomic, require
 from worker_logs.ownership import require_owner
 from worker_logs.publication import GitHub as WorkerGitHub
-from worker_logs.publication import GitHubHTTPError, MergeRejected, canonical_remote
+from worker_logs.publication import (
+    GitHubHTTPError,
+    MergeRejected,
+    canonical_remote,
+    pr_head,
+    read_pr_at_head,
+)
 from worker_logs.publication import Publisher as GitTransport
 from worker_logs.safety import Guard
 from worker_logs.schema import digest, integer, json_bytes, sha
@@ -67,10 +75,11 @@ class Publisher:
         self.path = journal.path.with_name("publication.json")
         self.github = github or GitHub(journal.repo)
         self.transport = GitTransport(self.root, self.path)
-        self.root = Path(self.git("rev-parse", "--show-toplevel").decode().strip())
+        with metrics.timed("publication.decision_logs"):
+            self.root = Path(self.git("rev-parse", "--show-toplevel").decode().strip())
         self.transport = GitTransport(self.root, self.path)
         self.document: dict[str, Any] = {}
-        self._snapshots: dict[str, dict[str, bytes]] = {}
+        self._snapshots: dict[bytes, dict[str, bytes]] = {}
         self.record_ids = record_ids
         self.owner_check: Callable[[], bool] | None = None
         self.actor: dict[str, Any] | None = None
@@ -83,20 +92,53 @@ class Publisher:
         require_owner(self.owner_check)
         return cast(str, self.transport.main())
 
-    def snapshot(self, ref: str) -> dict[str, bytes]:
+    def log_tree(self, ref: str) -> bytes:
         require(digest(ref, 40), "unsafe_reference")
-        if ref in self._snapshots:
-            return dict(self._snapshots[ref])
-        files = {}
+        return self.git("ls-tree", "-z", ref, "--", ROOT)
+
+    def compatible_base(self, base: str, main: str) -> bool:
+        if base == main:
+            return True
+        require(
+            self.git("merge-base", base, main).decode().strip() == base,
+            "base_not_ancestor",
+        )
+        return self.log_tree(base) == self.log_tree(main)
+
+    def snapshot(self, ref: str) -> dict[str, bytes]:
+        tree = self.log_tree(ref)
+        if tree in self._snapshots:
+            return dict(self._snapshots[tree])
+        paths = {}
         raw = self.git("ls-tree", "-r", "-z", ref, "--", ROOT)
         for entry in raw.rstrip(b"\0").split(b"\0") if raw else []:
             metadata, name = entry.split(b"\t", 1)
             mode, kind, oid = metadata.split()
             require(mode == b"100644" and kind == b"blob", "unsafe_file_type")
-            files[name.decode("utf-8")] = self.git(
-                "cat-file", "blob", oid.decode("ascii")
+            paths[name.decode("utf-8")] = oid
+        objects: dict[bytes, bytes] = {}
+        if paths:
+            oids = list(dict.fromkeys(paths.values()))
+            data = BytesIO(
+                self.transport.git(
+                    "cat-file", "--batch", "--buffer", stdin=b"\n".join(oids) + b"\n"
+                )
             )
-        self._snapshots[ref] = files
+            for oid in oids:
+                header = data.readline().split()
+                require(
+                    len(header) == 3
+                    and header[:2] == [oid, b"blob"]
+                    and header[2].isdigit(),
+                    "git_failed",
+                )
+                size = int(header[2])
+                content = data.read(size)
+                require(len(content) == size and data.read(1) == b"\n", "git_failed")
+                objects[oid] = content
+            require(not data.read(1), "git_failed")
+        files = {name: objects[oid] for name, oid in paths.items()}
+        self._snapshots[tree] = files
         return dict(files)
 
     def save(self) -> None:
@@ -249,7 +291,11 @@ class Publisher:
                 or self.git("rev-parse", "HEAD", cwd=tree).decode().strip()
                 != revision["head"]
                 or self.git(
-                    "status", "--porcelain", "--untracked-files=all", "--ignored", cwd=tree
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=all",
+                    "--ignored",
+                    cwd=tree,
                 ).strip()
             ):
                 retained += 1
@@ -397,6 +443,16 @@ class Publisher:
         batch.update(stage="pushed", state="pending", error=None)
         self.save()
 
+    def observed_pr(
+        self, batch: dict[str, Any], *, any_revision: bool = False
+    ) -> dict[str, Any]:
+        revisions = batch["revisions"] if any_revision else batch["revisions"][-1:]
+        heads = {r["head"] for r in revisions if r["head"] is not None}
+        number = batch["pr_number"]
+        pr = read_pr_at_head(self.github.get, number, heads)
+        require(pr.get("number") == number, "pr_identity_changed")
+        return pr
+
     def pull_request(
         self, batch: dict[str, Any], diff: dict[str, str]
     ) -> dict[str, Any]:
@@ -419,20 +475,14 @@ class Publisher:
             require(integer(pr.get("number")), "github_invalid_response")
             batch["pr_number"] = pr["number"]
             self.save()
-        pr = self.github.get(batch["pr_number"])
+        pr = self.observed_pr(batch)
         policy.identity(pr, batch, batch["revisions"][-1]["head"], len(diff))
         return dict(pr)
 
     def reconcile_pr(self, batch: dict[str, Any]) -> dict[str, Any]:
-        pr = self.github.get(batch["pr_number"])
-        observed = (pr.get("head") or {}).get("sha")
-        known = next(
-            (r for r in batch["revisions"] if r["head"] and r["head"] == observed),
-            None,
-        )
-        if known is None:
-            raise PublicationError("pr_identity_changed")
-        policy.identity(pr, batch, observed)
+        pr = self.observed_pr(batch, any_revision=True)
+        known = next(r for r in batch["revisions"] if r["head"] == pr_head(pr))
+        policy.identity(pr, batch, known["head"])
         if pr.get("merged") is True:
             # Confirmation still requires the latest revision. Never rewrite a
             # closed PR or forget a revision that was not applied to it.
@@ -449,7 +499,6 @@ class Publisher:
             diff = self.verify(batch, latest)
             self.push(batch)
             return self.pull_request(batch, diff)
-        policy.identity(pr, batch, latest["head"])
         return dict(pr)
 
     def note(
@@ -461,6 +510,7 @@ class Publisher:
         commit: str | None = None,
     ) -> None:
         current = {r["id"]: r for r in self.journal.status()}
+        facts = {}
         for payload in batch["payloads"]:
             record = payload["record"]
             state = current[record["id"]]
@@ -482,16 +532,15 @@ class Publisher:
                     }
                 ]
             )
-            self.journal.publication(
-                record["id"],
-                key="publication:" + new_id(),
-                status=status,
-                at=now(),
-                evidence=evidence,
-                error=error,
-                publication_actor=self.publication_actor,
-                owner_check=self.owner_check,
-            )
+            facts[record["id"]] = ("publication:" + new_id(), evidence)
+        self.journal.publication_many(
+            facts,
+            status=status,
+            at=now(),
+            error=error,
+            publication_actor=self.publication_actor,
+            owner_check=self.owner_check,
+        )
 
     def confirm(self, batch: dict[str, Any], pr: dict[str, Any]) -> dict[str, Any]:
         self.publication_actor = self.batch_actor(batch)
@@ -637,14 +686,14 @@ class Publisher:
                 status[p["record"]["id"]]["publication_status"] != "published"
                 for p in batch["payloads"]
             ):
-                reconciled = self.confirm(batch, self.github.get(batch["pr_number"]))
+                reconciled = self.confirm(batch, self.observed_pr(batch))
                 if reconciled["state"] != "merged":
                     return reconciled
         self.publication_actor = self.batch_actor(active) if active else None
         if active and active["pr_number"] is not None:
             # A lost response can leave a merged PR in a pending batch. Check
             # that fixed publication before recording any fresh request too.
-            observed = self.github.get(active["pr_number"])
+            observed = self.observed_pr(active, any_revision=True)
             if observed.get("merged") is True:
                 reconciled = self.confirm(active, self.reconcile_pr(active))
                 if (
@@ -654,22 +703,18 @@ class Publisher:
                     return reconciled
         # Reconcile completed work before deriving a new request from pending
         # records. Its actor may already be published while dependents are not.
-        for state in self.journal.status():
-            if self.record_ids is not None and state["id"] not in self.record_ids:
-                continue
-            if (
-                state["publication_status"] == "unprepared"
-                or retry
-                and state["publication_status"] == "blocked"
-            ):
-                require_owner(self.owner_check)
-                self.journal.prepare(
-                    state["id"],
-                    key="publication-prepare:" + new_id(),
-                    at=now(),
-                    retry=retry,
-                    owner_check=self.owner_check,
-                )
+        candidates = {"unprepared", "blocked"} if retry else {"unprepared"}
+        self.journal.prepare_many(
+            {
+                state["id"]: "publication-prepare:" + new_id()
+                for state in self.journal.status()
+                if state["publication_status"] in candidates
+                and (self.record_ids is None or state["id"] in self.record_ids)
+            },
+            at=now(),
+            retry=retry,
+            owner_check=self.owner_check,
+        )
         if self.actor is not None and (
             self.publication_actor is None
             or self.request_actor(self.publication_actor) != self.actor
@@ -723,7 +768,7 @@ class Publisher:
                     self.document["batches"][-1] if self.document["batches"] else None
                 )
                 if last:
-                    return self.confirm(last, self.github.get(last["pr_number"]))
+                    return self.confirm(last, self.observed_pr(last))
                 return self.view()
             key = new_id()
             require_owner(self.owner_check)
@@ -756,7 +801,7 @@ class Publisher:
             # The merge succeeded but a last-boundary main update changed the
             # deterministic view. Preserve that PR and fixed envelopes; only an
             # explicit retry can create a README repair under a distinct branch.
-            pr = self.github.get(active["pr_number"])
+            pr = self.observed_pr(active)
             observed = self.confirm(active, pr)
             if observed["state"] == "merged":
                 return observed
@@ -791,13 +836,10 @@ class Publisher:
                 require(pr.get("state") == "open", "closed_unmerged")
             require(not active["merge_attempted"], "merge_response_uncertain")
             revisions = active["revisions"]
-            if revisions:
-                require(
-                    self.git("merge-base", revisions[-1]["base"], main).decode().strip()
-                    == revisions[-1]["base"],
-                    "base_not_ancestor",
-                )
-            if not revisions or revisions[-1]["base"] != main:
+            reuse_base = bool(revisions) and self.compatible_base(
+                revisions[-1]["base"], main
+            )
+            if not reuse_base or active["stage"] == "refreshing_readmes":
                 revisions.append({"base": main, "head": None})
                 active.update(state="pending", error=None, stage="regenerating")
                 self.save()
@@ -811,19 +853,20 @@ class Publisher:
                 return self.confirm(active, pr)
             require(pr.get("state") == "open", "closed_unmerged")
             latest = self.main()
-            if latest != main:
+            if latest != main and not self.compatible_base(revision["base"], latest):
                 main = latest
                 continue
+            main = latest
             require(pr.get("mergeable") is not False, "merge_conflict")
             self.verify(active, revision)
             policy.pr_changes(self.github.files(active["pr_number"]), diff)
-            fresh = self.github.get(active["pr_number"])
+            fresh = self.observed_pr(active)
             policy.identity(fresh, active, revision["head"], len(diff))
             if fresh.get("merged") is True:
                 return self.confirm(active, fresh)
             require(fresh.get("state") == "open", "closed_unmerged")
             latest = self.main()
-            if latest != main:
+            if latest != main and not self.compatible_base(revision["base"], latest):
                 main = latest
                 continue
             require(fresh.get("mergeable") is not False, "merge_conflict")
@@ -834,7 +877,7 @@ class Publisher:
             require_owner(self.owner_check)
             self.github.merge(active["pr_number"], revision["head"])
             active["merge_http_status"] = 200
-            return self.confirm(active, self.github.get(active["pr_number"]))
+            return self.confirm(active, self.observed_pr(active))
         active.update(stage="main_advanced", state="pending", error=None)
         self.save()
         return self.view(active)
@@ -849,6 +892,11 @@ class Publisher:
     ) -> dict[str, Any]:
         self.owner_check, self.actor = owner_check, actor
         self.publication_actor = None
+        with metrics.timed("publication.decision_logs"):
+            return self._publish_or_preview(dry_run=dry_run, retry=retry)
+
+    def _publish_or_preview(self, *, dry_run: bool, retry: bool) -> dict[str, Any]:
+        owner_check = self.owner_check
         require_owner(owner_check)
         # The read precedes lock creation to reject a symlinked private hierarchy.
         document = storage.read(self.path, self.journal.repo, self.journal.parent)

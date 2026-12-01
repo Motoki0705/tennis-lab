@@ -3,9 +3,8 @@
 末尾の `bootstrap_input` は予約JSONのファイルパス。中の `parent`、`repo`、`parent_state_dir`、`dispatcher_state_dir`、候補と根拠を読む。以下の変数はこの入力から取る。**dispatcherの `--state-dir` とparentの `--state-dir` は別の場所を指す。**
 
 ```bash
-export PYTHONPATH=.agents/ops
-.venv/bin/python -m dispatcher --parent-state-dir "$parent_state_dir" --state-dir "$dispatcher_state_dir" accept --input "$bootstrap_input"
-p=(.venv/bin/python -m parent --repo "$repo" --parent "$parent" --state-dir "$parent_state_dir" --dispatcher-state-dir "$dispatcher_state_dir")
+tl dispatcher --parent-state-dir "$parent_state_dir" --state-dir "$dispatcher_state_dir" accept --input "$bootstrap_input"
+p=(tl parent --repo "$repo" --parent "$parent" --state-dir "$parent_state_dir" --dispatcher-state-dir "$dispatcher_state_dir")
 "${p[@]}" status
 ```
 
@@ -17,6 +16,6 @@ p=(.venv/bin/python -m parent --repo "$repo" --parent "$parent" --state-dir "$pa
 | 実行や検証が失敗し、進められない | `failed` に失敗した対象、影響、再開に必要な条件を記す。元のjob・runを保持して [復旧](recovery.md) へ進む。 |
 | 全条件を受け入れた | [全体受入](finish.md) のversion 2入力を `workflow-report` へ渡す。supervisorが終了を照合する。 |
 
-どの状態でも、最終文は `workflow-report` が返した4キー（`schema_version`, `state`, `reason`, `resume_condition`）のJSONをそのまま返す。
+どの状態でも、`workflow-report` の応答から `schema_version`、`state`、`reason`、`resume_condition` の4キーを取り出し、最終文のJSONとして返す。応答の `runtime` は実行版の表示に使う。
 
 単独Issueがマージで閉じた直後に親が中断したら、同じstateでdispatcherの `resume --parent 親番号 --reason-file resume.md`。マージ・close・後確認の記録を使い、残る全体受入と報告を完了する。子を取り消した場合は、その理由・残作業の引継ぎ先・ワーカー終了を確認して `record-cancellation` に残す。

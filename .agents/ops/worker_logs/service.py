@@ -45,9 +45,11 @@ def publish(
     only_turn: bool = False,
     owner_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
+    admitted = False
     try:
         if not dry_run:
             require_owner(owner_check)
+            admitted = True
         row = journal.read(path)
         result: dict[str, Any]
         if row.get("publication_mode") == "delegation_batch":
@@ -82,7 +84,9 @@ def publish(
             else "journal_unavailable",
             "saved_to_main": False,
         }
-    if not dry_run:
+        if result["error"] == "journal_unavailable":
+            result["journal_reason"] = journal.unavailable_reason(exc)
+    if admitted and result.get("error") != "log_owner_mismatch":
         from decision_logs.observations import worker_log
 
         worker_log(path, result, retry=retry)
@@ -119,16 +123,31 @@ def finish(
         }
 
 
-def reject_unstarted(path: str | None) -> dict[str, Any]:
+def reject_unstarted(path: str | None, directory: Path) -> dict[str, Any]:
     """Retain a captured instruction without waiting for an impossible final."""
     if path is not None:
         try:
             target = Path(path)
             with journal.locked(target):
                 row = journal.read(target)
-                row["stage"] = "not_started"
-                journal.fail(target, row, "runner_not_started", state="worker_failed")
-                result: dict[str, Any] = journal.view(row)
+                require(
+                    row["source"].get("run_directory") == str(directory),
+                    "runtime_changed",
+                )
+                if (
+                    journal.unstarted(row)
+                    or row.get("stage") not in {None, "awaiting_final"}
+                    or row["state"] not in {"captured", "blocked"}
+                    or "receipt" in row
+                ):
+                    return journal.view(row)
+                row.update(
+                    state="worker_failed",
+                    stage="not_started",
+                    error="runner_not_started",
+                )
+                result = journal.view(row)
+                journal.atomic(target, row)
             from decision_logs.observations import worker_log
 
             worker_log(target, result, entrypoint="worker_logs.reject-unstarted")
@@ -193,8 +212,7 @@ def _command(
     dry_run: bool = False,
     retry: bool = False,
 ) -> dict[str, Any]:
-    data = store.read_data()
-    owner = data.get("parents", {}).get(f"{gh.repo.casefold()}#{parent}")
+    owner = store.read_record(f"{gh.repo.casefold()}#{parent}")
     if not publish_logs or dry_run:
         owner = owner or {}
     require(isinstance(owner, dict), "log_owner_unavailable")
@@ -251,7 +269,7 @@ def _command(
                         }
                     )
                     break
-            if row.get("stage") == "not_started":
+            if journal.unstarted(row):
                 results.append(journal.view(row))
                 continue
             if row["state"] == "captured" or retry and "receipt" not in row:

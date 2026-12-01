@@ -19,6 +19,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
+from runtime.context import code_root, ops_root, repo_root
+
 from .repro_isolation import (
     MEMORY_BYTES,
     TIMEOUT_SECONDS,
@@ -29,7 +31,6 @@ from .repro_isolation import (
 )
 
 BOOTSTRAP = Path(__file__).with_name("repro_sandbox.py").resolve()
-ROOT = Path(__file__).resolve().parents[4]
 CHALLENGES = ("isolation", "memory", "descendants", "timeout", "closed-output")
 PROOF_MAX_AGE = 24 * 60 * 60
 
@@ -44,7 +45,7 @@ def private_json(path: Path, value: Any) -> None:
 
 
 def runtime() -> dict[str, Any]:
-    venv = (ROOT / ".venv").resolve(strict=True)
+    venv = (repo_root() / ".venv").resolve(strict=True)
     python = (venv / "bin/python").resolve(strict=True)
     base = python.parent.parent
     # uv's pyvenv.cfg can use an unversioned alias for the same interpreter.
@@ -76,7 +77,7 @@ def fingerprint() -> dict[str, Any]:
         Path(__file__),
         BOOTSTRAP,
         Path(__file__).with_name("repro_isolation.py"),
-        ROOT / ".agents/ops/pytest_locked.sh",
+        ops_root() / "pytest_locked.sh",
     ]
     return {
         "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
@@ -230,7 +231,8 @@ def hidden_paths(extra: list[str]) -> list[str]:
             ".netrc",
         )
     ] + [
-        str(ROOT),
+        str(repo_root()),
+        str(code_root()),
         f"/run/user/{os.getuid()}/bus",
         "/mnt/c",
         *extra,

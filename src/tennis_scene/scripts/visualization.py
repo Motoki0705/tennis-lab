@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 import matplotlib.pyplot as plt
 from omegaconf import DictConfig
 
-from src.tennis_scene.configuration import validate_visualization_boundary
+from src.tennis_scene.configuration.visualization import validate_visualization_boundary
 from src.utils.hydra import hydra_main, register_boundary_validator
 
 if TYPE_CHECKING:
@@ -60,9 +60,9 @@ def _validate_scene_for_smpl(scene: SceneResult) -> None:
 def main(cfg: DictConfig) -> int:
     """Visualize tennis scene results."""
     from src.tennis_scene.archive import load_scene_result
-    from src.tennis_scene.configuration import parse_visualization_config
-    from src.tennis_scene.visualization.rendering import TennisSceneRenderer
+    from src.tennis_scene.configuration.visualization import parse_visualization_config
     from src.tennis_scene.visualization.rendering.tennis_scene_renderer import (
+        TennisSceneRenderer,
         TennisSceneStyle,
     )
 

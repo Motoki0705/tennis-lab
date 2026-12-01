@@ -5,8 +5,9 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -16,6 +17,21 @@ autodream = importlib.import_module("shared_memory.autodream")
 plans = importlib.import_module("shared_memory.autodream_plan")
 states = importlib.import_module("shared_memory.autodream_state")
 checks = importlib.import_module("shared_memory.validate")
+
+
+def test_autodream_rejects_naive_clock_before_timezone_conversion(
+    tmp_path: Path,
+) -> None:
+    class NaiveDatetime(datetime):
+        def astimezone(self, tz: tzinfo | None = None) -> NoReturn:
+            raise AssertionError("AutoDream converted the clock before validation")
+
+    state_dir = tmp_path / "state"
+    with pytest.raises(ValueError, match="timezone-aware"):
+        autodream.run(
+            tmp_path, state_dir=state_dir, clock=lambda: NaiveDatetime(2026, 11, 29, 15)
+        )
+    assert not (state_dir / states.STATE_FILE).exists()
 
 
 @pytest.mark.parametrize(

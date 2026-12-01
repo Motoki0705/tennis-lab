@@ -1,16 +1,17 @@
-"""Pinned updates and operational handoffs in disposable Git/systemd worlds."""
+"""Pinned fast-forwards of the main checkout in disposable Git/systemd worlds.
+
+Operational code runs from runtime generations, so git-sync never waits for,
+stops or resumes jobs and services; it skips only for the checkout's own state.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
-from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,6 @@ from typing import Any
 import pytest
 
 from tests.e2e.agents_ops.test_ops_control import (
-    ROOT,
     SUPERVISOR,
     ControlEnv,
 )
@@ -28,51 +28,11 @@ from tests.e2e.agents_ops.test_ops_control import (
 from tests.e2e.agents_ops.test_ops_control import (
     control_factory as control_factory,
 )
-from tests.support.agents_ops.checkout_cli import (
-    PROJECT_WAIT,
-    install_cli,
-    line,
-    running_cli,
-)
-
-SYNC = ROOT / ".agents/ops/git_sync/sync.py"
-LAUNCHER = ROOT / ".agents/ops/checkout_job.py"
+from tests.support.agents_ops.runtime_dev import dev_command
 
 
 def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
-
-
-def wait_file(path: Path) -> None:
-    deadline = time.monotonic() + 8
-    while not path.exists():
-        assert time.monotonic() < deadline, f"missing process handshake: {path}"
-        time.sleep(0.02)
-
-
-def wait_for_flock(process: subprocess.Popen[str] | subprocess.Popen[bytes]) -> None:
-    deadline = time.monotonic() + 8
-    while True:
-        assert process.poll() is None, (
-            "process ran before the checkout lock was released"
-        )
-        pids = [process.pid]
-        for pid in pids:
-            try:
-                if "lock" in Path(f"/proc/{pid}/wchan").read_text():
-                    return
-                pids.extend(
-                    int(child)
-                    for child in Path(f"/proc/{pid}/task/{pid}/children")
-                    .read_text()
-                    .split()
-                )
-            except ProcessLookupError:
-                continue
-            except FileNotFoundError:
-                continue
-        assert time.monotonic() < deadline, "process did not reach the lock"
-        time.sleep(0.02)
 
 
 @dataclass
@@ -106,7 +66,7 @@ class SyncEnv:
 
     def start(self) -> subprocess.Popen[str]:
         return subprocess.Popen(
-            [sys.executable, str(SYNC), "--repo", str(self.repo)],
+            dev_command("git-sync", "--repo", str(self.repo)),
             env=self.control.environment,
             text=True,
             stdout=subprocess.PIPE,
@@ -146,36 +106,7 @@ def sync(control: ControlEnv) -> Iterator[SyncEnv]:
     subprocess.run(["git", "clone", "-q", str(origin), str(producer)], check=True)
     git(producer, "config", "user.name", "Git Sync Test")
     git(producer, "config", "user.email", "sync@example.invalid")
-    # A real harmless process supplies /proc signal-handler evidence to the
-    # fake user manager. It never reads or writes the actual checkout.
-    with ExitStack() as stack:
-        processes = [
-            stack.enter_context(
-                subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-c",
-                        "import signal,sys; signal.signal(signal.SIGHUP, lambda *args: None); print('ready', flush=True); sys.stdin.read()",
-                    ],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    text=True,
-                )
-            )
-            for _ in range(3)
-        ]
-        try:
-            for process in processes:
-                assert process.stdout is not None
-                assert process.stdout.readline().strip() == "ready"
-            state = control.read()
-            state["supervisor_pids"] = [str(process.pid) for process in processes]
-            state["units"][SUPERVISOR]["MainPID"] = state["supervisor_pids"][0]
-            control.write(state)
-            yield SyncEnv(control, origin, producer)
-        finally:
-            for process in processes:
-                process.communicate(timeout=5)
+    yield SyncEnv(control, origin, producer)
 
 
 def test_fast_forward_keeps_local_data_venv_and_worktree_and_reports_dependencies(
@@ -391,7 +322,7 @@ def test_linked_checkout_is_rejected_before_fetch(sync: SyncEnv) -> None:
     old = git(sync.repo, "rev-parse", "HEAD")
     sync.publish({"app.py": "new\n"})
     process = subprocess.run(
-        [sys.executable, str(SYNC), "--repo", str(work)],
+        dev_command("git-sync", "--repo", str(work)),
         env=sync.control.environment,
         text=True,
         capture_output=True,
@@ -407,21 +338,6 @@ def test_shared_venv_path_change_is_refused(sync: SyncEnv) -> None:
     target = sync.publish({".venv/version": "unsafe"})
     result = sync.run("protected_path_change", 75)
     assert result["paths"] == [".venv/version"]
-    assert git(sync.repo, "rev-parse", "HEAD") != target
-
-
-def test_bus_and_managed_evidence_errors_prevent_update(sync: SyncEnv) -> None:
-    target = sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["manager"] = "bus_unreachable"
-    sync.control.write(state)
-    sync.run("operation_failed", 2)
-    assert git(sync.repo, "rev-parse", "HEAD") != target
-    state.pop("manager")
-    state["dispatcher"]["parents"] = [{"jobs": []}]
-    sync.control.write(state)
-    result = sync.run("operation_failed", 2)
-    assert "incomplete managed-job evidence" in result["error"]
     assert git(sync.repo, "rev-parse", "HEAD") != target
 
 
@@ -470,163 +386,6 @@ sys.exit(code)
     assert git(sync.repo, "rev-parse", "origin/main") == old
 
 
-@pytest.mark.parametrize(
-    "unit",
-    [
-        "tennis-lab-cleanup.service",
-        "tennis-lab-ops-report.service",
-        "tennis-lab-ops-triage.service",
-        "tennis-lab-dispatch-judgement.service",
-    ],
-)
-def test_legacy_running_finite_units_defer_without_stopping_them(
-    sync: SyncEnv, unit: str
-) -> None:
-    target = sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][unit]["ActiveState"] = "active"
-    sync.control.write(state)
-    result = sync.run("finite_jobs_running", 75)
-    assert result["units"] == [unit]
-    assert git(sync.repo, "rev-parse", "HEAD") != target
-    assert not any("kill" in call or "stop" in call for call in sync.control.calls())
-
-
-@pytest.mark.parametrize("kind", ["judgement", "child", "reserved", "slot"])
-def test_managed_children_reservations_and_judgement_defer(
-    sync: SyncEnv, kind: str
-) -> None:
-    sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(ActiveState="active", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    if kind == "judgement":
-        state["dispatcher"]["active_judgement"] = "active"
-    else:
-        state["dispatcher"]["parents"] = [
-            {
-                "children_pending": [12] if kind == "child" else [],
-                "occupies_slot": kind == "slot",
-                "jobs": [{"phase": "reserved" if kind == "reserved" else "ended"}],
-            }
-        ]
-    sync.control.write(state)
-    sync.run("managed_jobs_running", 75)
-    assert not any("kill" in call or "stop" in call for call in sync.control.calls())
-
-
-@pytest.mark.parametrize(
-    "active,enabled,internal,restarts",
-    [
-        (True, True, True, True),
-        (False, True, True, False),
-        (True, False, True, False),
-        (True, True, False, False),
-    ],
-)
-def test_supervisor_resume_preserves_each_off_state(
-    sync: SyncEnv, active: bool, enabled: bool, internal: bool, restarts: bool
-) -> None:
-    sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(
-        ActiveState="active" if active else "inactive",
-        UnitFileState="enabled" if enabled else "disabled",
-    )
-    state["dispatcher"]["enabled"] = internal
-    sync.control.write(state)
-    sync.run("fast_forwarded")
-    calls = sync.control.calls()
-    assert (["systemctl", "--user", "start", SUPERVISOR] in calls) == restarts
-    assert any("kill" in call for call in calls) == active
-    assert sync.control.read()["dispatcher"]["enabled"] == internal
-    assert not any("enable" in call or "shutdown" in call for call in calls)
-
-
-@pytest.mark.parametrize("interrupts", [[1], [1, 2]])
-def test_interrupted_delayed_hup_waits_for_old_pid_before_resuming(
-    sync: SyncEnv, interrupts: list[int]
-) -> None:
-    target = sync.publish({"app.py": "new\n"})
-    before = git(sync.repo, "rev-parse", "HEAD")
-    state = sync.control.read()
-    old_pid = state["units"][SUPERVISOR]["MainPID"]
-    state["units"][SUPERVISOR].update(ActiveState="active", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    state.update(hup_exit_after_polls=8, interrupt_hup_calls=interrupts)
-    sync.control.write(state)
-    result = sync.run("operation_failed", 2)
-    assert git(sync.repo, "rev-parse", "HEAD") == before
-    ticket = sync.directory / "resume.json"
-    if len(interrupts) == 2:
-        assert result["resume_pending"] is True
-        saved = json.loads(ticket.read_text())
-        assert saved[0]["phase"] in {"stop_requested", "stopping"}
-        assert saved[0]["main_pid"] == int(old_pid)
-        sync.run("fast_forwarded")
-        assert git(sync.repo, "rev-parse", "HEAD") == target
-    else:
-        assert result["resume_pending"] is False
-    assert not ticket.exists()
-    current = sync.control.read()["units"][SUPERVISOR]
-    assert current["ActiveState"] == "active"
-    assert current["MainPID"] != old_pid
-    calls = sync.control.calls()
-    exited = next(
-        i for i, call in enumerate(calls) if call[:2] == ["resident_exited", SUPERVISOR]
-    )
-    started = calls.index(["systemctl", "--user", "start", SUPERVISOR])
-    assert exited < started
-    assert sync.control.read()["dispatcher"]["enabled"] is True
-
-
-def test_off_during_pause_is_rechecked_and_not_undone(sync: SyncEnv) -> None:
-    sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(ActiveState="active", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    state["disable_after_pause"] = True
-    sync.control.write(state)
-    sync.run("fast_forwarded")
-    assert ["systemctl", "--user", "start", SUPERVISOR] not in sync.control.calls()
-    assert not sync.control.read()["dispatcher"]["enabled"]
-
-
-def test_starting_or_legacy_supervisor_is_not_sent_an_unsupported_pause_signal(
-    sync: SyncEnv,
-) -> None:
-    target = sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(
-        ActiveState="active", UnitFileState="enabled", MainPID="0"
-    )
-    state["dispatcher"]["enabled"] = True
-    sync.control.write(state)
-    sync.run("supervisor_not_maintenance_ready", 75)
-    assert git(sync.repo, "rev-parse", "HEAD") != target
-    assert not any("kill" in call for call in sync.control.calls())
-
-
-def test_restart_failure_is_visible_and_next_invocation_recovers_its_ticket(
-    sync: SyncEnv,
-) -> None:
-    target = sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(ActiveState="active", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    state["fail_commands"] = [f"start:{SUPERVISOR}"]
-    sync.control.write(state)
-    sync.run("operation_failed", 2)
-    assert git(sync.repo, "rev-parse", "HEAD") == target
-    assert (sync.directory / "resume.json").exists()
-    state = sync.control.read()
-    state.pop("fail_commands")
-    sync.control.write(state)
-    sync.run("already_current")
-    assert not (sync.directory / "resume.json").exists()
-    assert sync.control.read()["units"][SUPERVISOR]["ActiveState"] == "active"
-
-
 @pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
 def test_index_flags_cannot_hide_tracked_changes(sync: SyncEnv, flag: str) -> None:
     sync.publish({"app.py": "remote\n"})
@@ -634,185 +393,6 @@ def test_index_flags_cannot_hide_tracked_changes(sync: SyncEnv, flag: str) -> No
     (sync.repo / "app.py").write_text("hidden local edit\n")
     sync.run("index_flags", 75)
     assert (sync.repo / "app.py").read_text() == "hidden local edit\n"
-
-
-@pytest.mark.parametrize(
-    "unit",
-    [
-        "tennis-lab-ops-report.service",
-        "tennis-lab-board-web.service",
-        "tennis-lab-worktree-cleanup.service",
-    ],
-)
-def test_cached_unguarded_units_block_update_even_when_their_source_was_replaced(
-    sync: SyncEnv, unit: str
-) -> None:
-    target = sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][unit]["ExecStart"] = "/usr/bin/python old-unprotected-job.py"
-    sync.control.write(state)
-    result = sync.run("unguarded_job_units", 75)
-    assert result["units"] == [unit]
-    assert git(sync.repo, "rev-parse", "HEAD") != target
-
-
-def test_board_web_is_quiesced_and_restored_with_its_enablement_intact(
-    sync: SyncEnv,
-) -> None:
-    sync.publish({"app.py": "remote\n"})
-    unit = "tennis-lab-board-web.service"
-    state = sync.control.read()
-    state["units"][unit].update(ActiveState="active", UnitFileState="enabled")
-    sync.control.write(state)
-    sync.run("fast_forwarded")
-    calls = sync.control.calls()
-    assert calls.index(["systemctl", "--user", "stop", unit]) < calls.index(
-        ["systemctl", "--user", "start", unit]
-    )
-    assert sync.control.read()["units"][unit]["UnitFileState"] == "enabled"
-
-
-def test_saved_resume_ticket_does_not_start_supervisor_from_another_branch(
-    sync: SyncEnv,
-) -> None:
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(ActiveState="inactive", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    sync.control.write(state)
-    sync.directory.mkdir(parents=True)
-    ticket = sync.directory / "resume.json"
-    ticket.write_text(json.dumps([{"unit": SUPERVISOR, "restart": True}]))
-    git(sync.repo, "checkout", "-qb", "feature")
-    result = sync.run("non_main_branch", 75)
-    assert result["resume_pending"] is True
-    assert ticket.exists()
-    assert ["systemctl", "--user", "start", SUPERVISOR] not in sync.control.calls()
-
-
-@pytest.mark.parametrize("partial", [False, True])
-def test_merge_failure_resumes_only_a_consistent_checkout(
-    sync: SyncEnv, partial: bool
-) -> None:
-    sync.publish({"app.py": "new\n"})
-    before = git(sync.repo, "rev-parse", "HEAD")
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(ActiveState="active", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    sync.control.write(state)
-    install_git_hook(
-        sync,
-        f"""
-if 'merge' in args:
-    if {partial!r}: Path('app.py').write_text('partial checkout\\n')
-    sys.exit(11)
-sys.exit(subprocess.call([real, *args]))
-""",
-    )
-    result = sync.run("operation_failed", 2)
-    assert git(sync.repo, "rev-parse", "HEAD") == before
-    assert result["resume_pending"] == partial
-    assert result["checkout_blocked"] == partial
-    assert (sync.directory / "resume.json").exists() == partial
-    assert (
-        sync.control.read()["units"][SUPERVISOR]["ActiveState"] == "active"
-    ) != partial
-    if partial:
-        assert result["resume_blocked_reason"] == "tracked_changes"
-        assert (sync.repo / "app.py").read_text() == "partial checkout\n"
-        marker = sync.repo.parent / "unsafe-job-ran"
-        blocked = subprocess.run(
-            [
-                sys.executable,
-                str(LAUNCHER),
-                "--repo",
-                str(sync.repo),
-                "--",
-                sys.executable,
-                "-c",
-                "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()",
-                str(marker),
-            ],
-            text=True,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
-        assert blocked.returncode == 75
-        assert not marker.exists()
-        # Simulate a human repair without having the updater reset any files.
-        (sync.repo / "app.py").write_text("old\n")
-        (Path(sync.control.environment["PATH"].split(os.pathsep)[0]) / "git").unlink()
-        sync.run("fast_forwarded")
-        assert not (sync.directory / "resume.json").exists()
-        assert sync.control.read()["units"][SUPERVISOR]["ActiveState"] == "active"
-
-
-@pytest.mark.parametrize("primary_entry", [False, True], ids=["worktree", "primary"])
-def test_abandoned_update_blocks_imports_until_clean_main_is_revalidated(
-    sync: SyncEnv, monkeypatch: pytest.MonkeyPatch, primary_entry: bool
-) -> None:
-    if primary_entry:
-        for directory in ("git_sync", "lib", "ops_control"):
-            shutil.copytree(
-                ROOT / ".agents/ops" / directory,
-                sync.repo / ".agents/ops" / directory,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("__pycache__"),
-            )
-        git(sync.repo, "add", "-f", ".agents/ops")
-        git(sync.repo, "commit", "-qm", "primary updater bootstrap")
-        git(sync.repo, "push", "-q", "origin", "main")
-        git(sync.producer, "pull", "-q", "--ff-only")
-        monkeypatch.setattr(
-            sys.modules[__name__], "SYNC", sync.repo / ".agents/ops/git_sync/sync.py"
-        )
-    before = git(sync.repo, "rev-parse", "HEAD")
-    target = sync.publish({"app.py": "new\n"})
-    barrier = sync.repo / ".git/ops-code.blocked"
-    barrier.write_text(
-        json.dumps({"schema_version": 1, "before": before, "target": target})
-    )
-    git(sync.repo, "fetch", "-q", "origin")
-    blocked = subprocess.run(
-        [sys.executable, str(LAUNCHER), "--repo", str(sync.repo), "--supervisor"],
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=False,
-    )
-    assert blocked.returncode == 75
-    assert "checkout recovery pending" in blocked.stderr
-    result = sync.run("fast_forwarded")
-    assert result["checkout_blocked"] is False
-    assert not barrier.exists()
-
-
-def test_partial_checkout_with_only_added_source_keeps_new_jobs_blocked(
-    sync: SyncEnv,
-) -> None:
-    sync.publish({"new_code.py": "complete module\n"})
-    install_git_hook(
-        sync,
-        """
-if 'merge' in args:
-    Path('new_code.py').write_text('partial module\\n')
-    sys.exit(11)
-sys.exit(subprocess.call([real, *args]))
-""",
-    )
-    result = sync.run("operation_failed", 2)
-    assert result["checkout_blocked"] is True
-    assert result["resume_blocked_reason"] == "untracked_collision"
-    assert (sync.repo / "new_code.py").read_text() == "partial module\n"
-
-
-def test_corrupt_checkout_marker_is_not_silently_cleared(sync: SyncEnv) -> None:
-    barrier = sync.repo / ".git/ops-code.blocked"
-    barrier.write_text('{"schema_version": 99}')
-    result = sync.run("operation_failed", 2)
-    assert result["checkout_blocked"] is True
-    assert "invalid checkout update marker" in result["error"]
-    assert barrier.read_text() == '{"schema_version": 99}'
 
 
 def test_fetch_error_is_not_reported_as_a_skip_or_success(sync: SyncEnv) -> None:
@@ -828,220 +408,53 @@ def test_fetch_error_is_not_reported_as_a_skip_or_success(sync: SyncEnv) -> None
     assert "does not appear to be a git repository" in result["stderr"]
 
 
-@pytest.fixture
-def running_job(sync: SyncEnv) -> Iterator[subprocess.Popen[str]]:
-    ready = sync.repo.parent / "job-ready"
-    command = [
-        sys.executable,
-        str(LAUNCHER),
-        "--repo",
-        str(sync.repo),
-        "--",
-        sys.executable,
-        "-c",
-        "import pathlib,sys; pathlib.Path(sys.argv[1]).touch(); sys.stdin.read()",
-        str(ready),
-    ]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, text=True) as process:
-        try:
-            wait_file(ready)
-            yield process
-        finally:
-            process.communicate(timeout=5)
-
-
-def test_running_process_holds_shared_code_lock_through_exec(
-    sync: SyncEnv, running_job: subprocess.Popen[str]
-) -> None:
-    sync.publish({"app.py": "new\n"})
-    assert running_job.poll() is None
-    sync.run("checkout_jobs_running", 75)
-
-
-def install_native_parent(sync: SyncEnv, project: str = PROJECT_WAIT) -> None:
-    install_cli(sync.repo, project=project)
-    git(sync.repo, "add", "-f", ".agents/ops/parent", ".agents/ops/lib")
-    git(sync.repo, "commit", "-qm", "CLI baseline")
-    git(sync.repo, "push", "-q", "origin", "main")
-    git(sync.producer, "pull", "-q", "--ff-only")
-
-
-def test_native_parent_defers_updates_with_visible_holder_then_next_run_updates(
+def test_running_jobs_and_services_neither_defer_nor_stop_the_update(
     sync: SyncEnv,
 ) -> None:
-    install_native_parent(sync)
+    state = sync.control.read()
+    for unit in (
+        SUPERVISOR,
+        "tennis-lab-board-web.service",
+        "tennis-lab-cleanup.service",
+        "tennis-lab-ops-report.service",
+        "tennis-lab-dispatch-judgement.service",
+    ):
+        state["units"][unit].update(ActiveState="active", SubState="running")
+    state["dispatcher"].update(
+        enabled=True,
+        active_judgement={"job_id": "j1"},
+        parents=[{"jobs": [{"phase": "running"}]}],
+    )
+    sync.control.write(state)
+    target = sync.publish({"app.py": "new\n"})
+    result = sync.run("fast_forwarded")
+    assert result["head_after"] == target == git(sync.repo, "rev-parse", "HEAD")
+    assert sync.control.calls() == []
+    assert sync.control.read()["units"][SUPERVISOR]["ActiveState"] == "active"
+    assert not (sync.directory / "resume.json").exists()
+    assert not (sync.repo / ".git/ops-code.blocked").exists()
+
+
+def test_interrupted_merge_is_a_failure_and_the_next_run_reports_the_checkout(
+    sync: SyncEnv,
+) -> None:
     before = git(sync.repo, "rev-parse", "HEAD")
     target = sync.publish({"app.py": "new\n"})
-    with running_cli(
-        sync.repo,
-        arguments=("--parent", "1893", "run-worker", "--child", "2051"),
-    ) as parent:
-        assert line(parent) == "project-import"
-        for _ in range(2):
-            result = sync.run("checkout_jobs_running", 75)
-            assert result["outcome"] == "skipped"
-            assert result["lock_holders"] == [
-                {"pid": parent.pid, "entry": "python -m parent", "mode": "read"}
-            ]
-            status = json.loads(sync.control.run("status", "git-sync").stdout)
-            assert status["targets"][0]["last_run"] == result
-            assert git(sync.repo, "rev-parse", "HEAD") == before
-            assert (sync.repo / "app.py").read_text() == "old\n"
-    assert parent.returncode == 0
-    result = sync.run("fast_forwarded")
-    assert result["head_after"] == target
-    assert (sync.repo / "app.py").read_text() == "new\n"
-
-
-def test_native_parent_started_during_update_imports_only_updated_project_code(
-    sync: SyncEnv,
-) -> None:
-    install_native_parent(
-        sync, project="print('old-project', flush=True)\nraise SystemExit(0)\n"
-    )
-    sync.publish(
-        {
-            ".agents/ops/parent/cli_impl.py": "print('new-project', flush=True)\nraise SystemExit(0)\n"
-        }
-    )
-    ready, release = [
-        sync.repo.parent / name for name in ("merge-ready", "merge-release")
-    ]
     install_git_hook(
         sync,
-        f"""
+        """
 if 'merge' in args:
-    Path({str(ready)!r}).touch()
-    deadline = time.monotonic() + 8
-    while not Path({str(release)!r}).exists():
-        if time.monotonic() > deadline: sys.exit(9)
-        time.sleep(.02)
+    Path('app.py').write_text('partial checkout\\n')
+    sys.exit(11)
 sys.exit(subprocess.call([real, *args]))
 """,
     )
-    with sync.start() as updater:
-        try:
-            wait_file(ready)
-            with running_cli(sync.repo) as parent:
-                assert "waiting for git-sync" in line(parent, stderr=True)
-                wait_for_flock(parent)
-                release.touch()
-                stdout, stderr = updater.communicate(timeout=15)
-                assert updater.returncode == 0, stdout + stderr
-                assert line(parent) == "new-project"
-            assert parent.returncode == 0
-        finally:
-            release.touch()
-            if updater.poll() is None:
-                updater.terminate()
-                updater.wait(timeout=5)
-
-
-def test_update_blocks_new_job_before_it_reads_checkout(sync: SyncEnv) -> None:
-    sync.publish({"app.py": "new\n"})
-    ready, release, read = [
-        sync.repo.parent / name for name in ("merge-ready", "merge-release", "job-read")
-    ]
-    install_git_hook(
-        sync,
-        f"""
-if 'merge' in args:
-    Path({str(ready)!r}).touch()
-    deadline = time.monotonic() + 8
-    while not Path({str(release)!r}).exists():
-        if time.monotonic() > deadline: sys.exit(9)
-        time.sleep(.02)
-sys.exit(subprocess.call([real, *args]))
-""",
-    )
-    with sync.start() as updater:
-        try:
-            wait_file(ready)
-            job = subprocess.Popen(
-                [
-                    sys.executable,
-                    str(LAUNCHER),
-                    "--repo",
-                    str(sync.repo),
-                    "--",
-                    sys.executable,
-                    "-c",
-                    "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text(pathlib.Path(sys.argv[2]).read_text())",
-                    str(read),
-                    str(sync.repo / "app.py"),
-                ]
-            )
-            try:
-                wait_for_flock(job)
-                assert not read.exists()
-                release.touch()
-                stdout, stderr = updater.communicate(timeout=15)
-                assert updater.returncode == 0, stdout + stderr
-                job.wait(timeout=5)
-                assert job.returncode == 0
-                assert read.read_text() == "new\n"
-            finally:
-                if job.poll() is None:
-                    job.terminate()
-                    job.wait(timeout=5)
-        finally:
-            release.touch()
-            if updater.poll() is None:
-                updater.terminate()
-                updater.wait(timeout=5)
-
-
-def test_operator_off_waits_for_update_then_leaves_supervisor_off(
-    sync: SyncEnv,
-) -> None:
-    sync.publish({"app.py": "new\n"})
-    state = sync.control.read()
-    state["units"][SUPERVISOR].update(ActiveState="active", UnitFileState="enabled")
-    state["dispatcher"]["enabled"] = True
-    sync.control.write(state)
-    ready, release = [
-        sync.repo.parent / name for name in ("pause-ready", "pause-release")
-    ]
-    install_git_hook(
-        sync,
-        f"""
-if 'merge' in args:
-    Path({str(ready)!r}).touch()
-    deadline = time.monotonic() + 8
-    while not Path({str(release)!r}).exists():
-        if time.monotonic() > deadline: sys.exit(9)
-        time.sleep(.02)
-sys.exit(subprocess.call([real, *args]))
-""",
-    )
-    with sync.start() as updater:
-        try:
-            wait_file(ready)
-            with subprocess.Popen(
-                [sys.executable, "-m", "spin", "ops", "off", "dispatcher"],
-                cwd=sync.repo,
-                env=sync.control.environment,
-                start_new_session=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            ) as off:
-                try:
-                    wait_for_flock(off)
-                    release.touch()
-                    stdout, stderr = updater.communicate(timeout=15)
-                    assert updater.returncode == 0, stdout + stderr
-                    stdout, stderr = off.communicate(timeout=10)
-                    assert off.returncode == 0, stdout + stderr
-                finally:
-                    if off.poll() is None:
-                        os.killpg(off.pid, signal.SIGTERM)
-                        off.wait(timeout=5)
-        finally:
-            release.touch()
-            if updater.poll() is None:
-                updater.terminate()
-                updater.wait(timeout=5)
-    assert sync.control.read()["units"][SUPERVISOR]["ActiveState"] == "inactive"
-    assert sync.control.read()["units"][SUPERVISOR]["UnitFileState"] == "linked"
-    assert not sync.control.read()["dispatcher"]["enabled"]
+    result = sync.run("operation_failed", 2)
+    assert result["head_before"] == before == git(sync.repo, "rev-parse", "HEAD")
+    assert sync.control.calls() == []
+    (Path(sync.control.environment["PATH"].split(os.pathsep)[0]) / "git").unlink()
+    sync.run("tracked_changes", 75)
+    assert (sync.repo / "app.py").read_text() == "partial checkout\n"
+    # A human repair, then the next run updates without any resume step.
+    (sync.repo / "app.py").write_text("old\n")
+    assert sync.run("fast_forwarded")["head_after"] == target

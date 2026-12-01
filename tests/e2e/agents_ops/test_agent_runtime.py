@@ -23,6 +23,8 @@ from tests.support.agents_ops.model_pins import (
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import INJECTED, use_repository
+from tests.support.d_capacity import GIB, set_available
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNNER = ROOT / ".agents/ops/lib/agent_exec.sh"
@@ -150,6 +152,23 @@ class Harness:
             )
         )
         return path
+
+
+def test_agent_exec_refuses_new_capacity_and_keeps_status_available(
+    h: Harness, fake_d_drive: Path
+) -> None:
+    set_available(fake_d_drive, 20 * GIB - 1)
+    refused = h.run()
+    assert refused.returncode == 75
+    assert "21474836479 bytes available" in refused.stderr
+    assert not Path(h.env["FAKE_ARGS"]).exists()
+    record = h.result()
+    assert record["turn_end_reason"] == "capacity_blocked"
+    assert not record["agent_spawned"]
+    assert record["cleanup_complete"] is True
+    status = h.query("status")
+    assert status.returncode == 0
+    assert json.loads(status.stdout)["agent_alive"] is False
 
 
 @pytest.fixture
@@ -373,7 +392,7 @@ def output_schema(h: Harness) -> Path:
 def test_json_schema_is_pinned_passed_and_validated(
     h: Harness, output_schema: Path, agent: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(h.root)
+    use_repository(monkeypatch, h.root)
     out = h.root / "accepted.json"
     proc = h.run(
         agent=agent, extra=("--json-schema", output_schema.name, "--out", str(out))
@@ -774,7 +793,7 @@ def test_read_dirs_are_normalized_recorded_and_preserved_on_resume(
     first.mkdir()
     second.mkdir()
     (h.root / "input-link").symlink_to(first, target_is_directory=True)
-    monkeypatch.chdir(h.root)
+    use_repository(monkeypatch, h.root)
     expected = sorted([str(first), str(second)])
     proc = h.run(
         agent=agent,
@@ -1175,7 +1194,6 @@ def test_timeout_reaps_uncooperative_descendants(h: Harness, scenario: str) -> N
 
 @pytest.mark.parametrize("operation", ["stop", "signal", "repeated-signal"])
 def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
-    previous_pythonpath = h.env.get("PYTHONPATH")
     repeated = h.root / "second-stop-signal"
     if operation == "repeated-signal":
         # Keep the real entry, capture and process-group cleanup. A profile
@@ -1193,12 +1211,11 @@ def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
             "        sys.setprofile(None)\n"
             f"        Path({str(repeated)!r}).touch()\n"
             "        os.kill(os.getpid(), signal.SIGTERM)\n"
-            "if Path(sys.argv[0]).name == 'agent_runtime.py':\n"
+            "if 'lib.agent_runtime' in sys.orig_argv:\n"
             "    sys.setprofile(stop_after_capture)\n"
         )
-        h.env["PYTHONPATH"] = str(hook) + (
-            os.pathsep + previous_pythonpath if previous_pythonpath else ""
-        )
+        # Only the runner's own launch loads the hook; tl drops PYTHONPATH.
+        h.env[INJECTED] = str(hook)
     proc = subprocess.Popen(
         h.cmd(extra=("--timeout", "15")),
         env={**h.env, "FAKE_SCENARIO": "hang"},
@@ -1219,10 +1236,7 @@ def test_stop_and_signal_recovery(h: Harness, operation: str) -> None:
         proc.communicate(timeout=10)
         if operation == "repeated-signal":
             assert repeated.exists(), "the post-capture stop signal was not injected"
-            if previous_pythonpath is None:
-                h.env.pop("PYTHONPATH")
-            else:
-                h.env["PYTHONPATH"] = previous_pythonpath
+            del h.env[INJECTED]
         assert not process_alive(child)
         result = h.result()
         assert result["turn_end_reason"] == "stopped" and result["result"] == "failed"
@@ -1595,8 +1609,8 @@ def test_lost_runner_recovers_web_search_before_same_session_resume(
 def test_cleanup_confirmation_cannot_override_live_processes(
     h: Harness, lost_turn: dict[str, Any]
 ) -> None:
-    sys.path.insert(0, str(ROOT / ".agents/ops/lib"))
-    runtime: Any = importlib.import_module("agent_runtime_impl")
+    sys.path.insert(0, str(ROOT / ".agents/ops"))
+    runtime: Any = importlib.import_module("lib.agent_runtime_impl")
     sleeper = subprocess.Popen(
         [sys.executable, "-c", "import time;time.sleep(20)"], start_new_session=True
     )
@@ -1738,8 +1752,8 @@ def test_resume_cannot_overwrite_a_previous_record(h: Harness) -> None:
 def test_missing_executable_saves_a_failed_attempt(
     h: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sys.path.insert(0, str(ROOT / ".agents/ops/lib"))
-    runtime: Any = importlib.import_module("agent_runtime_impl")
+    sys.path.insert(0, str(ROOT / ".agents/ops"))
+    runtime: Any = importlib.import_module("lib.agent_runtime_impl")
     monkeypatch.setattr(runtime, "enable_child_subreaper", lambda: None)
     monkeypatch.setattr(
         runtime, "command", lambda *args: [str(h.root / "missing-executable")]
@@ -1773,8 +1787,8 @@ def test_routing_retry_does_not_override_real_failure(
 def test_existing_or_reused_process_identity_prevents_unsafe_actions(
     h: Harness, operation: str
 ) -> None:
-    sys.path.insert(0, str(ROOT / ".agents/ops/lib"))
-    runtime: Any = importlib.import_module("agent_runtime_impl")
+    sys.path.insert(0, str(ROOT / ".agents/ops"))
+    runtime: Any = importlib.import_module("lib.agent_runtime_impl")
     assert h.run().returncode == 0
     sleeper = subprocess.Popen(
         [sys.executable, "-c", "import time;time.sleep(20)"], start_new_session=True

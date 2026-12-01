@@ -15,30 +15,35 @@ import pytest
 
 from src.tennis_scene.evaluation.ball3d.court import court_views_from_diagnostics
 from src.tennis_scene.generate_dataset.manifest import register_exported_clip
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     prepare_clip_source,
     resolve_dataset_clip,
     select_dataset_clips,
 )
-from src.tennis_scene.pipeline.dataset_publication import (
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
     publish_annotation,
 )
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
+from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import (
     standard_definition,
+    standard_scene_node,
 )
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
-from src.tennis_scene.pipeline.video_court import VideoCourtConfig, prepare_video_court
 from src.tennis_scene.pipeline.video_court.estimator import PROFILE
+from src.tennis_scene.pipeline.video_court.prepare import prepare_video_court
 from src.tennis_scene.pipeline.video_court.store import VideoCourtStore
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     inputs,
     materialize_assets,
@@ -77,7 +82,7 @@ def shared_fixture(tmp_path, monkeypatch):
     store = VideoCourtStore(tmp_path / 'shared')
     with store.lock():
         artifact = store.publish(docs)
-    config = VideoCourtConfig('load', store.root, 'fixture', 'video_000', None, None, artifact.digest, False)
+    config = VideoArtifactConfig('load', store.root, 'fixture', 'video_000', None, None, artifact.digest, False)
     pipeline.config = replace(pipeline.config, video_court=config,
                               processing_settings={**pipeline.config.processing_settings, 'court_kp': {'mode': 'video_shared'}})
     pipeline.components = {name: stage for name, stage in stages.items() if not name.startswith('court_detection/')}
@@ -124,7 +129,8 @@ def test_single_entry_and_multi_clip_plan_use_identical_shared_court_without_che
     for i, source in enumerate(sources):
         nodes = standard_definition(pipeline.config, source, code_identity=pipeline.code_identity,
                                     overrides=pipeline.components, video_court=artifact)
-        specs.append(ClipExecution(source.clip_id, nodes, ClipStore(tmp_path / f'multi-{i}', json_value(source))))
+        store = ClipStore(tmp_path / f'multi-{i}', json_value(source))
+        specs.append(ClipExecution(source.clip_id, nodes, store, scene_node=standard_scene_node(pipeline.config)))
     executor = PlanExecutor(ExecutionPlan(specs))
     executor.run()
     first, _ = executor.finalize_clip(CLIPS[0])
@@ -267,7 +273,7 @@ def make_build_request(tmp_path, paths):
             'fit_numerators': [1, 2, 3], 'diagnostic_numerators': [4], 'denominator': 5, 'workers': 1}
     path = tmp_path / 'build.json'
     write_json_atomic(path, body)
-    return VideoCourtConfig('build', tmp_path / 'built-shared', 'fixture', 'video_000', path, dual_sha256(path), None, False), body
+    return VideoArtifactConfig('build', tmp_path / 'built-shared', 'fixture', 'video_000', path, dual_sha256(path), None, False), body
 
 
 def test_build_resume_load_identity_and_camera_specific_rebuild(tmp_path, monkeypatch):

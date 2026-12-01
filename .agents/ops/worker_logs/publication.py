@@ -3,15 +3,91 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
-from contextlib import nullcontext
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from time import sleep
 from typing import Any
+from uuid import uuid4
+
+from lib.git_environment import git_environment
+from parent import metrics
+from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
+from worktree_cleanup.storage import CleanupError
 
 from . import journal, schema
 from .journal import PublicationError, require
 from .sources import guard_for, render
+
+PR_HEAD_RETRY_DELAYS = (0.25, 0.5, 1.0)
+
+
+@contextmanager
+def _parked_directory(
+    path: Path, saved: Path, *, can_restore: Callable[[], bool] | None = None
+) -> Iterator[int]:
+    """Move an entire directory, preserving anything that arrived during the move."""
+    with ExitStack() as stack:
+        source = open_directory(path.parent)
+        stack.callback(os.close, source)
+        destination = open_directory(saved.parent)
+        stack.callback(os.close, destination)
+        already_parked = os.path.lexists(saved)
+        if already_parked:
+            require(not os.path.lexists(path), "worktree_changed")
+        leaf = open_directory(saved if already_parked else path)
+        stack.callback(os.close, leaf)
+        if not already_parked:
+            rename_no_replace(source, path.name, destination, saved.name)
+        try:
+            os.fsync(source)
+            os.fsync(destination)
+            require(
+                os.path.samestat(
+                    os.fstat(leaf),
+                    os.stat(saved.name, dir_fd=destination, follow_symlinks=False),
+                ),
+                "worktree_changed",
+            )
+            yield leaf
+        except BaseException:
+            # Another process may have recreated the original path. In that
+            # case retain the archived data instead of replacing its successor.
+            if can_restore is None or can_restore():
+                rename_no_replace(destination, saved.name, source, path.name)
+                os.fsync(source)
+                os.fsync(destination)
+            raise
+
+
+def pr_head(pr: dict[str, Any]) -> str | None:
+    head = pr.get("head")
+    sha = head.get("sha") if isinstance(head, dict) else None
+    return sha if isinstance(sha, str) else None
+
+
+def read_pr_at_head(
+    fetch: Callable[[int], dict[str, Any]],
+    number: int,
+    heads: set[str],
+    *,
+    initial: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Wait briefly for a pinned HEAD before the caller validates PR identity."""
+    detail = "PR identity mismatch: head.sha"
+    require(bool(heads), "pr_identity_changed", detail)
+    pr = initial if initial is not None else fetch(number)
+    for delay in PR_HEAD_RETRY_DELAYS:
+        if pr_head(pr) in heads:
+            return pr
+        sleep(delay)
+        pr = fetch(number)
+    require(pr_head(pr) in heads, "pr_identity_changed", detail)
+    return pr
 
 
 class GitHubHTTPError(PublicationError):
@@ -188,10 +264,23 @@ class Publisher:
         self.path = path
         self.github = github
 
-    def git(self, *args: str, cwd: Path | None = None) -> bytes:
+    def git(
+        self,
+        *args: str,
+        cwd: Path | None = None,
+        stdin: bytes | None = None,
+        index: Path | None = None,
+    ) -> bytes:
+        env = git_environment()
+        options = []
+        if index is not None:
+            env["GIT_INDEX_FILE"] = str(index)
+            options = ["-c", "core.splitIndex=false", "-c", "core.sparseCheckout=false"]
         result = subprocess.run(
-            ["git", *args],
+            ["git", *options, *args],
+            env=env,
             cwd=cwd or self.root,
+            input=stdin,
             capture_output=True,
             check=False,
             timeout=60,
@@ -250,35 +339,37 @@ class Publisher:
                 self.git("show", f"{head}:{target}") == raw, "committed_content_changed"
             )
 
-    def commit(self, row: dict[str, Any], files: dict[str, bytes]) -> None:
-        tree = self.worktree(row)
-        if not tree.exists():
-            tree.parent.mkdir(parents=True, exist_ok=True)
-            branch_exists = (
-                subprocess.run(
-                    [
-                        "git",
-                        "show-ref",
-                        "--verify",
-                        "--quiet",
-                        f"refs/heads/{row['branch']}",
-                    ],
-                    cwd=self.root,
-                    capture_output=True,
-                    check=False,
-                ).returncode
-                == 0
-            )
-            if branch_exists:
-                head = self.git("rev-parse", row["branch"]).decode().strip()
+    def add_worktree(
+        self, tree: Path, row: dict[str, Any], files: dict[str, bytes]
+    ) -> None:
+        tree.parent.mkdir(parents=True, exist_ok=True)
+        ref = f"refs/heads/{row['branch']}"
+        branch_exists = (
+            subprocess.run(
+                ["git", "show-ref", "--verify", "--quiet", ref],
+                env=git_environment(),
+                cwd=self.root,
+                capture_output=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if branch_exists:
+            head = self.git("rev-parse", ref).decode().strip()
+            if head != row["base"]:
                 self.verify(row, files, head)
-                self.git("worktree", "add", str(tree), row["branch"])
-            else:
-                self.git("worktree", "add", "-b", row["branch"], str(tree), row["base"])
+            self.git("worktree", "add", str(tree), row["branch"])
+        else:
+            self.git("worktree", "add", "-b", row["branch"], str(tree), row["base"])
+
+    def worktree_head(self, tree: Path, branch: str) -> str:
+        gitfile = tree / ".git"
         require(
             not tree.is_symlink()
+            and gitfile.is_file()
+            and not gitfile.is_symlink()
             and self.git("branch", "--show-current", cwd=tree).decode().strip()
-            == row["branch"],
+            == branch,
             "worktree_changed",
         )
         require(
@@ -288,13 +379,192 @@ class Publisher:
             == self.git("rev-parse", "--path-format=absolute", "--git-common-dir"),
             "worktree_changed",
         )
+        return self.git("rev-parse", "HEAD", cwd=tree).decode().strip()
+
+    def interrupted_checkout(self, tree: Path, row: dict[str, Any]) -> bool:
+        if list(tree.iterdir()) != [tree / ".git"] or self.git(
+            "ls-files", "-z", cwd=tree
+        ):
+            return False
+        expected = b"\0".join(
+            [
+                b"worktree " + os.fsencode(tree),
+                f"HEAD {row['base']}".encode(),
+                f"branch refs/heads/{row['branch']}".encode(),
+                b"locked initializing",
+            ]
+        )
+        return expected in self.git("worktree", "list", "--porcelain", "-z").split(
+            b"\0\0"
+        )
+
+    def retire_interrupted_checkout(self, tree: Path, row: dict[str, Any]) -> None:
+        common = Path(
+            os.fsdecode(
+                self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+            ).rstrip("\n")
+        ).resolve()
+        if "worktree_recovery" not in row:
+            admin = Path(
+                os.fsdecode(
+                    self.git("rev-parse", "--absolute-git-dir", cwd=tree)
+                ).rstrip("\n")
+            )
+            require(admin.parent == common / "worktrees", "worktree_changed")
+            row["worktree_recovery"] = {"id": uuid4().hex, "admin": admin.name}
+            journal.atomic(self.path, row)
+        recovery = row["worktree_recovery"]
+        token, admin_name = recovery["id"], recovery["admin"]
+        require(
+            schema.digest(token, 32)
+            and isinstance(admin_name, str)
+            and admin_name == Path(admin_name).name
+            and admin_name not in {"", ".", ".."},
+            "worktree_changed",
+        )
+        admin = common / "worktrees" / admin_name
+        name = ".worker-log-recovery-" + token
+        checkout = tree.parent / name / "checkout"
+        registration = common / name / "registration"
+        try:
+            for destination in (checkout, registration):
+                destination.parent.mkdir(mode=0o700, exist_ok=True)
+            # Restore the checkout only once its original Git registration is
+            # back in place. Otherwise its Git link could point to a successor.
+            with _parked_directory(
+                tree, checkout, can_restore=lambda: not os.path.lexists(registration)
+            ) as leaf:
+                link = read_at(leaf, ".git").rstrip("\n")
+                require(
+                    os.listdir(leaf) == [".git"]
+                    and link.startswith("gitdir: ")
+                    and Path(os.path.abspath(tree / link.removeprefix("gitdir: ")))
+                    == admin,
+                    "worktree_dirty",
+                )
+                with _parked_directory(admin, registration) as metadata:
+                    # The parked admin is still two levels below the Git common
+                    # directory, so its relative commondir continues to work.
+                    git_dir = f"--git-dir={registration}"
+                    backlink = read_at(metadata, "gitdir").rstrip("\n")
+                    require(
+                        Path(os.path.abspath(admin / backlink)) == tree / ".git"
+                        and self.git(git_dir, "symbolic-ref", "HEAD").decode().strip()
+                        == f"refs/heads/{row['branch']}"
+                        and self.git(git_dir, "rev-parse", "HEAD").decode().strip()
+                        == row["base"]
+                        and not self.git(git_dir, "ls-files", "-z")
+                        and os.listdir(leaf) == [".git"]
+                        and read_at(leaf, ".git").rstrip("\n") == link
+                        and not os.path.lexists(tree)
+                        and not os.path.lexists(admin)
+                        and read_at(metadata, "locked").rstrip("\n") == "initializing",
+                        "worktree_dirty",
+                    )
+        except (OSError, ValueError, CleanupError, subprocess.SubprocessError) as exc:
+            if not any(os.path.lexists(p) for p in (checkout, registration)):
+                row.pop("worktree_recovery")
+            raise PublicationError(
+                "worktree_dirty",
+                f"Interrupted checkout recovery stopped (recovery directory {name}).",
+            ) from exc
+        # Retain the old directories. A process already holding an open file
+        # descriptor could still write there after the final validation.
+        row.pop("worktree_recovery")
+        journal.atomic(self.path, row)
+
+    @staticmethod
+    def commit_message(row: dict[str, Any]) -> str:
+        source = row["source"]
+        return (
+            f"Publish worker log for issue {source['issue']} turn {source['sequence']}"
+        )
+
+    def commit_from_index(self, row: dict[str, Any], files: dict[str, bytes]) -> str:
+        ref = f"refs/heads/{row['branch']}"
+        refs = (
+            self.git("for-each-ref", "--format=%(refname) %(objectname)", ref)
+            .decode()
+            .splitlines()
+        )
+        existing_head = None
+        for line in refs:
+            name, head = line.split()
+            if name == ref:
+                existing_head = head
+                break
+        if existing_head == row["base"] or "worktree_recovery" in row:
+            # An older generation can reserve the branch before its checkout
+            # completes. Keep the worktree recovery checks and the pinned base.
+            row["commit_method"] = "worktree"
+            journal.atomic(self.path, row)
+            return self.commit_from_worktree(row, files)
+        if existing_head is not None:
+            # The ref survives interruption before the journal is updated.
+            self.verify(row, files, existing_head)
+            return existing_head
+        targets = {f"{row['directory']}/{name}": raw for name, raw in files.items()}
+        directories = sorted({str(Path(name).parent) for name in targets})
+        require(
+            not self.git("ls-tree", row["base"], "--", *directories).strip(),
+            "record_already_exists",
+        )
+        with tempfile.TemporaryDirectory(prefix="worker-log-index-") as directory:
+            index = Path(directory) / "index"
+            self.git("read-tree", row["base"], index=index)
+            entries = []
+            for name, raw in sorted(targets.items()):
+                blob = self.git("hash-object", "-w", "--stdin", stdin=raw).strip()
+                entries.append(b"100644 " + blob + b"\t" + name.encode() + b"\0")
+            self.git(
+                "update-index",
+                "-z",
+                "--index-info",
+                stdin=b"".join(entries),
+                index=index,
+            )
+            tree = self.git("write-tree", index=index).decode().strip()
+        sign = self.git(
+            "config", "--type=bool", "--default=false", "--get", "commit.gpgSign"
+        ).strip()
+        signing = ("-S",) if sign == b"true" else ()
+        head = (
+            self.git(
+                "commit-tree",
+                *signing,
+                tree,
+                "-p",
+                row["base"],
+                "-m",
+                self.commit_message(row),
+            )
+            .decode()
+            .strip()
+        )
+        self.verify(row, files, head)
+        self.git("update-ref", ref, head, "0" * 40)
+        return head
+
+    def commit_from_worktree(self, row: dict[str, Any], files: dict[str, bytes]) -> str:
+        tree = self.worktree(row)
+        require(not tree.is_symlink(), "worktree_changed")
+        current = None
+        if "worktree_recovery" not in row and tree.exists():
+            current = self.worktree_head(tree, row["branch"])
+        if "worktree_recovery" in row or (
+            current == row["base"] and self.interrupted_checkout(tree, row)
+        ):
+            self.retire_interrupted_checkout(tree, row)
+            current = None
+        if current is None:
+            self.add_worktree(tree, row, files)
+            current = self.worktree_head(tree, row["branch"])
         require(
             not self.git(
-                "status", "--porcelain", "--untracked-files=all", cwd=tree
+                "status", "--porcelain", "--untracked-files=all", "--ignored", cwd=tree
             ).strip(),
             "worktree_dirty",
         )
-        current = self.git("rev-parse", "HEAD", cwd=tree).decode().strip()
         if current != row["base"]:
             self.verify(row, files, current)
         else:
@@ -317,20 +587,23 @@ class Publisher:
                 *[row["directory"] + "/" + n for n in sorted(files)],
                 cwd=tree,
             )
-            self.git(
-                "commit",
-                "-m",
-                f"Publish worker log for issue {row['source']['issue']} turn {row['source']['sequence']}",
-                cwd=tree,
-            )
+            self.git("commit", "-m", self.commit_message(row), cwd=tree)
             current = self.git("rev-parse", "HEAD", cwd=tree).decode().strip()
             self.verify(row, files, current)
+        return current
+
+    def commit(self, row: dict[str, Any], files: dict[str, bytes]) -> None:
+        current = (
+            self.commit_from_index(row, files)
+            if row.get("commit_method") == "index"
+            else self.commit_from_worktree(row, files)
+        )
         row.update(head=current, stage="committed")
         journal.atomic(self.path, row)
 
     def pr(self, row: dict[str, Any]) -> dict[str, Any]:
         assert self.github is not None
-        value = self.github.get(row["pr_number"])
+        value = read_pr_at_head(self.github.get, row["pr_number"], {row["head"]})
         schema.identity(value, row, self.github.repo)
         require(
             value["number"] == row["pr_number"],
@@ -350,6 +623,7 @@ class Publisher:
     ) -> None:
         result = subprocess.run(
             ["git", "merge-base", "--is-ancestor", row["base"], main],
+            env=git_environment(),
             cwd=self.root,
             capture_output=True,
             check=False,
@@ -397,20 +671,27 @@ class Publisher:
             main_observed=main,
         )
         journal.atomic(self.path, row)
+        if row.get("commit_method") == "index":
+            return
         tree = self.worktree(row)
         if (
             tree.exists()
             and not tree.is_symlink()
             and self.git("rev-parse", "HEAD", cwd=tree).decode().strip() == row["head"]
             and not self.git(
-                "status", "--porcelain", "--untracked-files=all", cwd=tree
+                "status", "--porcelain", "--untracked-files=all", "--ignored", cwd=tree
             ).strip()
         ):
             self.git("worktree", "remove", str(tree))
 
     def publish(self, *, dry_run: bool = False, retry: bool = False) -> dict[str, Any]:
-        with nullcontext() if dry_run else journal.locked(self.path):
+        with (
+            metrics.timed("publication.worker_log"),
+            nullcontext() if dry_run else journal.locked(self.path),
+        ):
             row = journal.read(self.path)
+            if row["state"] == "blocked" and not retry:
+                return {**journal.view(row), **({"dry_run": True} if dry_run else {})}
             try:
                 if (
                     retry
@@ -481,12 +762,15 @@ class Publisher:
                         base=main,
                         directory=directory,
                         branch=branch,
+                        commit_method="index",
                         state="pending",
                         error=None,
                     )
                     journal.atomic(self.path, row)
                 require(
-                    row["directory"] == directory and row["branch"] == branch,
+                    row["directory"] == directory
+                    and row["branch"] == branch
+                    and row.get("commit_method", "worktree") in ("index", "worktree"),
                     "publication_identity_changed",
                 )
                 if "head" not in row:
@@ -541,8 +825,21 @@ class Publisher:
                             else f"workerログ: #{meta['issue']} turn {meta['turn']['sequence']}",
                             row["pr_body"],
                         )
-                    schema.identity(created, row, self.github.repo)
-                    row.update(pr_number=created["number"], stage="pr_open")
+                    number = created.get("number")
+                    if type(number) is not int or number <= 0:
+                        raise PublicationError(
+                            "pr_identity_changed", "PR identity mismatch: number"
+                        )
+                    observed = read_pr_at_head(
+                        self.github.get, number, {row["head"]}, initial=created
+                    )
+                    schema.identity(observed, row, self.github.repo)
+                    require(
+                        observed["number"] == number,
+                        "pr_identity_changed",
+                        "PR identity mismatch: number",
+                    )
+                    row.update(pr_number=number, stage="pr_open")
                     journal.atomic(self.path, row)
                 pr = self.pr(row)
                 if pr.get("merged") is True:
@@ -612,7 +909,9 @@ class Publisher:
                 )
                 if dry_run:
                     return {**journal.view(row), "dry_run": True, "error": code}
-                if isinstance(exc, PublicationError) and exc.detail:
+                if code == "publication_failed":
+                    row["diagnostic"] = journal.failure_diagnostic(exc)
+                elif isinstance(exc, PublicationError) and exc.detail:
                     row["diagnostic"] = exc.detail
                 if isinstance(exc, GitHubHTTPError):
                     row["merge_http_status"] = exc.status

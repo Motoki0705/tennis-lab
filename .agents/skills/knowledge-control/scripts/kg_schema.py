@@ -31,7 +31,7 @@ def iso_date(value: Any) -> bool:
 
 
 def http_url(value: Any) -> bool:
-    """Validate the portable absolute-URL syntax in knowledge/README.md.
+    """Validate the portable absolute-URL syntax in knowledge/docs/papers-and-citations.md.
 
     Check the original text, rather than accepting a parser's repaired URL.
     The TypeScript reader uses the same lexical host/port and IP checks.

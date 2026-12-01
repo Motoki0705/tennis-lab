@@ -3,18 +3,31 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import sys
+from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from lib.git_environment import git_environment
+from runtime.context import child_command, repo_root
 
-def git(*args: str, cwd: Path | None = None) -> bytes:
-    result = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, timeout=60, check=False
-    )
+from . import metrics
+
+
+def git(
+    *args: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
+) -> bytes:
+    with metrics.timed("github.fetch") if args[:1] == ("fetch",) else nullcontext():
+        result = subprocess.run(
+            ["git", *args],
+            cwd=repo_root() if cwd is None else cwd,
+            env=git_environment(env),
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
     if result.returncode:
         raise ValueError(
             f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}"
@@ -70,27 +83,11 @@ def prepare_worker_tree(
         or git("status", "--porcelain", cwd=tree).strip()
     ):
         raise ValueError("worker setup checkout differs from its reserved base")
-    ops = Path(__file__).resolve().parents[1]
     main = tree.parents[2]
-    prepared = subprocess.run(
-        [
-            sys.executable,
-            str(ops / "checkout_job.py"),
-            "--repo",
-            str(main),
-            "--",
-            sys.executable,
-            "-m",
-            "storage_tier",
-            "--repo",
-            str(main),
-            "prepare-worktree",
-            str(tree),
-        ],
-        env={**os.environ, "PYTHONPATH": str(ops)},
-        check=False,
-        stdout=subprocess.DEVNULL,
+    command = child_command(
+        "storage-tier", "--repo", str(main), "prepare-worktree", str(tree)
     )
+    prepared = command.run(check=False, stdout=subprocess.DEVNULL)
     if prepared.returncode:
         raise ValueError(
             "storage preparation failed; fix the reported cause and retry the same --from"
@@ -98,7 +95,6 @@ def prepare_worker_tree(
 
 
 def validate_worktree(worktree: Path, branch: str) -> None:
-    root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     common = Path(
         git("rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
     )
@@ -126,11 +122,11 @@ def validate_worktree(worktree: Path, branch: str) -> None:
         or git("branch", "--show-current", cwd=resolved).decode().strip() != branch
     ):
         raise ValueError("worker must belong to this repository and requested branch")
-    if resolved == root.resolve():
+    if Path.cwd().resolve().is_relative_to(resolved):
         raise ValueError("a child requires its own worktree, separate from the parent")
 
 
-def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+def comparison(pr: dict[str, Any]) -> dict[str, Any]:
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     if any(
         not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
@@ -140,6 +136,8 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
     for sha in (head, base):
         available = subprocess.run(
             ["git", "cat-file", "-e", sha + "^{commit}"],
+            cwd=repo_root(),
+            env=git_environment(),
             capture_output=True,
             timeout=60,
             check=False,
@@ -147,6 +145,18 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         if available.returncode:
             git("fetch", "--no-tags", "--no-write-fetch-head", "origin", sha)
     merge_base = git("merge-base", base, head).decode().strip()
+    return {
+        "number": pr["number"],
+        "head_sha": head,
+        "base_sha": base,
+        "base_ref": pr["base"]["ref"],
+        "merge_base_sha": merge_base,
+        "branch": pr["head"]["ref"],
+    }
+
+
+def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    entry = comparison(pr)
     diff = git(
         "diff",
         "--no-ext-diff",
@@ -155,15 +165,8 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         "--full-index",
         "--no-renames",
         "--no-color",
-        merge_base,
-        head,
+        entry["merge_base_sha"],
+        entry["head_sha"],
         "--",
     )
-    return {
-        "number": pr["number"],
-        "head_sha": head,
-        "base_sha": base,
-        "base_ref": pr["base"]["ref"],
-        "merge_base_sha": merge_base,
-        "branch": pr["head"]["ref"],
-    }, diff
+    return entry, diff

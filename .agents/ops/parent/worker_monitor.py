@@ -1,13 +1,20 @@
-"""Detached controller for manual worker CI and queue follow-ups."""
+"""Detached controller for manual worker CI, queue, and local job follow-ups."""
 
 from __future__ import annotations
+
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
 
 import argparse
 import json
 import os
 import re
-import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -18,17 +25,30 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from dispatcher.runtime import process_identity
-from lib.checkout_lock import common_directory
-from lib.ops_review.progression import CI_TIMEOUT, RateWait
-from lib.ops_review.progression_backend import LiveBackend
-from lib.ops_review.review_locks import pr_lease
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
 
-from . import worker_followup, worker_slots
-from .github import GitHub
-from .snapshot import git
-from .state import Store
-from .worker_wait_sources import ci_result, queue_result
+    require()
+
+from dispatcher.runtime import process_identity  # noqa: E402
+from lib.ops_review.progression import CI_TIMEOUT, RateWait  # noqa: E402
+from lib.ops_review.progression_backend import LiveBackend  # noqa: E402
+from lib.ops_review.review_locks import pr_lease  # noqa: E402
+from runtime.context import (  # noqa: E402
+    GENERATION_FD_ENV,
+    HOME_ENV,
+    child_command,
+    current,
+    detached_environment,
+)
+
+from . import worker_followup, worker_notifications, worker_slots  # noqa: E402
+from .github import GitHub  # noqa: E402
+from .local_jobs import LOCAL_JOB_ENV_VAR, notify_ready  # noqa: E402
+from .policy import digest  # noqa: E402
+from .snapshot import git  # noqa: E402
+from .state import Store  # noqa: E402
+from .worker_wait_sources import ci_result, local_result, queue_result  # noqa: E402
 
 POLL_SECONDS = 10
 FORWARDED_ENV = (
@@ -38,94 +58,40 @@ FORWARDED_ENV = (
     "XDG_CONFIG_HOME",
     "XDG_STATE_HOME",
 )
-MONITOR_SOURCE_PATHS = (
-    ".agents/ops",
-    "src/__init__.py",
-    "src/utils/__init__.py",
-    "src/utils/training_queue.py",
-)
 
 
-def _exec_property(setting: str, *argv: str | Path) -> str:
-    # systemd parses Exec* properties itself. Quote each argument, disable
-    # shell-style environment substitution, and escape unit specifiers.
-    quoted = " ".join(
-        json.dumps(str(arg), ensure_ascii=False).replace("%", "%%") for arg in argv
-    )
-    return f"--property={setting}=:{quoted}"
+def _require_chain(chain: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{32}", chain):
+        raise ValueError("invalid worker follow-up ID")
 
 
 def start(
     store: Store, repo: str, parent: int, child: int, worker: str, chain: str
 ) -> None:
-    if not re.fullmatch(r"[0-9a-f]{32}", chain):
-        raise ValueError("invalid worker follow-up ID")
-    source = Path(__file__).resolve().parents[3]
-    head = git("rev-parse", "--verify", "HEAD^{commit}", cwd=source).decode().strip()
-    if git("status", "--porcelain", "--", *MONITOR_SOURCE_PATHS, cwd=source).strip():
-        raise ValueError("commit the worker monitor source before starting a follow-up")
-    common = common_directory(source)
+    _require_chain(chain)
+    context = current()
     directory = store.directory.resolve()
-    pins = directory / "worker-monitor-checkouts"
-    pins.mkdir(mode=0o700, parents=True, exist_ok=True)
-    checkout = pins / chain
-    if checkout.exists():
-        raise ValueError("worker follow-up checkout already exists")
-    git_bin, ln = shutil.which("git"), shutil.which("ln")
-    if git_bin is None or ln is None:
-        raise ValueError("worker follow-up requires git and ln")
-    # The service owns the pin from setup to cleanup. A linked worktree shares
-    # the registry's Git common lock for short transactions and loads its own
-    # code throughout the wait, including when it starts the next runner.
-    setup = [
-        _exec_property(
-            "ExecStartPre",
-            git_bin,
-            f"--git-dir={common}",
-            "worktree",
-            "add",
-            "--detach",
-            "--no-checkout",
-            checkout,
-            head,
-        ),
-        _exec_property(
-            "ExecStartPre",
-            git_bin,
-            "-C",
-            checkout,
-            "restore",
-            "--source=HEAD",
-            "--worktree",
-            "--",
-            *MONITOR_SOURCE_PATHS,
-        ),
-        _exec_property(
-            "ExecStartPre",
-            ln,
-            "--symbolic",
-            "--",
-            Path(sys.prefix).resolve(),
-            checkout / ".venv",
-        ),
-        _exec_property(
-            "ExecStopPost",
-            git_bin,
-            f"--git-dir={common}",
-            "worktree",
-            "remove",
-            "--force",
-            checkout,
-        ),
-    ]
-    ops = checkout / ".agents/ops"
+    setup = [f"--setenv={HOME_ENV}={context.runtime_home}"]
+    command = child_command(
+        "parent-worker-monitor",
+        str(directory),
+        repo,
+        str(parent),
+        str(child),
+        worker,
+        chain,
+    )
+    # systemd parses C-escaped words. The colon prefix disables environment
+    # substitution and StopPost still runs if the monitor itself is killed.
+    on_exit = " ".join(
+        json.dumps(arg, ensure_ascii=False) for arg in [*command.argv, "--service-exit"]
+    )
     # A transient service is forked by the user manager. setsid alone would
     # still leave a descendant of an agent runner subject to subreaper cleanup.
     options = [f"--setenv={name}" for name in FORWARDED_ENV if name in os.environ]
-    queue = os.environ.get("TRAINING_QUEUE_DIR")
-    options.append(
-        f"--setenv=TRAINING_QUEUE_DIR={Path(queue).resolve() if queue else ''}"
-    )
+    for var in ("TRAINING_QUEUE_DIR", LOCAL_JOB_ENV_VAR):
+        value = os.environ.get(var)
+        options.append(f"--setenv={var}={Path(value).resolve() if value else ''}")
     result = subprocess.run(
         [
             "systemd-run",
@@ -136,26 +102,19 @@ def start(
             "--service-type=notify",
             "--property=TimeoutStartSec=30s",
             "--property=UMask=0077",
-            # ExecStartPre creates this directory before the monitor imports.
-            f"--property=WorkingDirectory=-{checkout}",
-            f"--setenv=PYTHONPATH={ops}{os.pathsep}{checkout}",
+            f"--property=UnsetEnvironment={GENERATION_FD_ENV}",
+            f"--property=WorkingDirectory=-{context.repo_root}",
+            f"--property=ExecStopPost=:{on_exit}",
             *setup,
             *options,
             "--",
-            sys.executable,
-            "-m",
-            "parent.worker_monitor",
-            str(directory),
-            repo,
-            str(parent),
-            str(child),
-            worker,
-            chain,
+            *command.argv,
         ],
         capture_output=True,
         text=True,
         timeout=40,
         check=False,
+        env=detached_environment(),
     )
     if result.returncode:
         raise ValueError(
@@ -164,13 +123,24 @@ def start(
         )
 
 
-def _notify_ready() -> None:
-    address = os.environ.get("NOTIFY_SOCKET")
-    if address:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
-            channel.sendto(
-                b"READY=1", "\0" + address[1:] if address[0] == "@" else address
-            )
+_notify_ready = notify_ready
+
+
+def _observe_jobs(
+    kind: str,
+    job_ids: list[str],
+    poll: Callable[[str, float, dict[str, float]], dict[str, Any] | None],
+) -> Callable[[], dict[str, Any] | None]:
+    missing_completion_since: dict[str, float] = {}
+
+    def observe() -> dict[str, Any] | None:
+        now = time.monotonic()
+        results = [poll(job, now, missing_completion_since) for job in job_ids]
+        if any(result is None for result in results):
+            return None
+        return {"kind": kind, "jobs": results}
+
+    return observe
 
 
 @dataclass(frozen=True)
@@ -211,7 +181,12 @@ class Monitor:
             _, record = target
             if record["state"] != "waiting" or record["monitor_started"]:
                 return False
-            record.update(monitor_started=True, process=process_identity(os.getpid()))
+            invocation = os.environ.get("INVOCATION_ID")
+            record.update(
+                monitor_started=True,
+                process=process_identity(os.getpid()),
+                monitor_invocation=digest(invocation) if invocation else None,
+            )
             self.store.save()
             return True
 
@@ -242,9 +217,11 @@ class Monitor:
                 self.store,
             )
             lease = pr_lease(self.store.directory, self.repo, request["pr"])
-            observe = partial(ci_result, backend, request, task["branch"])
+            observe = partial(
+                ci_result, backend, request, task["branch"], root=Path(task["worktree"])
+            )
             deadline = time.monotonic() + CI_TIMEOUT
-        else:
+        elif request["kind"] == "queue":
             configured = os.environ.get("TRAINING_QUEUE_DIR")
             root = (
                 Path(configured)
@@ -262,25 +239,33 @@ class Monitor:
                 / ".training_queue"
             )
             lease = nullcontext()
-            missing_completion_since: dict[str, float] = {}
-
-            def observe_queue() -> dict[str, Any] | None:
-                now = time.monotonic()
-                results = [
-                    queue_result(
-                        root,
-                        job,
-                        now=now,
-                        missing_completion_since=missing_completion_since,
-                    )
-                    for job in request["job_ids"]
-                ]
-                if any(result is None for result in results):
-                    return None
-                return {"kind": "queue", "jobs": results}
-
-            observe = observe_queue
+            observe = _observe_jobs(
+                "queue",
+                request["job_ids"],
+                lambda job, now, missing: queue_result(
+                    root, job, now=now, missing_completion_since=missing
+                ),
+            )
             deadline = None
+        elif request["kind"] == "local":
+            configured = os.environ.get(LOCAL_JOB_ENV_VAR)
+            if configured:
+                root = Path(configured)
+                if not root.is_absolute():
+                    raise ValueError(f"{LOCAL_JOB_ENV_VAR} must be absolute")
+            else:
+                root = self.store.directory / "local-jobs"
+            lease = nullcontext()
+            observe = _observe_jobs(
+                "local",
+                request["job_ids"],
+                lambda job, now, missing: local_result(
+                    root, job, now=now, missing_completion_since=missing
+                ),
+            )
+            deadline = None
+        else:
+            raise ValueError(f"unknown wait kind: {request['kind']}")
 
         next_check = time.monotonic()
         with lease:
@@ -325,6 +310,14 @@ class Monitor:
             ):
                 record["state"] = "done"
             else:
+                if request["kind"] == "ci" and observed["status"] not in {
+                    "success",
+                    "failure",
+                    "conflict",
+                }:
+                    raise ValueError(
+                        f"unknown CI observation status: {observed['status']!r}"
+                    )
                 event = worker_followup.event_key(request)
                 if event in record["resumptions"]:
                     record.update(state="needs_parent", reason="event_already_consumed")
@@ -332,8 +325,12 @@ class Monitor:
                     record.update(state="needs_parent", reason="automatic_resume_limit")
                 else:
                     record["state"] = "resuming"
+            notice = worker_followup.terminal_notice(
+                self.store.parents[self.key], record, self.child, self.worker
+            )
             self.store.save()
-            return record if record["state"] == "resuming" else None
+        self.publish(record, notice)
+        return record if record["state"] == "resuming" else None
 
     def fail(
         self,
@@ -341,6 +338,7 @@ class Monitor:
         *,
         state: Literal["error", "needs_parent"] = "error",
         unclaimed_only: bool = False,
+        stopped_invocation: str | None = None,
     ) -> bool:
         with self.store.operation(self.key), self.store.locked():
             target = self.bound(self.store.parents)
@@ -349,9 +347,23 @@ class Monitor:
             _, record = target
             if unclaimed_only and record["monitor_started"]:
                 return False
+            if stopped_invocation is not None and (
+                stopped_invocation != record.get("monitor_invocation")
+                or worker_followup.live(record)
+            ):
+                return False
             record.update(state=state, reason=reason)
+            notice = worker_followup.terminal_notice(
+                self.store.parents[self.key], record, self.child, self.worker
+            )
             self.store.save()
-            return True
+        self.publish(record, notice)
+        return True
+
+    def publish(self, record: dict[str, Any], notice: dict[str, Any] | None) -> None:
+        worker_notifications.publish(
+            os.environ, self.store, self.repo, self.parent, record["owner"], notice
+        )
 
     def resume(self, record: dict[str, Any], result: dict[str, Any]) -> bool:
         from .manual_workers import WorkerCapacityUnavailable, run_worker
@@ -382,7 +394,10 @@ class Monitor:
                 self.fail(f"automatic_resume_refused: {exc}", state="needs_parent")
                 return False
             if status:
-                self.fail(str(response.get("launch_state", "worker_runtime_failed")))
+                if response.get("launch_state") != "capacity_deferred":
+                    self.fail(
+                        str(response.get("launch_state", "worker_runtime_failed"))
+                    )
                 return False
             return True
 
@@ -397,21 +412,42 @@ class Monitor:
 
 
 def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
+    workflow = result.get("workflow", "Python")
     if wait["kind"] == "queue":
         action = (
             "全jobが終端した。成果物を検証し、指定された記録を更新する。"
             "失敗・取消は原因と残件を確認する。再投入した場合は新しいjob IDを宣言する。"
         )
+    elif wait["kind"] == "local":
+        action = (
+            "全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認し、"
+            "失敗や取消があれば原因を修正して再実行する。"
+            "問題がなければ commit・push・CI待ち、または後続jobの登録へ進む。"
+        )
+    elif result["status"] == "conflict":
+        base = result.get("base_ref")
+        target = (
+            f"最新の{base.strip()}"
+            if isinstance(base, str) and base.strip()
+            else "最新のbase branch"
+        )
+        action = (
+            f"対象HEADのPR #{wait['pr']} にmerge conflictがあり、CIが起動していない。"
+            f"同じbranchとPRで{target}を取り込んでコンフリクトを解消し、"
+            "検証してpushしたらPARENT_RESULTで新HEADを宣言する。"
+        )
     elif result["status"] == "failure":
         action = (
-            "対象HEADのPython CIが失敗した。失敗job・step・ログ要点を参照し、"
+            f"対象HEADの{workflow} CIが失敗した。失敗job・step・ログ要点を参照し、"
             "同じbranchとPRで修正する。修正をpushしたら新HEADを宣言する。"
         )
-    else:
+    elif result["status"] == "success":
         action = (
-            "対象HEADのPython CIが成功した。宣言した後続作業を行う。\n"
+            f"対象HEADの{workflow} CIが成功した。宣言した後続作業を行う。\n"
             + wait["next_step"]
         )
+    else:
+        raise ValueError(f"unknown CI observation status: {result.get('status')!r}")
     return (
         "## parent CLI が確認した待機結果\n\n"
         + action
@@ -422,9 +458,6 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
 
 
 def main() -> int:
-    from lib.checkout_lock import guard_interactive_cli
-
-    guard_interactive_cli()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state_dir", type=Path)
     parser.add_argument("repo")
@@ -432,15 +465,45 @@ def main() -> int:
     parser.add_argument("child", type=int)
     parser.add_argument("worker")
     parser.add_argument("chain")
+    parser.add_argument("--service-exit", action="store_true")
     args = parser.parse_args()
+    store = Store(args.state_dir)
+    try:
+        _require_chain(args.chain)
+        context = current()
+        invocation = os.environ.get("INVOCATION_ID", "")
+        service_result = os.environ.get("SERVICE_RESULT", "")
+        if args.service_exit:
+            if not re.fullmatch(r"[0-9a-f]{32}", invocation) or not re.fullmatch(
+                r"[a-z][a-z-]*", service_result
+            ):
+                raise ValueError(
+                    "worker follow-up exit requires the systemd invocation and result"
+                )
+        elif (
+            not os.environ.get("NOTIFY_SOCKET")
+            or Path.cwd() != context.repo_root.resolve()
+        ):
+            raise ValueError(
+                "worker follow-up requires its configured repository and service socket"
+            )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"worker follow-up checkout refused: {exc}", file=sys.stderr)
+        return 75
     monitor = Monitor(
-        Store(args.state_dir),
+        store,
         args.repo,
         args.parent,
         args.child,
         args.worker,
         args.chain,
     )
+    if args.service_exit:
+        monitor.fail(
+            f"monitor_exited_before_terminal: {service_result}",
+            stopped_invocation=digest(invocation),
+        )
+        return 0
     if not monitor.claim():
         return 0
     try:

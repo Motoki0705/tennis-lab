@@ -22,6 +22,7 @@ from tests.e2e.agents_ops.test_parent_session import (
 )
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.model_pins import WORKER_DEFAULT_MODEL
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 @dataclass
@@ -156,6 +157,7 @@ def completion_workflow(
     def autonomous_basis() -> None:
         p.cli("register")
         inputs = json.loads(p.cli("basis-input").stdout)
+        assert inputs.pop("runtime") == {"mode": "dev"}
         p.cli(
             "basis-record",
             "--spec",
@@ -191,9 +193,10 @@ def completion_workflow(
     p.save(state)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(p.repo)
+    use_repository(monkeypatch, p.repo)
     mod = importlib.import_module("dispatcher.supervisor")
     development = importlib.import_module("parent.development")
+    parent_state = importlib.import_module("parent.state")
     monkeypatch.setattr(mod, "Runtime", FixtureRuntime)
     monkeypatch.setattr(development, "Runtime", FixtureRuntime)
     clock = importlib.import_module("dispatcher.schedule")
@@ -209,7 +212,7 @@ def completion_workflow(
             {
                 "repo": "o/r",
                 "cwd": str(p.repo),
-                "runner": str(importlib.import_module("dispatcher.agent").RUNNER),
+                "runner": str(importlib.import_module("dispatcher.agent").standard_runner()),
                 "max_parents": 1,
                 "max_children": 2,
                 "judgement_timeout": 10,
@@ -277,13 +280,16 @@ def completion_workflow(
             }
         )
         schedule.write(scheduled)
-        session.row["session"] = "dispatcher-reservation:fixture-assignment"
-        session.row["dispatch"] = {
+        reservation = "dispatcher-reservation:fixture-assignment"
+        row = parent_state.start_fresh_assignment(
+            session.row, reservation, candidate["generation"], origin="dispatcher"
+        )
+        row["dispatch"] = {
             "schema_version": 1,
             "assignment_id": "fixture-assignment",
             "source_run": "fixture-judgement",
             "phase": "running",
-            "session": session.row["session"],
+            "session": reservation,
             "candidate": candidate,
             "authorization": auth,
             "child_limit": 2,
@@ -291,6 +297,7 @@ def completion_workflow(
             "active_job": None,
             "events": [],
         }
+        store.parents[session.key] = row
         parent = control._job(session.key, session.row)
         implementation = {}
         if not direct:
@@ -356,7 +363,10 @@ def test_labelled_parent_recovers_completion_with_or_without_a_worker(
     assert {label["name"] for label in p.state()["issues"]["1"]["labels"]} == {
         "issue:parent"
     }
+    progression_reads = importlib.import_module("dispatcher.state").progression_reads
+    assert before["progression_notifications"] and not progression_reads(before)
     resumed = flow.close_and_reserve()
+    assert progression_reads(flow.row())
     assert flow.control.claim("o/r#1", resumed["id"]) is not None
     flow.accept(resumed)
     p.announce_completion()

@@ -13,7 +13,6 @@ import pytest
 def ops(monkeypatch: pytest.MonkeyPatch) -> None:
     root = Path(__file__).resolve().parents[3] / ".agents/ops"
     monkeypatch.syspath_prepend(str(root))
-    monkeypatch.syspath_prepend(str(root / "ops-report"))
 
 
 @pytest.mark.parametrize(
@@ -65,7 +64,7 @@ def test_supervisor_rechecks_proposal_role_immediately_before_spawn(
     runtime = importlib.import_module("dispatcher.runtime").Runtime(Path(job["runner"]))
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job["id"])
     calls: list[Any] = []
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", lambda *a, **kw: calls.append(a))
     with pytest.raises(ValueError, match="proposal"):
         runtime.execute(job, 0)
     assert calls == [] and d.job()["cancelled_before_start"]
@@ -119,7 +118,7 @@ def test_organization_collection_excludes_proposals_before_loading_work_issues(
 
     h = Harness(tmp_path, monkeypatch)
     monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[3] / ".agents/ops/ops-report")
+        str(Path(__file__).resolve().parents[3] / ".agents/ops")
     )
     h.gh.issues[2] = issue(2)
     h.gh.issues[2]["labels"] = [{"name": "issue:proposal"}]

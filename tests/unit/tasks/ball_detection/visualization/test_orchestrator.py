@@ -30,14 +30,16 @@ from src.utils.paths import PROJECT_ROOT
 from tests.support.tasks.ball_detection.store import frame, write_store_clip
 
 
-def _visualization_config(*, device: str) -> DictConfig:
+def _visualization_config(project_root: Path, *, device: str) -> DictConfig:
     config_dir = PROJECT_ROOT / "src/tasks/ball_detection/configs"
     with initialize_config_dir(version_base="1.3", config_dir=str(config_dir)):
-        return compose(config_name="visualize", overrides=[f"run.device={device}"])
+        config = compose(config_name="visualize", overrides=[f"run.device={device}"])
+    config.paths.project_root = str(project_root)
+    return config
 
 
-def test_runtime_config_keeps_resolved_torch_device() -> None:
-    config = _visualization_config(device="cpu")
+def test_runtime_config_keeps_resolved_torch_device(tmp_path: Path) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     assert isinstance(config.data.image_size, ListConfig)
     assert isinstance(config.data.augmentation.normalize_imagenet.mean, ListConfig)
     assert isinstance(config.visualization.draw.gt_color_rgb, ListConfig)
@@ -57,8 +59,10 @@ def test_runtime_config_keeps_resolved_torch_device() -> None:
 
 
 @pytest.mark.parametrize("layout", ["unknown", "", "GRID_2X2"])
-def test_unknown_layout_is_rejected_at_runtime_and_cli_boundary(layout: str) -> None:
-    config = _visualization_config(device="cpu")
+def test_unknown_layout_is_rejected_at_runtime_and_cli_boundary(
+    layout: str, tmp_path: Path
+) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     config.visualization.layout = layout
     with pytest.raises(ValueError, match="visualization.layout"):
         build_runtime_config(config)
@@ -66,8 +70,8 @@ def test_unknown_layout_is_rejected_at_runtime_and_cli_boundary(layout: str) -> 
         validate_visualization(config)
 
 
-def test_layout_is_required() -> None:
-    config = _visualization_config(device="cpu")
+def test_layout_is_required(tmp_path: Path) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     with open_dict(config):
         del config.visualization.layout
     with pytest.raises(ConfigurationError, match="layout"):
@@ -75,8 +79,8 @@ def test_layout_is_required() -> None:
 
 
 @pytest.mark.parametrize("width", [0, -1])
-def test_nonpositive_overlay_width_is_rejected(width: int) -> None:
-    config = _visualization_config(device="cpu")
+def test_nonpositive_overlay_width_is_rejected(width: int, tmp_path: Path) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     config.visualization.overlay.output_width = width
     with pytest.raises(ValueError, match="output_width"):
         build_runtime_config(config)
@@ -84,8 +88,8 @@ def test_nonpositive_overlay_width_is_rejected(width: int) -> None:
         validate_visualization(config)
 
 
-def test_negative_start_frame_is_rejected_before_loading_data() -> None:
-    config = _visualization_config(device="cpu")
+def test_negative_start_frame_is_rejected_before_loading_data(tmp_path: Path) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     config.visualization.start_frame = -1
     with pytest.raises(ValueError, match="start_frame"):
         build_runtime_config(config)
@@ -106,8 +110,10 @@ def test_source_speed_fps_is_divided_by_render_stride(stride: int) -> None:
     ("frame_stride", 0), ("frame_stride", -1), ("styles", []),
     ("styles", ["unknown"]), ("styles", ["ring", "ring"]),
 ])
-def test_invalid_overlay_settings_are_rejected(field: str, value: object) -> None:
-    config = _visualization_config(device="cpu")
+def test_invalid_overlay_settings_are_rejected(
+    field: str, value: object, tmp_path: Path
+) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     config.visualization.overlay[field] = value
     with pytest.raises(ValueError, match=field):
         build_runtime_config(config)
@@ -115,8 +121,8 @@ def test_invalid_overlay_settings_are_rejected(field: str, value: object) -> Non
         validate_visualization(config)
 
 
-def test_source_speed_requires_overlay_layout() -> None:
-    config = _visualization_config(device="cpu")
+def test_source_speed_requires_overlay_layout(tmp_path: Path) -> None:
+    config = _visualization_config(tmp_path, device="cpu")
     config.visualization.fps = None
     with pytest.raises(ValueError, match="requires overlay"):
         build_runtime_config(config)
@@ -138,8 +144,7 @@ def test_real_cpu_prediction_saves_gif(
         [frame(index) for index in range(5)], size=(640, 360),
     )
     make_tiny_checkpoint(tmp_path / "ckpt/ball_detection/tiny.ckpt")
-    config = _visualization_config(device="cpu")
-    config.paths.project_root = str(tmp_path)
+    config = _visualization_config(tmp_path, device="cpu")
     config.data.data_dir = "ball_detection/test"
     config.data.image_size = [64, 128]
     config.data.augmentation.normalize_imagenet.enabled = False
@@ -202,8 +207,7 @@ def test_both_overlay_styles_share_full_inference_before_stride(
         [frame(index) for index in range(6)], size=(128, 72),
     )
     make_tiny_checkpoint(tmp_path / "ckpt/ball_detection/tiny.ckpt")
-    config = _visualization_config(device="cpu")
-    config.paths.project_root = str(tmp_path)
+    config = _visualization_config(tmp_path, device="cpu")
     config.data.data_dir = "ball_detection/test"
     config.data.image_size = [64, 128]
     config.data.augmentation.normalize_imagenet.enabled = False
@@ -254,6 +258,7 @@ def test_both_overlay_styles_share_full_inference_before_stride(
 
 def test_runtime_config_rejects_unavailable_cuda_before_predictor_construction(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     constructions: list[object] = []
@@ -268,6 +273,6 @@ def test_runtime_config_rejects_unavailable_cuda_before_predictor_construction(
     )
 
     with pytest.raises(DeviceSelectionError, match="CUDA is unavailable"):
-        raw_main(_visualization_config(device="cuda"))
+        raw_main(_visualization_config(tmp_path, device="cuda"))
 
     assert constructions == []

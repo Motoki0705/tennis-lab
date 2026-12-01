@@ -36,6 +36,7 @@ from tests.support.agents_ops.model_pins import (
     WORKER_ALTERNATE_MODEL,
     WORKER_DEFAULT_MODEL,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_preflight import completed_implementation
 
 
@@ -64,7 +65,7 @@ def workflow(
             return dict(super().inspect(directory, stop=stop))
 
     monkeypatch.setattr(d.mod, "Runtime", MixedRuntime)
-    monkeypatch.chdir(d.h.work)
+    use_repository(monkeypatch, d.h.work)
     for name in ("claude", "codex"):
         path = d.h.root / "bin" / name
         shutil.copyfile(Path(__file__).with_name("fake_dispatch_cli.py"), path)
@@ -700,6 +701,29 @@ def test_workflow_cli_never_recreates_registry_with_dispatcher_history(
     assert not (d.h.root / "runtime-calls.jsonl").exists()
 
 
+def test_oversized_worker_instruction_is_refused_before_its_turn_is_saved(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex rejects input over its limit only after the runner started (#2875).
+    mod, session, env = workflow(d, monkeypatch)
+    limit = importlib.import_module("parent.worker_instruction").CODEX_INPUT_LIMIT
+    with pytest.raises(ValueError, match=f"Codex accepts at most {limit}"):
+        mod.start_worker(
+            session,
+            d.schedule.directory,
+            env,
+            child=1,
+            prompt="x" * limit,
+            model=None,
+            branch="codex/parser",
+            worktree=child_tree(d),
+        )
+    assert d.row()["tasks"]["1"]["preflight"]["turns"] == []
+    jobs = d.row()["dispatch"]["jobs"].values()
+    assert not [job for job in jobs if job.get("child") == 1]
+    assert not (d.h.root / "runtime-calls.jsonl").exists()
+
+
 def test_active_parent_judges_changed_prose_but_runtime_identity_is_required(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1223,7 +1247,14 @@ def test_completed_parent_distinguishes_confirmed_cancellation_from_success(
     assert result.returncode == (0 if change == "none" else 2), result.stderr
     if change == "none":
         report = json.loads(result.stdout)
-        assert set(report) == {"schema_version", "state", "reason", "resume_condition"}
+        assert set(report) == {
+            "schema_version",
+            "state",
+            "reason",
+            "resume_condition",
+            "runtime",
+        }
+        assert report["runtime"] == {"mode": "dev"}
         assert report["state"] == "completed"
         row = json.loads((directory / "registry.json").read_text())["parents"]["o/r#1"]
         assert row["development_result"]["cancelled"] == [11]
@@ -1321,6 +1352,7 @@ def test_explicit_state_path_and_report_keep_owner_and_use_note(
         "state": state,
         "reason": reason,
         "resume_condition": "CI完了の証拠で明示resume",
+        "runtime": {"mode": "dev"},
     }
     assert not (p.root / "unused-state").exists()
     row = json.loads((alternate / "registry.json").read_text())["parents"]["o/r#1"]
@@ -1999,6 +2031,64 @@ def test_handoff_transfers_control_before_publication_and_old_parent_completion(
         with pytest.raises(ValueError, match="別セッション"):
             session.owner()
     assert observed
+
+
+def test_register_after_dispatcher_handoff_requires_its_own_assignment_record(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, session, _ = workflow(d, monkeypatch, family=True)
+    parent = importlib.import_module("parent.session")
+    write_error = importlib.import_module("parent.github").GitHubWriteError
+    successor = parent.ParentSession(d.h.gh, session.store, 1, "claude:next-owner")
+
+    def reject() -> None:
+        raise write_error("injected assignment rejection (HTTP 403)", status=403)
+
+    with session.store.locked():
+        session.lifecycle("handoff_pending", "旧親runtimeも含めて引き継ぐ。")
+        successor.accept("保存済み作業を引き継ぐ。", summary="保存済み作業の引継ぎ")
+        successor.lifecycle("released", "同じセッションで手動担当を取り直す。")
+        previous = copy.deepcopy(successor.row)
+        with pytest.raises(
+            ValueError, match="reconcile the previous dispatcher runtimes"
+        ):
+            successor.register()
+        assert successor.row == previous
+
+    d.runtime(d.job(), live=False)
+    d.control.reconcile()
+    with session.store.locked():
+        previous = copy.deepcopy(successor.row)
+
+        d.h.gh.on_write = reject
+        failed = successor.register()
+        assert failed["assignment"] == "active"
+        assert "HTTP 403" in failed["assignment_evidence"]["error"]
+        d.h.gh.on_write = None
+        current = successor.status()
+        assert current["assignment_evidence"]["status"] == "missing"
+        assert successor.row["generation"] == previous["generation"] + 1
+        assert "dispatch" not in successor.row
+        assert successor.row["dispatch_history"][-1] == previous["dispatch"]
+
+        with pytest.raises(ValueError, match="assignment record missing"):
+            successor.agree(
+                {
+                    "purpose": "回収の検証",
+                    "scope": "現在の世代",
+                    "behavior": "担当記録を照合する",
+                    "acceptance": "担当記録が1件ある",
+                    "human_confirmation": "現在の担当で合意する。",
+                }
+            )
+        with pytest.raises(ValueError, match="assignment record missing"):
+            successor.create_child({})
+
+        assert "assignment_evidence" not in successor.register()
+        assert "assignment_evidence" not in successor.register()
+        [assigned] = [e for e in successor.history() if e["event"] == "assigned"]
+        assert assigned["generation"] == successor.row["generation"]
+        successor.agreed()
 
 
 @pytest.mark.parametrize("operation", ["inspect", "stop"])

@@ -8,8 +8,9 @@ import shutil
 import stat
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from herdr_labels.coordination import Guard, locked, owner_token
 from herdr_labels.service import registry, target
@@ -17,10 +18,28 @@ from lib import codex_queue
 from lib.identity import session_identity
 from parent.state import Store as ParentStore
 
-from .access import ownership_fence, parent_state
+from .access import ownership_fence, parent_registry
 from .errors import BoardError
-from .names import for_parent
+from .names import Assignment, for_parent
 from .storage import Store, directory
+
+if TYPE_CHECKING:
+    from .delivery import Notification
+
+
+@dataclass(frozen=True)
+class ReceiverBell:
+    """A bell for a bound receiver without a board post."""
+
+    repo: str
+    parent: int
+    assignment_id: int
+    engine: str
+    owner_session: str
+    owner_generation: int
+    idempotency_key: str
+    bell: str
+    source: str = "tennis-merge-progression"
 
 
 def root(env: Mapping[str, str]) -> Path:
@@ -94,33 +113,43 @@ def hook_process(env: Mapping[str, str]) -> dict[str, Any]:
     return process(ancestors[0])
 
 
+def active_assignment(
+    env: Mapping[str, str], repo: str, parent: int
+) -> Assignment | None:
+    store = Store(directory(env))
+    if not store.path.exists():
+        return None
+    with store.read() as connection:
+        assignment = for_parent(connection, repo, parent)
+    return (
+        assignment if assignment is not None and assignment.retired_at is None else None
+    )
+
+
 def _binding(
-    env: Mapping[str, str], identity: str, parents: Mapping[str, Any]
+    env: Mapping[str, str], identity: str, registry: ParentStore
 ) -> dict[str, Any] | None:
     owned = [
-        (key, row)
-        for key, row in parents.items()
+        key
+        for key, row in registry.ownership_index().items()
         if row["session"] == identity and row["status"] == "active"
     ]
     if len(owned) > 1:
         raise BoardError("ambiguous board receiver assignment")
     if not owned:
         return None
-    key, row = owned[0]
+    key = owned[0]
+    row = registry.parents[key]
     repo, _, number = key.rpartition("#")
-    store = Store(directory(env))
-    if not store.path.exists():
+    assignment = active_assignment(env, repo, int(number))
+    if assignment is None:
         return None
-    with store.read() as connection:
-        assignment = for_parent(connection, repo, int(number))
-        if assignment is None or assignment.retired_at is not None:
-            return None
-        return {
-            "repo": repo,
-            "parent": int(number),
-            "assignment_id": assignment.id,
-            "generation": row["generation"],
-        }
+    return {
+        "repo": repo,
+        "parent": int(number),
+        "assignment_id": assignment.id,
+        "generation": row["generation"],
+    }
 
 
 def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) -> None:
@@ -154,7 +183,7 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
     }
     with (
         ownership_fence(env),
-        parent_state(env) as parents,
+        parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
         if process(native["pid"]) != native:
@@ -162,7 +191,7 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         # Even /clear with an unchanged session ID/socket must require a fresh
         # explicit parent registration, like the display lifecycle contract.
         record["binding"] = (
-            None if source == "clear" else _binding(env, identity, parents)
+            None if source == "clear" else _binding(env, identity, registry)
         )
         slot = owner_token(json.dumps(native, sort_keys=True))
         record["slot"] = slot
@@ -211,10 +240,10 @@ def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
     engine = identity.partition(":")[0]
     with (
         ownership_fence(env),
-        parent_state(env) as parents,
+        parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
-        binding = _binding(env, identity, parents)
+        binding = _binding(env, identity, registry)
         if binding is None:
             raise BoardError("receiver has no active board assignment")
         if engine == "agy":
@@ -243,10 +272,10 @@ def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
     record = _codex(env, identity)
     with (
         ownership_fence(env),
-        parent_state(env) as parents,
+        parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
-        if _binding(env, identity, parents) != binding or read(path) != pending:
+        if _binding(env, identity, registry) != binding or read(path) != pending:
             raise BoardError("receiver assignment or discovery epoch changed")
         if record is None:
             return {"status": "not_configured", "reason": "route_unavailable"}
@@ -269,7 +298,9 @@ def _check_claude(env: Mapping[str, str], record: dict[str, Any]) -> None:
         raise BoardError("Claude receiver conversation was replaced")
 
 
-def resolve(env: Mapping[str, str], notification: Any) -> dict[str, Any]:
+def resolve(
+    env: Mapping[str, str], notification: Notification | ReceiverBell
+) -> dict[str, Any]:
     """Caller holds routes.lock; dispatch holds the common ownership fence.
 
     Read the atomic ownership index without acquiring registry.lock under

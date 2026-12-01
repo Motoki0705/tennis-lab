@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "39effdb37cc743e49b02912c6904e9ca",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=4db52ec336830dc53687c3f587bc1889e5d3554679aee5a242707578649af679; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "fd2daa532a4441f8a2e01d0163cd66aa",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; 2026-11-30 09:00 JST以降に、同じHEADのCI run 46295874630の失敗ジョブを gh run rerun 46295874630 --failed で再実行し、レビュー進行CLIでPythonチェックの結果を確認してください。",
+      "verifies": []
+    },
+    "id": "8f552a1e68d64da6ab1ee8cd516f615c",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8d91acf3c696498281a9ecbd0eebeccd",
+      "delegation": null,
+      "issue": null,
+      "parent": 2903,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "983927402144455688664a0a39a1295d"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T18:55:35.455119+00:00"
+      },
+      "recorded_at": "2026-11-29T18:55:35.455134+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -24,12 +24,26 @@ work-type:
   - name: research
     color: "0E8A16"
     description: "Research task"
+  - name: ablation
+    color: "BFD4F2"
+    description: "Ablation studies that isolate the effects of individual changes"
   - name: documentation
     color: "0075CA"
     description: "Improvements or additions to documentation"
   - name: followup
     color: "C2C7CC"
     description: "既存作業への追補（[追補]）"
+
+gpu-load:
+  - name: light
+    color: "BBF7D0"
+    description: "Issue全体のGPU占有見込みが30分未満。GPU不要な作業を含む"
+  - name: heavy
+    color: "FDBA74"
+    description: "Issue全体のGPU占有見込みが30分以上12時間未満。典型は2〜3時間"
+  - name: super_heavy
+    color: "F87171"
+    description: "Issue全体のGPU占有見込みが12時間以上。一晩から1日規模"
 
 origin:
   - name: ai-proposed

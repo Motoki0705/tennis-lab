@@ -172,10 +172,11 @@ class Bells:
         return env, rollout, calls
 
     def post(self, parent: int = 3) -> dict[str, Any]:
-        return self.w.post(
+        posted: dict[str, Any] = self.w.post(
             to=[self.w.assignments[parent].name],
             notifiers=self.modules.notifiers.configured(self.w.env()),
         )
+        return posted
 
     def dispatch(self, post: dict[str, Any]) -> list[dict[str, Any]]:
         return cast(
@@ -234,7 +235,7 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
         assert auth == {"type": "auth", "token": env["CLAUDE_CODE_MESSAGING_TOKEN"]}
         assert message["type"] == "user"
         assert set(message) == {"type", "message", "from", "uuid", "msg_id"}
-        assert "board read " + post["id"] in message["message"]["content"]
+        assert "parent board read " + post["id"] in message["message"]["content"]
         assert post["body"] not in message["message"]["content"]
         assert post["subject"] not in message["message"]["content"]
         recipient = post["recipients"][0]
@@ -254,6 +255,20 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
             json.loads(reply.stdout)["post"]["recipients"][0]["delivery_state"]
             == "notified"
         )
+
+        question = b.w.question_for_human()
+        answer = b.w.board.messages.reply(
+            b.w.env(),
+            post_id=question["id"],
+            body="Use the recommended option.",
+            human=True,
+            notifiers=b.modules.notifiers.configured(b.w.env()),
+        )["post"]
+        wait_received(received, condition, 3)
+        assert answer["resolves"] == question["id"]
+        assert answer["recipients"][0]["delivery_state"] == "notified"
+        message = received[2][1]["message"]["content"]
+        assert f"human reply: tl parent board read {answer['id']}" in message
 
 
 @pytest.mark.parametrize("setting", [None, "hold", "refuse", True])
@@ -598,7 +613,7 @@ def hook(
     env: dict[str, str], event: str = "SessionStart", **fields: Any
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        hook_command(OPS / "board/claude_hook.py"),
+        hook_command("-m:board.claude_hook"),
         env=env,
         input=json.dumps(
             {
@@ -674,7 +689,7 @@ r=subprocess.run(sys.argv[1:],input=json.dumps({'hook_event_name':'SessionStart'
 raise SystemExit(r.returncode)
 """
         result = subprocess.run(
-            [sys.executable, "-c", script, *hook_command(OPS / "board/claude_hook.py")],
+            [sys.executable, "-c", script, *hook_command("-m:board.claude_hook")],
             env=env,
             text=True,
             capture_output=True,
@@ -716,6 +731,65 @@ def confirm_parent_display(bells: Bells) -> dict[str, Any]:
         )
     )
     return cast(dict[str, Any], pane)
+
+
+@pytest.mark.parametrize("board_name", ["assigned", "missing", "retired"])
+def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
+    bells: Bells,
+    board_name: str,
+) -> None:
+    b = bells
+    confirm_parent_display(b)
+    herdr = b.w.labels.read()
+    pane = herdr["panes"]["w1:p1"]
+    pane["tokens"].update(tl_parent="o/r#1", tl_inbox="3", tl_inbox_label="未読:3")
+    b.w.labels.write(herdr)
+    if board_name == "missing":
+        b.w.store.path.unlink()
+    elif board_name == "retired":
+        with b.w.store.transaction() as connection:
+            connection.execute(
+                "UPDATE name_assignments SET retired_at=assigned_at WHERE parent=1"
+            )
+    env = b.w.env()
+    notifications = importlib.import_module("parent.worker_notifications")
+    Store = importlib.import_module("parent.state").Store
+    store = Store(b.w.labels.registry.parent)
+    with store.locked():
+        row = store.parents["o/r#1"]
+        owner, generation = row["session"], row["generation"]
+        notice = notifications.record(
+            row,
+            {
+                "id": "a" * 32,
+                "run_dir": "b" * 32,
+                "delegation_id": "c" * 32,
+                "owner": owner,
+                "generation": generation,
+                "state": "done",
+                "reason": None,
+            },
+            17,
+            "quality",
+        )
+        store.save()
+    notifications.publish(env, store, "o/r", 1, owner, notice)
+    label_key = "tl_worker_result_label"
+    after = b.w.labels.read()["panes"]["w1:p1"]
+    assert after["tokens"].pop(label_key).startswith("未対応:1件 #17 ")
+    assert after["tokens"] == pane["tokens"]
+    assert after["display_agent"] == pane["display_agent"]
+    assert "[worker-result] 未対応:1件 #17 " in b.modules.display.context(env)
+
+    notifications.acknowledge(store, "o/r#1", owner, notice["id"])
+    assert (
+        notifications.refresh_display(env, store, "o/r", 1, owner, generation)["status"]
+        == "updated"
+    )
+    assert b.w.labels.read()["panes"]["w1:p1"]["tokens"] == pane["tokens"]
+    assert not notifications.pending(store.read_record("o/r#1"), owner)
+    if board_name == "missing":
+        assert not b.w.store.path.exists()
 
 
 @pytest.mark.parametrize("reading", ["read", "thread", "ack", "reply"])
@@ -874,7 +948,7 @@ r=subprocess.run(sys.argv[1:],input=json.dumps({'hook_event_name':'SessionStart'
 raise SystemExit(r.returncode)
 """
         result = subprocess.run(
-            [sys.executable, "-c", script, *hook_command(OPS / "board/claude_hook.py")],
+            [sys.executable, "-c", script, *hook_command("-m:board.claude_hook")],
             env=env,
             text=True,
             capture_output=True,
@@ -1000,12 +1074,12 @@ def test_board_hook_configuration_is_additive() -> None:
     hooks = settings["hooks"]
     for event in ("SessionStart", "UserPromptSubmit"):
         assert any(
-            "board/claude_hook.py" in command["command"]
+            command["command"] == '"$HOME/.local/bin/tl" board-claude-hook'
             for group in hooks[event]
             for command in group["hooks"]
         )
     assert any(
-        "herdr_labels/claude_hook.py" in command["command"]
+        command["command"] == '"$HOME/.local/bin/tl" herdr-claude-hook'
         for group in hooks["SessionStart"]
         for command in group["hooks"]
     )

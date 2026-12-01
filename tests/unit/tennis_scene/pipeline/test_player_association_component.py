@@ -15,23 +15,27 @@ from src.tasks.court_side.hypothesis import HypothesisScore
 from src.tasks.person_tracking.sequence import CLIP_ENCODER, TrackEvidence
 from src.tasks.player_association.appearance import sampling
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
-from src.tennis_scene.pipeline.components import person_features
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideOutput
-from src.tennis_scene.pipeline.components.identity import (
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideOutput
+from src.tennis_scene.pipeline.components.people import person_features
+from src.tennis_scene.pipeline.components.people.identity import (
     PlayerAssociationInput,
     PlayerAssociationModule,
     PlayerIdentitiesOutput,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_tracking import PersonTrackingOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
+)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     PlayerAssociationInputAssembler,
 )
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.video import FramePacket
 from tests.unit.tasks.player_association.test_association import (
     CAMERAS,
@@ -88,7 +92,8 @@ def _module(**changes: Any) -> PlayerAssociationModule:
 
 
 def _run(module: PlayerAssociationModule, tracks: tuple[PersonTrackingOutput, ...], side: CourtSideOutput | None = None) -> PlayerIdentitiesOutput:
-    return cast(PlayerIdentitiesOutput, module.process(PlayerAssociationInput(_source(), _calibration(), side or _side(), tracks)))
+    result: PlayerIdentitiesOutput = module.process(PlayerAssociationInput(_source(), _calibration(), side or _side(), tracks))
+    return result
 
 
 def test_players_get_per_frame_ids_on_the_carrier_order_of_every_camera() -> None:

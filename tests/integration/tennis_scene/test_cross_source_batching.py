@@ -21,8 +21,27 @@ from src.tasks.ball_detection.model_io.contracts import (
     BallPrediction,
 )
 from src.tasks.ball_detection.models.mdd import MDDDPTDetector
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.batching import (
+from src.tennis_scene.pipeline.components.ball import ball_detection
+from src.tennis_scene.pipeline.components.ball.ball_detection import (
+    BallDetectionInput,
+    BallDetectionModule,
+)
+from src.tennis_scene.pipeline.components.body import hmr2_features
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.people import (
+    person_detection,
+    person_features,
+)
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionModule,
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
+from src.tennis_scene.pipeline.input_assembly.preprocessing import (
+    CourtDetectionInputAssembler,
+    PersonDetectionInputAssembler,
+)
+from src.tennis_scene.pipeline.runtime.batching import (
     BatchAdapter,
     BatchConfig,
     BatchJob,
@@ -32,40 +51,21 @@ from src.tennis_scene.pipeline.batching import (
     WorkingMemory,
     drain_batch_jobs,
 )
-from src.tennis_scene.pipeline.components import (
-    ball_detection,
-    hmr2_features,
-    person_detection,
-    person_features,
-)
-from src.tennis_scene.pipeline.components.ball_detection import (
-    BallDetectionInput,
-    BallDetectionModule,
-)
-from src.tennis_scene.pipeline.components.hmr2_features import HMR2FeaturesModule
-from src.tennis_scene.pipeline.components.person_detection import (
-    PersonDetectionModule,
-    PersonDetectionOutput,
-)
-from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
-from src.tennis_scene.pipeline.execution_plan import (
+from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.inference_runtime import (
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceRuntime,
     ModelSpec,
     NodeKey,
     model_identities,
 )
-from src.tennis_scene.pipeline.input_assembly.preprocessing import (
-    CourtDetectionInputAssembler,
-    PersonDetectionInputAssembler,
-)
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.inference_recording import InferenceRecorder
+from src.utils.io import json_value
 from src.utils.video import FramePacket, VideoReadError
 from src.utils.video.reader import OpenCVDecodeIdentity
 from src.utils.video.transforms import BgrToRgbUint8Transform
@@ -165,11 +165,21 @@ def test_dino_batches_only_compatible_sources_and_preserves_every_frame(
                 executor.run(continue_on_error=isolate, on_clip_error=lambda clip, error: errors.append((clip, error)))
             if batch_size == 3 and not isolate:
                 import json
-                dispatch = json.loads(recording.read_text())["batch_dispatches"]["dino"]
+                trace = json.loads(recording.read_text())
+                dispatch = trace["batch_dispatches"]["dino"]
                 assert dispatch["batches"] == 5 and dispatch["items"] == 12
                 assert dispatch["cross_clip_batches"] > 0
                 assert dispatch["fill_fraction"] == 12 / 15
                 assert dispatch["peak_active_sources"] == 6 and dispatch["peak_queued_items"] == 5
+                shared = next(e for e in trace["events"] if e["stage"] == "batch_dispatch"
+                              and e["attributes"]["clip_count"] > 1)
+                assert {tuple(address) for address in shared["attributes"]["batch_nodes"]} == {
+                    ("a", "person_detection/cam0"), ("a", "person_detection/cam1"), ("b", "person_detection/cam0"),
+                }
+                for clip, node in shared["attributes"]["batch_nodes"]:
+                    assert trace["timings"]["by_clip_node"][clip][node]["wall_seconds"] >= (
+                        shared["end_ns"] - shared["start_ns"]
+                    ) / 1e9
             return {key: json_value(executor.output(key)) for key in executor.plan.references}
         finally:
             assert executor.working_memory.used == 0
@@ -217,7 +227,7 @@ def test_court_reads_frame_zero_and_writes_source_camera_geometry(
 ) -> None:
     from src.tasks.court_detection.geometry.quality import CourtQuality
     from src.tasks.court_detection.inference import regions
-    from src.tennis_scene.pipeline.components import court_kp
+    from src.tennis_scene.pipeline.components.court import court_kp
     from tests.unit.tasks.court_detection.inference.test_unified_predictor import (
         geometry_prediction,
     )
@@ -288,8 +298,8 @@ def test_court_publishes_valid_row_when_another_clip_has_nonfinite_output(
         CourtModelSpec,
         CourtRawPoseOutput,
     )
-    from src.tennis_scene.pipeline.components import court_kp
-    from src.tennis_scene.pipeline.model_assets import file_identity
+    from src.tennis_scene.pipeline.components.court import court_kp
+    from src.tennis_scene.pipeline.runtime.model_assets import file_identity
     from src.utils.schema.court import GROUND_COURT_KP_NAMES
     from tests.unit.tasks.court_detection.inference.test_pose_output_predictors import (
         _bundle,
@@ -569,7 +579,7 @@ def test_ball_batches_only_the_window_axis_and_keeps_selected_evidence(
 def test_real_x3d_batch_and_tail_each_report_one_forward(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.tennis_scene.pipeline.video_batch import VideoBatchProgress
+    from src.tennis_scene.pipeline.orchestration.video_batch import VideoBatchProgress
 
     def reader(path: Path, *, max_frames: int) -> Iterator[FramePacket]:
         start = 30 if path.stem == "a" else 150
@@ -586,9 +596,11 @@ def test_real_x3d_batch_and_tail_each_report_one_forward(
     sources = {(clip, "cam0"): BallDetectionInput(
         SourceVideo("cam0", tmp_path / f"{clip}.mp4", clip, frames, 30., 40, 24))
         for clip, frames in (("a", 48), ("b", 32))}
-    progress = VideoBatchProgress(tmp_path / "progress", "fixture", "video_000", (), "fixture: x3d\n", {},
-                                  overwrite=False, continue_on_error=True, recording_devices=(),
-                                  batching=BatchConfig(enabled=True, sizes=BatchSizes(ball=2)))
+    progress = VideoBatchProgress(tmp_path / "progress", "video_000", "fixture: x3d\n",
+        overwrite=False, continue_on_error=True, recording_devices=(),
+        batching=BatchConfig(enabled=True, sizes=BatchSizes(ball=2)), recording_sample_interval=.5,
+        synchronize_cuda=False, record_preflight_failure=True)
+    progress.bind_inputs("fixture", ())
     model_config = replace(small_model("dpt", frames=config.num_frames),
                            encoder_variant="x3d_csn", temporal_mixing="depthwise3d")
     predictor = X3DDPTPredictor(MDDDPTDetector(model_config), device=torch.device("cpu"), image_size=image_size,

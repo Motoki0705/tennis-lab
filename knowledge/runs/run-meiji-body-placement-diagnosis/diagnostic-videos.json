@@ -1,0 +1,125 @@
+{
+  "diagnostic_root_jump": {
+    "clip_id": "video_000/clip_064",
+    "player_id": 4,
+    "source_frame": 1019,
+    "window": [
+      983,
+      1056
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "diagnostic_root_jump.mp4",
+    "sha256": "285d3407ccd44bfac67bbda67ec3e8f598da573fe7a51d02ca6bdd492b01a4a8",
+    "bytes": 581181,
+    "poster": "diagnostic_root_jump.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1252251,
+        "frames": 1252
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1252251,
+        "frames": 1252
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1252251,
+        "frames": 1252
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1252251,
+        "frames": 1252
+      }
+    }
+  },
+  "diagnostic_sustained_turn": {
+    "clip_id": "video_000/clip_001",
+    "player_id": 0,
+    "source_frame": 360,
+    "window": [
+      324,
+      397
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "diagnostic_sustained_turn.mp4",
+    "sha256": "203289b30dc831deb19fed3b0585b396cf4884f1d45e8539133e0ece43b8a81a",
+    "bytes": 583285,
+    "poster": "diagnostic_sustained_turn.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 560560,
+        "frames": 561
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 560560,
+        "frames": 561
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 560560,
+        "frames": 561
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 560560,
+        "frames": 561
+      }
+    }
+  },
+  "diagnostic_wrist_motion": {
+    "clip_id": "video_000/clip_000",
+    "player_id": 6,
+    "source_frame": 140,
+    "window": [
+      104,
+      177
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "diagnostic_wrist_motion.mp4",
+    "sha256": "4f5730007a383cf215244071a101216cea628e7eeff1a0c6c924330f83a86fa3",
+    "bytes": 574108,
+    "poster": "diagnostic_wrist_motion.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 355355,
+        "frames": 356
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 355355,
+        "frames": 356
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 355355,
+        "frames": 356
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 355355,
+        "frames": 356
+      }
+    }
+  }
+}

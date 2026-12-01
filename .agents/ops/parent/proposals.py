@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import sys
 from dataclasses import asdict
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from issues import ProposalSource
 
-from .policy import digest, number, object_value
-
 # Reports keep their CLI package beside the hyphenated ops-report directory.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops-report"))
 from opsreport.proposals import ParsedProposal, parse_report  # noqa: E402
+
+from .policy import digest, number, object_value
 
 if TYPE_CHECKING:
     from .github import GitHub

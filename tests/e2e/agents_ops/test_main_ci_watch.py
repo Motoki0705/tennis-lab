@@ -1,0 +1,958 @@
+"""Exercise watch and status through fake Actions, real local state and fake bells."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import importlib
+import io
+import json
+import os
+import sqlite3
+import zipfile
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+from urllib.parse import urlsplit
+
+import pytest
+
+from tests.e2e.agents_ops.fake_ci_gh import response
+from tests.e2e.agents_ops.test_ci_watch import CIEnv, sha
+from tests.e2e.agents_ops.test_ci_watch import ci as ci
+
+NODE = "tests/test_scene.py::test_tracks"
+PASS_LOG = f"2026-12-01T00:05:00.0000000Z ===== short test summary info =====\n2026-12-01T00:05:00.0000000Z PASSED {NODE}\n"
+
+
+class Watch:
+    def __init__(
+        self,
+        ci: CIEnv,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.ci = ci
+        self.main = importlib.import_module("ci_watch.cli").main
+        notifiers = importlib.import_module("board.notifiers")
+        self.result = importlib.import_module("board.delivery").NotificationResult
+        transport = importlib.import_module("issues.transport")
+        self.response = transport.HTTPResponse
+        self.capsys = capsys
+        self.now = datetime.now(UTC)
+        self.requests: list[tuple[str, int]] = []
+        self.bells: list[Any] = []
+        self.archives: dict[str, bytes] = {}
+        self.artifact_reads: list[str] = []
+        self.http_errors: dict[str, tuple[int, dict[str, str], str]] = {}
+        self.delivery = self.result(True)
+        for key in ("PATH", "XDG_STATE_HOME", "FAKE_CI_STATE", "FAKE_CI_CALLS"):
+            monkeypatch.setenv(key, ci.env[key])
+        self.ci.state["commits"][sha(1)]["commit"]["committer"]["date"] = (
+            self.now - timedelta(minutes=12)
+        ).isoformat()
+        monkeypatch.setattr(
+            transport.HTTPClient,
+            "cache_key",
+            lambda self, endpoint: (endpoint, "test-credential"),
+        )
+        monkeypatch.setattr(
+            transport.HTTPClient,
+            "request_response",
+            lambda _, *args, **kw: self.request(*args, **kw),
+        )
+        monkeypatch.setattr(
+            notifiers, "claude", lambda env, bell: self.send("claude", env, bell)
+        )
+        monkeypatch.setattr(
+            notifiers, "codex", lambda env, bell: self.send("codex", env, bell)
+        )
+        github = importlib.import_module("ci_watch.watch_source").WatchGitHub
+        download = github.download
+
+        def receive(client: Any, endpoint: str) -> bytes:
+            if endpoint not in self.archives:
+                return cast(bytes, download(client, endpoint))
+            self.artifact_reads.append(endpoint)
+            return self.archives[endpoint]
+
+        monkeypatch.setattr(github, "download", receive)
+
+    def request(self, method: str, endpoint: str, *, headers: dict[str, str]) -> Any:
+        assert method == "GET"
+        if error := self.http_errors.get(urlsplit(endpoint).path):
+            status, returned_headers, body = error
+        else:
+            body = json.dumps(response(endpoint, self.ci.state))
+            etag = hashlib.sha256(body.encode()).hexdigest()
+            status = 304 if headers.get("If-None-Match") == etag else 200
+            returned_headers = {"etag": etag}
+        self.requests.append((endpoint, status))
+        return self.response(status, returned_headers, "" if status == 304 else body)
+
+    def send(self, engine: str, env: dict[str, str], bell: Any) -> Any:
+        assert env["XDG_STATE_HOME"] == self.ci.env["XDG_STATE_HOME"]
+        assert bell.engine == engine
+        lock_path = self.ci.local.parent / "parent-sessions/ownership.lock"
+        with lock_path.open() as lock, pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.bells.append(bell)
+        if isinstance(self.delivery, Exception):
+            raise self.delivery
+        return self.delivery
+
+    def run(
+        self,
+        number: int,
+        conclusion: str | None = "success",
+        *,
+        workflow: str = "ci.yml",
+        attempt: int = 1,
+        log: str | None = None,
+        job: str = "CPU tests (0)",
+        event: str = "push",
+    ) -> dict[str, Any]:
+        if sha(number) not in self.ci.state["commits"]:
+            self.ci.commit(number, number - 1)
+            self.ci.state["commits"][sha(number)]["commit"]["committer"]["date"] = (
+                self.now - timedelta(minutes=5)
+            ).isoformat()
+        extra = {} if log is None else {"log": log}
+        run: dict[str, Any] = self.ci.run_fixture(
+            number,
+            conclusion,
+            attempt=attempt,
+            workflow=workflow,
+            run_id=number * 100
+            + (10 if workflow == "knowledge.yml" else 0)
+            + (20 if event != "push" else 0),
+            **extra,
+        )
+        times = {
+            "created_at": (self.now - timedelta(minutes=9)).isoformat(),
+            "updated_at": (
+                self.now - timedelta(seconds=140 - 3 * number - attempt)
+            ).isoformat(),
+            "event": event,
+        }
+        run.update(times)
+        self.ci.state["runs"][sha(number)][workflow][-1].update(times)
+        self.ci.state["jobs"][f"{run['id']}/{attempt}"][0]["name"] = job
+        return run
+
+    def artifact(
+        self,
+        commit: int,
+        outcomes: dict[str, str],
+        *,
+        shard: int = 0,
+        attempt: int = 1,
+        evidence_attempt: int | None = None,
+        system: bool = False,
+    ) -> None:
+        run_id, identifier = commit * 100, commit * 10_000 + shard
+        results = []
+        for nodeid, status in outcomes.items():
+            phases = dict.fromkeys(("setup", "call", "teardown"), "passed")
+            if status == "skipped":
+                phases = {"setup": "skipped", "teardown": "passed"}
+            results.append(
+                {"nodeid": nodeid, "status": status, "phase_outcomes": phases}
+            )
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w") as archive:
+            archive.writestr("tests/results.json", json.dumps(results))
+            archive.writestr(
+                "tests/environment.json",
+                json.dumps(
+                    {
+                        "source": {"commit": sha(commit), "status": ""},
+                        "environment": {
+                            "GITHUB_SHA": sha(commit),
+                            "GITHUB_RUN_ID": str(run_id),
+                            "GITHUB_RUN_ATTEMPT": str(evidence_attempt or attempt),
+                            "GITHUB_JOB": "system-deps" if system else "tests",
+                        },
+                        "shard": {"index": shard, "count": 10},
+                    }
+                ),
+            )
+        body = payload.getvalue()
+        artifacts = self.ci.state.setdefault("artifacts", {}).setdefault(
+            str(run_id), []
+        )
+        artifacts.append(
+            {
+                "id": identifier,
+                "name": f"cpu-test-measurements-{run_id}-shard-{shard}",
+                "expired": False,
+                "size_in_bytes": len(body),
+            }
+        )
+        self.archives[f"repos/o/r/actions/artifacts/{identifier}/zip"] = body
+
+    def pull(
+        self, commit: int, number: int, *, child: int, branch: str = "branch"
+    ) -> None:
+        self.ci.state.setdefault("pulls", {}).setdefault(sha(commit), []).append(
+            {
+                "number": number,
+                "body": f"Closes #{child}",
+                "head": {"ref": branch},
+                "base": {"ref": "main", "repo": {"full_name": "o/r"}},
+                "merge_commit_sha": sha(commit),
+                "merged_at": self.now.isoformat(),
+            }
+        )
+
+    def owners(
+        self,
+        *,
+        generation: int = 1,
+        claude_owner: str = "claude:fake-owner-one",
+        agy: bool = False,
+        agy_generation: int = 1,
+    ) -> Path:
+        ensure_name = importlib.import_module("board.names").ensure_name
+        storage = importlib.import_module("board.storage")
+        root: Path = storage.directory(self.ci.env)
+        registry = root.parent / "parent-sessions/registry.json"
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        parents = {
+            "o/r#10": {
+                "session": claude_owner,
+                "status": "active",
+                "generation": generation,
+                "tasks": {"501": {"branch": "feature"}},
+                "reviews": [],
+            },
+            "o/r#20": {
+                "session": "codex:fake-owner-two",
+                "status": "active",
+                "generation": 1,
+                "tasks": {},
+                "reviews": [],
+            },
+            "another/r#30": {
+                "session": "codex:fake-owner-other",
+                "status": "active",
+                "generation": 1,
+                "tasks": {},
+                "reviews": [],
+            },
+        }
+        if agy:
+            parents["o/r#40"] = {
+                "session": "agy:fake-owner-agy",
+                "status": "active",
+                "generation": agy_generation,
+                "tasks": {},
+                "reviews": [],
+            }
+        registry.write_text(json.dumps({"version": 1, "parents": parents}))
+        with storage.Store(root).transaction() as connection:
+            for parent in (10, 20, 40) if agy else (10, 20):
+                ensure_name(connection, "o/r", parent, str(parent), now=self.now)
+        return registry
+
+    def command(self, *args: str, code: int = 0) -> dict[str, Any]:
+        self.ci.remote.write_text(json.dumps(self.ci.state))
+        umask = os.umask(0o077)
+        try:
+            rc = self.main(list(args))
+        finally:
+            os.umask(umask)
+        captured = self.capsys.readouterr()
+        assert rc == code, (captured.out, captured.err)
+        assert not captured.err, captured.err
+        return cast(dict[str, Any], json.loads(captured.out))
+
+    def poll(self, *opts: str, start: bool = False, code: int = 0) -> dict[str, Any]:
+        args = ("--start-sha", sha(1)) if start else ()
+        return self.command("watch", "--repo", "o/r", *args, *opts, code=code)
+
+    def status(self, *args: str) -> dict[str, Any]:
+        return self.command("main-status", *args)
+
+
+@pytest.fixture
+def watch(
+    ci: CIEnv, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Watch:
+    return Watch(ci, monkeypatch, capsys)
+
+
+@pytest.mark.parametrize("assigned", [True, False])
+def test_main_watch_notifies_on_first_parent_candidates_within_five_minutes(
+    watch: Watch,
+    assigned: bool,
+) -> None:
+    agy_notice = importlib.import_module("ci_watch.notify").agy_notice
+
+    watch.owners(agy=True)
+    watch.run(1)
+    watch.run(2, "cancelled")
+    watch.ci.state["jobs"]["200/1"] = []
+    watch.pull(2, 102, child=601)
+    watch.run(3, "failure", event="workflow_dispatch")
+    watch.run(3, "failure")
+    watch.pull(3, 103, child=501 if assigned else 602)
+    watch.ci.state["commits"][sha(3)]["parents"].append({"sha": sha(90)})
+    watch.pull(90, 190, child=501)
+    summary = watch.poll(start=True)
+    detail = watch.status("--incident", summary["opened"][0])
+    (notice,) = detail["incidents"]
+    (failure,) = notice["occurrences"]
+    assert notice["baseline_sha"] == sha(1)
+    assert notice["candidate_shas"] == [sha(2), sha(3)]
+    assert [record["number"] for record in notice["candidates"]] == [102, 103]
+    assert (failure["test_id"], failure["sha"], failure["run_id"]) == (
+        NODE,
+        sha(3),
+        300,
+    )
+    latency = datetime.fromisoformat(
+        notice["notification_at"]
+    ) - datetime.fromisoformat(failure["completed_at"])
+    assert timedelta(minutes=2) <= latency < timedelta(minutes=5)
+    assert notice["delivery"]["mode"] == (
+        "assigned" if assigned else "all_active_parents"
+    )
+    assert [bell.parent for bell in watch.bells] == ([10] if assigned else [10, 20])
+    assert all(
+        bell.source == "tennis-main-ci"
+        and NODE in bell.bell
+        and "run 300" in bell.bell
+        and "#102, #103" in bell.bell
+        for bell in watch.bells
+    )
+    assert bool(agy_notice(watch.ci.env, "agy:fake-owner-agy")) is not assigned
+    assert not any(
+        "/320/" in endpoint or sha(90) in endpoint for endpoint, _ in watch.requests
+    )
+    unknown = watch.status("--sha", sha(2))["commits"][0]["workflows"]
+    assert unknown["ci.yml"][0]["reason"] == "cancelled_before_start"
+    assert unknown["knowledge.yml"] == [
+        {"state": "unknown", "reason": "no_push_run_observed"}
+    ]
+
+
+def test_main_watch_deduplicates_until_the_same_test_passes_on_a_later_sha(
+    watch: Watch,
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    (identifier,) = watch.poll(start=True)["opened"]
+    watch.run(2, attempt=2, log=PASS_LOG)
+    watch.run(3, "failure", job="CPU tests (3)")
+    watch.run(4)
+    watch.artifact(4, {NODE + "[different]": "passed", NODE: "skipped"})
+    assert watch.poll()["opened"] == []
+    (record,) = watch.status()["incidents"]
+    assert record["id"] == identifier
+    assert [failure["sha"] for failure in record["occurrences"]] == [sha(2), sha(3)]
+    assert [failure["job"] for failure in record["occurrences"]] == [
+        "CPU tests (0)",
+        "CPU tests (3)",
+    ]
+    assert len(watch.bells) == 1
+    assert record["recovery"] is None
+    watch.run(5, job="CPU tests (7)")
+    watch.artifact(5, {NODE: "passed"}, shard=7)
+    watch.run(6, "failure")
+    (new,) = watch.poll()["opened"]
+    first, recurring = watch.status()["incidents"]
+    assert (first["id"], recurring["id"]) == (identifier, new)
+    assert first["recovery"]["test_id"] == NODE
+    assert first["recovery"]["sha"] == sha(5)
+    assert first["recovery"]["artifact_id"] == 50007
+    assert recurring["recovery"] is None
+    calls = len(watch.bells)
+    watch.poll()
+    assert len(watch.bells) == calls
+    assert watch.artifact_reads.count("repos/o/r/actions/artifacts/50007/zip") == 1
+
+
+def test_main_watch_observes_knowledge_push_with_its_own_baseline(watch: Watch) -> None:
+    watch.run(1, workflow="knowledge.yml", job="knowledge")
+    watch.run(2)
+    watch.run(3, "failure", workflow="knowledge.yml", job="knowledge")
+    watch.pull(2, 102, child=501)
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    (notice,) = watch.status("--incident", identifier)["incidents"]
+    assert notice["baseline_sha"] == sha(1)
+    assert notice["occurrences"][0]["workflow"] == "knowledge.yml"
+    assert notice["candidates"][0]["number"] == 102
+    watch.run(4, log=PASS_LOG)
+    watch.poll("--detect-only")
+    assert watch.status("--incident", identifier)["incidents"][0]["recovery"] is None
+    watch.run(5, workflow="knowledge.yml", job="knowledge", log=PASS_LOG)
+    watch.poll("--detect-only")
+    assert watch.status("--incident", identifier)["incidents"][0]["recovery"][
+        "sha"
+    ] == sha(5)
+
+
+def test_main_watch_records_an_unavailable_log_and_resumes(watch: Watch) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    other = "tests/test_other.py::test_other"
+    watch.ci.state["jobs"]["200/1"].append(
+        watch.ci.job(200, 2, 1, 200002, "CPU tests (1)", "failure", "Test")
+    )
+    watch.ci.state["logs"]["200002"] = (
+        f"FAILED {other} - AssertionError: expected shape"
+    )
+    path = "repos/o/r/actions/jobs/200002/logs"
+    watch.ci.state["errors"][path] = "HTTP 404: job log unavailable"
+    assert watch.poll(start=True, code=1)["errors"] == [
+        {"endpoint": path, "reason": "HTTP 404: job log unavailable"}
+    ]
+    snapshot = watch.status("--sha", sha(2))
+    (notice,) = snapshot["incidents"]
+    assert notice["occurrences"][0]["test_id"] == NODE
+    assert notice["candidates"][0]["number"] == 102
+    assert len(watch.bells) == 1
+    run = snapshot["commits"][0]["workflows"]["ci.yml"][0]
+    assert (run["state"], run["reason"]) == ("failure", "job_logs_unavailable")
+    assert run["log_errors"]["200002"]["endpoint"] == path
+    watch.requests.clear()
+    del watch.ci.state["errors"][path]
+    overview = watch.poll()
+    assert overview["errors"] == [] and len(overview["opened"]) == 1
+    assert sorted(
+        row["occurrences"][0]["test_id"] for row in watch.status()["incidents"]
+    ) == [other, NODE]
+    assert (
+        watch.status("--sha", sha(2))["commits"][0]["workflows"]["ci.yml"][0][
+            "log_errors"
+        ]
+        == {}
+    )
+    assert len(watch.bells) == 2
+    assert not any("/attempts/" in endpoint for endpoint, _ in watch.requests)
+
+
+def test_main_watch_gets_new_runs_while_retrying_old_missing_logs(
+    watch: Watch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    watch.run(1)
+    watch.run(2, "failure")
+    old_day = watch.ci.state["commits"][sha(1)]["commit"]["committer"]["date"][:10]
+    old_log = "repos/o/r/actions/jobs/200001/logs"
+    watch.ci.state["errors"][old_log] = "HTTP 404"
+    watch.poll("--detect-only", start=True, code=1)
+    original_calls = watch.ci.endpoints().count(old_log)
+    watch.now += timedelta(days=4)
+    monkeypatch.setattr(
+        importlib.import_module("ci_watch.cli"),
+        "datetime",
+        SimpleNamespace(now=lambda zone: watch.now),
+    )
+    watch.run(3, "failure")
+    historical = (
+        "repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push"
+        f"&created={old_day}&per_page=100&page=1"
+    )
+    # The older scan can hit the search cap while the recent feed remains usable.
+    watch.ci.state["overrides"][historical] = {"total_count": 1000, "workflow_runs": []}
+    result = watch.poll("--detect-only", code=1)
+    assert any("1000-result cap" in row["reason"] for row in result["errors"])
+    (identifier,) = result["opened"]
+    assert watch.status("--incident", identifier)["incidents"][0]["occurrences"][0][
+        "sha"
+    ] == sha(3)
+    assert watch.ci.endpoints().count(old_log) == original_calls + 1
+
+
+def test_main_watch_refolds_late_pass_and_recurrence_like_one_poll(
+    watch: Watch,
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    watch.run(3, None)
+    watch.run(4, "failure")
+    watch.pull(4, 104, child=501)
+    (first,) = watch.poll(start=True)["opened"]
+    assert len(watch.bells) == 1
+    assert len(watch.status()["incidents"][0]["occurrences"]) == 2
+    watch.run(3)
+    watch.artifact(3, {NODE: "passed"})
+    (recurrence,) = watch.poll()["opened"]
+    assert recurrence != first
+    assert len(watch.bells) == 2 and "run 400" in watch.bells[1].bell
+
+    path = str(watch.ci.tmp / "single-poll")
+    watch.command(
+        "--state-dir",
+        path,
+        "watch",
+        "--repo",
+        "o/r",
+        "--start-sha",
+        sha(1),
+        "--detect-only",
+    )
+    late = watch.status()["incidents"]
+    together = watch.command("--state-dir", path, "main-status")["incidents"]
+
+    def evidence(rows: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+        return [
+            (
+                row["id"],
+                [item["sha"] for item in row["occurrences"]],
+                row["recovery"]["sha"] if row["recovery"] else None,
+            )
+            for row in rows
+        ]
+
+    assert (
+        evidence(late)
+        == evidence(together)
+        == [
+            (first, [sha(2)], sha(3)),
+            (recurrence, [sha(4)], None),
+        ]
+    )
+    assert watch.poll()["opened"] == []
+    assert len(watch.bells) == 2
+
+
+def test_main_watch_keeps_notice_when_earlier_failure_arrives(watch: Watch) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, None)
+    watch.run(3, "failure")
+    watch.pull(3, 103, child=501)
+    (sent,) = watch.poll(start=True)["opened"]
+    watch.run(2, "failure")
+    assert watch.poll()["opened"] == []
+    (record,) = watch.status("--incident", sent)["incidents"]
+    assert [failure["sha"] for failure in record["occurrences"]] == [sha(2), sha(3)]
+    assert record["notice_ids"] == [sent] and len(watch.bells) == 1
+
+
+def test_main_watch_recovers_collection_only_from_the_affected_file(
+    watch: Watch,
+) -> None:
+    watch.run(1)
+    path = NODE.split("::")[0]
+    watch.run(2, "failure", log=f"ERROR {path} - ImportError: unavailable module")
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(3)
+    watch.artifact(3, {"tests/test_scene_extra.py::test_passed": "passed"})
+    watch.poll("--detect-only")
+    assert watch.status("--incident", identifier)["incidents"][0]["recovery"] is None
+    watch.run(4, job="CPU tests (7)")
+    watch.artifact(4, {NODE: "passed"}, shard=7)
+    watch.poll("--detect-only")
+    (record,) = watch.status("--incident", identifier)["incidents"]
+    assert record["occurrences"][0]["scope"] == "pytest_collection"
+    proof = record["recovery"]
+    assert (proof["scope"], proof["test_id"], proof["nodeid"], proof["sha"]) == (
+        "pytest_collection",
+        path,
+        NODE,
+        sha(4),
+    )
+
+
+def test_main_watch_rejects_measurement_from_different_attempt(watch: Watch) -> None:
+    watch.run(1)
+    watch.run(2, "failure")
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(3, attempt=2)
+    watch.ci.state["attempts"]["300/1"] = {
+        **watch.ci.state["attempts"]["300/2"],
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+    }
+    watch.ci.state["jobs"]["300/1"] = []
+    watch.artifact(3, {NODE: "passed"}, attempt=2, evidence_attempt=1)
+    poll = watch.poll("--detect-only", code=1)
+    assert (
+        "CPU measurement SHA/run/attempt/job/shard mismatch"
+        in poll["errors"][0]["reason"]
+    )
+    state = watch.status("--incident", identifier)
+    assert state["incidents"][0]["recovery"] is None
+    assert state["recovery_evidence_errors"][0]["job_id"] == 300002
+
+
+def test_main_watch_reads_existing_postgres_verbose_outcome(watch: Watch) -> None:
+    postgres = "PostgreSQL analytics integration tests"
+    watch.run(1, job=postgres)
+    watch.run(2, "failure", job=postgres)
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(
+        3, job=postgres, log=f"2026-12-01T00:05:00.0000000Z {NODE} PASSED [ 20%]\n"
+    )
+    watch.poll("--detect-only")
+    proof = watch.status("--incident", identifier)["incidents"][0]["recovery"]
+    assert (proof["evidence_kind"], proof["line"], proof["nodeid"]) == (
+        "job_log",
+        1,
+        NODE,
+    )
+
+
+def test_main_watch_uses_system_dependency_measurement_only(watch: Watch) -> None:
+    system = "System dependency tests"
+    watch.run(1, job=system)
+    watch.run(2, "failure", job=system)
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(3, job=system)
+    watch.ci.state["jobs"]["300/1"].append(
+        watch.ci.job(300, 3, 1, 300002, "CPU tests (0)", "success", "Test")
+    )
+    watch.artifact(3, {NODE: "skipped"})
+    watch.artifact(3, {NODE: "passed"}, shard=10, system=True)
+    watch.poll("--detect-only")
+    proof = watch.status("--incident", identifier)["incidents"][0]["recovery"]
+    assert (proof["artifact_id"], proof["job_id"], proof["nodeid"]) == (
+        30010,
+        300001,
+        NODE,
+    )
+    assert watch.artifact_reads == ["repos/o/r/actions/artifacts/30010/zip"]
+
+
+def test_main_watch_agy_lists_and_acknowledges_each_pinned_notice(
+    watch: Watch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notify = importlib.import_module("ci_watch.notify")
+    identity = "agy:fake-owner-agy"
+    monkeypatch.setattr(notify, "session_identity", lambda env: identity)
+    watch.owners(agy=True)
+    watch.run(1)
+    other = "tests/test_other.py::test_other"
+    watch.run(
+        2,
+        "failure",
+        log=f"FAILED {NODE} - AssertionError: one\nFAILED {other} - AssertionError: two",
+    )
+    assert len(watch.poll(start=True)["pending_delivery"]) == 2
+    watch.run(3)
+    watch.artifact(3, {NODE: "passed", other: "skipped"})
+    watch.poll()
+    received = notify.agy_notice(watch.ci.env, identity)
+    assert NODE in received and other in received and "回復記録あり" in received
+    assert received.count("[main-ci:") == 2
+    status = watch.status()
+    recovered = next(row["id"] for row in status["incidents"] if row["recovery"])
+    assert watch.command("main-ack", "--incident", recovered)["acknowledged"] == 1
+    assert NODE not in notify.agy_notice(watch.ci.env, identity)
+    assert other in notify.agy_notice(watch.ci.env, identity)
+    assert len(watch.status()["pending_delivery"]) == 1
+    watch.owners(agy=True, agy_generation=2)
+    assert notify.agy_notice(watch.ci.env, identity) == ""
+
+
+@pytest.mark.parametrize(
+    ("generation", "claude_owner"),
+    [(2, "claude:fake-owner-one"), (1, "claude:fake-owner-replacement")],
+    ids=["new-generation", "new-session"],
+)
+def test_main_watch_does_not_redeliver_to_a_replaced_parent(
+    watch: Watch,
+    generation: int,
+    claude_owner: str,
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    watch.delivery = watch.result(False, "route_unavailable", True)
+    (notice,) = watch.poll(start=True)["pending_delivery"]
+    assert notice["targets"] == [{"parent": 10, "state": "route_unavailable"}]
+    watch.owners(generation=generation, claude_owner=claude_owner)
+    watch.delivery = watch.result(True)
+    (notice,) = watch.poll()["pending_delivery"]
+    assert notice["targets"] == [{"parent": 10, "state": "owner_changed"}]
+    assert len(watch.bells) == 1
+
+
+def test_main_watch_retries_known_unsent_with_the_same_key(watch: Watch) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    watch.delivery = watch.result(False, "receiver_not_accepting", True)
+    assert watch.poll(start=True)["pending_delivery"]
+    watch.delivery = watch.result(True)
+    assert watch.poll()["pending_delivery"] == []
+    watch.poll()
+    before, after = watch.bells
+    assert before.idempotency_key == after.idempotency_key
+
+
+@pytest.mark.parametrize("pinned", [False, True], ids=["new-notice", "saved-target"])
+def test_main_watch_keeps_polling_when_parent_registry_path_is_invalid(
+    watch: Watch, monkeypatch: pytest.MonkeyPatch, pinned: bool
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    watch.delivery = watch.result(False, "receiver_not_accepting", True)
+    options = () if pinned else ("--detect-only",)
+    before = watch.poll(*options, start=True)
+    (identifier,) = before["opened"]
+    watch.run(3, None)
+
+    state = ("--state-dir", str(watch.ci.local))
+    with monkeypatch.context() as patch:
+        patch.setenv("XDG_STATE_HOME", "relative-state")
+        result = watch.command(*state, "watch", "--repo", "o/r")
+        detail = watch.command(*state, "main-status", "--incident", identifier)
+
+    assert result["head_sha"] == sha(3) != before["head_sha"]
+    assert result["errors"] == []
+    assert detail["last_poll"] == result
+    delivery = detail["incidents"][0]["delivery"]
+    if pinned:
+        (target,) = delivery["targets"]
+        assert (target["state"], target["retryable"]) == ("route_unavailable", True)
+    else:
+        assert delivery["mode"] == delivery["reason"] == "parent_registry_unavailable"
+        assert delivery["targets"] == []
+    assert len(watch.bells) == int(pinned)
+
+    watch.delivery = watch.result(True)
+    assert watch.poll()["pending_delivery"] == []
+    assert [bell.parent for bell in watch.bells] == ([10, 10] if pinned else [10])
+    if pinned:
+        first, retry = watch.bells
+        assert first.idempotency_key == retry.idempotency_key
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("generation", None, id="missing-generation"),
+        pytest.param("generation", True, id="boolean-generation"),
+        pytest.param("parent", None, id="missing-parent"),
+        pytest.param("parent", [10], id="noninteger-parent"),
+        pytest.param("owner", [], id="nontext-owner"),
+        pytest.param("engine", 1, id="nontext-engine"),
+    ],
+)
+def test_main_watch_keeps_invalid_saved_targets_retryable(
+    watch: Watch, field: str, value: object
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.delivery = watch.result(False, "receiver_not_accepting", True)
+    before = watch.poll(start=True)
+    (identifier,) = before["opened"]
+    watch_store = importlib.import_module("ci_watch.watch_store").WatchStore
+    with closing(watch_store(watch.ci.local / "main")) as store, store.db:
+        notice = store.get("notice", identifier)
+        invalid, _ = notice["delivery"]["targets"]
+        assert invalid["parent"] == 10
+        if value is None:
+            del invalid[field]
+        else:
+            invalid[field] = value
+        store.put("notice", identifier, notice)
+
+    if field == "parent":
+        (pending,) = watch.status("--incident", identifier)["pending_delivery"]
+        assert pending["targets"] == [
+            {"parent": None, "state": "receiver_not_accepting"},
+            {"parent": 20, "state": "receiver_not_accepting"},
+        ]
+
+    watch.run(3, None)
+    watch.delivery = watch.result(True)
+    result = watch.poll()
+    detail = watch.status("--incident", identifier)
+    assert result["head_sha"] == sha(3) != before["head_sha"]
+    assert result["errors"] == []
+    assert detail["last_poll"] == result
+    invalid, delivered = detail["incidents"][0]["delivery"]["targets"]
+    parent = None if field == "parent" else 10
+    assert (invalid["parent"], invalid["state"], invalid["retryable"]) == (
+        parent,
+        "route_unavailable",
+        True,
+    )
+    (pending,) = result["pending_delivery"]
+    assert pending["targets"] == [{"parent": parent, "state": "route_unavailable"}]
+    assert (delivered["parent"], delivered["state"]) == (20, "notified")
+    assert [bell.parent for bell in watch.bells] == [10, 20, 20]
+
+
+@pytest.mark.parametrize("raised", [True, False], ids=["exception", "not-retryable"])
+def test_main_watch_does_not_retry_without_proof_of_non_delivery(
+    watch: Watch, raised: bool
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    private_detail = "private transport failure /private/fixture"
+    if raised:
+        watch.delivery = RuntimeError(private_detail)
+    else:
+        watch.delivery = watch.result(False, "route_unavailable")
+
+    identifier = watch.poll(start=True)["opened"][0]
+    watch.delivery = watch.result(True)
+    watch.poll()
+    detail = watch.status("--incident", identifier)
+    (target,) = detail["incidents"][0]["delivery"]["targets"]
+    assert target["state"] == (
+        "notification_uncertain" if raised else "route_unavailable"
+    )
+    assert not target["retryable"]
+    assert len(watch.bells) == 1
+    assert private_detail not in json.dumps(detail)
+
+
+def test_main_watch_rejects_private_notice_before_delivery(watch: Watch) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(
+        2, "failure", log=f"FAILED /private/fixture/{NODE} - AssertionError: fail"
+    )
+    watch.pull(2, 102, child=501)
+
+    identifier = watch.poll(start=True)["opened"][0]
+    (target,) = watch.status("--incident", identifier)["incidents"][0]["delivery"][
+        "targets"
+    ]
+    assert target["state"] == "notice_contains_private_text"
+    assert not target["retryable"]
+    assert not watch.bells
+
+
+def test_main_watch_does_not_borrow_a_receiver_for_a_separate_registry(
+    watch: Watch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch.owners()
+    other = tmp_path / "separate-parents"
+    other.mkdir(mode=0o700)
+    (other / registry.name).write_bytes(registry.read_bytes())
+    notify = importlib.import_module("ci_watch.notify")
+    parent_store = notify.ParentStore
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(notify, "ParentStore", lambda path: parent_store(other))
+        (notice,) = watch.poll(start=True)["pending_delivery"]
+
+    assert notice["targets"] == [{"parent": 10, "state": "route_unavailable"}]
+    assert not watch.bells
+    assert watch.poll()["pending_delivery"] == []
+    assert [bell.parent for bell in watch.bells] == [10]
+
+
+def test_main_watch_resumes_notices_saved_before_shared_delivery(
+    watch: Watch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    watch.owners(agy=True)
+    watch.run(1)
+    watch.run(2, "failure")
+    identifier = watch.poll("--detect-only", start=True)["opened"][0]
+    owners = {
+        10: "claude:fake-owner-one",
+        20: "codex:fake-owner-two",
+        40: "agy:fake-owner-agy",
+    }
+    states = {10: "pending", 20: "receiver_not_accepting", 40: "awaiting_hook"}
+    at = watch.now.isoformat()
+    # Store the old notice JSON directly, without using the new delivery path.
+    targets = [
+        {
+            "parent": parent,
+            "owner": hashlib.sha256(identity.encode()).hexdigest(),
+            "engine": identity.split(":")[0],
+            "generation": 1,
+            "state": states[parent],
+            "retryable": parent != 40,
+            **({"attempted_at": at} if parent != 10 else {}),
+        }
+        for parent, identity in owners.items()
+    ]
+    saved = {
+        "id": identifier,
+        "notification_at": at,
+        "delivery": {
+            "mode": "all_active_parents",
+            "unresolved_prs": [],
+            "targets": targets,
+            "reason": None,
+        },
+    }
+    database = watch.ci.local / "main/observations.sqlite3"
+    with closing(sqlite3.connect(database)) as db:
+        with db:
+            updated = db.execute(
+                "UPDATE main_watch SET value=? WHERE kind='notice' AND key=?",
+                (json.dumps(saved), identifier),
+            )
+            assert updated.rowcount == 1
+
+        (pending,) = watch.status("--incident", identifier)["pending_delivery"]
+        assert {row["parent"]: row["state"] for row in pending["targets"]} == states
+        (pending,) = watch.poll()["pending_delivery"]
+        assert pending["targets"] == [{"parent": 40, "state": "awaiting_hook"}]
+        (payload,) = db.execute(
+            "SELECT value FROM main_watch WHERE kind='notice' AND key=?", (identifier,)
+        ).fetchone()
+
+    assert [bell.parent for bell in watch.bells] == [10, 20]
+    for bell in watch.bells:
+        identity = owners[bell.parent]
+        legacy_key = f'["main-ci","{identifier}","{identity}",1]'
+        assert bell.idempotency_key == hashlib.sha256(legacy_key.encode()).hexdigest()
+    assert all(identity not in payload for identity in owners.values())
+    notify = importlib.import_module("ci_watch.notify")
+    monkeypatch.setattr(notify, "session_identity", lambda env: owners[40])
+    assert identifier in notify.agy_notice(watch.ci.env, owners[40])
+    assert watch.command("main-ack", "--incident", identifier)["acknowledged"] == 1
+    assert watch.poll()["pending_delivery"] == []
+    assert len(watch.bells) == 2
+
+
+def test_main_watch_revalidates_only_mutable_feeds_and_persists_rate_limit(
+    watch: Watch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    watch_source = importlib.import_module("ci_watch.watch_source")
+
+    fake_time = watch.now.timestamp()
+    monkeypatch.setattr(watch_source, "time", SimpleNamespace(time=lambda: fake_time))
+    watch.run(1)
+    watch.poll("--detect-only", start=True)
+    watch.requests.clear()
+    watch.poll("--detect-only")
+    assert [code for _, code in watch.requests] == [304, 304, 304]
+    ref = "repos/o/r/git/ref/heads/main"
+    watch.http_errors[ref] = (429, {"retry-after": "180"}, "{}")
+    assert (
+        "secondary rate limit"
+        in watch.poll("--detect-only", code=1)["errors"][0]["reason"]
+    )
+    watch.requests.clear()
+    watch.http_errors.clear()
+    assert (
+        "rate limit until" in watch.poll("--detect-only", code=1)["errors"][0]["reason"]
+    )
+    assert watch.requests == []
+    fake_time += 181
+    assert watch.poll("--detect-only")["errors"] == []

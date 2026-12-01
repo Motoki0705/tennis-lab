@@ -7,14 +7,17 @@ import hashlib
 import os
 import signal
 import subprocess
+import sys
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from lib.agent_settings import check_saved_implementation_model, implementation_model
+from lib.d_capacity import REFUSED, CapacityError, require_capacity
+from lib.state_files import StateFileError
 from parent import worker_preflight, worker_slots
 from parent.adopted_tasks import check_task_adoptions
 from parent.execution import (
@@ -25,7 +28,12 @@ from parent.execution import (
 from parent.github import GitHub
 from parent.policy import closing_issues, digest, nonempty, number
 from parent.session import ParentSession
-from parent.state import RegistryConflict, Store, session_identity
+from parent.state import (
+    RegistryConflict,
+    Store,
+    session_identity,
+    start_fresh_assignment,
+)
 from parent.worker_instruction import prepare_instruction
 from worker_logs import service as worker_logs
 from worker_logs import sources as log_sources
@@ -39,8 +47,9 @@ from .collect import (
     material,
     source_references,
 )
+from .diagnostics import report_failure
 from .outcomes import read_result
-from .runtime import Runtime, alive, gate, load, process_identity
+from .runtime import Runtime, alive, capacity_refusal, gate, load, process_identity
 from .schedule import Schedule, latest_slot, next_slot
 from .state import DispatchStore, client_for, progression_reads, require_client
 
@@ -137,7 +146,9 @@ def occupies(row: dict[str, Any]) -> bool:
     )
 
 
-def check_handoff_capacity(rows: dict[str, Any], schedule: Schedule, key: str) -> None:
+def check_handoff_capacity(
+    rows: Mapping[str, Any], schedule: Schedule, key: str
+) -> None:
     """An idle handed-off owner must reacquire the parent execution slot."""
     dispatch = managed(rows[key])
     if dispatch and dispatch.get("controller_mode") == "handoff":
@@ -271,6 +282,8 @@ class Supervisor:
             )
         require_client(gh, store)
         self.gh, self.store, self.schedule = gh, store, schedule
+        # Reservations whose last launch ended unstarted, reported once each.
+        self.launch_failures: set[str] = set()
 
     def _session(
         self, key: str, row: dict[str, Any], worker: str = "primary"
@@ -499,8 +512,14 @@ class Supervisor:
             ]
         assert_material_fresh(snapshot, current, session.parent, sources)
 
-    def _cancel_admission(
-        self, key: str, expected: dict[str, Any], reason: str, *, claimed: bool = False
+    def _rollback_admission(
+        self,
+        key: str,
+        expected: dict[str, Any],
+        reason: str,
+        *,
+        claimed: bool = False,
+        retry: bool = False,
     ) -> None:
         """Rollback only this unstarted job, using no remote authorization."""
         with (
@@ -532,6 +551,15 @@ class Supervisor:
                 if (Path(job["directory"]) / "runtime").exists():
                     self.store.conflict("launch evidence appeared during admission")
                 job["worker"] = None
+            if retry:
+                if not unstarted(job):
+                    self.store.conflict(
+                        "launch evidence appeared during capacity refusal"
+                    )
+                job.update(phase="reserved", diagnostic=reason)
+                event(dispatch, "runtime_deferred", job_id=job["id"], reason=reason)
+                self.store.save()
+                return
             self.cancel_reservation(row, job, reason)
             if (
                 job["role"] == "parent"
@@ -556,9 +584,13 @@ class Supervisor:
         try:
             with self.store.locked(), self.gh.fresh_reads():
                 row = self.store.parents[key]
-                dispatch = row["dispatch"]
-                job: dict[str, Any] = dispatch["jobs"][job_id]
-                if job["phase"] != "reserved" or not self.schedule.read()["enabled"]:
+                dispatch = managed(row)
+                job = dispatch["jobs"].get(job_id) if dispatch else None
+                if (
+                    job is None
+                    or job["phase"] != "reserved"
+                    or not self.schedule.read()["enabled"]
+                ):
                     return None
                 expected = job_snapshot(row, job)
                 self._validate_start(key, row, job)
@@ -577,7 +609,7 @@ class Supervisor:
         ) as exc:
             if expected is None:
                 raise
-            self._cancel_admission(
+            self._rollback_admission(
                 key, expected, f"{exc}; 次の予定回または明示実行で再判断する"
             )
             if isinstance(exc, RegistryConflict):
@@ -628,6 +660,7 @@ class Supervisor:
                     require_repair_labels(session, job["child"], job["repair"]["pr"])
                 if not self.schedule.read()["enabled"]:
                     self.store.conflict("dispatcher disabled before launch")
+                require_capacity()
                 admitted = True
                 yield
         except (
@@ -638,7 +671,13 @@ class Supervisor:
             subprocess.SubprocessError,
         ) as exc:
             if not admitted and expected is not None:
-                self._cancel_admission(key, expected, str(exc), claimed=True)
+                self._rollback_admission(
+                    key,
+                    expected,
+                    str(exc),
+                    claimed=True,
+                    retry=isinstance(exc, CapacityError),
+                )
             raise
 
     def resume_source(
@@ -947,20 +986,19 @@ class Supervisor:
                         continue
                     assignment_id = uuid.uuid4().hex
                     reservation = f"dispatcher-reservation:{assignment_id}"
-                    previous = row
-                    row = {
-                        **(previous or {}),
-                        "session": reservation,
-                        "status": "active",
-                        "generation": candidate["generation"],
-                        "tasks": previous["tasks"] if previous else {},
-                        "reviews": previous["reviews"] if previous else [],
-                        "launch_policy": {
+                    row = start_fresh_assignment(
+                        row or {},
+                        reservation,
+                        candidate["generation"],
+                        origin="dispatcher",
+                    )
+                    row.update(
+                        launch_policy={
                             "schema_version": 1,
                             "max_parallel_children": state["config"]["max_children"],
                             "reason": "自律ループの実行枠に合わせた予約上限。実runtime上限はdispatcherが別途検査する。",
                         },
-                        "dispatch": {
+                        dispatch={
                             "schema_version": 1,
                             "assignment_id": assignment_id,
                             "source_run": run["id"],
@@ -974,12 +1012,7 @@ class Supervisor:
                             "events": [],
                             "reason": "起動予約済み",
                         },
-                    }
-                    if previous:
-                        row["dispatch_history"] = [
-                            *previous.get("dispatch_history", []),
-                            previous["dispatch"],
-                        ]
+                    )
                     self._job(key, row)
                     self.store.parents[key] = row
                     self.store.save()
@@ -1066,7 +1099,7 @@ class Supervisor:
                 k != key
                 and r["session"] == identity
                 and r["status"] in {"active", "handoff_pending"}
-                for k, r in self.store.parents.items()
+                for k, r in self.store.ownership_index().items()
             ):
                 raise ValueError("runtime already owns another parent")
             row["session"] = dispatch["session"] = identity
@@ -1424,6 +1457,66 @@ class Supervisor:
             reason=response["reason"],
         )
 
+    def _requeue_capacity_refusal(
+        self, key: str, row: dict[str, Any], job: dict[str, Any], *, stop: bool
+    ) -> None:
+        dispatch = row["dispatch"]
+        directory = Path(job["directory"])
+        # Reconciliation can resume after any of the moves. The registry keeps
+        # the job claimed until all launch evidence is out of the active paths.
+        run_id = str(uuid.UUID(job["capacity_refusal"]))
+        archive = directory / "capacity-refusals" / run_id
+        runtime = directory / "runtime"
+        source = runtime if runtime.exists() else archive / "runtime"
+        record = load(source / "result.json")
+        reason = capacity_refusal(record)
+        if (
+            reason is None
+            or record["run_id"] != run_id
+            or record["run_dir"] != str(runtime)
+        ):
+            self.store.conflict("capacity refusal evidence changed before requeue")
+        self._check_contract(job, record)
+        archive.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for name in ("runner.stdout", "runner.stderr", "runtime"):
+            active, saved = directory / name, archive / name
+            if active.exists() or active.is_symlink():
+                if saved.exists() or saved.is_symlink():
+                    self.store.conflict(
+                        "duplicate evidence while archiving capacity refusal"
+                    )
+                active.rename(saved)
+        for path in (archive, archive.parent, directory):
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        job.pop("capacity_refusal")
+        job.pop("observation", None)
+        job.update(
+            phase="reserved",
+            worker=None,
+            runner_exit=None,
+            runtime_run_id=None,
+            diagnostic=reason,
+        )
+        if stop or dispatch["phase"] == "stopped" or job.get("stop_requested"):
+            self.cancel_reservation(row, job, "cancelled after capacity refusal")
+        else:
+            if job.get("decision_capture"):
+                from decision_logs.observations import bind_job
+
+                bind_job(self.store, key, row, job)
+            event(
+                dispatch,
+                "runtime_deferred",
+                job_id=job["id"],
+                run_id=run_id,
+                reason=reason,
+            )
+        self.store.save()
+
     def _observe_job(
         self, key: str, identifier: str, *, stop: bool
     ) -> tuple[Path, Callable[[], bool]] | None:
@@ -1435,8 +1528,12 @@ class Supervisor:
     ) -> tuple[Path, Callable[[], bool]] | None:
         with self.store.locked():
             row = self.store.parents[key]
-            job = row["dispatch"]["jobs"][identifier]
-            if job["phase"] in {"ended", "reserved"}:
+            dispatch = managed(row)
+            job = dispatch["jobs"].get(identifier) if dispatch else None
+            if job is None or job["phase"] in {"ended", "reserved"}:
+                return None
+            if job.get("capacity_refusal"):
+                self._requeue_capacity_refusal(key, row, job, stop=stop)
                 return None
             expected = observation_intent(
                 self.store, row, job, "stop" if stop else "status"
@@ -1460,6 +1557,14 @@ class Supervisor:
             and not busy
             and not worker_alive
         )
+        if terminated and evidence is not None and capacity_refusal(evidence["record"]):
+            with self.store.locked():
+                row, job = current_job(self.store, key, expected)
+                if job["runner_exit"] in (None, REFUSED):
+                    job["capacity_refusal"] = evidence["record"]["run_id"]
+                    self.store.save()
+                    self._requeue_capacity_refusal(key, row, job, stop=stop)
+                    return None
         if terminated and saved.get("log_journal"):
             assert evidence is not None
             worker_logs.finish(Path(saved["log_journal"]), evidence, publish_now=False)
@@ -1503,9 +1608,9 @@ class Supervisor:
         with self.store.locked():
             keys = [
                 key
-                for key, row in self.store.parents.items()
-                if managed(row)
-                and (parent is None or key == f"{self.gh.repo.casefold()}#{parent}")
+                for key in self.store.parents
+                if (parent is None or key == f"{self.gh.repo.casefold()}#{parent}")
+                and managed(self.store.parents[key])
             ]
             if stop:
                 for key in keys:
@@ -1535,7 +1640,9 @@ class Supervisor:
             with self.store.locked(), self.gh.fresh_reads():
                 state = self.schedule.read()
                 row = self.store.parents[key]
-                dispatch = row["dispatch"]
+                dispatch = managed(row)
+                if dispatch is None:
+                    continue  # An ended dispatcher assignment may have been archived.
                 if (
                     not stop
                     and state["enabled"]
@@ -1557,6 +1664,8 @@ class Supervisor:
                         except RegistryConflict:
                             raise
                         except (ValueError, OSError) as exc:
+                            if isinstance(exc, StateFileError):
+                                report_failure(exc)
                             dispatch.update(phase="failed", reason=str(exc))
                         self.store.save()
                 if (
@@ -1629,13 +1738,25 @@ class Supervisor:
         for key, job in jobs:
             # The worker itself rechecks enable/configuration, capacity, owner
             # and delegation at claim and again at final Popen admission.
-            Runtime(Path(job["runner"])).spawn(
+            require_capacity()
+            status = Runtime(Path(job["runner"])).spawn(
                 self.store.directory.resolve(),
                 key,
                 job["id"],
                 Path(job["directory"]),
                 schedule_dir=self.schedule.directory,
             )
+            if not status:
+                self.launch_failures.discard(job["id"])
+            elif job["id"] not in self.launch_failures:
+                # Still reserved: the next cycle launches it again. A refused
+                # duplicate unit means another launch holds the reservation.
+                self.launch_failures.add(job["id"])
+                print(
+                    f"dispatcher: worker launch {job['id']} exited with status "
+                    f"{status} before it was seen in its scope; see its worker.log",
+                    file=sys.stderr,
+                )
 
     def status(self, now: datetime) -> dict[str, Any]:
         with self.store.locked():
