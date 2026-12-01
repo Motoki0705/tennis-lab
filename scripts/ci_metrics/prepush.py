@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import os
 import subprocess
-import sys
 import time
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -25,6 +24,7 @@ LANE_SUITES = (
     "public-documentation",
 )
 ARCHITECTURE_FILE = "tests/e2e/development/test_architecture_boundaries.py"
+CI_LANES_FILE = "tests/e2e/development/test_ci_test_lanes.py"
 SHARED_TEST_PATHS = (
     *sorted(SHARED_FILES),
     "pytest.ini",
@@ -65,20 +65,6 @@ LOCAL_RULES = {
         ),
         ("src/**",),
     ),
-    "documented-preflight": Rule(
-        (
-            "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
-        ),
-        (
-            "docs/installation/**",
-            ".spin/bootstrap.sh",
-            "src/tennis_scene/**",
-            "src/submodules/**",
-            "src/utils/**",
-            "third_party/**",
-            ".gitmodules",
-        ),
-    ),
     "knowledge-reproduction": Rule(
         (
             "tests/e2e/skills/test_knowledge_repro_paths.py::test_the_repository_bundles_reference_only_reproducible_scripts",
@@ -87,10 +73,21 @@ LOCAL_RULES = {
     ),
     "ci-workflow": Rule(
         (
-            "tests/e2e/development/test_ci_test_lanes.py::test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs",
-            "tests/e2e/development/test_ci_test_lanes.py::test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate",
+            f"{CI_LANES_FILE}::test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs",
+            f"{CI_LANES_FILE}::test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate",
         ),
         (".github/workflows/**", "scripts/ci_metrics/**"),
+    ),
+    "shared-memory-ci-scope": Rule(
+        (
+            f"{CI_LANES_FILE}::test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff",
+        ),
+        (
+            ".github/workflows/ci.yml",
+            ".agents/ops/shared_memory/**",
+            ".agents/ops/lib/git_environment.py",
+            ".agents/ops/runtime/**",
+        ),
     ),
 }
 
@@ -119,6 +116,12 @@ def select_tests(root: Path, paths: list[str]) -> tuple[list[str], list[str]]:
     name = "architecture-boundaries"
     rules[name] = Rule(
         tuple(lanes[name]["files"]), ("src/**", "third_party/**", ".gitmodules")
+    )
+    rules["documented-preflight"] = Rule(
+        (
+            "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
+        ),
+        (*lanes["scene-cli"]["paths"], ".gitmodules"),
     )
     rules.update(LOCAL_RULES)
 
@@ -161,9 +164,15 @@ def _revision(root: Path, ref: str) -> str:
 
 
 def changed_paths(root: Path, base: str, head: str) -> list[str]:
-    # Disabling rename detection includes both old and new paths in name-only output.
     raw = _git(
-        root, "diff", "--no-renames", "--name-only", "-z", f"{base}...{head}", "--"
+        root,
+        "diff",
+        "--no-renames",  # Include both sides of a rename in name-only output.
+        "--ignore-submodules=none",  # Include committed gitlink updates regardless of Git config.
+        "--name-only",
+        "-z",
+        f"{base}...{head}",
+        "--",
     )
     return os.fsdecode(raw).split("\0")[:-1]
 
@@ -224,12 +233,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     started = time.monotonic()
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-ra", "-n", "0", "--no-cov", *selected],
-        cwd=ROOT,
-        env=test_environment(dict(os.environ)),
-        check=False,
-    )
+    environment = test_environment(dict(os.environ))
+    # The wrapper reuses a local job's reservation via the inherited lease FD.
+    lease_fd = environment.get("TL_LOCAL_RESOURCE_LEASE_FD")
+    try:
+        result = subprocess.run(
+            [
+                "bash",
+                str(ROOT / ".agents/ops/pytest_locked.sh"),
+                "-q",
+                "-ra",
+                "-n",
+                "0",
+                "--no-cov",
+                *selected,
+            ],
+            cwd=ROOT,
+            env=environment,
+            pass_fds=(int(lease_fd),) if lease_fd is not None else (),
+            check=False,
+        )
+    except (OSError, ValueError) as exc:
+        parser.error(f"cannot start pre-push pytest ({exc})")
     code = result.returncode if result.returncode >= 0 else 128 - result.returncode
     print(
         f"Pre-push pytest exited {code} in {time.monotonic() - started:.2f}s",

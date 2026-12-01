@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,20 @@ ARCHITECTURE = "tests/e2e/development/test_architecture_boundaries.py"
                 "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
             ),
             id="pr2851-documented-command",
+        ),
+        pytest.param(
+            "src/tasks/player_association/appearance/encoders.py",
+            (
+                "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
+            ),
+            id="preflight-encoder-weights",
+        ),
+        pytest.param(
+            ".agents/ops/shared_memory/ci_scope.py",
+            (
+                "tests/e2e/development/test_ci_test_lanes.py::test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff",
+            ),
+            id="shared-memory-ci-scope",
         ),
         # PR #2874, PR run 46233473890 and main run 46377728472.
         pytest.param(
@@ -86,21 +100,26 @@ def test_consumer_checks_are_covered_once_when_a_source_file_also_changes() -> N
     ]
 
 
-def test_diff_excludes_main_only_changes_and_includes_both_rename_paths(
-    tmp_path: Path,
-) -> None:
-    def git(*args: str) -> None:
-        subprocess.run(
+@pytest.fixture
+def git(tmp_path: Path) -> Callable[..., str]:
+    def run(*args: str) -> str:
+        return subprocess.check_output(
             ["git", "-c", "core.hooksPath=/dev/null", *args],
             cwd=tmp_path,
-            check=True,
-            capture_output=True,
-        )
+            stderr=subprocess.PIPE,
+            text=True,
+        ).strip()
 
-    git("init", "-b", "main")
-    git("config", "user.name", "Test")
-    git("config", "user.email", "test@example.com")
-    git("config", "commit.gpgSign", "false")
+    run("init", "-b", "main")
+    run("config", "user.name", "Test")
+    run("config", "user.email", "test@example.com")
+    run("config", "commit.gpgSign", "false")
+    return run
+
+
+def test_diff_excludes_main_only_changes_and_includes_both_rename_paths(
+    tmp_path: Path, git: Callable[..., str]
+) -> None:
     before = "before\nrename.py"
     after = "after rename.py"
     (tmp_path / before).write_text("print('example')\n")
@@ -123,11 +142,35 @@ def test_diff_excludes_main_only_changes_and_includes_both_rename_paths(
     }
 
 
+def test_gitlink_update_requests_checks_even_when_git_ignores_submodules(
+    tmp_path: Path, git: Callable[..., str]
+) -> None:
+    path = "third_party/nht"
+    # Gitlinks can point to commits in a separate repo with no working-tree checkout.
+    for oid in ("a" * 40, "b" * 40):
+        git("update-index", "--add", "--cacheinfo", f"160000,{oid},{path}")
+        git("commit", "-m", "record submodule revision")
+
+    git("config", "diff.ignoreSubmodules", "all")
+    assert git("diff", "--name-only", "HEAD^...HEAD") == ""
+    changed = prepush.changed_paths(tmp_path, "HEAD^", "HEAD")
+    assert changed == [path]
+    selected, _ = prepush.select_tests(ROOT, changed)
+    assert ARCHITECTURE in selected
+
+
+@pytest.mark.parametrize("lease_fd", [None, 9], ids=["foreground", "local-job"])
 def test_cli_propagates_pytest_failure_with_the_selected_target(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lease_fd: int | None,
 ) -> None:
     run = subprocess.run
     target = "tests/e2e/development/test_precommit.py"
+    if lease_fd is None:
+        monkeypatch.delenv("TL_LOCAL_RESOURCE_LEASE_FD", raising=False)
+    else:
+        monkeypatch.setenv("TL_LOCAL_RESOURCE_LEASE_FD", str(lease_fd))
 
     def run_with_pytest_failure(
         command: list[str], **kwargs: Any
@@ -135,10 +178,14 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
         if command[0] == "git":
             result: subprocess.CompletedProcess[bytes] = run(command, **kwargs)
             return result
-        assert command[:3] == [sys.executable, "-m", "pytest"]
+        assert command[:2] == ["bash", str(ROOT / ".agents/ops/pytest_locked.sh")]
         assert command[-1] == target
         assert kwargs["cwd"] == ROOT
         assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == ""
+        assert kwargs["pass_fds"] == (() if lease_fd is None else (lease_fd,))
+        assert kwargs["env"].get("TL_LOCAL_RESOURCE_LEASE_FD") == (
+            None if lease_fd is None else str(lease_fd)
+        )
         return subprocess.CompletedProcess(command, 1)
 
     monkeypatch.setattr(prepush.subprocess, "run", run_with_pytest_failure)

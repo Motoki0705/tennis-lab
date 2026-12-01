@@ -58,6 +58,7 @@ plan与汇总summary列出延后suite、负责人、理由以及main最近一次
 也可直接传入仓库相对路径。重命名时检查新旧路径。选择器使用注册表中的规范测试依赖关系，
 并对架构、配置、安装文档与复现流程应用[本地规则](prepush.py)。输出包含 HEAD、比较基准或
 输入路径、各 suite 的选择理由，以及 pytest 退出码和耗时。用 `--list` 查看选择结果。
+pytest 使用[本地任务的共享资源配额](../../.agents/ops/parent/README.md#ローカルjobの資源枠)。
 
 如果未选中的规范测试在 PR CI 中失败，在 PR 中记录为选择规则缺陷，并附上失败的 node ID、
 CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
