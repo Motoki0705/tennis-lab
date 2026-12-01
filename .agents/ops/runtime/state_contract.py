@@ -167,7 +167,14 @@ def migrate_board() -> None:
         ) from None
 
 
-def check() -> tuple[list[str], bool]:
+def check() -> list[str]:
+    """Check shared state and return the paths that were checked."""
+    paths, _ = check_for_activation()
+    return paths
+
+
+def check_for_activation() -> tuple[list[str], bool]:
+    """Return checked paths and whether the board snapshot needed migration."""
     parent = state_directory()
     root = state_root()
     checks: dict[str, Callable[[], object]] = {

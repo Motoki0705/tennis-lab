@@ -104,9 +104,9 @@ def main() -> int:
             BOARD_STATE,
             RegistryLockBusy,
             StateIncompatible,
+            check_for_activation,
             migrate_board,
         )
-        from .state_contract import check as check_state
 
         try:
             if args.migrate_board:
@@ -117,7 +117,7 @@ def main() -> int:
                 migrate_board()
                 checks["board_migration"] = "passed"
             else:
-                checks["state"], migration_required = check_state()
+                checks["state"], migration_required = check_for_activation()
                 if migration_required and args.board_migration_protocol is None:
                     raise StateIncompatible(
                         f"{BOARD_STATE}: install a Stable Core with board migration support "
