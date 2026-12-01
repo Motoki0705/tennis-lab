@@ -47,29 +47,71 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.DIRECTORY,
             allow_role_root=True,
         ),
-        *(
-            BoundaryPathField(
-                name,
-                PathRole.ARTIFACT,
-                PathDirection.INPUT,
-                PathKind.DIRECTORY,
-                must_exist=True,
-                allow_role_root=True,
-                required=name != "base_v4",
-            )
-            for name in ("dataset", "candidates", "annotations", "base_v5", "base_v4")
+        BoundaryPathField(
+            "dataset",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
         ),
-        *(
-            BoundaryPathField(
-                name,
-                PathRole.ARTIFACT,
-                PathDirection.INPUT,
-                PathKind.FILE,
-                must_exist=True,
-                allow_role_root=True,
-                required=name != "identity_gt",
-            )
-            for name in ("progress", "annotation_manifest", "identity_gt")
+        BoundaryPathField(
+            "candidates",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "annotations",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "base_v5",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "base_v4",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "progress",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "annotation_manifest",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "identity_gt",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
         ),
     ),
 )
