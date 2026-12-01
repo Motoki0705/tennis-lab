@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from issues import Issue
 from runtime.context import repo_root
 
 from . import worker_followup
-from .policy import closing_issues, object_value
+from .policy import (
+    child_stopped,
+    closing_issues,
+    closing_references,
+    number,
+    object_value,
+)
 from .session import ParentSession
+from .work_targets import require_separate_self_prs, stopped_self_work
 
 
 def require_ready_pr(pr: dict[str, Any]) -> None:
@@ -77,6 +88,248 @@ def runner_ended(session: ParentSession, child: int, *, persist: bool = True) ->
     session.store.save()
 
 
+def formal_pr_checks(
+    session: ParentSession,
+    parent: Issue | None,
+    work: set[int] | None,
+    pr: dict[str, Any],
+) -> tuple[set[int], list[str]]:
+    from lib.ops_review import knowledge_records
+
+    n, repo = pr["number"], session.gh.repo
+    errors = []
+    try:
+        require_ready_pr(pr)
+    except ValueError as exc:
+        errors.append(str(exc))
+    declared = closing_references(pr.get("body") or "", repo)
+    issues = {i for r, i in declared if r == repo.casefold()}
+    if any(r != repo.casefold() for r, _ in declared):
+        errors.append(
+            f"PR #{n}: PR body declares a closing target in another repository"
+        )
+    if pr.get("state") != "open" or pr.get("merged") or not issues:
+        errors.append("review requires related open PRs")
+    if work is not None and issues - work:
+        errors.append(
+            f"PR #{n}: closing Issues outside the current work targets: {sorted(issues - work)}"
+        )
+    if any(
+        pr[side]["repo"]["full_name"].casefold() != repo.casefold()
+        for side in ("head", "base")
+    ):
+        errors.append("review requires same-repository PRs")
+    if parent is not None:
+        try:
+            require_separate_self_prs(parent, [pr], repo)
+        except ValueError as exc:
+            errors.append(str(exc))
+    with session.gh.io_scope():
+        scope, _ = knowledge_records.assess(repo_root(), repo, pr)
+    if scope.records_only:
+        errors.append(f"PR #{n}: knowledge records only; use merge-knowledge --prs {n}")
+    return issues, errors
+
+
+def creating_workers(
+    row: dict[str, Any], issues: set[int], number: int, branch: str
+) -> list[tuple[int, dict[str, Any]]]:
+    workers = [
+        (n, row["tasks"][str(n)])
+        for n in sorted(issues)
+        if row["tasks"].get(str(n), {}).get("delegated")
+    ]
+    if len(workers) > 1:
+        raise ValueError(
+            "PR has multiple creating workers; identify one before requesting review"
+        )
+    if any(
+        task.get("agent") != "codex"
+        or task["branch"] != branch
+        or task.get("adopted_pr", number) != number
+        for _, task in workers
+    ):
+        raise ValueError("PR does not belong to the registered creating Codex worker")
+    return workers
+
+
+def control_errors(
+    session: ParentSession,
+    parent: Issue,
+    work: dict[int, Issue],
+    related: set[int],
+    pr: dict[str, Any],
+    *,
+    knowledge: bool,
+) -> list[str]:
+    errors = []
+    tasks = session.row.get("tasks", {})
+    for n in sorted(related | {parent.number}):
+        item = parent if n == parent.number else work.get(n)
+        if item is None:
+            continue
+        if "needs-human" in item.labels:
+            errors.append(f"needs-human: issues/{n}")
+        task = tasks.get(str(n), {})
+        if (n in related or knowledge) and child_stopped(
+            item.body, task.get("stopped", False)
+        ):
+            if (
+                n == parent.number
+                and n not in related
+                and parent.children
+                and stopped_self_work(task)
+            ):
+                continue
+            errors.append(f"target_stopped: #{n}")
+    if "needs-human" in {label["name"] for label in pr.get("labels", [])}:
+        errors.append(f"needs-human: pulls/{pr['number']}")
+    return errors
+
+
+INSPECTION_ERRORS = (ValueError, OSError, subprocess.SubprocessError)
+
+
+def preflight(
+    session: ParentSession,
+    operation: str,
+    prs: list[int],
+    planned: list[int],
+    evidence: str | None,
+) -> dict[str, Any]:
+    from lib.ops_review.knowledge_evidence import inspect_evidence
+    from lib.ops_review.knowledge_progression import inspect_pr
+    from lib.ops_review.merge_gate_impl import registered
+    from lib.ops_review.merge_gate_policy import auto_merge
+
+    from .execution import observed_authorization
+    from .worker_preflight import require_implementation
+
+    if (
+        not (prs or planned)
+        or len(set(prs)) != len(prs)
+        or len(set(planned)) != len(planned)
+    ):
+        raise ValueError("preflight requires unique --prs and/or --issues")
+    for n in prs + planned:
+        number(n)
+    gh = session.gh
+    gh.targeted_history = True
+    knowledge = operation == "merge-knowledge"
+    errors: list[str] = []
+    if prs and not auto_merge(os.environ.get("AGENT_AUTO_MERGE")):
+        errors.append("auto_merge_disabled")
+    auth = None
+    try:
+        if session.row.get("status") != "active":
+            raise ValueError("the parent has no active owner")
+        auth = observed_authorization(session)
+    except INSPECTION_ERRORS as exc:
+        errors.append(str(exc))
+    parent, work = None, {}
+    try:
+        parent, work = session.work_items()
+        if outside := set(planned) - work.keys():
+            errors.append(
+                f"planned closing Issues outside the current work targets: {sorted(outside)}"
+            )
+    except INSPECTION_ERRORS as exc:
+        errors.append(str(exc))
+    previous = None
+    if prs:
+        try:
+            previous = registered(
+                session,
+                prs,
+                kind="knowledge_merge" if knowledge else "review_and_merge",
+                allow_knowledge_transfer=not knowledge,
+            )
+        except INSPECTION_ERRORS as exc:
+            errors.append(str(exc))
+    proofs = {}
+    if knowledge:
+        try:
+            if evidence is None:
+                raise ValueError("knowledge acceptance evidence is required")
+            proofs, diagnostics = inspect_evidence(evidence, prs)
+            errors.extend(diagnostics)
+        except INSPECTION_ERRORS as exc:
+            errors.append(str(exc))
+    rows = []
+    for n in sorted(prs):
+        pr_errors: list[str] = []
+        row: dict[str, Any] = {"number": n, "errors": pr_errors}
+        rows.append(row)
+        try:
+            pr = object_value(gh.get(f"repos/{gh.repo}/pulls/{n}"))
+            if pr.get("number") != n:
+                raise ValueError("PR identity differs from request")
+            row.update(
+                head_sha=pr["head"]["sha"],
+                base_ref=pr["base"]["ref"],
+                base_sha=pr["base"]["sha"],
+            )
+            issues = closing_issues(pr.get("body") or "", gh.repo)
+            related = issues
+            if knowledge:
+                entry, diagnostics = inspect_pr(
+                    session, parent, work if parent else None, pr, proofs.get(n)
+                )
+                pr_errors.extend(diagnostics)
+                if entry:
+                    related = set(entry["related_issues"])
+            else:
+                issues, diagnostics = formal_pr_checks(
+                    session, parent, set(work) if parent else None, pr
+                )
+                pr_errors.extend(diagnostics)
+                try:
+                    creating_workers(
+                        session.row, issues & work.keys(), n, pr["head"]["ref"]
+                    )
+                except INSPECTION_ERRORS as exc:
+                    pr_errors.append(str(exc))
+            row["issues"] = sorted(issues)
+            if planned and (unplanned := issues - set(planned)):
+                pr_errors.append(f"unexpected closing Issues: {sorted(unplanned)}")
+            if parent is not None:
+                pr_errors.extend(
+                    control_errors(
+                        session, parent, work, related, pr, knowledge=knowledge
+                    )
+                )
+            for child in sorted(issues & work.keys()):
+                for check in (
+                    partial(require_followup_ended, session.row, child),
+                    partial(require_implementation, session, child, persist=False),
+                ):
+                    try:
+                        check()
+                    except INSPECTION_ERRORS as exc:
+                        pr_errors.append(f"Issue #{child}: {exc}")
+        except (*INSPECTION_ERRORS, KeyError, TypeError) as exc:
+            pr_errors.append(str(exc))
+    if (
+        planned
+        and rows
+        and (
+            missing := set(planned) - {i for row in rows for i in row.get("issues", [])}
+        )
+    ):
+        errors.append(
+            f"planned closing Issues not declared by selected PRs: {sorted(missing)}"
+        )
+    return {
+        "ready": not errors and not any(row["errors"] for row in rows),
+        "operation": operation,
+        "authorization": auth,
+        "work_issues": sorted(work),
+        "existing_progression": previous,
+        "errors": errors,
+        "prs": rows,
+    }
+
+
 def request(
     session: ParentSession,
     prs: list[int],
@@ -89,7 +342,6 @@ def request(
 ) -> dict[str, Any]:
     session.gh.targeted_history = True
     session.agreed()
-    from lib.ops_review import knowledge_records
     from lib.ops_review.merge_gate_impl import registered
 
     previous = registered(session, prs, allow_knowledge_transfer=True)
@@ -100,22 +352,13 @@ def request(
     linked: set[int] = set()
     for n in prs:
         pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
-        from .work_targets import require_separate_self_prs
-
         if pr.get("number") != n:
             raise ValueError("PR identity differs from request")
-        require_ready_pr(pr)
-        with session.gh.io_scope():
-            scope, _ = knowledge_records.assess(repo_root(), session.gh.repo, pr)
-        if scope.records_only:
-            raise ValueError(
-                f"PR #{n}: knowledge records only; use merge-knowledge --prs {n}"
-            )
-        require_separate_self_prs(parent, [pr], session.gh.repo)
-        relevant = closing_issues(pr.get("body") or "", session.gh.repo) & targets
-        if not relevant or pr.get("state") != "open":
-            raise ValueError("review requires related open PRs")
-        linked.update(relevant)
+        issues, errors = formal_pr_checks(session, parent, targets, pr)
+        if errors:
+            raise ValueError("\n".join(errors))
+        creating_workers(session.row, issues, n, pr["head"]["ref"])
+        linked.update(issues)
     for child in sorted(linked):
         require_followup_ended(session.row, child)
         runner_ended(session, child)

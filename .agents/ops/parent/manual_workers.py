@@ -35,10 +35,18 @@ from worker_logs.sources import original as original_text
 from worker_logs.sources import read_original
 
 from . import worker_followup, worker_preflight, worker_slots
-from .execution import authorization
+from .execution import authorization, requirement_body
 from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
-from .policy import closing_issues, digest, nonempty, object_value
+from .policy import (
+    child_stopped,
+    closing_issues,
+    closing_references,
+    dependencies,
+    digest,
+    nonempty,
+    object_value,
+)
 from .session import ParentSession
 from .snapshot import git, validate_worktree
 from .state import RegistryConflict, Store, unique_object
@@ -301,6 +309,152 @@ def record_worker_run(
     return {
         "child": child,
         "delegation_id": task["delegation_id"],
+        "result": "recorded",
+    }
+
+
+def record_existing_pr_worker(
+    session: ParentSession, child: int, number: int, directory: Path
+) -> dict[str, Any]:
+    """Register an ended manual runner on a closing PR's existing checkout."""
+    from .review_handoff import require_followup_ended
+    from .work_targets import require_separate_self_prs
+
+    row = session.agreed()
+    if row.get("dispatch") is not None or session.worker != worker_slots.PRIMARY:
+        raise ValueError("existing PR registration requires a manual primary worker")
+    auth = authorization(session)
+    session.gh.targeted_history = True
+    parent, items = session.work_items()
+    item = items.get(child)
+    previous = session.worker_task(child)
+    if item is None:
+        raise ValueError("existing PR worker requires a current work Issue")
+    if (
+        child_stopped(item.body, previous.get("stopped", False))
+        or "needs-human" in item.labels
+    ):
+        raise ValueError(f"Issue #{child} is stopped or requires a human decision")
+    require_followup_ended(row, child)
+    path = directory.resolve(strict=True)
+    if previous.get("delegated") and (
+        previous.get("adopted_pr") != number or latest_run(session, previous) != path
+    ):
+        raise ValueError("a different worker is already registered for the issue")
+
+    def observe_pr() -> dict[str, Any]:
+        pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{number}"))
+        repo = session.gh.repo.casefold()
+        refs = closing_references(pr.get("body") or "", repo)
+        closing = {n for name, n in refs if name == repo}
+        if (
+            pr.get("number") != number
+            or pr.get("state") != "open"
+            or pr.get("merged")
+            or child not in closing
+            or closing - items.keys()
+            or any(name != repo for name, _ in refs)
+            or any(
+                pr[side]["repo"]["full_name"].casefold() != repo
+                for side in ("head", "base")
+            )
+        ):
+            raise ValueError(
+                "existing PR must be open, same-repository and close the work Issue"
+            )
+        require_separate_self_prs(parent, [pr], session.gh.repo)
+        return pr
+
+    pr = observe_pr()
+    with session.gh.io_scope():
+        runner = Runtime(RUNNER)
+        proof = runner.inspect(path)
+        record = proof["record"]
+        if (
+            not runner.ended(proof)
+            or record.get("result") != "completed"
+            or record.get("recovery_error")
+        ):
+            raise ValueError("creating worker termination and cleanup are unconfirmed")
+        contract = object_value(record["contract"])
+        branch = nonempty(contract.get("branch"), "creating worker branch")
+        tree = Path(nonempty(contract.get("cwd"), "creating worker worktree"))
+        delegation = nonempty(contract.get("task_id"), "creating worker task ID")
+        if (
+            not tree.is_absolute()
+            or not branch.startswith("codex/")
+            or not re.fullmatch(r"[0-9a-f]{32}", delegation)
+            or branch != pr["head"]["ref"]
+        ):
+            raise ValueError(
+                "runner contract does not match the existing PR branch or task"
+            )
+        validate_worktree(tree, branch)
+        head = git("rev-parse", "HEAD", cwd=tree).decode().strip()
+        if head != pr["head"]["sha"]:
+            raise ValueError("creating worker worktree HEAD differs from the PR HEAD")
+        saved = saved_session(record)
+        if (
+            Path(saved["latest_run"]).resolve() != path
+            or saved["session_id"]
+            != worker_preflight.runtime_binding(record)["session_id"]
+        ):
+            raise ValueError("creating worker run is not the current saved session")
+        base = git("merge-base", pr["base"]["sha"], head, cwd=tree).decode().strip()
+        task = {
+            **previous,
+            "agent": "codex",
+            "branch": branch,
+            "worktree": str(tree.resolve()),
+            "base_commit": base,
+            "delegated": True,
+            "delegation_id": delegation,
+            "dependencies": previous.get("dependencies", dependencies(item.body)),
+            "authorization": auth,
+            "requirements_sha256": digest(requirement_body(item.body)),
+            "adopted_pr": number,
+        }
+        settings = validate_run(task, path)
+        if previous.get("delegated") and any(
+            task[key] != previous[key]
+            for key in ("delegation_id", "branch", "worktree")
+        ):
+            raise ValueError("creating worker no longer matches the saved registration")
+
+    with session.gh.fresh_reads():
+        current_pr = observe_pr()
+        current_item = session.work_items()[1].get(child)
+        if (
+            any(pr[k] != current_pr[k] for k in ("head", "base", "body"))
+            or authorization(session) != auth
+            or current_item is None
+            or requirement_body(current_item.body) != requirement_body(item.body)
+            or "needs-human" in current_item.labels
+        ):
+            raise ValueError("creating worker inputs changed during registration")
+    session.require_unclaimed_worker_location(
+        child, branch, tree, delegation=delegation
+    )
+    if not previous.get("delegated"):
+        append_run(
+            session,
+            task,
+            path,
+            "registered",
+            settings["selected"]["model"],
+            None,
+            persist=False,
+        )
+        task["worker_ended"] = {
+            "delegation_id": delegation,
+            "evidence": "Existing PR worktree and completed common runner were verified.",
+        }
+        row["tasks"][str(child)] = task
+        session.store.save()
+    return {
+        "child": child,
+        "pr": number,
+        "delegation_id": delegation,
         "result": "recorded",
     }
 

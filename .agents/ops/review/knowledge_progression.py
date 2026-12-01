@@ -7,9 +7,11 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from issues import Issue
 from lib.ops_review import knowledge_evidence, knowledge_records
 from lib.ops_review.merge_gate_impl import (
     controller_lock,
+    dependency_numbers,
     knowledge_states,
     registered,
     state_path,
@@ -17,8 +19,12 @@ from lib.ops_review.merge_gate_impl import (
 from lib.ops_review.progression import KNOWLEDGE_MERGE, new_state, read, save
 from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
-from parent.policy import closing_issues, dependencies, object_value
-from parent.review_handoff import require_followup_ended, runner_ended
+from parent.policy import closing_issues, closing_references, object_value
+from parent.review_handoff import (
+    INSPECTION_ERRORS,
+    require_followup_ended,
+    runner_ended,
+)
 from parent.work_targets import require_separate_self_prs
 from runtime.context import repo_root
 
@@ -63,6 +69,90 @@ def related_targets(
             f"PR #{n}: referenced implementation PR is neither open nor merged"
         )
     return issues, implementation["number"]
+
+
+def inspect_pr(
+    session: ParentSession,
+    parent: Issue | None,
+    items: dict[int, Issue] | None,
+    pr: dict[str, Any],
+    proof: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Check records, evidence and closing scope independently when observable."""
+    root, repo, n = repo_root(), session.gh.repo, pr["number"]
+    errors = []
+    ready = (
+        pr.get("state") == "open"
+        and pr.get("draft") is False
+        and pr["base"]["ref"] == "main"
+    )
+    if not ready:
+        errors.append(f"PR #{n}: knowledge merge requires an open ready PR to main")
+    if parent is not None:
+        try:
+            require_separate_self_prs(parent, [pr], repo)
+        except ValueError as exc:
+            errors.append(str(exc))
+    declared = closing_references(pr.get("body") or "", repo)
+    closing = {issue for name, issue in declared if name == repo.casefold()}
+    if any(name != repo.casefold() for name, _ in declared):
+        errors.append("PR body declares a closing target in another repository")
+    verified = None
+    with session.gh.io_scope():
+        scope, comparison = knowledge_records.assess(root, repo, pr)
+        if comparison is None:
+            errors.append(
+                f"PR #{n}: {scope.reason}; use the formal review path for ordinary PRs"
+            )
+        else:
+            if ready:
+                try:
+                    closing = knowledge_records.closing_targets(
+                        session.gh.detached(),
+                        root,
+                        pr,
+                        head=comparison.head,
+                        base=comparison.base,
+                    )
+                except INSPECTION_ERRORS as exc:
+                    errors.append(str(exc))
+            if proof is not None:
+                try:
+                    verified = knowledge_evidence.bind(root, pr, comparison, proof)
+                except INSPECTION_ERRORS as exc:
+                    errors.append(str(exc))
+        if verified is None:
+            try:
+                knowledge_evidence._execution_body(
+                    pr.get("body") or "", pr["head"]["sha"]
+                )
+            except ValueError as exc:
+                errors.append(str(exc))
+        if proof is not None and proof["head_sha"] != pr["head"]["sha"]:
+            errors.append(
+                f"PR #{n}: acceptance evidence does not match the PR and its current HEAD"
+            )
+    if items is None:
+        return None, list(dict.fromkeys(errors))
+    try:
+        related, implementation = related_targets(session.gh, pr, closing, set(items))
+    except INSPECTION_ERRORS as exc:
+        errors.append(str(exc))
+        return None, list(dict.fromkeys(errors))
+    if comparison is None:
+        return None, list(dict.fromkeys(errors))
+    return {
+        "number": n,
+        "issues": sorted(closing),
+        "related_issues": sorted(related),
+        "implementation_pr": implementation,
+        "worker": None,
+        "head_sha": comparison.head,
+        "base_sha": comparison.base,
+        "verified_evidence": verified,
+        "branch": pr["head"]["ref"],
+        "base_ref": pr["base"]["ref"],
+    }, list(dict.fromkeys(errors))
 
 
 def transfer_parked(session: ParentSession, entries: list[dict[str, Any]]) -> None:
@@ -156,62 +246,26 @@ def register(
     auth = authorization(session)
     if previous := registered(session, numbers, kind=KNOWLEDGE_MERGE):
         return previous
-    repo = session.gh.repo
     root = repo_root()
-    gh = session.gh.detached()
     parent, items = session.work_items()
-    work = set(items)
     entries = []
     for n in sorted(numbers):
-        pr = object_value(session.gh.get(f"repos/{repo}/pulls/{n}"))
-        if (
-            pr.get("number") != n
-            or pr.get("state") != "open"
-            or pr.get("draft") is not False
-            or pr["base"]["ref"] != "main"
-        ):
-            raise ValueError(
-                f"PR #{n}: knowledge merge requires an open ready PR to main"
-            )
-        require_separate_self_prs(parent, [pr], repo)
-        with session.gh.io_scope():
-            scope, comparison = knowledge_records.assess(root, repo, pr)
-            if comparison is None:
-                raise ValueError(
-                    f"PR #{n}: {scope.reason}; use the formal review path for ordinary PRs"
-                )
-            verified = knowledge_evidence.bind(root, pr, comparison, proofs[n])
-            closing = knowledge_records.closing_targets(gh, root, pr, comparison)
-        related, implementation_pr = related_targets(session.gh, pr, closing, work)
+        pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
+        if pr.get("number") != n:
+            raise ValueError("PR identity differs from request")
+        entry, errors = inspect_pr(session, parent, items, pr, proofs[n])
+        if errors:
+            raise ValueError("\n".join(errors))
+        assert entry is not None and entry["verified_evidence"] is not None
+        closing = set(entry["issues"])
         for child in sorted(closing):
             require_followup_ended(row, child)
-            runner_ended(session, child)
-        deps = sorted(
-            {
-                d
-                for child in closing
-                for d in row["tasks"]
-                .get(str(child), {})
-                .get("dependencies", dependencies(items[child].body))
-            }
-            - closing
-        )
-        entries.append(
-            {
-                "number": n,
-                "issues": sorted(closing),
-                "related_issues": sorted(related),
-                "implementation_pr": implementation_pr,
-                "dependencies": [{"issue": d} for d in deps],
-                "worker": None,
-                "head_sha": comparison.head,
-                "verified_evidence": verified,
-                "branch": pr["head"]["ref"],
-                "base_ref": pr["base"]["ref"],
-            }
-        )
+        deps = dependency_numbers(session, [items[child] for child in closing])
+        entries.append({**entry, "dependencies": [{"issue": d} for d in deps]})
     closing_targets = sorted({n for entry in entries for n in entry["issues"]})
     if closing_targets:
+        for child in closing_targets:
+            runner_ended(session, child)
         session.record_results(closing_targets, evidence)
     if authorization(session) != auth:
         raise ValueError(
@@ -224,7 +278,7 @@ def register(
         "schema_version": 4,
         "kind": KNOWLEDGE_MERGE,
         "review_run_id": identifier,
-        "repo": repo,
+        "repo": session.gh.repo,
         "parent_issue": session.parent,
         "authorization": auth,
         "evidence": evidence,
@@ -271,7 +325,9 @@ def refresh_evidence(
         if comparison is None:
             raise ValueError(f"PR #{n}: {scope.reason}")
         verified = knowledge_evidence.bind(root, pr, comparison, proofs[n])
-        closing = knowledge_records.closing_targets(backend.gh, root, pr, comparison)
+        closing = knowledge_records.closing_targets(
+            backend.gh, root, pr, head=comparison.head, base=comparison.base
+        )
         if closing != set(target["issues"]):
             raise ValueError(f"PR #{n}: GitHub closing targets changed")
         related, implementation = related_targets(

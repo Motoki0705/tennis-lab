@@ -141,6 +141,58 @@ class ParentSession:
     def worker_task(self, child: int) -> dict[str, Any]:
         return worker_slots.record(self.row, child, self.worker)
 
+    def creating_worker_task(self, child: int, entry: dict[str, Any]) -> dict[str, Any]:
+        from .snapshot import git, validate_worktree
+
+        task = self.row["tasks"].get(str(child), {})
+        if (
+            child not in entry["issues"]
+            or not task.get("delegated")
+            or task.get("agent") != "codex"
+            or task.get("branch") != entry["branch"]
+            or task.get("stopped")
+            or task.get("adopted_pr", entry["number"]) != entry["number"]
+        ):
+            raise ValueError(
+                f"PR #{entry['number']}: no matching creating Codex worker for Issue #{child}"
+            )
+        worktree = Path(task["worktree"])
+        with self.gh.io_scope():
+            validate_worktree(worktree, entry["branch"])
+            if (
+                git("rev-parse", "HEAD", cwd=worktree).decode().strip()
+                != entry["head_sha"]
+            ):
+                raise ValueError(
+                    f"PR #{entry['number']}: creating worker worktree HEAD differs from PR HEAD"
+                )
+        return task
+
+    def require_unclaimed_worker_location(
+        self, child: int, branch: str, worktree: Path, *, delegation: str | None = None
+    ) -> None:
+        active = (
+            key
+            for key, owner in self.store.ownership_index().items()
+            if key == self.key or owner["status"] in {"active", "handoff_pending"}
+        )
+        for owner_key, tasks in self.store.worker_tasks(active):
+            for n, name, assigned in worker_slots.workers(tasks):
+                if (owner_key, n, name) == (self.key, child, self.worker):
+                    continue
+                if (
+                    owner_key.rpartition("#")[0] == self.key.rpartition("#")[0]
+                    and assigned.get("branch") == branch
+                ) or assigned.get("worktree") == str(worktree.resolve()):
+                    raise ValueError("each worker requires a dedicated branch/worktree")
+                if (
+                    delegation is not None
+                    and assigned.get("delegation_id") == delegation
+                ):
+                    raise ValueError(
+                        "runner task ID is already registered to another worker"
+                    )
+
     def __init__(
         self,
         gh: GitHub,
@@ -1606,20 +1658,7 @@ class ParentSession:
             raise ValueError(
                 "child launch inputs changed before delegation; reconcile before retry"
             )
-        active = (
-            key for key, owner in self.store.ownership_index().items()
-            if key == self.key or owner["status"] in {"active", "handoff_pending"}
-        )
-        for owner_key, tasks in self.store.worker_tasks(active):
-            for n, name, assigned in worker_slots.workers(tasks):
-                if (owner_key, n, name) != (self.key, child, self.worker) and (
-                    (
-                        owner_key.rpartition("#")[0] == self.key.rpartition("#")[0]
-                        and assigned.get("branch") == branch
-                    )
-                    or assigned.get("worktree") == str(worktree.resolve())
-                ):
-                    raise ValueError("each worker requires a dedicated branch/worktree")
+        self.require_unclaimed_worker_location(child, branch, worktree)
         # Claim durably before returning permission to launch; crash never causes automatic relaunch.
         if helper:
             self.row["tasks"][str(child)].setdefault("helpers", {})[self.worker] = task

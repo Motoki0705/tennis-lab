@@ -82,7 +82,9 @@ def _parent_proof(value: object) -> dict[str, Any]:
     }
 
 
-def read_evidence(text: str, prs: list[int]) -> dict[int, dict[str, Any]]:
+def inspect_evidence(
+    text: str, prs: list[int]
+) -> tuple[dict[int, dict[str, Any]], list[str]]:
     spec = _json_object(text, "knowledge acceptance evidence")
     if (
         set(spec) != {"schema_version", "prs"}
@@ -91,13 +93,28 @@ def read_evidence(text: str, prs: list[int]) -> dict[int, dict[str, Any]]:
         or not isinstance(spec["prs"], list)
     ):
         raise ValueError("expected version 1 knowledge evidence with a prs list")
-    rows = [_parent_proof(row) for row in spec["prs"]]
-    proof = {row["pr_number"]: row for row in rows}
-    if len(proof) != len(rows) or set(proof) != set(prs):
-        raise ValueError(
-            "knowledge evidence must identify each selected PR exactly once"
-        )
-    return proof
+    proofs: dict[int, dict[str, Any]] = {}
+    seen: list[int] = []
+    errors = []
+    for raw in spec["prs"]:
+        try:
+            n = number(object_value(raw).get("pr_number"))
+            seen.append(n)
+            proof = _parent_proof(raw)
+            if n in prs:
+                proofs[n] = proof
+        except ValueError as exc:
+            errors.append(str(exc))
+    if len(set(seen)) != len(seen) or set(seen) != set(prs):
+        errors.append("knowledge evidence must identify each selected PR exactly once")
+    return proofs, errors
+
+
+def read_evidence(text: str, prs: list[int]) -> dict[int, dict[str, Any]]:
+    proofs, errors = inspect_evidence(text, prs)
+    if errors:
+        raise ValueError("\n".join(errors))
+    return proofs
 
 
 def _has_content_outside_json_block(section: str) -> bool:

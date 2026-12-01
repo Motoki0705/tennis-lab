@@ -12,7 +12,37 @@
 | 正式レビュー・専用マージが中断した | `merge-status --run-id RUN`、対象PRの現在のHEAD・merged状態 | 同じrunの `merge-continue` で有効な保存結果と終了を回収する。正式レビューの一時障害には下記の手順を使う。記録専用runの送信前は [受入確認JSON](review.md#記録専用prをマージする) を渡す。マージ応答を失ったときはmerge commitを照合して後確認へ進む。切替前にすでにマージ済みのPRと、親待ちで止まったrunから手動でマージしたPRには `merge-confirm --prs` を使う。 |
 | ログの公開だけが未完了 | `worker-log-status` / `decision-log-status` の対象と理由 | `pending` は同じ記録から公開を続ける。`blocked` は原因を直して再照合。担当終了時の残件は保存された再開コマンドで回収する。[ワーカーログ](../../../ops/worker_logs/README.md#状態と復旧cli)・[判断ログ](../../../ops/decision_logs/README.ja.md#捕捉失敗と復旧) |
 
-### 正式レビューの再試行
+## 同じ run を結び直す
+
+`tl parent --parent N merge-parked` で親待ちの run、対象 PR、保存された停止理由、取り得る操作を読む。`--parent` を省くとリポジトリ全体を一覧できる。`operations` は保存状態から案内する候補で、操作時には現状を改めて照合する。個別の履歴は同じ run ID の `merge-status` で確認する。
+
+再合意、base の付替え、作成 worker の紐付けでは、現在の担当が `merge-rebind --run-id RUN --spec rebind.json` を実行する。`review-preflight --prs PR …` の `authorization.execution_basis_sha256` と各 PR の HEAD・base・閉鎖指定を照合し、未完了の全 PR を JSON に指定する。付替え先はリポジトリのデフォルトブランチとする。
+
+```json
+{
+  "schema_version": 1,
+  "execution_basis_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "prs": [
+    {
+      "number": 1250,
+      "head_sha": "0123456789abcdef0123456789abcdef01234567",
+      "base_ref": "main",
+      "base_sha": "9876543210abcdef9876543210abcdef98765432",
+      "issues": [1217]
+    }
+  ],
+  "reason": "再合意後の対象と閉鎖予定を照合した。",
+  "review_instruction": "現在の受入条件と全差分を確認する。"
+}
+```
+
+作成 worker を紐付ける PR には `worker_child` を追加する。現在の統合担当の委任、同じ branch と worktree の HEAD、共通 runner の終了・回収とセッションを照合する。手動親で作成 worker の登録がない場合は `record-worker-run --child ISSUE --existing-pr PR --run-dir RUN_DIR` で元の完了済み共通 runner を先に登録する。停止済み Issue の再開条件を満たしたら `resume` を使う。
+
+正式レビューの対象差分・受入範囲・実行根拠のいずれかが変わった場合は、新しい条件を `review_instruction` に記す。同じ条件とレビュー資料を照合できた場合は、保存済み結果を使って現 HEAD の CI から再開する。記録専用 PR のマージ送信前は、[現 HEAD の受入確認 JSON](review.md#記録専用prをマージする) を `knowledge_evidence` オブジェクトに入れる。
+
+結び直しの結果を確認してから `merge-continue --run-id RUN --instruction-file FILE` を実行する。記録専用 PR は受入確認 JSON を FILE に指定する。マージ送信の記録がある run は、保存済みの merge HEAD と GitHub のマージ結果を照合したうえで後確認へ進む。
+
+## 正式レビューの再試行
 
 `review_usage.rounds` の終了理由と `review.round` を読み、[再試行の条件と上限](../../../ops/review/README.md#正式レビューの障害復旧)を確認する。障害解消後、指示ファイルに続行理由を記し、`merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md --wait` を実行する。起動ロックの記録がない旧runでruntimeの結果も見つからない場合は、終了未確認として保留する。前回の作業領域が残っている場合は、ランナーの終了確認後に該当runのworktreeとGit登録を照合し、回収後に同じラウンドを指定する。
 

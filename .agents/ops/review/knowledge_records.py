@@ -116,7 +116,7 @@ def references(body: str, repo: str) -> set[int]:
 
 
 def closing_targets(
-    gh: GitHub, root: Path, pr: dict[str, Any], comparison: Comparison
+    gh: GitHub, root: Path, pr: dict[str, Any], *, head: str, base: str
 ) -> set[int]:
     """Require GitHub and the PR description to name the same closing issues."""
     owner, name = gh.repo.split("/")
@@ -131,9 +131,9 @@ def closing_targets(
         "isDraft": False,
         "title": pr.get("title"),
         "body": body,
-        "headRefOid": comparison.head,
-        "baseRefName": "main",
-        "baseRefOid": comparison.base,
+        "headRefOid": head,
+        "baseRefName": pr["base"]["ref"],
+        "baseRefOid": base,
     }
     after = None
     seen_cursors = set()
@@ -203,7 +203,7 @@ def closing_targets(
         "log",
         "-z",
         "--format=%B",
-        f"{comparison.base}..{comparison.head}",
+        f"{base}..{head}",
         cwd=root,
     ).decode(errors="replace")
     extra = closing_references(messages, repo, markdown=False) | closing_references(

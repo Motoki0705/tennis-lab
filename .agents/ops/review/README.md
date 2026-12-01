@@ -60,6 +60,8 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 有効な `approve` または `major` を得たrunの正式レビューは1回で確定する。`review-request` を再送すると既存runを返す。通常の `merge-continue` は元のラウンドを継続し、完了済みのrunner出力から保存結果を回収する。
 
+[結び直し](../../skills/parent-session/references/recovery.md#同じ-run-を結び直す)で正式レビューの入力が変わった場合は、旧ラウンドを履歴に残し、同じrun内で新しいラウンドを予約する。再試行の上限は新しい入力の初回起動から数える。
+
 障害時は `merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md` で、`merge-status` の `review.round` にある失敗ラウンドを指定する。run単位で明示再試行は最大2回、初回を含めて最大3ラウンド。全対象PRと前回から同じHEAD、現在の担当・世代・実行根拠を照合して、次のラウンドを保存する。同じラウンドへの指示の再送は拒否する。
 
 再試行はworktree作成後に権限とGitHub上のHEADを再照合する。起動意図の保存からランナー起動まで、実行根拠の取消しと同じ親操作ロックで直列化する。

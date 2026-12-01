@@ -166,6 +166,12 @@ def progression_subject(state: dict[str, Any]) -> tuple[str, int]:
     return repo, parent
 
 
+def review_targets(state: dict[str, Any]) -> list[dict[str, Any]]:
+    prs = state["request"]["prs"]
+    bound = state["review"].get("rebind_heads")
+    return prs if bound is None else [p for p in prs if str(p["number"]) in bound]
+
+
 def _validate_review(review: dict[str, Any]) -> None:
     if review.get("stage") not in (
         "requested", "running", "accepted", "parent_wait", "not_required",
@@ -190,6 +196,10 @@ def _validate_review(review: dict[str, Any]) -> None:
             _object(result, "reviewed_heads")
     if "changes" in review:
         _object(review, "changes")
+    if "rebind_heads" in review:
+        for pr, sha in _object(review, "rebind_heads").items():
+            number(int(pr))
+            nonempty(sha, "rebound review head")
 
 
 def validate_state(state: dict[str, Any]) -> bool:
@@ -206,6 +216,15 @@ def validate_state(state: dict[str, Any]) -> bool:
         or set(targets) != {str(n) for n in numbers}
     ):
         raise ValueError("progression targets differ from request")
+    binding = state.get("review_basis_round", 1)
+    if type(binding) is not int or binding < 1:
+        raise ValueError("unknown review binding round")
+    if "rebind_heads" in review and (
+        not review["rebind_heads"]
+        or not review["rebind_heads"].keys() <= targets.keys()
+        or binding > review["round"]
+    ):
+        raise ValueError("rebound review targets differ from progression")
     if state.get("status") not in ("requested", "running", "parent_wait", "completed", "transferred"):
         raise ValueError("unknown progression status")
     _validate_review(review)
@@ -494,7 +513,9 @@ class Engine:
             directory = self.path.parent / f"review-{review['round']}"
             if not (directory / "execution.json").exists():
                 prior = self.state["review_history"][-1]
-                if prior.get("result", {}).get("verdict") == "major":
+                if prior["round"] >= self.state.get(
+                    "review_basis_round", 1
+                ) and prior.get("result", {}).get("verdict") == "major":
                     review = self.state["review"] = copy.deepcopy(prior)
                     self.state["status"] = "parent_wait"
                     self.emit(
@@ -512,7 +533,8 @@ class Engine:
                     self.state["status"] = "parent_wait"
                     self.emit("parent_wait", reason=reason)
                     return self.state
-                for target in self.state["targets"].values():
+                for entry in review_targets(self.state):
+                    target = self.state["targets"][str(entry["number"])]
                     reason = self.backend.human(self.state, target)
                     if reason:
                         self.state["status"] = "parent_wait"
@@ -760,10 +782,13 @@ class Engine:
         self.save()
         try:
             self.backend.merge(target, head)
-        except MergeHold:
+        except MergeHold as exc:
             target.pop("merge_head")
             target["stage"] = "ci_wait"
-            self.later(target)
+            if exc.retry:
+                self.later(target)
+            else:
+                self.pause(target, str(exc))
             return
         except (GitHubHTTPError, GitHubTransportError, GitHubWriteError):
             raise
@@ -882,6 +907,8 @@ class Engine:
         if report["outcome"] == "needs_parent":
             self.pause(target, report["parent_request"], resume="ci_wait")
         elif report["outcome"] == "repaired":
+            if target.get("rebound_head") is not None:
+                target["rebound_head"] = report["head_sha"]
             target.update(stage="ci_wait", next_poll=0, ci_since=None)
             self.save()
         elif report["outcome"] == "failed":

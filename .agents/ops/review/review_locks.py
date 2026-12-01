@@ -47,7 +47,9 @@ def pr_lease(directory: Path, repo: str, number: int) -> Iterator[Path]:
 
 
 @contextmanager
-def targets(directory: Path, state: dict[str, Any]) -> Iterator[None]:
+def targets(
+    directory: Path, state: dict[str, Any], *, reserve: bool = True
+) -> Iterator[None]:
     receipts = []
     with ExitStack() as stack:
         for target in lease_targets(state):
@@ -83,6 +85,7 @@ def targets(directory: Path, state: dict[str, Any]) -> Iterator[None]:
                             "PR has an unfinished progression; continue that request",
                         )
             receipts.append(receipt)
-        for receipt in receipts:
-            save(receipt, {"progression": state["id"]})
+        if reserve:
+            for receipt in receipts:
+                save(receipt, {"progression": state["id"]})
         yield

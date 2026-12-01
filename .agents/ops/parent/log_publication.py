@@ -31,12 +31,14 @@ READ_ONLY = {
     "inspect-worker",
     "decision-log-status",
     "review-inspect",
+    "review-preflight",
     "basis-input",
     "basis-check",
     "wait-supplement",
     "wait-worker",
     "wait-merge",
     "merge-status",
+    "merge-parked",
     "state-migrate",
 }
 BEFORE_WORKER = {"start-worker", "continue-worker"}
@@ -77,6 +79,7 @@ MUTATIONS = {
     "review-request",
     "merge-knowledge",
     "merge-continue",
+    "merge-rebind",
     "retry-decision-capture",
     "release",
     "handoff",

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.agent_settings import session_contract
-from parent.policy import nonempty
+from parent.policy import digest, nonempty
 from parent.session import ParentSession
 
 
@@ -61,6 +61,32 @@ def source(
         ),
         "contract": session_contract(record["contract"]),
         "directory": str(directory),
+    }
+
+
+def bind_creator(
+    session: ParentSession, entry: dict[str, Any], child: int, *, run_id: str
+) -> dict[str, Any]:
+    from parent.execution import authorization
+    from parent.review_handoff import require_followup_ended, runner_ended
+
+    task = session.creating_worker_task(child, entry)
+    require_followup_ended(session.row, child)
+    runner_ended(session, child, persist=False)
+    proof = source(session, child)
+    kind = "dispatcher" if session.row.get("dispatch") else "manual"
+    auth = authorization(session)
+    if kind == "dispatcher" and task.get("authorization") != auth:
+        raise ValueError(
+            f"PR #{entry['number']}: continue the worker under the current execution basis first"
+        )
+    delegation = task["delegation_id"]
+    return {
+        "kind": kind,
+        "child": child,
+        "delegation_id": delegation,
+        "progression_id": digest([run_id, entry["number"], delegation, auth])[:32],
+        "source": proof,
     }
 
 

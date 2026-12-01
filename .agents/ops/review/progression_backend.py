@@ -8,7 +8,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -34,10 +34,11 @@ from lib.ops_review.progression import (
 )
 from lib.repair_turn import parse_report
 from lib.repair_turn import request as repair_request
-from parent.execution import authorization
+from parent.execution import authorization, requirement_body
 from parent.github import GitHub
 from parent.policy import child_stopped, closing_issues, digest, number, object_value
 from parent.session import ParentSession
+from parent.snapshot import snapshot
 from parent.state import Store
 from parent.work_targets import stopped_self_work
 from parent.worker_instruction import InstructionTooLarge
@@ -173,6 +174,35 @@ class LiveBackend:
             raise ValueError("PR identity differs from request")
         return result
 
+    @staticmethod
+    def rebind_pr(
+        repo: str, pr: dict[str, Any], target: dict[str, Any], expected: dict[str, Any]
+    ) -> None:
+        head, base = pr["head"], pr["base"]
+        if (
+            pr.get("number") != target["number"]
+            or head["ref"] != target["branch"]
+            or any(
+                side["repo"]["full_name"].casefold() != repo.casefold()
+                for side in (head, base)
+            )
+        ):
+            raise ValueError(
+                f"PR #{target['number']}: PR repository or head branch changed"
+            )
+        if (
+            head["sha"] != expected["head_sha"]
+            or base["sha"] != expected["base_sha"]
+            or base["ref"] != expected["base_ref"]
+        ):
+            raise ValueError(
+                f"PR #{target['number']}: current HEAD/base differs from rebind spec"
+            )
+        if not base["ref"] or base["ref"] != base["repo"].get("default_branch"):
+            raise ValueError(
+                f"PR #{target['number']}: rebind requires the repository default base"
+            )
+
     def checks(self, head: str) -> list[dict[str, Any]]:
         rows = []
         page = 1
@@ -233,6 +263,14 @@ class LiveBackend:
             return "PR repository changed"
         if set(target["issues"]) != closing_issues(pr.get("body") or "", self.repo):
             return "PR closing targets changed"
+        if (
+            target.get("rebound_head") is not None
+            and target["rebound_head"] == target["head_sha"]
+            and pr["base"]["sha"] != target["base_sha"]
+        ):
+            entry, _ = snapshot(pr)
+            if entry["merge_base_sha"] != target["merge_base_sha"]:
+                return "PR comparison changed after rebind; use merge-rebind"
         return None
 
     def human(self, state: dict[str, Any], target: dict[str, Any]) -> str | None:
@@ -250,10 +288,21 @@ class LiveBackend:
                 return f"needs-human: {resource}/{n}"
             if resource == "issues":
                 bodies[n] = row.get("body") or ""
+            elif (
+                target.get("rebound_head")
+                and target["stage"] != "repair_pending"
+                and row["head"]["sha"] != target["rebound_head"]
+            ):
+                return "PR HEAD changed after rebind; use merge-rebind"
         from parent.development import check_task_adoptions
 
         for body in bodies.values():
             check_task_adoptions(self.gh, body)
+        if target.get("rebound_head") and any(
+            digest(requirement_body(body)) != target["requirements_sha256"][str(n)]
+            for n, body in bodies.items()
+        ):
+            return "work requirements changed after rebind; use merge-rebind"
         with self.store.consistent_snapshot():
             row = self.store.parents.get(self.key, {})
             tasks = row.get("tasks", {})
@@ -603,7 +652,13 @@ class LiveBackend:
             yield
 
     def merge(self, target: dict[str, Any], head: str) -> None:
-        with self.merge_slot():
+        rebound = target.get("rebound_head") is not None
+        with (
+            self.merge_slot(),
+            self.store.operation(self.key) if rebound else nullcontext(),
+        ):
+            if rebound:
+                self.verify_bound_merge(target, head)
             result = subprocess.run(
                 [
                     "gh",
@@ -623,6 +678,30 @@ class LiveBackend:
             )
         if result.returncode:
             raise ValueError("gh pr merge failed: " + result.stderr.strip())
+
+    def verify_bound_merge(self, target: dict[str, Any], head: str) -> None:
+        try:
+            pr = self.pr(target["number"])
+            if pr["head"]["sha"] != head:
+                raise ValueError("PR HEAD changed after rebind; use merge-rebind")
+            if reason := self.shape(target, pr):
+                raise MergeHold(reason, retry=reason == MERGEABILITY_UNKNOWN)
+            if reason := self.local(self.state) or self.human(self.state, target):
+                raise ValueError(reason)
+            entry, _ = snapshot(pr)
+            closing = knowledge_records.closing_targets(
+                self.gh,
+                Path(self.state["checkout"]),
+                pr,
+                head=head,
+                base=entry["base_sha"],
+            )
+            if closing != set(target["issues"]):
+                raise ValueError("GitHub closing targets changed; use merge-rebind")
+        except MergeHold:
+            raise
+        except (OSError, ValueError, subprocess.SubprocessError, RateWait) as exc:
+            raise MergeHold(str(exc), retry=is_transient_read(exc)) from exc
 
     def knowledge_ci(self, pr: dict[str, Any]) -> dict[str, Any]:
         root = Path(self.state["checkout"])
@@ -683,7 +762,7 @@ class LiveBackend:
                 comparison = refreshed
             try:
                 closing = knowledge_records.closing_targets(
-                    self.gh, root, current, comparison
+                    self.gh, root, current, head=comparison.head, base=comparison.base
                 )
                 knowledge_evidence.require_current(
                     root, current, comparison, target.get("verified_evidence")
