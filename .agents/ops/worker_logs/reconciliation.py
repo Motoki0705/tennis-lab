@@ -404,7 +404,10 @@ def continue_workers(
                 )
             )
             if not dry_run:
-                require_owner(owner_check)
+                # service.publish rechecks ready/pending journals at its own
+                # entry. Other actions need the check before this sweep acts.
+                if action != "continue_publication":
+                    require_owner(owner_check)
                 if row["state"] == "captured" and src.get("run_directory"):
                     runtime = Runtime(RUNNER)
                     proof = runtime.inspect(Path(src["run_directory"]))

@@ -223,6 +223,7 @@ def test_cli_reopens_only_the_interrupted_worktree(
         pass
 
     path = logs.ready()
+    logs.pin_legacy_publication(path)
     publisher = logs.publisher(path)
     original_git = publisher.git
 

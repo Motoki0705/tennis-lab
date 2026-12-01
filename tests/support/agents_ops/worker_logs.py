@@ -332,5 +332,18 @@ class LogEnv:
     def publisher(self, path: Path) -> Any:
         return Publisher(self.root, path, self.github)
 
+    def pin_legacy_publication(self, path: Path) -> None:
+        row = journal.read(path)
+        meta = schema.validate(
+            {name: value.encode() for name, value in row["files"].items()}
+        )
+        row.update(
+            state="pending",
+            base=self.base,
+            directory=schema.path(meta),
+            branch=f"worker-log/{meta['delegation_key']}/{meta['turn']['sequence']:04d}",
+        )
+        journal.atomic(path, row)
+
     def main_files(self) -> list[str]:
         return git(self.upstream, "ls-tree", "-r", "--name-only", "main").splitlines()
