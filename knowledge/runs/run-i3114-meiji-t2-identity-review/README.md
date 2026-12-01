@@ -8,6 +8,15 @@ T2 の元検出行と #2746 の GT の重なりから ID が決まらない区�
 | --- | --- |
 | 追跡一式の digest | `3571918d7ed13ddc18dc45c61b371ca35bd46219863d866eaed63a5a16e99a4b` |
 | `review_bundle.json` | `cee316b50b4c7eedf9b291697ac31af20b4e1e748ac3bc02ff6ca5353748df41` |
+| `visual_review.json` | `da8556e94f8a15bb18c52ec80e64efb124c1868035eac8525aca980e02925c66` |
+
+## 独立判定の実施記録
+
+#3157 の別セッションで同期4視点を確認し、16区間の2,209トラックフレームを重複・欠落なく判定しました。
+要求区間内の7フレームは保留し、隣接する10実測フレームにも確認結果を付けました。
+親は判定の SHA-256 を再計算し、セッションとツールの実行記録を監査しました。13件のコマンドが扱ったパスは
+隔離 bundle と判定の出力先に限られ、画像確認も bundle 内のパネルに限られました。
+判定の指示には #3157 の本文だけを同梱しました。 [親の受入確認](https://github.com/Motoki0705/tennis-lab/issues/3157#issuecomment-7317007302)
 
 ## 画像の再生成
 
@@ -61,6 +70,13 @@ ID を確定できた区間は `global_player_id` に manifest の選択肢を�
 }
 ```
 
-親が別セッションの判定ファイルとその SHA-256 を受け取り、`annotate` の入力として固定します。
-確定版の `visual_review.json` はこの run に保管します。最初の判定は
-[旧判定の記録](superseded_visual_review.json) に保管し、取り込みは版2の独立判定を使います。
+確定版の [独立判定](visual_review.json) を指定し、上表の SHA-256 を引数で固定します。
+以下の変数を設定し、[同一性 CLI](../../../src/tennis_scene/player_identity/README.md#入力と再現) の
+`annotate`、`link --staging`、`compare` を順に実行します。最初の判定は
+[旧判定の記録](superseded_visual_review.json) に保管しています。
+
+```bash
+REVIEW=knowledge/runs/run-i3114-meiji-t2-identity-review/visual_review.json
+REVIEW_SHA=da8556e94f8a15bb18c52ec80e64efb124c1868035eac8525aca980e02925c66
+BUNDLE_SHA=cee316b50b4c7eedf9b291697ac31af20b4e1e748ac3bc02ff6ca5353748df41
+```

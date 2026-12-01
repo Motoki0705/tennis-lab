@@ -1,0 +1,179 @@
+{
+  "schema_version": 2,
+  "method": "independent_4view_visual_gt",
+  "bundle_sha256": "cee316b50b4c7eedf9b291697ac31af20b4e1e748ac3bc02ff6ca5353748df41",
+  "tracking_sha256": "3571918d7ed13ddc18dc45c61b371ca35bd46219863d866eaed63a5a16e99a4b",
+  "clips": {
+    "video_000/clip_004": [
+      {
+        "player_track_id": 6,
+        "start_frame": 0,
+        "end_frame": 170,
+        "global_player_id": "player_04",
+        "evidence": "f0–5、f24、f48、f72 の cam2 で白い帽子、白い半袖、黒い短パンが見え、トスからサーブで腕を伸ばす。f48・f72 の cam0・cam3 にも同じサーブ動作が見える。f96・f120・f144・f164–169 の cam0 と cam2 でも白帽と白い上衣の人物がベースライン付近で構える。"
+      }
+    ],
+    "video_000/clip_009": [
+      {
+        "player_track_id": 4,
+        "start_frame": 0,
+        "end_frame": 29,
+        "global_player_id": "player_03",
+        "evidence": "f0–5 と f23–28 の cam0・cam1・cam2 で黒い長袖と水色の短パンが一致する。cam2 では髪が見え、f23–28 はベースラインで腕を上げる動きが cam0・cam1 と対応する。"
+      }
+    ],
+    "video_000/clip_013": [
+      {
+        "player_track_id": 1,
+        "start_frame": 0,
+        "end_frame": 54,
+        "global_player_id": "player_02",
+        "evidence": "f0–5、f24、f48–53 の cam0・cam1 で黒い長袖の背中に大きな白い G と黒い長ズボンが見える。cam2 はネット越しに胸の白い図柄と長ズボンを捉える。f24 と f48–53 の cam3 では、選択された頭と胴が手前の赤い選手の奥にいる黒い選手に合う。"
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 54,
+        "end_frame": 55,
+        "global_player_id": null,
+        "evidence": "f54 の cam3 では保存ポーズの胴と脚が手前の赤い長袖と黒い長ズボンの選手に移る。cam0・cam1 の選択は背中に白い G のある黒い長袖の選手で、cam2 も胸に白い図柄のある黒い選手を選んでおり、視点間で人物が異なる。"
+      },
+      {
+        "player_track_id": 5,
+        "start_frame": 254,
+        "end_frame": 469,
+        "global_player_id": "player_03",
+        "evidence": "f254–259 の cam0・cam1・cam2・cam3 で、黒い長袖と水色の短パンの人物が低く踏み込んでラケットを出す。f278 の打球後と f302・f326・f422・f463–468 の構えや歩行でも、cam0 と cam2 の衣服の組み合わせが一致する。"
+      }
+    ],
+    "video_000/clip_014": [
+      {
+        "player_track_id": 0,
+        "start_frame": 255,
+        "end_frame": 463,
+        "global_player_id": "player_04",
+        "evidence": "f255–260 の cam0 と cam2 に白い帽子、白い半袖、黒い短パンの人物が映り、コート上を低い姿勢で移動する。f279・f351・f423・f459–462 の cam0・cam1・cam2 でも同じ服装が見え、f459–462 の cam3 でも白帽の頭と白い上衣に保存ポーズが合う。"
+      }
+    ],
+    "video_000/clip_019": [
+      {
+        "player_track_id": 4,
+        "start_frame": 446,
+        "end_frame": 569,
+        "global_player_id": "player_04",
+        "evidence": "f446–451 の cam2・cam3 で白い帽子、白い半袖、黒い短パンの人物が踏み込んでラケットを高く上げる。f470・f494・f518・f542・f563–568 では cam2・cam3 と cam0・cam1 が同じ服装の選手の移動や構えを捉える。"
+      }
+    ],
+    "video_000/clip_021": [
+      {
+        "player_track_id": 2,
+        "start_frame": 411,
+        "end_frame": 513,
+        "global_player_id": "player_01",
+        "evidence": "f411–416 の cam0・cam1 では黒い半袖と黒い短パンの人物が足を広げて構え、cam2・cam3 の選択も同じ人物の頭と胴に合う。f435・f459・f483 で立ち直って移動した後も、f507–512 の cam0 では胸の白い図柄と黒い短パン、cam1・cam3 では暗い帽子のつばが見える。"
+      }
+    ],
+    "video_000/clip_022": [
+      {
+        "player_track_id": 1,
+        "start_frame": 0,
+        "end_frame": 319,
+        "global_player_id": "player_01",
+        "evidence": "f0–5・f24・f72・f96・f144・f168 の cam0 で暗い帽子、胸に白い図柄のある黒い半袖、黒い短パンが見え、サーブから踏み出す。f216・f240・f264 の cam1–3 も同じ人物を捉え、f312–318 の cam1 では暗い帽子と黒い短パンの選手がラケットを前に出して歩く。"
+      }
+    ],
+    "video_000/clip_029": [
+      {
+        "player_track_id": 6,
+        "start_frame": 728,
+        "end_frame": 990,
+        "global_player_id": "player_02",
+        "evidence": "f728–733 の cam2・cam3 で、髪が見える選手が暗色のまだらな半袖と黒い長ズボンを着て足を広げる。f824・f872・f944 の打球前後と f984–989 の歩行でも、cam2・cam3 で長ズボンと胸の白い図柄を確認できる。"
+      }
+    ],
+    "video_000/clip_049": [
+      {
+        "player_track_id": 0,
+        "start_frame": 0,
+        "end_frame": 265,
+        "global_player_id": "player_01",
+        "evidence": "f0–5・f24・f48 の cam0・cam1 で黒い半袖の胸に白い図柄があり、cam2 で暗い帽子、cam3 で黒い短パンと露出したすねが見える。f216・f240・f259–264 では、cam0–3 が同じ黒い短パンの人物の顔の近くまで腕を上げる姿を捉える。"
+      }
+    ],
+    "video_000/clip_054": [
+      {
+        "player_track_id": 2,
+        "start_frame": 673,
+        "end_frame": 674,
+        "global_player_id": null,
+        "evidence": "f673 の cam0 はコート奥で立つ暗色の人物を選ぶ。cam2 の保存ポーズは頭と上半身が水色の短パンの選手に、脚がネット手前で屈む暗色の選手に重なる。cam1・cam3 は選択行がなく、視点間で単一の選手に絞れない。"
+      },
+      {
+        "player_track_id": 2,
+        "start_frame": 674,
+        "end_frame": 768,
+        "global_player_id": "player_01",
+        "evidence": "f674–679 の cam0・cam1 で黒い半袖、黒い短パン、露出したすねの選手がネット付近で深く屈み、f674・f677・f678 の cam2 も同じ姿勢の下半身を捉える。f722・f746・f762–767 の cam2・cam3 では、立ち上がった同じ選手の暗い帽子、胸の白い図柄、黒い短パンが見える。"
+      }
+    ],
+    "video_000/clip_056": [
+      {
+        "player_track_id": 4,
+        "start_frame": 0,
+        "end_frame": 224,
+        "global_player_id": "player_02",
+        "evidence": "f0–5・f48・f96・f144・f168・f192 の cam2・cam3 で、髪が見える選手が暗色のまだらな半袖と黒い長ズボンで移動し、cam0・cam1 では胸の白い図柄が見える。f216・f223 の cam0・cam1・cam3 も同じ長ズボンの選手が大きく踏み込む姿を捉える。"
+      },
+      {
+        "player_track_id": 4,
+        "start_frame": 224,
+        "end_frame": 230,
+        "global_player_id": null,
+        "evidence": "f224–229 の cam0・cam1・cam3 では暗色のまだらな半袖と黒い長ズボンの選手に保存ポーズが合う。cam2 では f224・f225・f229 の頭と胴が手前の白帽・白シャツの選手に重なり、f226–228 でも手前の白い胴と奥の暗色の選手の腕・脚が同じポーズに混在する。"
+      }
+    ],
+    "video_000/clip_062": [
+      {
+        "player_track_id": 0,
+        "start_frame": 271,
+        "end_frame": 272,
+        "global_player_id": "player_04",
+        "evidence": "f271 の cam0 は、二人が重なる中で白い帽子と白い半袖の選手の頭・胴・脚に保存ポーズが合う。cam3 でも白い帽子、白い半袖、黒い短パンで前かがみの選手を選んでいる。"
+      },
+      {
+        "player_track_id": 0,
+        "start_frame": 272,
+        "end_frame": 276,
+        "global_player_id": "player_02",
+        "evidence": "f272 で cam0 と cam3 の選択ポーズの頭・胴が、白い帽子の選手から隣の暗色の選手に移る。f272–275 は cam1 の暗色のまだらな半袖と黒い長ズボン、cam2・cam3 の胸の白い図柄と髪の見える頭が一致する。"
+      },
+      {
+        "player_track_id": 0,
+        "start_frame": 294,
+        "end_frame": 295,
+        "global_player_id": "player_02",
+        "evidence": "f294 の cam0・cam1 の保存ポーズは、白い半袖の選手の隣で体を傾ける黒い長ズボンの人物に合う。cam2・cam3 でも暗色のまだらな半袖、胸の白い図柄、髪が見える頭を確認できる。"
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 268,
+        "end_frame": 272,
+        "global_player_id": null,
+        "evidence": "f268–271 の cam0 では白い帽子・白い半袖・黒い短パンの人物に頭と胴のポーズが合う。同じフレームの cam1 は暗色のまだらな半袖と黒い長ズボンの人物、cam2・cam3 も白い胸の図柄がある暗色の選手を選んでおり、視点間で人物が異なる。"
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 294,
+        "end_frame": 295,
+        "global_player_id": null,
+        "evidence": "f294 の cam0 では暗色の半袖と黒い長ズボンで体を傾けた選手にポーズが合う。cam3 は隣の白い帽子と白い半袖で腕を上げた選手の頭と胴を選ぶ。cam1・cam2 は選択行がなく、二つの選択が競合する。"
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 295,
+        "end_frame": 430,
+        "global_player_id": "player_04",
+        "evidence": "f295–299 と f318 の cam0–3 でラケットを上げる白い帽子・白い半袖・黒い短パンの選手を選ぶ。f342・f366・f390・f414・f424–429 でも各視点で同じ服装が見え、踏み込みからラケットを下ろして歩くまで動きがつながる。"
+      }
+    ]
+  }
+}
