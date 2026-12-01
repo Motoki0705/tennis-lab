@@ -248,7 +248,7 @@ def _parse_history(
             records.append(record)
     for record in records:
         if record.payload.get("event") == "notification_record":
-            from .notifications import board_question_ref
+            from .board_sources import board_question_ref
 
             spec = record.payload["notification"]
             earlier = [r for r in records if r.comment_id < record.comment_id]

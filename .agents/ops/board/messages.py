@@ -15,10 +15,11 @@ from lib.identity import PARENT_ENGINES
 
 from .access import as_parent, as_participant, parent_state
 from .delivery import Notifiers, dispatch
-from .errors import BoardError
+from .errors import BoardError, QuestionAlreadyAnswered
 from .names import Assignment, load_names, resolve_name, timestamp
 from .participants import HUMAN, Human, Participant
 from .prose import without_code
+from .questions import Details
 from .records import (
     human_question,
     post_row,
@@ -26,7 +27,7 @@ from .records import (
     require_participant,
     require_thread_participant,
 )
-from .safety import MAX_SUBJECT_LENGTH, public, text, truncate
+from .safety import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH, public, text, truncate
 from .service import _assigned, _reference, _runtime_states
 from .storage import Store, directory
 
@@ -158,6 +159,7 @@ def _create(
     now: datetime | None,
     human: bool,
     question_action: Literal["ask", "resolve"] | None = None,
+    question_details: Details | None = None,
 ) -> dict[str, Any]:
     if notifiers is not None and set(notifiers) - {"claude", "codex"}:
         raise BoardError("unknown board notification engine")
@@ -184,20 +186,40 @@ def _create(
             subject = "Re: " + original["subject"]
             public(subject, parents, env)
             subject = truncate(subject, MAX_SUBJECT_LENGTH)
-        if question_action == "resolve":
-            assert original_id is not None
+        if original_id is not None and (human or question_action == "resolve"):
             question = human_question(connection, original_id)
-            if question is None or question.assignment_id != sender.id:
+            if question_action == "resolve" and (
+                question is None or question.assignment_id != sender.id
+            ):
                 raise BoardError(
                     "only the asking parent may record a conversation answer"
                 )
-            if question.answer_id is not None:
-                raise BoardError("the human question is already answered")
-        text(body, parents, env)
+            if question is not None and question.answer_id is not None:
+                raise QuestionAlreadyAnswered("the human question is already answered")
+        if body or question_details is None:
+            text(body, parents, env)
         text(subject, parents, env, subject=True)
         recipients, broadcast = _destinations(
             connection, parents, sender, destinations, original, live_sessions
         )
+        is_human_question = kind == "question" and HUMAN in recipients
+        fields = None
+        if is_human_question:
+            if question_details is None:
+                raise BoardError(
+                    "human questions require --operation, --options and --while-waiting"
+                )
+            fields = (
+                question_details.operation,
+                question_details.options,
+                question_details.while_waiting,
+            )
+            for value in fields:
+                text(value, parents, env)
+            if len(body) + sum(map(len, fields)) > MAX_BODY_LENGTH:
+                raise BoardError("combined question text is too long")
+        elif question_details is not None:
+            raise BoardError("question details require a question addressed to human")
         post_id, stamp = _identity(
             connection, now if now is not None else datetime.now(UTC)
         )
@@ -218,6 +240,11 @@ def _create(
                 original["thread_id"] if original else post_id,
             ),
         )
+        if fields is not None:
+            connection.execute(
+                "INSERT INTO question_details(post_id,operation,options,while_waiting) VALUES(?,?,?,?)",
+                (post_id, *fields),
+            )
         for recipient in recipients:
             state = _recipient(recipient, parents)
             recipient_key = "human" if recipient.id is None else str(recipient.id)
@@ -271,6 +298,7 @@ def post(
     notifiers: Notifiers | None = None,
     now: datetime | None = None,
     human: bool = False,
+    question_details: Details | None = None,
 ) -> dict[str, Any]:
     if kind not in {"info", "question", "request"}:
         raise BoardError("invalid board post kind")
@@ -284,6 +312,7 @@ def post(
         notifiers=notifiers,
         now=now,
         human=human,
+        question_details=question_details,
     )
 
 
@@ -319,24 +348,18 @@ def ask_human(
     while_waiting: str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    fields = (
-        ("回答が必要な操作", operation),
-        ("選択肢と推奨", options),
-        ("待つ間に進める作業", while_waiting),
-    )
-    if any(not value.strip() for _, value in fields):
-        raise BoardError("each human question field requires text")
     return _create(
         env,
         to=(),
         kind="question",
         subject=subject,
-        body="\n\n".join(f"{label}\n{value}" for label, value in fields),
+        body="",
         original_id=None,
         notifiers=None,
         now=now,
         human=False,
         question_action="ask",
+        question_details=Details(operation, options, while_waiting),
     )
 
 

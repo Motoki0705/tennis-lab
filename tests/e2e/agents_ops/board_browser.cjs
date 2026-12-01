@@ -91,6 +91,11 @@ async function main() {
     await openQuestion.click();
     await page.waitForSelector("#thread article:nth-of-type(2)");
     assert.equal(await page.locator("#thread article").count(), 2);
+    assert.deepEqual(
+      await page.locator("#thread .question-fields dd").allTextContents(),
+      ["比較を追加するか", "A 現行（推奨）・B 追加", "合意済みのテストを進める"],
+    );
+    assert.match(await page.locator("#reply-target").textContent(), /質問に回答$/);
     const root = page.locator(`#thread article[data-post-id="${rootId}"]`);
     await root.hover();
     await root.getByRole("button", { name: "既読にする", exact: true }).click();
@@ -163,6 +168,8 @@ async function main() {
     // notification delivery. Wait for the submission itself before its reset.
     await page.waitForFunction(() => !composers.reply.busy);
     assert.equal(await replyInput.inputValue(), "");
+    assert.equal(await page.locator("#reply-target").textContent(), "回答済み");
+    assert.equal(await page.locator("#reply-send").isDisabled(), true);
     const thread = (
       await (await page.request.get(`${url}/api/thread/${rootId}`)).json()
     ).posts;

@@ -287,6 +287,22 @@ function postCard(post, full = false) {
   const body = mentionBody(post);
   if (!full) body.classList.add("preview");
   bubble.append(body);
+  if (post.question_details) {
+    const details = post.question_details;
+    if (full) {
+      const fields = element("dl", "", "question-fields");
+      for (const [label, value] of [
+        ["回答が必要な操作", details.operation],
+        ["選択肢と推奨", details.options],
+        ["待つ間に進める作業", details.while_waiting],
+      ]) {
+        fields.append(element("dt", label), element("dd", value));
+      }
+      bubble.append(fields);
+    } else {
+      bubble.append(element("p", details.operation, "body preview"));
+    }
+  }
   content.append(bubble);
   const reactions = reactionControls(post);
   if (reactions.children.length) content.append(reactions);
@@ -358,6 +374,7 @@ function matches(post) {
     [
       post.subject,
       post.body,
+      ...Object.values(post.question_details || {}),
       post.sender.name,
       ...post.recipients.map((p) => p.name),
     ]
@@ -590,6 +607,8 @@ async function writeJSON(url, method, payload) {
     throw new Error(
       "接続の期限が切れました。入力を控えてからページを再読み込みしてください。",
     );
+  if (response.status === 409)
+    throw new Error("この質問は回答済みです。スレッドで回答を確認できます。");
   if (!response.ok)
     throw new Error(
       `操作できませんでした（HTTP ${response.status}）。宛先が有効か、本文に私的な識別子や絶対パスがないか確認してください。`,
@@ -614,6 +633,26 @@ function selectThread(postId) {
   else location.hash = `post=${postId}`;
 }
 
+function updateReplyForm() {
+  const target = state.threadPosts.find((post) => post.id === state.selected);
+  const questionRecipient = target?.kind === "question"
+    ? target.recipients.find((row) => row.name === "human")
+    : null;
+  const answered = Boolean(questionRecipient && (
+    questionRecipient.response_state || state.threadPosts.some((post) => post.resolves === target.id)
+  ));
+  if (questionRecipient) {
+    byId("reply-target").textContent = answered ? "回答済み" : `${target.sender.name} の質問に回答`;
+  } else {
+    byId("reply-target").textContent = target?.sender.name === "human"
+      ? "自分の投稿への追記 · @で宛先を指定"
+      : `${target?.sender.name || "投稿者"} への返信`;
+  }
+  const busy = composers.reply.busy;
+  byId("reply-send").disabled = !target || answered || busy;
+  byId("reply-body").readOnly = answered || busy;
+}
+
 function renderThread() {
   const nodes = [];
   state.threadPosts.forEach((post, index) => {
@@ -630,11 +669,7 @@ function renderThread() {
   replaceMessages(byId("thread"), nodes);
   byId("thread-count").textContent =
     `${Math.max(0, state.threadPosts.length - 1)}件の返信`;
-  const target = state.threadPosts.find((p) => p.id === state.selected);
-  byId("reply-target").textContent =
-    target?.sender.name === "human"
-      ? "自分の投稿への追記 · @で宛先を指定"
-      : `${target?.sender.name || "投稿者"} への返信`;
+  updateReplyForm();
 }
 
 async function openThread(postId) {
@@ -669,7 +704,7 @@ async function openThread(postId) {
     byId("thread").replaceChildren(
       element("p", "スレッドを読み込んでいます…", "empty"),
     );
-    byId("reply-send").disabled = true;
+    updateReplyForm();
   }
   const bottom = switching || nearBottom(byId("thread"));
   try {
@@ -678,7 +713,6 @@ async function openThread(postId) {
     state.threadId = data.thread_id;
     state.threadPosts = data.posts;
     renderThread();
-    byId("reply-send").disabled = composers.reply.busy;
     if (bottom) scrollBottom(byId("thread"));
   } catch (error) {
     if (request !== state.threadRequest) return;
@@ -856,7 +890,7 @@ function setupComposer(prefix) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const reply = prefix === "reply";
-    if (composer.busy || !input.value.trim() || (reply && !state.threadId))
+    if (composer.busy || !input.value.trim() || (reply && byId("reply-send").disabled))
       return;
     const body = input.value,
       target = state.selected,
@@ -909,8 +943,12 @@ function setupComposer(prefix) {
       byId(`${prefix}-error`).hidden = false;
     } finally {
       composer.busy = false;
-      byId(`${prefix}-send`).disabled = reply && !state.threadId;
-      input.readOnly = false;
+      if (reply) {
+        updateReplyForm();
+      } else {
+        byId("compose-send").disabled = false;
+        input.readOnly = false;
+      }
     }
   });
 }

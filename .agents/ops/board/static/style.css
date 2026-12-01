@@ -1044,6 +1044,16 @@ kbd {
   font-weight: 650;
   margin: 0 0 7px;
 }
+.question-fields {
+  margin: 6px 0 0;
+}
+.question-fields dt {
+  font-weight: 650;
+}
+.question-fields dd {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
 .body {
   white-space: pre-wrap;
   margin: 0;

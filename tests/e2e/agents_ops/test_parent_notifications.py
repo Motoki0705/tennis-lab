@@ -69,8 +69,24 @@ def notify(p: ParentEnv, spec: dict, **kwargs):
     return p.cli("notify", "--spec", str(path), **kwargs)
 
 
-def test_legacy_question_notice_can_be_republished_and_resolved(
+def agreement_spec(p: ParentEnv, confirmation: str) -> str:
+    path = p.spec(
+        {
+            "purpose": "CIの実行を確認する",
+            "scope": "PRのpush",
+            "behavior": "すべてのpushでCIを実行する",
+            "acceptance": "CIの起動を確認できる",
+            "human_confirmation": confirmation,
+        }
+    )
+    assert isinstance(path, str)
+    return path
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_legacy_question_notice_is_read_only_and_can_be_resolved(
     parent_env: ParentEnv,
+    published: bool,
 ) -> None:
     p = parent_env
     p.cli("register")
@@ -99,13 +115,38 @@ def test_legacy_question_notice_can_be_republished_and_resolved(
             "body": policy.marker(record) + "\n\n" + render(question),
         }
     )
+    record_url = (
+        f"https://github.com/o/r/issues/{evidence}#issuecomment-{state['next']}"
+    )
     state["next"] += 1
+    if published:
+        notice_text = render(question) + f"\n\n[判断・通知の保存記録]({record_url})"
+        notice = {
+            "parent": 1,
+            "event": "notification",
+            "key": question["key"],
+            "notification_sha256": policy.digest(question),
+            "record_url": record_url,
+            "body_sha256": policy.digest(notice_text),
+        }
+        state["comments"]["1"].append(
+            {
+                "id": state["next"],
+                "user": {"login": "operator"},
+                "body": policy.marker(notice) + "\n\n" + notice_text,
+            }
+        )
+        notice_url = f"https://github.com/o/r/issues/1#issuecomment-{state['next']}"
+        state["next"] += 1
     p.save(state)
-    first = json.loads(notify(p, question).stdout)
-    assert len(p.state()["comments"]["1"]) == 1
-    assert first["url"] in p.state()["issues"]["1"]["body"]
-    assert f"[質問]({first['url']})" in p.state()["issues"]["1"]["body"]
-    assert "&lt;!-- literal --&gt;" in p.state()["issues"]["1"]["body"]
+    if published:
+        first = json.loads(notify(p, question).stdout)
+        assert first["url"] == notice_url and first["record_url"] == record_url
+    else:
+        assert "tl parent board question" in notify(p, question, ok=False).stderr
+    assert p.state() == state
+    notices = json.loads(p.cli("status").stdout)["notifications"]
+    assert notices[0]["state"] == ("published" if published else "archived")
     changed = notification(p, "agreement", "ci-policy")
     original = "Run CI on every push; parent-session:v1 <!-- original literal -->"
     changed["details"]["answers"][0]["quote"] = original
@@ -131,7 +172,7 @@ def test_legacy_question_notice_can_be_republished_and_resolved(
     )
     assert saved["notification"]["details"]["answers"][0]["quote"] == original
     notify(p, changed)
-    assert len(p.state()["comments"]["1"]) == 2
+    assert len(p.state()["comments"]["1"]) == 1 + published
 
 
 def test_resolves_links_a_saved_board_answer_to_the_agreement(
@@ -161,7 +202,7 @@ def test_resolves_links_a_saved_board_answer_to_the_agreement(
     monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
     messages = importlib.import_module("board.messages")
     route = importlib.import_module("board.delivery").FakeNotifier()
-    quote = "すべてのpushでCIを実行してください。"
+    quote = "  すべてのpushでCIを実行してください。\n\n確認しました。\n"
     answer = messages.reply(
         p.env,
         post_id=question["id"],
@@ -176,15 +217,7 @@ def test_resolves_links_a_saved_board_answer_to_the_agreement(
     p.cli(
         "agree",
         "--spec",
-        p.spec(
-            {
-                "purpose": "CIの実行を確認する",
-                "scope": "PRのpush",
-                "behavior": "すべてのpushでCIを実行する",
-                "acceptance": "CIの起動を確認できる",
-                "human_confirmation": confirmation,
-            }
-        ),
+        agreement_spec(p, confirmation),
     )
     events = importlib.import_module("parent.policy").events(
         p.comments(), "operator", 1
@@ -194,9 +227,115 @@ def test_resolves_links_a_saved_board_answer_to_the_agreement(
     change["details"]["answers"] = [{"source": source, "quote": quote}]
     result = json.loads(notify(p, change).stdout)
     published = p.state()["comments"]["1"][-1]["body"]
-    assert all(part in published for part in (source, quote, change["resolves"][0]))
+    assert all(
+        part in published for part in (source, "確認しました。", change["resolves"][0])
+    )
+    saved_spec = next(
+        event["notification"]
+        for event in importlib.import_module("parent.policy").events(
+            p.comments(), "operator", 1
+        )
+        if event.get("key") == "ci-policy" and event["event"] == "notification_record"
+    )
+    assert saved_spec["details"]["answers"][0]["quote"] == quote
     assert json.loads(notify(p, change).stdout)["url"] == result["url"]
     assert json.loads(run_board(p.env, "questions").stdout) == {"questions": []}
+
+
+@pytest.mark.parametrize(
+    "command,fault",
+    [
+        ("agree", "sender"),
+        ("notify", "sender"),
+        ("agree", "quote"),
+        ("notify", "quote"),
+        ("notify", "question"),
+    ],
+)
+def test_parent_rejects_wrong_board_confirmation(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch, command: str, fault: str
+) -> None:
+    p = parent_env
+    p.cli("register")
+    monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
+    messages = importlib.import_module("board.messages")
+    spec = (
+        notification(p, "agreement", "board-confirmation")
+        if command == "notify"
+        else None
+    )
+    fields = {
+        "options": "Aを推奨",
+        "operation": "切替を決める",
+        "while_waiting": "既存のテストを続ける",
+    }
+    question = messages.ask_human(p.env, subject="切替1", **fields)["post"]
+    quote = "Aで進めることに同意します。"
+    if fault == "sender":
+        answer = messages.resolve_human(
+            p.env, post_id=question["id"], source="会話 2026-12-01", answer=quote
+        )["post"]
+        quote = answer["body"]
+    else:
+        answer = messages.reply(p.env, post_id=question["id"], human=True, body=quote)[
+            "post"
+        ]
+        if fault == "quote":
+            quote += "追加の指示。"
+        if fault == "question":
+            question = messages.ask_human(p.env, subject="切替2", **fields)["post"]
+            messages.reply(p.env, post_id=question["id"], human=True, body=quote)
+    source = f"board:{answer['id']}"
+    before = p.comments()
+    if spec is None:
+        result = p.cli(
+            "agree", "--spec", agreement_spec(p, f"{quote}\n出典 {source}"), ok=None
+        )
+    else:
+        spec["details"]["answers"] = [{"source": source, "quote": quote}]
+        spec["resolves"] = [f"board:{question['id']}"]
+        result = notify(p, spec, ok=None)
+    assert result.returncode == 2, "unverified board source was accepted"
+    assert {"sender": "human", "quote": "quote", "question": "question"}[
+        fault
+    ] in result.stderr
+    assert p.comments() == before
+
+
+def test_standalone_human_post_and_conversation_are_valid_confirmation_sources(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = parent_env
+    registration = json.loads(p.cli("register").stdout)
+    monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
+    messages = importlib.import_module("board.messages")
+    quote = "CIの確認を始めてください。"
+    post = messages.post(
+        p.env,
+        human=True,
+        kind="info",
+        subject="承認",
+        body=quote,
+        to=[registration["board_sync"]["name"]],
+    )["post"]
+    p.cli("agree", "--spec", agreement_spec(p, f"{quote}\n出典 board:{post['id']}"))
+
+    question = messages.ask_human(
+        p.env,
+        subject="実行条件",
+        operation="適用を判断する",
+        options="現在のCIを使う案を推奨",
+        while_waiting="構成を確認する",
+    )["post"]
+    source = "会話 2026-12-01 14:10 JST"
+    answer = "今のCI構成で進めてください。"
+    messages.resolve_human(p.env, post_id=question["id"], source=source, answer=answer)
+    spec = notification(p, "agreement", "conversation-confirmation")
+    spec["details"]["answers"] = [{"source": source, "quote": answer}]
+    spec["resolves"] = [f"board:{question['id']}"]
+    notify(p, spec)
+    published = p.state()["comments"]["1"][-1]["body"]
+    assert source in published and answer in published
 
 
 def test_completion_is_fixed_across_retry_release_and_new_generation(

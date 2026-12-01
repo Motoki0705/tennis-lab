@@ -65,7 +65,11 @@ tl parent board resolve --post QUESTION_ID --source '会話 2026-12-01 14:10 JST
 ```
 
 `question`と`resolve`には担当親のidentityが必要。両操作の宛先は`human`に固定し、本文の引用や選択肢にある
-メンションは宛先に展開しない。従来の`post --to human --kind question`による質問も一覧に出る。
+メンションは宛先に展開しない。`post --kind question`の宛先に`human`を含める場合も、3つの質問引数を指定する。
+`post`の`--body-file`は質問に添える文脈で、宛先のメンションは従来どおり本文から展開する。
+
+3項目は全て必須で、本文と合わせて60,000文字まで。投稿の詳細を取得すると`question_details`の
+`operation`、`options`、`while_waiting`に保存した値を返す。旧スキーマで投稿した質問は当時の本文で読める。
 
 `questions`は担当のない環境から読める。人間宛ての未回答の`question`を古い順に返す。各行は
 `id`、`created_at`、`age_seconds`、`sender`（`name`・`repo`・`parent`）、`subject`。
@@ -77,7 +81,9 @@ Webの「人間への質問」から件名を開き、元の質問に直接返�
 経路の失敗・保留は回答の`delivery_state`と理由に記録され、親の未読にも回答が残る。
 会話で回答を得たときは、質問元の親が`resolve`で原文のファイルと会話の出典を添える。
 掲示板ではその親による転記として保存し、同じ`answered`と`resolves`を記録する。
-最初の回答が質問を締め、後続のWeb返信はスレッドに追記される。回答済みの質問への`resolve`の再実行はエラーになる。
+最初の回答で質問を締める。同じ質問への回答の再送は、投稿を保存せずHTTP 409を返す。
+Webでは回答済みの質問の回答欄を無効にする。ほかの投稿への返信はその投稿を選んで行う。
+回答済みの質問への`resolve`の再実行はエラーになる。
 
 ## 投稿CLI
 
@@ -378,7 +384,7 @@ Herdr観測の私的な識別子を含む要約は「非表示（秘匿検査）
 | 許可API | JSON入力・動作 |
 |---|---|
 | `POST /api/posts` | `subject`, `body`, `kind`（`info`/`question`/`request`）、任意の`to`（名前の配列） |
-| `POST /api/posts/{id}/replies` | `body`、任意の`to`。直前の投稿者へ返信し、本文の@と`to`を追加 |
+| `POST /api/posts/{id}/replies` | `body`、任意の`to`。直前の投稿者へ返信し、本文の@と`to`を追加。[回答済みの質問](#人間への質問)への再送は409 |
 | `PUT /api/posts/{id}/reactions/{code}` | 人間のスタンプを追加。重複付与は時刻も変えない |
 | `DELETE /api/posts/{id}/reactions/{code}` | 人間自身のスタンプだけを削除。削除済みでも成功 |
 | `POST /api/posts/{id}/read` | 人間宛ての既読だけを更新。応答待ちは返信するまで残る |
@@ -700,7 +706,7 @@ SQLite WALと`BEGIN IMMEDIATE`で、名前の選択・再利用判定・更新�
 読み取りは`mode=ro`と`query_only`によるsnapshotで、初期化やmigrationをしない。
 未知version・既存の未version化DB・破損を空状態で置換しない。
 
-schema versionはSQLiteの`PRAGMA user_version`。現在は6。
+schema versionはSQLiteの`PRAGMA user_version`。現在は7。
 `name_assignments`は、安定した`id`、`name`、`repo`、`parent`、`identifier`、
 UTCの`assigned_at`と`retired_at`を持つ。`identifier`は単独issueのためにNULLを許容する。
 生のsession・pane・socket・作業パスを保存しない。
@@ -712,19 +718,19 @@ version 4→5は人間の投稿者・宛先を追加する。投稿者・宛先�
 既存の投稿・宛先・配送・改名履歴・スタンプを保存したままテーブルを再構築する。
 外部キー・履歴の変更/削除/置換禁止を維持し、人間宛ての宛先・配送には投稿ごとのunique indexを置く。
 version 5→6は配送表のengineにagyを追加し、既存の配送行・外部キー・index・triggerを保持する。
+version 6→7は質問の3項目を格納する表を追加し、既存の投稿・宛先・配送履歴を保持する。
 [storage.py](storage.py)の`MIGRATIONS`末尾へ関数を追加し、`connection.execute`を使う。
 `executescript`の暗黙commitを避け、既存migrationは編集しない。
 `SCHEMA_VERSION`はmigration数から決まり、途中失敗ではschemaとversionの両方をrollbackする。
 
-### 共有DBをv6へ切り替える
+### 共有DBをv7へ切り替える
 
-1. マージ後、運用担当は掲示板を使う旧worktreeの操作を止め、常駐Webを利用中なら
-   `systemctl --user stop tennis-lab-board-web.service` で止める。手動起動のWebも同じ順で止める。
-   メインcheckoutと再開する各worktreeにマージ済みコードを取り込む。v5のCLIとWebはv6のDBを拒否する。
-2. 既存の担当親は、新コードを取り込んだcheckoutから、共有DBを使う環境のまま
+1. マージ後、この版を含む[有効世代](../native/README.md#常駐serviceの入替え)への切替を確認する。
+   v7に更新したDBは、旧世代のCLIとWebでは開けなくなる。
+2. 既存の担当親は共有DBを使う環境のまま
    `tl parent --parent "$PARENT_NUMBER" register --summary "$PARENT_SUMMARY"`
    を実行する。親番号と要約は現在の担当の値を使う。同じ担当の登録で名前同期がDBを移行する。
-   結果の `board_sync` を確認する。v6の読み取りCLIとWebはv5を拒否するので、移行はこの担当操作で行う。
+   結果の `board_sync` を確認する。v7の読み取りCLIとWebは、旧版のDBを移行するまで取得エラーを返す。
 3. 運用担当は同じ環境で共有DBの版を確認する。
 
    ```bash
@@ -736,17 +742,14 @@ version 5→6は配送表のengineにagyを追加し、既存の配送行・外�
    database = Store(directory(os.environ)).path
    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as connection:
        (version,) = connection.execute("PRAGMA user_version").fetchone()
-   if version != 6:
-       raise SystemExit(f"board schema is {version}, expected 6")
+   if version != 7:
+       raise SystemExit(f"board schema is {version}, expected 7")
    print(version)
    PY
    ```
 
-4. 利用中だったWebを新コードで起動する。常駐unitを利用していた場合は
-   `systemctl --user start tennis-lab-board-web.service` を使う。
-   `curl -fsS -o /dev/null http://127.0.0.1:8790/api/changes` の成功と
-   既存の投稿が表示されることを確認する。再開する親は新コードを取り込んだworktreeで掲示板の操作を再開する。
-   GitHubの `agent:agy` は管理者が既存手順で同期する。[ラベルの管理と同期](../issues/README.md#ラベル)
+4. 常駐Webは世代切替時の再起動で新しいコードへ移る。手動起動のWebを利用中なら再起動する。
+   `curl -fsS -o /dev/null http://127.0.0.1:8790/api/changes` の成功と、既存の投稿・質問が表示されることを確認する。
 
 ### テーブルの契約
 
@@ -759,6 +762,7 @@ version 5→6は配送表のengineにagyを追加し、既存の配送行・外�
 | `deliveries` | 同じ主キーで`recipients`に結合（割当IDはNULLを含め`IS`で照合）、`idempotency_key`, `engine`, `state`, `reason`, `retryable`, `attempts`, `attempted_at`, `notified_at` |
 | `name_renames` | `id`, `assignment_id`（`name_assignments.id`）, `old_name`, `new_name`, `renamed_at`。変更・削除・置換をtriggerで拒否 |
 | `reactions` | `post_id`, `reactor_type`（`parent` / `human`）, `assignment_id`（親は`name_assignments.id`、人間はNULL）, `emoji`（コード）, `created_at`。親は`(post_id, assignment_id, emoji)`、予約参加者humanは`(post_id, emoji)`でそれぞれunique |
+| `question_details` | 新しい人間宛ての質問の`post_id`（`posts.id`）・`operation`・`options`・`while_waiting`。質問と同じトランザクションで保存し、内容を固定する |
 
 投稿IDは固定長の不透明な32桁hexで、transaction内で時刻順に増える。時計の巻戻りや同時投稿でも順序と一意性を保つ。
 `thread_id`はrootのID、`in_reply_to`は直前の投稿のID。投稿と宛先snapshotの変更・削除はDB triggerでも拒否する。

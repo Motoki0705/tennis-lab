@@ -38,7 +38,7 @@ from tests.support.agents_ops.locks import available
 def test_reserved_human_rows_preserve_identity_uniqueness_and_delivery_contract(
     message_world: World, statement: str
 ) -> None:
-    message_world.post(to=["human"])
+    message_world.question_for_human()
     before = message_world.message_rows()
     with (
         pytest.raises(message_world.board.errors.BoardError),
@@ -152,6 +152,12 @@ class World:
                 },
             )["post"],
         )
+
+    def question_for_human(self, **values: Any) -> dict[str, Any]:
+        details = importlib.import_module("board.questions").Details(
+            "比較を追加するか", "A 現行（推奨）・B 追加", "合意済みのテストを進める"
+        )
+        return self.post(**({"to": ["human"], "question_details": details} | values))
 
     def own_state(self, post_id: str, parent: int = 1) -> dict[str, Any]:
         return next(
@@ -299,7 +305,7 @@ def test_only_asking_parent_can_record_conversation_answer(
     message_world: World, tmp_path: Path
 ) -> None:
     w = message_world
-    root = w.post(to=["human", w.assignments[2].name])
+    root = w.question_for_human(to=["human", w.assignments[2].name])
     source = "会話 2026-12-01 14:10 JST"
     answer_file = tmp_path / "answer.md"
     answer = f"選択肢Aを承認します。@{w.assignments[3].name} は別件です。"
@@ -888,7 +894,7 @@ def test_sender_dispatch_retries_only_failed_recipients_with_the_same_key(
 def test_sender_dispatch_never_rings_the_human_recipient(message_world: World) -> None:
     w = message_world
     w.fake.fail_once_for.add(w.assignments[3].id)
-    root = w.post(to=["human", w.assignments[3].name])
+    root = w.question_for_human(to=["human", w.assignments[3].name])
     calls = len(w.fake.calls)
     result = w.board.redelivery.dispatch_post(w.env(), w.routes, post_id=root["id"])
     assert result["status"] == "notified"
@@ -914,7 +920,7 @@ def test_dispatch_to_human_leaves_retryable_parent_deliveries_unchanged(
 ) -> None:
     w = message_world
     w.fake.fail_once_for.add(w.assignments[3].id)
-    root = w.post(to=["human", w.assignments[3].name])
+    root = w.question_for_human(to=["human", w.assignments[3].name])
     parent = next(row for row in root["recipients"] if row["parent"] == 3)
     assert parent["delivery_state"] == "delivery_failed" and parent["retryable"]
     before = w.message_rows()

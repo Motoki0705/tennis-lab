@@ -24,12 +24,25 @@ from .notifiers import configured, receipts
 from .reactions import react
 from .redelivery import dispatch_post
 from .renaming import rename
+from .safety import MAX_BODY_LENGTH
 from .service import agents, whoami
 
 
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         raise BoardError("invalid board arguments; use parent board --help")
+
+
+def _question_arguments(parser: argparse.ArgumentParser, *, required: bool) -> None:
+    parser.add_argument(
+        "--operation", required=required, help="operation requiring an answer"
+    )
+    parser.add_argument(
+        "--options", required=required, help="options and recommendation"
+    )
+    parser.add_argument(
+        "--while-waiting", required=required, help="work to continue while waiting"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,15 +60,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         asking = commands.add_parser("question", help="ask the human for a decision")
         asking.add_argument("--subject", required=True)
-        asking.add_argument(
-            "--operation", required=True, help="operation requiring an answer"
-        )
-        asking.add_argument(
-            "--options", required=True, help="options and recommendation"
-        )
-        asking.add_argument(
-            "--while-waiting", required=True, help="work to continue while waiting"
-        )
+        _question_arguments(asking, required=True)
         resolving = commands.add_parser(
             "resolve", help="record a human answer given in the parent conversation"
         )
@@ -79,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         posting.add_argument("--subject", required=True)
         posting.add_argument("--body-file", required=True)
+        _question_arguments(posting, required=False)
         replying = commands.add_parser("reply", help="reply to the original author")
         replying.add_argument("--post", required=True)
         replying.add_argument(
@@ -130,8 +136,16 @@ def main(argv: list[str] | None = None) -> int:
             return serve(env, port=args.port)
         if args.command in {"post", "reply", "resolve"}:
             with Path(args.body_file).open(encoding="utf-8") as source:
-                body = source.read(60001)
+                body = source.read(MAX_BODY_LENGTH + 1)
             if args.command == "post":
+                fields = (args.operation, args.options, args.while_waiting)
+                details = None
+                if any(value is not None for value in fields):
+                    if any(value is None for value in fields):
+                        raise BoardError(
+                            "human questions require --operation, --options and --while-waiting"
+                        )
+                    details = questions.Details(*fields)
                 result = messages.post(
                     env,
                     to=args.to,
@@ -139,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
                     subject=args.subject,
                     body=body,
                     notifiers=configured(env),
+                    question_details=details,
                 )
             elif args.command == "reply":
                 result = messages.reply(

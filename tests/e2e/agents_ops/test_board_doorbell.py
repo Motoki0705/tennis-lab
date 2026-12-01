@@ -256,7 +256,7 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
             == "notified"
         )
 
-        question = b.w.post(to=["human"])
+        question = b.w.question_for_human()
         answer = b.w.board.messages.reply(
             b.w.env(),
             post_id=question["id"],

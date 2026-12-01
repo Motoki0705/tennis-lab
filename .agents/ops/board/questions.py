@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,6 +11,13 @@ from herdr_labels.service import registry
 
 from .safety import public
 from .storage import Store, directory
+
+
+@dataclass(frozen=True)
+class Details:
+    operation: str
+    options: str
+    while_waiting: str
 
 
 def pending(env: Mapping[str, str], *, now: datetime | None = None) -> dict[str, Any]:

@@ -41,7 +41,7 @@ TOPICS = {
 EXAMPLES = {
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",
     "handoff": "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n渡す親は --note-file、受ける親が --accept を使う。",
-    "agree": 'agree --spec agreement.json\n{"purpose":"モデルの再読込を減らす","scope":"推論入口","behavior":"共有モデルを再利用する","acceptance":"比較入力の出力が一致する","human_confirmation":"確認した人間の元発言と出典"}',
+    "agree": 'agree --spec agreement.json\n掲示板を出典にするときは human_confirmation に投稿の原文を置き、改行して最終行を「出典 board:投稿ID」にする。\n{"purpose":"モデルの再読込を減らす","scope":"推論入口","behavior":"共有モデルを再利用する","acceptance":"比較入力の出力が一致する","human_confirmation":"確認した人間の元発言と出典"}',
     "create-child": "create-child --spec child.json\nJSONは key、spec、任意の dependencies（先行子番号の配列）。specは .agents/ops/issues/README.md の「CLIと整合検査」にある子Issue入力。再送時は同じkeyとspecを使う。",
     "delegate": "delegate --child 1217 --agent codex --branch codex/impl --worktree .claude/worktrees/impl\n最初が統合担当。補助担当は別のbranch・worktreeと --worker quality を指定。予約後は run-worker。",
     "run-worker": "run-worker --child 1217 --worker quality --from BASE_SHA --prompt-file compare.md\n--fromは専用branch・worktree・共有入力・venvを準備して予約し、そのまま起動する。既存予約は--fromを省く。終了後に同じ担当へ追加検証を渡すには --resume --prompt-file next.md。調査結果だけを受け取る場合は --planning。\nagy手動親ではsetsid/&を使わずrun_commandの非同期タスクで直接起動し、wait-worker --after-run を接続する。",

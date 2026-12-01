@@ -18,8 +18,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import messages, notifiers, questions, reactions, runtime
 from .delivery import Notifiers
-from .errors import BoardError
+from .errors import BoardError, QuestionAlreadyAnswered
 from .execution_data import ExecutionReader
+from .safety import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH
 from .web_data import BoardReader, InvalidQuery, MissingPost
 
 HANDOVER_POLL_SECONDS = 2.0
@@ -53,15 +54,15 @@ class SafeJSONResponse(JSONResponse):
 
 class PostInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    subject: str = Field(min_length=1, max_length=200)
-    body: str = Field(min_length=1, max_length=60000)
+    subject: str = Field(min_length=1, max_length=MAX_SUBJECT_LENGTH)
+    body: str = Field(min_length=1, max_length=MAX_BODY_LENGTH)
     kind: str
     to: list[str] = Field(default_factory=list)
 
 
 class ReplyInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    body: str = Field(min_length=1, max_length=60000)
+    body: str = Field(min_length=1, max_length=MAX_BODY_LENGTH)
     to: list[str] = Field(default_factory=list)
 
 
@@ -146,11 +147,17 @@ def create_app(
     def missing(request: Request, error: Exception) -> JSONResponse:
         return JSONResponse({"detail": "Board post not found."}, status_code=404)
 
+    def answered(request: Request, error: Exception) -> JSONResponse:
+        return JSONResponse(
+            {"detail": "The board question already has an answer."}, status_code=409
+        )
+
     for exception in (BoardError, OSError, KeyError, TypeError, ValueError):
         app.add_exception_handler(exception, unavailable)
     app.add_exception_handler(InvalidQuery, invalid)
     app.add_exception_handler(RequestValidationError, invalid)
     app.add_exception_handler(MissingPost, missing)
+    app.add_exception_handler(QuestionAlreadyAnswered, answered)
 
     def index() -> HTMLResponse:
         page = (STATIC / "index.html").read_text(encoding="utf-8")

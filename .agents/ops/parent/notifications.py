@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import re
 from html import escape
 from typing import TYPE_CHECKING, Any
 
+from .board_sources import board_question_ref, verify_notification
 from .policy import MAX_NOTE_CHARS, digest, marker, nonempty, object_value
 
 if TYPE_CHECKING:
@@ -27,38 +27,6 @@ DETAILS = {
     },
     "completion": {"achievements", "remaining", "artifacts"},
 }
-
-
-def board_question_ref(value: str) -> bool:
-    return re.fullmatch(r"board:[0-9a-f]{32}", value) is not None
-
-
-def _require_answered_board_questions(session: ParentSession, refs: list[str]) -> None:
-    from board.errors import BoardError
-    from board.parent_bells import shared_registry
-    from board.records import human_question
-    from board.storage import Store, directory
-
-    env = os.environ
-    try:
-        if not shared_registry(env, session.store):
-            raise BoardError(
-                "board question references require the shared parent registry"
-            )
-        with Store(directory(env)).read() as connection:
-            for ref in refs:
-                question = human_question(connection, ref.removeprefix("board:"))
-                if (
-                    question is None
-                    or (question.repo, question.parent)
-                    != (session.gh.repo.casefold(), session.parent)
-                    or question.answer_id is None
-                ):
-                    raise BoardError(
-                        "resolves requires an answered board question from this parent"
-                    )
-    except BoardError as error:
-        raise ValueError(str(error)) from None
 
 
 def notice_text(value: Any) -> str:
@@ -226,7 +194,13 @@ def publication_status(history: History) -> list[dict[str, Any]]:
         {
             "key": key,
             "kind": r.payload["notification"]["kind"],
-            "state": "published" if key in notices else "pending",
+            "state": "published"
+            if key in notices
+            else (
+                "archived"
+                if r.payload["notification"]["kind"] == "question"
+                else "pending"
+            ),
             "record_url": r.url,
             "url": notices.get(key),
         }
@@ -243,12 +217,27 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
     history.require_valid()
     existing = saved(history)
     previous = existing.get(spec["key"])
-    if spec["kind"] == "question" and previous is None:
-        raise ValueError("register new human questions with tl parent board question")
     if previous and previous.payload["notification"] != spec:
         raise ValueError(
             "notification key conflict; publish a distinct decision/difference"
         )
+    if spec["kind"] == "question":
+        published = next(
+            (
+                entry
+                for entry in publication_status(history)
+                if entry["state"] == "published" and entry["key"] == spec["key"]
+            ),
+            None,
+        )
+        if previous is None or published is None:
+            raise ValueError("register human questions with tl parent board question")
+        return {
+            "parent": session.parent,
+            "key": spec["key"],
+            "url": published["url"],
+            "record_url": previous.url,
+        }
     sources = {r.url for r in history.records}
     if any(ref not in sources for ref in spec["evidence"]):
         raise ValueError(
@@ -263,9 +252,7 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
         for key in spec["resolves"]
     ):
         raise ValueError("notification resolves an unknown question")
-    board_refs = [ref for ref in spec["resolves"] if board_question_ref(ref)]
-    if board_refs and previous is None:
-        _require_answered_board_questions(session, board_refs)
+    verify_notification(session, spec)
     sha = digest(spec)
     record = session.post(
         {
@@ -447,7 +434,9 @@ def progress_lines(session: ParentSession, history: History) -> list[str]:
     if issue:
         lines.append(f"機械証拠・判断の詳細: {issue.url}")
     pending = [
-        f"[{key}]({r.url})" for key, r in decisions.items() if key not in notices
+        f"[{key}]({r.url})"
+        for key, r in decisions.items()
+        if key not in notices and r.payload["notification"]["kind"] != "question"
     ]
     if pending:
         lines.append("親通知の公開待ち: " + " / ".join(pending))

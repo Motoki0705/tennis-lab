@@ -17,8 +17,11 @@
 
 会話で回答を得たら、同じ質問を `board resolve` で回答済みにする。Webでの回答は元の質問への返信で記録される。
 合意・承認の転記は[人間の確認を記録する](ownership.md#人間の確認を記録する)に従う。
-合意変更などを `notify` で公開する際は、必要に応じて `resolves` に `board:質問ID` を添え、回答の出典に `board:回答ID` を使う。
-旧 `notify` に保存済みの質問は、従来のkeyを `resolves` で参照できる。
+合意変更などを `notify` で公開する際は、必要に応じて `resolves` に `board:質問ID` を添える。
+Webで得た回答は `details.answers` の `source` に `board:回答ID`、`quote` に投稿の原文を入れる。CLIは送信者・宛先・原文と
+`resolves` の質問との対応を照合する。会話で得た回答は、その会話を出典にする。
+旧 `notify` に保存済みの質問は読み取り専用で、従来のkeyを `resolves` で参照できる。
+未公開の旧質問は `status.notifications` に `archived` と表示し、引き続き回答を求める場合は掲示板に登録する。
 
 ## 全体の受入
 

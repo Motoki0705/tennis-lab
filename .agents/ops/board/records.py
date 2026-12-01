@@ -113,6 +113,15 @@ def post_view(
     }
     if body:
         result["body"] = row["body"]
+        if row["kind"] == "question":
+            details = connection.execute(
+                "SELECT operation, options, while_waiting FROM question_details WHERE post_id=?",
+                (post_id,),
+            ).fetchone()
+            if details is not None:
+                result["question_details"] = dict(
+                    zip(("operation", "options", "while_waiting"), details, strict=True)
+                )
     if row["in_reply_to"] is not None:
         question = human_question(connection, row["in_reply_to"])
         if question and question.answer_id == post_id:
