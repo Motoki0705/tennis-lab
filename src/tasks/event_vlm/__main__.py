@@ -1,4 +1,4 @@
-"""Generate V4 event windows or render the frames an input setting selects."""
+"""Replay coverage-r2, generate V4 event windows, or render their selected frames."""
 
 from __future__ import annotations
 
@@ -12,6 +12,84 @@ from src.tasks.event_vlm.dataset import find_window, generate_dataset
 from src.tasks.event_vlm.inputs import InputSettings, derive_input, render_frame_sheets
 from src.tasks.event_vlm.schema import Ratio, Size
 from src.tasks.event_vlm.sources import V4_ROOT, read_v4
+from src.tasks.event_vlm.upstream import replay
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathContractError,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.paths import PROJECT_ROOT
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="event_vlm.inputs",
+    fields=(
+        BoundaryPathField(
+            "benchmark",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "dataset",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "prepared",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "prediction_manifest",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "archived_run",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "checkpoint",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
+    ),
+)
 
 
 def _rate(value: str) -> Ratio:
@@ -36,9 +114,16 @@ def _size(value: str) -> Size:
     return width, height
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    upstream = commands.add_parser(
+        "replay", help="replay the fixed coverage-r2 model on CUDA"
+    )
+    upstream.add_argument("--prepared", required=True, type=Path)
+    upstream.add_argument("--checkpoint", required=True, type=Path)
+    upstream.add_argument("--archived-run", required=True, type=Path)
+    upstream.add_argument("--output", required=True, type=Path)
     generate = commands.add_parser("generate", help="publish the full V4 dataset")
     generate.add_argument("--benchmark", default=V4_ROOT, type=Path)
     generate.add_argument("--prediction-manifest", required=True, type=Path)
@@ -67,10 +152,37 @@ def main() -> None:
     )
     sheet.add_argument("--teacher-only", action="store_true")
     sheet.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    values = {
+        name: (PROJECT_ROOT / value.expanduser()).resolve()
+        for name, value in vars(args).items()
+        if isinstance(value, Path)
+    }
+    data_root = next(
+        values[name] for name in ("benchmark", "dataset", "prepared") if name in values
+    )
+    checkpoint = values.get("checkpoint")
+    output = values.get("output")
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=data_root,
+        checkpoint_root=checkpoint.parent if checkpoint is not None else PROJECT_ROOT,
+        output_root=output.parent if output is not None else PROJECT_ROOT,
+        artifact_root=PROJECT_ROOT,
+        cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    try:
+        paths = PATH_BOUNDARY.validate(
+            values,
+            resolver=PathResolver(roots),
+            independent_artifact_inputs=True,
+        )
+    except PathContractError as exc:
+        parser.error(str(exc))
 
     if args.command == "context":
-        _, clips = read_v4(args.benchmark)
+        _, clips = read_v4(paths.declared("benchmark").path)
         print(
             json.dumps(
                 context_report(clips), ensure_ascii=False, sort_keys=True, indent=2
@@ -78,15 +190,23 @@ def main() -> None:
         )
     elif args.command == "generate":
         generate_dataset(
-            args.benchmark,
-            args.prediction_manifest,
+            paths.declared("benchmark").path,
+            paths.declared("prediction_manifest").path,
             args.prediction_sha256,
-            args.output,
+            paths.declared("output").path,
             workers=args.workers,
             clip_ids=args.clip_id,
         )
+    elif args.command == "replay":
+        replay(
+            paths.declared("prepared").path,
+            paths.declared("checkpoint").path,
+            paths.declared("archived_run").path,
+            paths.declared("output").path,
+        )
     else:
-        window = find_window(args.dataset, args.manifest_sha256, args.candidate_id)
+        dataset = paths.declared("dataset").path
+        window = find_window(dataset, args.manifest_sha256, args.candidate_id)
         plan = derive_input(
             window,
             InputSettings(
@@ -98,7 +218,7 @@ def main() -> None:
                 context="teacher_only" if args.teacher_only else "shared",
             ),
         )
-        pages = render_frame_sheets(plan, args.dataset, args.output)
+        pages = render_frame_sheets(plan, dataset, paths.declared("output").path)
         print(f"{plan.sha256}  input, {len(pages)} pages")
 
 

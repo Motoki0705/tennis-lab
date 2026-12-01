@@ -18,3 +18,12 @@
 - multiview-v4 manifest SHA-256 は `8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c`。
 - 上流確率manifest SHA-256 は `2ff8014a52db5b40cb1b0b161326dcbe9a017138b72b8bb5e31dc914f4bef083`。推論実行HEADは `25bf8e0d0a7da9a79fc5520e3df12c91816a9fec`。共有queueの実行IDは `0-8203862266588410024_2026-12-01T15-08-53-411589975Z_447244_i3135-coverage-r2-shared-s42`。
 - 版付き保存先は `data/event_vlm/meiji-v4-short-windows-v1`。候補ごとの判定とFNは `matches.json`、入力確率とpinは `upstream/`、窓長を決めた実測は `context.json` に対応する。生成とSHA-256照合の手順は [Event VLM README](../../src/tasks/event_vlm/README.md#生成と検証) を参照。
+
+完全版は実行HEAD `0ee9a5022c23c92e6b38ca9cb61ed0095ffc6ed2` のローカルジョブ `20261201T153442Z_78e68ee7cbc1_i3135-v4-windows` で生成した。全1,347窓の媒体を、範囲が同一の映像を共有して4,392本のMP4に保存した。媒体は23,985,254,401バイト、版ディレクトリ全体の見かけ容量は23,991,719,397バイト。生成は1,089.46秒、4,536ファイルの `sha256sum -c` は37.71秒で終了した。
+
+| 完全版の記録 | SHA-256 |
+| --- | --- |
+| `manifest.json` | `f01cd378bdf29a3e438995113c8fb546406f1adca476ba28c24ffe6baad4699f` |
+| `SHA256SUMS` | `5277985679c694b8d1b36273ec0b6752b61347da872fe81d3bd6edcfd845d521` |
+| `matches.json` | `632c127b62c0e090e7a8d66d93ac95ceb972764a4b05ae46f859f2b2dfee12be` |
+| `context.json` | `1cccf838f575cd8973d4b8faebfc64d2fc2f28a244fce95b39b4a4eb7d7aa64f` |

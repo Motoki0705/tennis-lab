@@ -51,7 +51,7 @@ coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/
 
 ## 生成と検証
 
-次のコマンドはリポジトリのルートから実行する。`PREDICTION_MANIFEST` は [固定重みのリプレイ](upstream.py) の出力にある `manifest.json`。`PREDICTION_SHA256` には保存済みのSHA-256を指定する。リプレイを再実行する場合は共有training queue経由で `.venv/bin/python -m src.tasks.event_vlm.upstream --help` にある引数と保存済みパスを使う。
+次のコマンドはリポジトリのルートから実行する。CLIの相対パスはリポジトリのルートを基準にする。`PREDICTION_MANIFEST` は [固定重みのリプレイ](upstream.py) の出力にある `manifest.json`。`PREDICTION_SHA256` には保存済みのSHA-256を指定する。リプレイを再実行する場合は共有training queue経由で `.venv/bin/python -m src.tasks.event_vlm replay --help` にある引数と保存済みパスを使う。
 
 ```bash
 WINDOW_DATA=data/event_vlm/meiji-v4-short-windows-v1

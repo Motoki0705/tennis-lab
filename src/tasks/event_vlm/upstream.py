@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import argparse
 import os
-import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,15 +21,17 @@ from src.tasks.ball_refiner_3d.post_training.dataset import (
     verify_file,
 )
 from src.tennis_scene.ball_events.annotation import MEIJI_V3_MANIFEST_SHA256
+from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 PREDICTION_SCHEMA = "event_vlm.coverage_r2_predictions.v1"
 PREPARED_SHA256 = "e0c54222f9cfbfde278956e4438d158fe9fa4a17e92ec791b607bac396c24677"
 BASE_SHA256 = "b0d4399c23bf77bac115f46027cee545f99a41e9957c4e605f0eeb73ed16bde0"
 FUSION_SHA256 = "4b4ff5fccbed9c518d2357908e4e441c50bc2c91064e9857de42fe592c3fe3a4"
 EVIDENCE_SHA256 = "90ab19627d55ee89db57f3c03828a90f1ad303fcfccb7ddcf770e20cd2f83929"
-EVIDENCE = Path("knowledge/runs/group-i2600-motion-fusion/run-evidence.json")
+EVIDENCE = PROJECT_ROOT / "knowledge/runs/group-i2600-motion-fusion/run-evidence.json"
 RUN_NAME = "shared-s42"
 
 
@@ -75,6 +75,7 @@ def _verify_held_out_peaks(
 
 def replay(prepared: Path, checkpoint: Path, archived_run: Path, output: Path) -> None:
     """Run all 69 feature grids with the fixed #2712 Shared baseline."""
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     import torch
 
     from src.tasks.ball_refiner_3d.model_io.checkpoint import load_checkpoint
@@ -182,9 +183,7 @@ def replay(prepared: Path, checkpoint: Path, archived_run: Path, output: Path) -
                     clip_id: pins[files[clip_id]["path"]] for clip_id in splits["test"]
                 },
                 "archived_test_peak_replay_max_abs_delta": held_out_deltas,
-                "code_commit": subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"], text=True
-                ).strip(),
+                "code_commit": source_commit(),
                 "torch_version": str(torch.__version__),
                 "cuda_version": torch.version.cuda,
                 "device": torch.cuda.get_device_name(device),
@@ -196,23 +195,3 @@ def replay(prepared: Path, checkpoint: Path, archived_run: Path, output: Path) -
         stage.rename(output)
     manifest = output / "manifest.json"
     print(f"{sha256_file(manifest)}  {manifest}", flush=True)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prepared", required=True, type=Path)
-    parser.add_argument("--checkpoint", required=True, type=Path)
-    parser.add_argument("--archived-run", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-    replay(
-        args.prepared.resolve(),
-        args.checkpoint.resolve(),
-        args.archived_run.resolve(),
-        args.output.resolve(),
-    )
-
-
-if __name__ == "__main__":
-    main()

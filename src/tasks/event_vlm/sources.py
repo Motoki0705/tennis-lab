@@ -26,8 +26,13 @@ from src.tasks.event_vlm.schema import (
 from src.tennis_scene.ball_events.meiji_benchmark import V4_MANIFEST_SHA256
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.paths import PROJECT_ROOT
 
-V4_ROOT = Path("data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4")
+V4_ROOT = (
+    PROJECT_ROOT
+    / "data"
+    / "tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4"
+)
 V4_FPS = (60_000, 1_001)
 V4_SIZE = (1920, 1080)
 V4_CAMERAS = ("cam0", "cam1", "cam2", "cam3")
