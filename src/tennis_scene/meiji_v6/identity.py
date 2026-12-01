@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Protocol
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -33,14 +33,20 @@ from src.tennis_scene.player_identity.meiji_benchmark import (
     LINKS_PATH,
     REGISTRY_PATH,
 )
+from src.tennis_scene.player_identity.meiji_tracking_inputs import AUTO_LINK_INPUTS_FILE
 from src.tennis_scene.player_identity.sidecars import (
     PlayerIdentitySidecars,
     load_player_identity_sidecars,
 )
+from src.tennis_scene.player_identity.tracking_sidecars import (
+    TrackingPins,
+    annotation_tracking_pins,
+    read_reviewed_annotation,
+    validate_published_auto_links,
+    write_tracking_annotation_sidecars,
+)
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
-    validate_identity_link_fields,
-    validate_identity_registry_fields,
     validate_player_identity_rows,
 )
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
@@ -50,57 +56,46 @@ from src.utils.io import write_json_atomic
 
 @dataclass(frozen=True)
 class GroundTruth:
-    document: dict[str, Any]
+    path: Path
     sha256: str
+    visual_review_sha256: str
+    document: dict[str, Any]
 
     @classmethod
-    def read(cls, path: Path, tracking_sha256: Mapping[str, str]) -> GroundTruth:
-        raw = path.read_bytes()
-        document = json.loads(raw)
-        if not isinstance(document, dict):
-            raise ValueError("V6 GT must be a JSON object")
-        if path.name == LINKS_FILE or "links" in document:
+    def read(cls, path: Path, sha256: str, *, visual_review_sha256: str) -> GroundTruth:
+        if path.name == LINKS_FILE:
             raise ValueError(
                 "Cannot use a previous player_identity_links document as V6 GT"
             )
-        if (
-            document.get("schema_version") != 2
-            or document.get("benchmark_version") != "multiview-v6"
-            or document.get("base_manifest_sha256") != V5_MANIFEST_SHA256
-            or document.get("identity_scope") != IDENTITY_SCOPE
-            or document.get("source") != "annotation"
-            or document.get("reid_model_independence") is not True
-        ):
-            raise ValueError(
-                "V6 GT must be independent annotation tied to the fixed v5 inputs"
-            )
-        validate_identity_registry_fields(document, location="V6 GT")
-        validate_identity_link_fields(
-            {
-                **document,
-                "margin_kind": "none",
-                "statuses": list(PLAYER_IDENTITY_STATUSES),
-            },
-            location="V6 GT",
+        document = read_reviewed_annotation(
+            path, sha256, visual_review_sha256=visual_review_sha256
         )
-        clips = document["clips"]
-        if set(clips) != {clip.split("/")[1] for clip in tracking_sha256}:
-            raise ValueError(
-                "V6 GT clip inventory differs from the T2 tracking inventory"
+        return cls(path, sha256, visual_review_sha256, document)
+
+    def verify_tracking(self, expected: TrackingPins) -> None:
+        actual = annotation_tracking_pins(self.document)
+        if actual != expected:
+            changed = sorted(
+                clip
+                for clip in actual.keys() | expected.keys()
+                if actual.get(clip) != expected.get(clip)
             )
-        for clip, digest in tracking_sha256.items():
-            entry = clips[clip.split("/")[1]]
-            if entry["clip_id"] != clip or entry["tracking_sha256"] != digest:
-                raise ValueError(f"V6 GT tracking digest does not match T2: {clip}")
-        return cls(document, sha256(raw).hexdigest())
+            raise ValueError(
+                f"V6 GT tracking references differ from T2: {', '.join(changed)}"
+            )
 
     def promote(
         self, scene: SceneResult, sidecars: PlayerIdentitySidecars
     ) -> SceneResult:
         clip = scene.metadata["dataset_clip_id"]
         registry = self.document["registry_ids"]
+        entry = self.document["clips"][clip.split("/")[1]]
+        if entry["num_frames"] != scene.num_frames:
+            raise ValueError(
+                f"V6 GT timeline differs from the reconstructed scene: {clip}"
+            )
         rows = validate_player_identity_rows(
-            self.document["clips"][clip.split("/")[1]]["per_player"],
+            entry["per_player"],
             registry,
             location=f"V6 GT {clip}",
             frames=scene.num_frames,
@@ -166,6 +161,16 @@ class ReleaseAnnotations:
     sidecars: PlayerIdentitySidecars
 
     @classmethod
+    def write(cls, root: Path, truth: GroundTruth) -> ReleaseAnnotations:
+        fields, sidecars = write_tracking_annotation_sidecars(
+            root,
+            truth.path,
+            annotation_sha256=truth.sha256,
+            visual_review_sha256=truth.visual_review_sha256,
+        )
+        return cls(truth, fields, sidecars)
+
+    @classmethod
     def read(
         cls, root: Path, truth: GroundTruth, fields: dict[str, Any]
     ) -> ReleaseAnnotations:
@@ -200,28 +205,16 @@ class ReleaseAnnotations:
         return self.truth.promote(scene, self.sidecars)
 
 
-class AutoLinkInputsValidator(Protocol):
-    def __call__(
-        self,
-        sidecars: PlayerIdentitySidecars,
-        inputs_path: Path,
-        manifest: Path,
-        /,
-        *,
-        manifest_sha256: str,
-    ) -> None: ...
-
-
 def publish_auto_sidecars(
     release: Path,
     supplied: Path,
     *,
     manifest_sha256: str,
-    validate_inputs: AutoLinkInputsValidator,
 ) -> dict[str, Any]:
     """Adopt precomputed match_default documents beside the release they describe."""
     release, supplied = release.resolve(), supplied.resolve()
-    manifest = read_pinned_json(release / MANIFEST, manifest_sha256)
+    manifest_path = regular_file(release, MANIFEST)
+    manifest = read_pinned_json(manifest_path, manifest_sha256)
     if (
         manifest.get("benchmark_id") != "meiji_4cam/multiview-v6"
         or manifest.get("pilot") is not False
@@ -233,7 +226,7 @@ def publish_auto_sidecars(
     )
     if supplied.is_relative_to(release) or destination.resolve() != destination:
         raise ValueError("Use a sidecar directory separate from the V6 release")
-    inputs_file = "auto_link_inputs.json"
+    inputs_file = AUTO_LINK_INPUTS_FILE
     names = (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE, inputs_file)
     docs = {name: regular_file(supplied, name).read_bytes() for name in names}
     hashes = {name: sha256(contents).hexdigest() for name, contents in docs.items()}
@@ -246,10 +239,10 @@ def publish_auto_sidecars(
     links: Mapping[str, Any] = sidecars.links
     if hashes[inputs_file] != links.get("identity_inputs_sha256"):
         raise ValueError("Automatic links do not pin the supplied input receipt bytes")
-    validate_inputs(
+    validate_published_auto_links(
         sidecars,
         supplied / inputs_file,
-        release / MANIFEST,
+        manifest_path,
         manifest_sha256=manifest_sha256,
     )
     settings = links.get("settings", {})

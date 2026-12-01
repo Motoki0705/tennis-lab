@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -72,6 +71,7 @@ from src.tennis_scene.pipeline.storage.scene_export import (
 )
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.player_identity.meiji_benchmark import LINKS_PATH, REGISTRY_PATH
+from src.tennis_scene.player_identity.tracking_sidecars import tracking_pins
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.inference_recording import InferenceRecorder, recording_context, span
@@ -532,12 +532,16 @@ def build_release(
     output: Path,
     profile: str,
     *,
-    gt_path: Path | None,
-    write_gt_sidecars: Callable[[Path, Path, str], dict[str, Any]] | None = None,
+    gt: GroundTruth | None,
 ) -> dict[str, Any]:
-    overrides = placement_overrides(profile, publish=gt_path is not None)
-    if gt_path is not None and write_gt_sidecars is None:
-        raise ValueError("V6 publication requires the reviewed GT sidecar writer")
+    overrides = placement_overrides(profile, publish=gt is not None)
+    keys = [row["clip_id"] for row in rows]
+    if gt is not None and tuple(keys) != CLIP_IDS:
+        raise ValueError(
+            "V6 release with GT requires the fixed 69 clips and 47/11/11 split"
+        )
+    if gt is None and output != work / "release":
+        raise ValueError("Pilot release must use the work store")
     placement = json_value(
         configure_body(
             inputs.progress["pipeline_config_yaml"], overrides
@@ -552,7 +556,6 @@ def build_release(
         raise ValueError("V4 and V5 47/11/11 split assignments differ")
     receipt_path = regular_file(work, ASSEMBLY_RECEIPT)
     receipt = json.loads(receipt_path.read_bytes())
-    keys = [row["clip_id"] for row in rows]
     if (
         receipt["status"] != "complete"
         or receipt["v5_manifest_sha256"] != V5_MANIFEST_SHA256
@@ -563,18 +566,18 @@ def build_release(
         raise ValueError(
             "Body build receipt does not cover this V6 clip selection and placement profile"
         )
-    if gt_path is not None and tuple(keys) != CLIP_IDS:
-        raise ValueError("Public V6 requires the fixed 69 clips and 47/11/11 split")
-    if gt_path is None and output != work / "release":
-        raise ValueError("Pilot release must use the work store")
     clips = _body_clips(inputs, rows, work, receipt)
-    gt = (
-        None
-        if gt_path is None
-        else GroundTruth.read(
-            gt_path, {clip.clip.key: clip.track.reference["sha256"] for clip in clips}
+    if gt is not None:
+        gt.verify_tracking(
+            tracking_pins(
+                (
+                    clip.clip.key,
+                    clip.track.reference["artifact_id"],
+                    clip.track.reference["sha256"],
+                )
+                for clip in clips
+            )
         )
-    )
     timing: dict[str, float] = {}
     failures: dict[str, dict[str, int]] = {}
 
@@ -659,11 +662,7 @@ def build_release(
             prefix=f".{output.name}-", dir=output.parent
         ) as directory:
             staging = Path(directory)
-            annotations = None
-            if gt is not None:
-                assert gt_path is not None and write_gt_sidecars is not None
-                fields = write_gt_sidecars(staging, gt_path, gt.sha256)
-                annotations = ReleaseAnnotations.read(staging, gt, fields)
+            annotations = None if gt is None else ReleaseAnnotations.write(staging, gt)
             with InferenceRecorder(
                 recording, metadata={"phase": "release", "commit": commit}
             ):

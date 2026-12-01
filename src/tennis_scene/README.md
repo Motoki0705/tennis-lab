@@ -412,13 +412,26 @@ GPU 段の先行計算には `precompute` を使い、キャッシュのある�
 `manifest.json`、`SHA256SUMS` と凍結 v4/v5 を検証してから原子的に採用します。同じコマンドの再実行で
 `status="verified"` を返します。パイロットの採用先は作業 store の `release/` で、manifest に暫定配置と GT 未結合を明記します。
 
-公開先は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` です。公開時は `--publish`、
-`--identity-gt`、コードで登録した確定済みの配置プロファイル、および全69クリップが必要です。
+全69クリップを組み立てるときは、確定済みの配置プロファイルと、独立目視判定を取り込んだ GT 文書を指定します。
+`GT_SHA` と `VISUAL_REVIEW_SHA` には、それぞれ GT 文書と独立目視判定の確定時に記録した SHA-256 を使います。
 確定済みの `s1-b0` は保存済み設定に `max_nfev=800`、`orientation_mode=correction_yaw`、`solver_method=whole` を適用します。 [#2882 の採否記録](https://github.com/Motoki0705/tennis-lab/issues/2882#issuecomment-7316832767)
-GT は [T2 の追跡に結び付く版 2 の文書](meiji_v6/identity.py) で受け渡します。`clips.clip_NNN` に
-`clip_id`、追跡記述子の `tracking_sha256` と P 軸順の `per_player` を入れます。
-公開版は GT を `source=annotation` として SceneResult v5 に保持します。
-`match_default` の自動連結は、公開 manifest の SHA-256 を含む
+
+```bash
+.venv/bin/python -m src.tennis_scene.meiji_v6 release "${inputs[@]}" \
+  --work "$WORK" --placement-profile s1-b0 \
+  --identity-gt "$GT" --identity-gt-sha256 "$GT_SHA" \
+  --identity-visual-review-sha256 "$VISUAL_REVIEW_SHA"
+```
+
+このコマンドは作業 store の `release/` に組み立てます。`--publish` を追加すると、公開先
+`data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` を使います。
+版2の GT 文書の追跡 artifact ID と記述子 SHA-256 を全クリップで照合します。SceneResult v5 は
+GT を `source=annotation` として保持し、manifest と各 scene が同じ標準リンク文書の SHA-256 を参照します。
+[GT 文書と標準サイドカーの仕様](player_identity/README.md)
+
+公開 manifest に結び付けた `match_default` には `meiji_v6.identity.publish_auto_sidecars` を使います。
+公開版のルート、生成済みの Auto 文書のディレクトリ、公開 manifest の SHA-256 を渡します。リンク文書が固定した
+`auto_link_inputs.json` にある追跡参照と GT の SHA-256 を公開 manifest に照合し、
 `benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` に保存します。
 
 | `videos/video_000/` のファイル | `schema` | フィールド |

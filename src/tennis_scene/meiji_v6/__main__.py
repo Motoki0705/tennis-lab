@@ -8,6 +8,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.meiji_v6.identity import GroundTruth
 from src.tennis_scene.meiji_v6.inputs import (
     PROGRESS_SHA256,
     V5_MANIFEST_SHA256,
@@ -208,22 +209,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--identity-gt",
         type=Path,
-        help="T2-bound player identity annotations for publication",
+        help="Reviewed T2-bound player identity annotations for full assembly",
     )
+    parser.add_argument("--identity-gt-sha256")
+    parser.add_argument("--identity-visual-review-sha256")
     args = parser.parse_args(argv)
+    identity_inputs = (
+        args.identity_gt,
+        args.identity_gt_sha256,
+        args.identity_visual_review_sha256,
+    )
+    has_identity = all(value is not None for value in identity_inputs)
+    if any(value is not None for value in identity_inputs) and not has_identity:
+        parser.error(
+            "Give --identity-gt, --identity-gt-sha256 and "
+            "--identity-visual-review-sha256 together"
+        )
     if args.phase != "release" and (
-        args.publish or args.identity_gt is not None or args.base_v4 is not None
+        args.publish or has_identity or args.base_v4 is not None
     ):
-        parser.error("--publish, --identity-gt and --base-v4 are release options")
+        parser.error(
+            "--publish, --identity-gt with both pins, and --base-v4 are release options"
+        )
     if args.phase != "check-inputs" and args.placement_profile is None:
         parser.error("Select an explicit --placement-profile")
-    if args.publish != (args.identity_gt is not None):
-        parser.error("Public release requires --publish and --identity-gt together")
+    if args.publish and not has_identity:
+        parser.error("Public release requires --identity-gt with both SHA-256 pins")
     try:
         overrides = (
             {}
             if args.phase == "check-inputs"
-            else placement_overrides(args.placement_profile, publish=args.publish)
+            else placement_overrides(args.placement_profile, publish=has_identity)
         )
         if args.phase == "release" and args.base_v4 is None:
             args.base_v4 = BENCHMARKS / "multiview-v4"
@@ -275,6 +291,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.phase == "check-inputs":
                 result = _check_inputs(inputs, rows, work)
             elif args.phase == "release":
+                gt = (
+                    GroundTruth.read(
+                        paths["identity_gt"],
+                        args.identity_gt_sha256,
+                        visual_review_sha256=args.identity_visual_review_sha256,
+                    )
+                    if has_identity
+                    else None
+                )
                 result = build_release(
                     inputs,
                     rows,
@@ -282,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
                     work,
                     output,
                     args.placement_profile,
-                    gt_path=paths.get("identity_gt"),
+                    gt=gt,
                 )
             else:
                 evidence = run_phase(

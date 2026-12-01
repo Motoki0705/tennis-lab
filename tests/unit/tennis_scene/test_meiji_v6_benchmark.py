@@ -39,17 +39,30 @@ from src.tennis_scene.meiji_v6.release import ParityError, verify_ball_events
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.player_identity.meiji_benchmark import LINKS_PATH, REGISTRY_PATH
-from src.tennis_scene.player_identity.sidecars import (
-    IDENTITY_REGISTRY_SCHEMA,
-    PLAYER_IDENTITY_LINKS_SCHEMA,
+from src.tennis_scene.player_identity.descriptors import ClipAppearance
+from src.tennis_scene.player_identity.export import write_identity_outputs
+from src.tennis_scene.player_identity.linking import ClipDescriptors, link_players
+from src.tennis_scene.player_identity.linking_config import (
+    CLIP_CACHED,
+    PlayerIdentityLinkingConfig,
 )
+from src.tennis_scene.player_identity.meiji_benchmark import (
+    GROUND_TRUTH_SHA256,
+    IDENTITY_SCOPE,
+    REGISTRY_IDS,
+)
+from src.tennis_scene.player_identity.meiji_tracking_inputs import AUTO_LINK_INPUTS_FILE
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_STATUSES
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.io import json_value, write_json_atomic
 
 CLIP = "video_000/clip_062"
+TRACKING_ARTIFACT_SHA = "b" * 64
+TRACKING_DESCRIPTOR_SHA = "a" * 64
+REVIEW_SHA = "c" * 64
+BUNDLE_SHA = "d" * 64
+TRACKING_INVENTORY_SHA = "e" * 64
 
 
 def _publish(
@@ -199,8 +212,16 @@ def test_v6_rejects_old_tracking_lineage_even_with_intact_array_hashes(
                 "--publish",
                 "--identity-gt",
                 "gt.json",
+                "--identity-gt-sha256",
+                "a" * 64,
+                "--identity-visual-review-sha256",
+                REVIEW_SHA,
             ],
             "confirmed placement profile",
+        ),
+        (
+            ["--placement-profile", "s1-b0", "--identity-gt", "gt.json"],
+            "Give --identity-gt, --identity-gt-sha256 and --identity-visual-review-sha256 together",
         ),
     ],
 )
@@ -270,15 +291,23 @@ def _identity_document() -> dict[str, Any]:
         "benchmark_version": "multiview-v6",
         "base_manifest_sha256": V5_MANIFEST_SHA256,
         "source": "annotation",
-        "identity_scope": "meiji_4cam/video_000",
+        "identity_scope": IDENTITY_SCOPE,
         "reid_model_independence": True,
+        "annotation_sha256": GROUND_TRUTH_SHA256,
+        "visual_review_sha256": REVIEW_SHA,
+        "review_bundle_sha256": BUNDLE_SHA,
+        "tracking_sha256": TRACKING_INVENTORY_SHA,
         "method": "independent_4view_visual_gt",
+        "margin_kind": "none",
+        "statuses": list(PLAYER_IDENTITY_STATUSES),
         "registry_version": 1,
-        "registry_ids": ["p1", "p2", "p3", "p4"],
+        "registry_ids": list(REGISTRY_IDS),
         "clips": {
             "clip_062": {
                 "clip_id": CLIP,
-                "tracking_sha256": "a" * 64,
+                "num_frames": 3,
+                "tracking_artifact_id": TRACKING_ARTIFACT_SHA,
+                "tracking_sha256": TRACKING_DESCRIPTOR_SHA,
                 "per_player": [
                     {
                         "local_player_index": 0,
@@ -291,12 +320,12 @@ def _identity_document() -> dict[str, Any]:
                             {
                                 "start_frame": 0,
                                 "end_frame": 1,
-                                "global_player_id": "p4",
+                                "global_player_id": "player_04",
                             },
                             {
                                 "start_frame": 1,
                                 "end_frame": 2,
-                                "global_player_id": "p2",
+                                "global_player_id": "player_02",
                             },
                         ],
                     },
@@ -304,7 +333,7 @@ def _identity_document() -> dict[str, Any]:
                         "local_player_index": 1,
                         "player_track_id": 7,
                         "status": "accepted",
-                        "global_player_id": "p2",
+                        "global_player_id": "player_02",
                         "purity": "pure",
                         "reason": "observed",
                         "frame_intervals": [],
@@ -322,7 +351,7 @@ def _identity_document() -> dict[str, Any]:
                         "local_player_index": 3,
                         "player_track_id": 43,
                         "status": "accepted",
-                        "global_player_id": "p1",
+                        "global_player_id": "player_01",
                         "purity": "pure",
                         "reason": "observed",
                         "frame_intervals": [],
@@ -333,77 +362,30 @@ def _identity_document() -> dict[str, Any]:
     }
 
 
-def _standard_links(
-    root: Path,
-    document: dict[str, Any],
-    *,
-    source: str,
-    base_sha256: str,
-    **extra: Any,
-) -> dict[str, Any]:
-    common = {
-        name: document[name]
-        for name in ("identity_scope", "registry_version", "registry_ids")
-    }
-    write_json_atomic(
-        root / REGISTRY_PATH,
-        {"schema": IDENTITY_REGISTRY_SCHEMA, "schema_version": 1, **common},
-    )
-    registry_sha256 = sha256_file(root / REGISTRY_PATH)
-    write_json_atomic(
-        root / LINKS_PATH,
-        {
-            "schema": PLAYER_IDENTITY_LINKS_SCHEMA,
-            "schema_version": 1,
-            **common,
-            "source": source,
-            "method": document["method"],
-            "margin_kind": "none",
-            "statuses": list(PLAYER_IDENTITY_STATUSES),
-            "identity_registry_sha256": registry_sha256,
-            "base_manifest_sha256": base_sha256,
-            **extra,
-            "links": [
-                {"clip_id": CLIP, **row}
-                for row in document["clips"]["clip_062"]["per_player"]
-            ],
-        },
-    )
-    return {
-        "source": source,
-        **extra,
-        "identity_registry": {
-            "path": REGISTRY_PATH.as_posix(),
-            "sha256": registry_sha256,
-        },
-        "player_identity_links": {
-            "path": LINKS_PATH.as_posix(),
-            "sha256": sha256_file(root / LINKS_PATH),
-        },
-    }
+@pytest.fixture
+def reviewed_truth(tmp_path: Path) -> GroundTruth:
+    path = tmp_path / "gt_cross_clip.json"
+    write_json_atomic(path, _identity_document())
+    return GroundTruth.read(path, sha256_file(path), visual_review_sha256=REVIEW_SHA)
 
 
-def test_v6_uses_gt_only_for_the_bound_t2_digest_and_player_axis(
+def test_v6_writes_standard_gt_for_the_bound_t2_reference_and_player_axis(
     tmp_path: Path,
     four_player_v4: SceneResult,
+    reviewed_truth: GroundTruth,
 ) -> None:
-    path = tmp_path / "gt.json"
-    write_json_atomic(path, _identity_document())
-    with pytest.raises(ValueError, match="tracking digest does not match T2"):
-        GroundTruth.read(path, {CLIP: "b" * 64})
+    gt = reviewed_truth
+    with pytest.raises(ValueError, match=f"tracking references differ from T2: {CLIP}"):
+        gt.verify_tracking({CLIP: ("0" * 64, TRACKING_DESCRIPTOR_SHA)})
+    with pytest.raises(ValueError, match="fixed visual review"):
+        GroundTruth.read(gt.path, gt.sha256, visual_review_sha256="0" * 64)
     old = tmp_path / "player_identity_links.json"
     write_json_atomic(old, {"links": []})
     with pytest.raises(ValueError, match="previous player_identity_links"):
-        GroundTruth.read(old, {CLIP: "a" * 64})
-    gt = GroundTruth.read(path, {CLIP: "a" * 64})
+        GroundTruth.read(old, sha256_file(old), visual_review_sha256=REVIEW_SHA)
+    gt.verify_tracking({CLIP: (TRACKING_ARTIFACT_SHA, TRACKING_DESCRIPTOR_SHA)})
     release = tmp_path / "release"
-    fields = _standard_links(
-        release,
-        gt.document,
-        source="annotation",
-        base_sha256=V5_MANIFEST_SHA256,
-        annotation_sha256=gt.sha256,
-    )
+    fields = ReleaseAnnotations.write(release, gt).fields
     bound = ReleaseAnnotations.read(release, gt, fields)
     four_player_v4.metadata["dataset_clip_id"] = CLIP
     scene = bound.promote(four_player_v4)
@@ -414,6 +396,10 @@ def test_v6_uses_gt_only_for_the_bound_t2_digest_and_player_axis(
         == fields["player_identity_links"]["sha256"]
     )
     assert scene.metadata["player_identities"]["links_manifest_sha256"] != gt.sha256
+    assert (
+        sha256_file(release / fields["player_identity_links"]["path"])
+        == (scene.metadata["player_identities"]["links_manifest_sha256"])
+    )
     np.testing.assert_array_equal(
         scene.player_frame_global_id_index,
         [[3, 1, -1], [1, 1, 1], [-1, -1, -1], [0, 0, 0]],
@@ -424,51 +410,109 @@ def test_v6_uses_gt_only_for_the_bound_t2_digest_and_player_axis(
         bound.promote(four_player_v4)
 
 
-def test_automatic_sidecar_publication_calls_the_pinned_receipt_validator(
+@pytest.mark.parametrize("changed_tracking", [None, "artifact_id", "sha256"])
+def test_automatic_sidecar_publication_uses_the_release_tracking_references(
     tmp_path: Path,
+    four_player_v4: SceneResult,
+    reviewed_truth: GroundTruth,
+    changed_tracking: str | None,
 ) -> None:
     release = tmp_path / "multiview-v6"
+    annotations = ReleaseAnnotations.write(release, reviewed_truth)
+    four_player_v4.metadata["dataset_clip_id"] = CLIP
+    archive = release / "scene.npz"
+    save_scene_result(annotations.promote(four_player_v4), archive)
+    assert four_player_v4.player_track_ids is not None
+    track_ids = four_player_v4.player_track_ids
+    tracking = {"artifact_id": TRACKING_ARTIFACT_SHA, "sha256": TRACKING_DESCRIPTOR_SHA}
+    if changed_tracking is not None:
+        tracking[changed_tracking] = "0" * 64
     manifest = release / "manifest.json"
     write_json_atomic(
         manifest,
         {
             "benchmark_id": "meiji_4cam/multiview-v6",
             "pilot": False,
-            "clips": [{"clip_id": CLIP, "tracking": {"sha256": "a" * 64}}],
+            "scene_schema_version": 5,
+            "player_identities": annotations.fields,
+            "clips": [
+                {
+                    "clip_id": CLIP,
+                    "tracking": tracking,
+                    "exports": {
+                        "scene/scene": {
+                            "path": archive.name,
+                            "sha256": sha256_file(archive),
+                        }
+                    },
+                }
+            ],
         },
     )
     digest = sha256_file(manifest)
-    supplied = tmp_path / "input" / REGISTRY_PATH.parent
-    receipt = supplied / "auto_link_inputs.json"
-    write_json_atomic(receipt, {"clips": {CLIP: {"tracking_sha256": "b" * 64}}})
-    write_json_atomic(supplied / "identity_gallery.json", {})
-    fields = _standard_links(
-        tmp_path / "input",
-        _identity_document(),
-        source="auto_link",
-        base_sha256=digest,
-        identity_inputs_sha256=sha256_file(receipt),
+    supplied = tmp_path / "auto"
+    receipt = supplied / AUTO_LINK_INPUTS_FILE
+    write_json_atomic(
+        receipt,
+        {
+            "schema_version": 2,
+            "source": "auto_link",
+            "preset": "match_default",
+            "tracking_sha256": TRACKING_INVENTORY_SHA,
+            "annotation_file_sha256": reviewed_truth.sha256,
+            "visual_review_sha256": REVIEW_SHA,
+            "review_bundle_sha256": BUNDLE_SHA,
+            "clips": {
+                CLIP: {
+                    "tracking_artifact_id": TRACKING_ARTIFACT_SHA,
+                    "tracking_sha256": TRACKING_DESCRIPTOR_SHA,
+                }
+            },
+        },
     )
-
-    def refuse_different_tracking(
-        sidecars: Any, inputs_path: Path, manifest_path: Path, *, manifest_sha256: str
-    ) -> None:
-        assert (inputs_path, manifest_path, manifest_sha256) == (
-            receipt,
-            manifest,
-            digest,
+    config = PlayerIdentityLinkingConfig.preset("match_default")
+    vectors = np.eye(len(track_ids), dtype=np.float64)[:, None, None, :]
+    features = ClipAppearance(
+        track_ids,
+        ("cam0",),
+        CLIP_CACHED,
+        "f" * 64,
+        vectors,
+        np.ones(vectors.shape[:-1], np.bool_),
+        np.ones(len(track_ids), np.float64),
+    )
+    links = link_players(
+        [ClipDescriptors(CLIP, 0.0, features)], config, identity_scope=IDENTITY_SCOPE
+    )
+    sidecars = write_identity_outputs(
+        supplied,
+        links,
+        config,
+        base_manifest_sha256=digest,
+        tracking_sha256=TRACKING_INVENTORY_SHA,
+        identity_inputs_sha256=sha256_file(receipt),
+    ).open(supplied)
+    assert [
+        row["player_track_id"] for row in sidecars.per_clip[CLIP]
+    ] == track_ids.tolist()
+    destination = tmp_path / "multiview-v6-identity" / digest / "match_default"
+    if changed_tracking is not None:
+        with pytest.raises(
+            ValueError, match=f"Release tracking references differ.*{CLIP}"
+        ):
+            publish_auto_sidecars(release, supplied, manifest_sha256=digest)
+        assert not destination.parent.exists()
+    else:
+        assert (
+            publish_auto_sidecars(release, supplied, manifest_sha256=digest)["status"]
+            == "built"
         )
-        assert sidecars.links_sha256 == fields["player_identity_links"]["sha256"]
-        raise ValueError("Tracking input receipt differs from release")
-
-    with pytest.raises(ValueError, match="Tracking input receipt differs from release"):
-        publish_auto_sidecars(
-            release,
-            supplied,
-            manifest_sha256=digest,
-            validate_inputs=refuse_different_tracking,
+        assert (destination / receipt.name).read_bytes() == receipt.read_bytes()
+        assert (
+            publish_auto_sidecars(release, supplied, manifest_sha256=digest)["status"]
+            == "verified"
         )
-    assert not (tmp_path / "multiview-v6-identity").exists()
+    assert sha256_file(manifest) == digest
 
 
 def test_meiji_reader_accepts_released_v6_with_scene_schema_v5(tmp_path: Path) -> None:
