@@ -37,10 +37,13 @@ from dispatcher.runtime import alive, process_identity  # noqa: E402
 from lib.local_pytest import job_pytest_plan  # noqa: E402
 from lib.local_resources import (  # noqa: E402
     LEASE_FD_ENV,
+    TEST_POOL_ENV,
     CapacityWait,
     Resources,
     capacity,
     reserve,
+    scope_command,
+    unit_cgroup,
 )
 from lib.state_files import (  # noqa: E402
     atomic_state_writer,
@@ -74,6 +77,7 @@ FORWARDED_ENV = (
     "XDG_CONFIG_HOME",
     "VIRTUAL_ENV",
     "PYTHONDONTWRITEBYTECODE",
+    TEST_POOL_ENV,
 )
 STRIPPED_SYSTEMD_ENV = frozenset(
     {
@@ -538,11 +542,11 @@ def _load_child_env(job_dir: Path) -> dict[str, str]:
 
 
 def _plan_job(
-    meta: dict[str, Any], child_env: dict[str, str]
+    meta: dict[str, Any], child_env: dict[str, str], cwd: Path
 ) -> tuple[list[str], Resources, str]:
     command = meta["command"]
     limit = capacity()
-    plan = job_pytest_plan(command, child_env, limit)
+    plan = job_pytest_plan(command, child_env, limit, cwd=cwd)
     if plan is None:
         request = Resources(
             meta.get("cpu_slots", min(4, limit.cpu_slots)),
@@ -555,9 +559,10 @@ def _plan_job(
         meta.get("cpu_slots", estimate.cpu_slots),
         meta.get("memory_mib", estimate.memory_mib),
     )
-    if request.cpu_slots < estimate.cpu_slots:
+    excess = CapacityWait(estimate, Resources(0, 0), request).message()
+    if excess:
         raise ValueError(
-            f"pytest requires {estimate.cpu_slots} CPU slots; reduce its worker count"
+            f"the pytest worker estimate exceeds the requested resources ({excess})"
         )
     return command, request, "pytest_workers"
 
@@ -636,9 +641,11 @@ def run_job(root: Path, job_id: str) -> int:
                 )
 
             try:
-                command, request, source = _plan_job(meta, child_env)
+                command, request, source = _plan_job(meta, child_env, cwd)
+                cgroup = unit_cgroup(f"{UNIT_PREFIX}{job_id}")
                 resources.update(request=request.as_dict(), estimate_source=source)
                 fd = held.enter_context(reserve(request, report_wait))
+                command = scope_command(command, fd, cgroup)
                 resources.update(
                     state="acquired",
                     acquired_at=datetime.now(UTC).isoformat(),
@@ -649,7 +656,7 @@ def run_job(root: Path, job_id: str) -> int:
                     ),
                 )
                 write_json_atomic(running_path, {**running, "resources": resources})
-            except (OSError, ValueError) as exc:
+            except (ImportError, OSError, ValueError) as exc:
                 resources.update(state="failed", error=str(exc))
                 log_stream.write(
                     f"local_jobs: resource admission failed: {exc}\n".encode()

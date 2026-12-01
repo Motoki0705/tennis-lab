@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,8 @@ JOB = "20261124T010203Z_0123456789ab_sample"
 def local_jobs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.syspath_prepend(str(OPS))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    limit = tmp_path / "state/tennis-lab-agents/local-resources/limits.json"
+    limit = tmp_path / "resource-pool/limits.json"
+    monkeypatch.setenv("TL_LOCAL_RESOURCE_TEST_DIR", str(limit.parent))
     limit.parent.mkdir(parents=True)
     limit.write_text('{"cpu_slots": 10, "memory_mib": 24576}')
     return importlib.import_module("parent.local_jobs")
@@ -523,3 +525,113 @@ def test_resource_request_over_budget_records_failure_and_never_executes(
     assert observed is not None
     assert observed["state"] == "failed"
     assert "resource admission failed" in observed["log_excerpt"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "override", "workers", "memory_mib"),
+    [
+        (["-qn8"], None, 8, 17408),
+        (["-n", "auto"], "2", 2, 5120),
+        (["--numprocesses=logical", "--maxprocesses", "3"], "6", 3, 7168),
+    ],
+)
+def test_pytest_reservation_matches_real_xdist_options(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    local_jobs: Any,
+    arguments: list[str],
+    override: str | None,
+    workers: int,
+    memory_mib: int,
+) -> None:
+    from _pytest.config import get_config
+    from xdist import plugin  # type: ignore[import-untyped]
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    if override is not None:
+        monkeypatch.setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", override)
+    common = ["--noconftest"]
+    planner = importlib.import_module("lib.local_pytest")
+    planned, request = planner.pytest_plan(
+        [*common, *arguments],
+        os.environ,
+        local_jobs.Resources(10, 24576),
+        cwd=tmp_path,
+        wrapper=True,
+    )
+    for args in ([*common, *arguments], planned):
+        config = get_config(args)
+        config.pluginmanager.register(plugin, "xdist")
+        config.parse(list(args))
+        plugin.pytest_cmdline_main(config)
+        assert len(config.option.tx) == workers
+    assert planned[-2:] == ["-n", str(workers)]
+    assert request.as_dict() == {"cpu_slots": workers, "memory_mib": memory_mib}
+
+
+def test_pytest_rejects_worker_modes_without_a_local_count(
+    tmp_path: Path, local_jobs: Any
+) -> None:
+    with pytest.raises(
+        ValueError, match="local pytest requires -n instead of --tx or --px"
+    ):
+        local_jobs.job_pytest_plan(
+            ["pytest", "--tx", "20*popen"],
+            {},
+            local_jobs.Resources(10, 24576),
+            cwd=tmp_path,
+        )
+
+
+def test_detached_rejects_an_unresolved_wrapper_invocation(
+    tmp_path: Path, local_jobs: Any
+) -> None:
+    with pytest.raises(ValueError, match="invoke the pytest wrapper directly"):
+        local_jobs.job_pytest_plan(
+            ["bash", "-x", ".agents/ops/pytest_locked.sh", "-n8"],
+            {},
+            local_jobs.Resources(10, 24576),
+            cwd=tmp_path,
+        )
+
+
+def test_unit_cgroup_retains_a_reservation_after_the_last_fd_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_jobs: Any
+) -> None:
+    resources = importlib.import_module("lib.local_resources")
+    cgroup_root = tmp_path / "cgroup"
+    cgroup = cgroup_root / "tennis-lab-local-job-example.service"
+    cgroup.mkdir(parents=True)
+    monkeypatch.setattr(resources, "CGROUP_ROOT", cgroup_root)
+    events = cgroup / "cgroup.events"
+    events.write_text("populated 1\nfrozen 0\n")
+    request = local_jobs.Resources(10, 24576)
+    with resources.reserve(request, pytest.fail) as fd:
+        assert resources.scope_command(["true"], fd, cgroup) == ["true"]
+    with local_jobs.open_state_directory(resources.pool_path()) as directory:
+        assert resources._in_use(directory) == request
+        events.write_text("populated 0\nfrozen 0\n")
+        assert resources._in_use(directory) == local_jobs.Resources(0, 0)
+
+
+def test_canonical_pool_is_independent_of_xdg_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_jobs: Any
+) -> None:
+    resources = importlib.import_module("lib.local_resources")
+    monkeypatch.delenv("TL_LOCAL_RESOURCE_TEST_DIR")
+    opened: list[Path] = []
+
+    def open_directory(path: Path) -> Any:
+        opened.append(path)
+        return nullcontext()
+
+    monkeypatch.setattr(resources, "open_state_directory", open_directory)
+    runtime = Path(f"/run/user/{os.geteuid()}")
+    for label in ("first", "second"):
+        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / label))
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / f"{label}-runtime"))
+        assert resources.pool_path() == runtime / "tennis-lab-local-resources"
+    assert opened == [runtime, runtime]

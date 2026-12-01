@@ -910,7 +910,11 @@ def _start_local(
             *cmd,
         ],
         cwd=p.repo,
-        env={**p.env, **(env_override or {})},
+        env={
+            **p.env,
+            "TL_LOCAL_RESOURCE_TEST_DIR": str(p.root / "resource-pool"),
+            **(env_override or {}),
+        },
         capture_output=True,
         text=True,
         timeout=20,

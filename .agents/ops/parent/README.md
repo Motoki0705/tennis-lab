@@ -93,7 +93,9 @@ fake GitHubに対して各コマンドを実行し、条件ごとのp50/p95と�
 
 ## ローカルjobの資源枠
 
-`tl parent-local-jobs start` と [pytestラッパー](../pytest_locked.sh) は、ホストの運用ユーザー内で同じCPU枠とメモリ枠を使う。worktree、runtime世代、`PARENT_LOCAL_JOBS_DIR` が異なっても、同じ `XDG_STATE_HOME` の `tennis-lab-agents/local-resources/` を参照する。枠に収まるjobは同時に走り、コマンドが終了すると枠が空く。直接実行のpytestも資源調停に参加させる場合はラッパーを使う。
+`tl parent-local-jobs start` と [pytestラッパー](../pytest_locked.sh) は、LinuxのユーザーIDごとに `/run/user/<UID>/tennis-lab-local-resources/` のCPU枠とメモリ枠を使う。worktree、runtime世代、job記録先やXDG設定が異なっても同じ枠を参照する。ユーザーのruntimeディレクトリを開けない場合は理由を返す。テストでは `TL_LOCAL_RESOURCE_TEST_DIR` に一時ディレクトリを明示できる。
+
+枠に収まるjobは同時に走る。前景pytestは専用のプロセスグループを使い、監督プロセスが残存する子を回収する。detached jobはcgroup v2のuser serviceで走る。記録したプロセスグループまたはcgroupが空になるまで予約を維持するので、制御プロセスが強制終了しても、残存workerがいる間は枠を使い続ける。手動のpytestを資源調停に参加させる場合はラッパーを使う。
 
 ```bash
 bash .agents/ops/pytest_locked.sh tests/unit/agents_ops -n 4 -q
@@ -101,8 +103,8 @@ tl parent-local-jobs start --name agents-tests -- .venv/bin/python -m pytest -n 
 tl parent-local-jobs status "$job_id"
 ```
 
-- ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。
-- 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。自動のworker数には枠内の上限を `--maxprocesses` で渡す。
+- ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。runtimeディレクトリが再作成されたときは設定を置き直す。
+- 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。`auto`・`logical` はxdist既定と `PYTEST_XDIST_AUTO_NUM_WORKERS` から求め、枠内に収める。計画済みのworker数は `-n` で実行引数に渡すため、detached jobが旧worktreeのラッパーを直接呼ぶ場合にも適用される。`--tx`・`--px` は理由を返して拒否する。
 - その他のコマンドは最大4枠と9216 MiBを初期見積もりに使う。`--cpu-slots` と `--memory-mib` で指定できる。パイプや複合コマンドを `--shell` で実行するときは、同時に動く子プロセスの合計ピークを見積もる。内側のpytestラッパーは外側の予約を使い、単独でその予約を超える要求を拒否する。枠は投入時の見積もりで、プロセスの実使用量は可変。
 - 枠待ち中も `start` はjob IDを返す。`status` は `state: waiting_resources`、要求量と `resources.wait_reasons` を表示する。状態は `running.json` に、待機理由は `output.log` にも記録し、`completion.json` に残す。枠より大きい要求は実行前に失敗し、理由をjob記録に残す。
 
