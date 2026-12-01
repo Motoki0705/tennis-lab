@@ -97,6 +97,7 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         for job in (
             "dispatcher",
             "ops-report",
+            "ci_watch",
             "cleanup",
             "board",
             "parent",
@@ -255,6 +256,7 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "dispatcher",
         "report",
         "triage",
+        "ci-watch",
         "cleanup",
         "proposal-expiry",
         "memory-autodream",
@@ -809,6 +811,19 @@ def test_proposal_expiry_timer_is_installed_without_automatic_extraction(
     assert "improvement-extract" not in service
     assert "ExecStart=%h/.local/bin/tl parent " in service
     assert "PYTHONPATH" not in service
+    assert [call for call in control.calls() if call[2] != "show"] == [
+        ["systemctl", "--user", "daemon-reload"]
+    ]
+
+
+def test_ci_watch_installs_timer_and_launcher_without_starting(control: ControlEnv) -> None:
+    assert control.run("install", "ci-watch").returncode == 0
+    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
+    timer = config / "tennis-lab-ci-watch.timer"
+    service = config / "tennis-lab-ci-watch.service"
+    assert set(config.iterdir()) == {timer, service}
+    assert "OnCalendar=*-*-* *:00/2:00 UTC" in timer.read_text()
+    assert "ExecStart=%h/.local/bin/tl ci-watch watch --repo " in service.read_text()
     assert [call for call in control.calls() if call[2] != "show"] == [
         ["systemctl", "--user", "daemon-reload"]
     ]

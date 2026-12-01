@@ -153,6 +153,12 @@ def run(
         "--dist=worksteal",
         "-n",
         str(workers),
+        # main CI monitoring uses explicit pytest node results from job logs.
+        *(
+            ["-rap"]
+            if shard is not None and os.environ.get("GITHUB_EVENT_NAME") == "push"
+            else []
+        ),
         "--durations=50",
         "--durations-min=1",
         "-p",
