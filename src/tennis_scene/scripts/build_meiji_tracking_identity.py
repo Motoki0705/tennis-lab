@@ -1,0 +1,205 @@
+"""Regenerate CPU tracking and identity documents for the frozen Meiji clips."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.player_identity.export import LINKS_FILE, REGISTRY_FILE
+from src.tennis_scene.player_identity.meiji_benchmark import GROUND_TRUTH_PATH
+from src.tennis_scene.player_identity.meiji_tracking_identity import (
+    AUTO_LINK_INPUTS_FILE,
+    build_tracking_annotations,
+    build_tracking_auto_links,
+)
+from src.tennis_scene.player_identity.meiji_tracking_inputs import (
+    load_meiji_tracking_clips,
+    read_tracking_manifest,
+    regenerate_tracking,
+    tracking_manifest,
+)
+from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
+from src.tennis_scene.player_identity.tracking_evaluation import (
+    compare_tracking_sidecars,
+)
+from src.utils.checksum import dual_sha256
+from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.io import write_json_atomic
+
+TRACKING_MANIFEST_FILE = "tracking_manifest.json"
+COMPARISON_FILE = "identity_comparison.json"
+
+
+def _require_separate_output(output: Path, *inputs: Path) -> None:
+    destination = output.resolve()
+    for origin in inputs:
+        origin = origin.resolve()
+        if destination.is_relative_to(origin) or origin.is_relative_to(destination):
+            raise ValueError("Output must be separate from each input store")
+
+
+def _compare(annotation: Path, auto: Path, historical_run: Path, output: Path) -> None:
+    _require_separate_output(output, annotation, auto, historical_run)
+    registry, links = auto / REGISTRY_FILE, auto / LINKS_FILE
+    registry_sha, links_sha = dual_sha256(registry), dual_sha256(links)
+    sidecars = load_player_identity_sidecars(
+        registry, links, registry_sha256=registry_sha, links_sha256=links_sha
+    )
+    input_evidence = json.loads((auto / AUTO_LINK_INPUTS_FILE).read_bytes())
+    if document_digest(input_evidence) != sidecars.links.get("identity_inputs_sha256"):
+        raise ValueError("Auto-link input evidence disagrees with the pinned links")
+    gt_sha = dual_sha256(annotation)
+    truth = read_pinned_json(annotation, gt_sha)
+    if input_evidence["tracking_sha256"] != truth["tracking_sha256"] or {
+        clip["clip_id"]: clip["tracking_sha256"] for clip in truth["clips"].values()
+    } != {
+        key: evidence["tracking_sha256"]
+        for key, evidence in input_evidence["clips"].items()
+    }:
+        raise ValueError("Auto-link and annotation use different clip tracking inputs")
+    report = compare_tracking_sidecars(truth, sidecars, historical_run)
+    output_path = output / COMPARISON_FILE
+    write_json_atomic(
+        output_path,
+        {
+            **report,
+            "annotation_file_sha256": gt_sha,
+            "auto_links_sha256": links_sha,
+        },
+    )
+    print(
+        json.dumps(
+            {
+                "comparison_sha256": dual_sha256(output_path),
+                "all_clips": report["all_clips"],
+            },
+            sort_keys=True,
+        )
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="phase", required=True)
+    track = subparsers.add_parser("track", help="Regenerate the 69 T2 tracking stores")
+    annotate = subparsers.add_parser(
+        "annotate", help="Transfer the pinned independent GT to T2"
+    )
+    link = subparsers.add_parser(
+        "link", help="Run production match_default with cached CLIP-ReID"
+    )
+    compare = subparsers.add_parser(
+        "compare", help="Evaluate T2 auto-links and compare with #2746"
+    )
+    compare.add_argument("--annotation", required=True, type=Path)
+    compare.add_argument("--auto", required=True, type=Path)
+    compare.add_argument(
+        "--historical-run", type=Path, default=GROUND_TRUTH_PATH.parent
+    )
+    compare.add_argument("--output", required=True, type=Path)
+    for phase in (track, annotate, link):
+        phase.add_argument("--v5", required=True, type=Path)
+        phase.add_argument("--observations", required=True, type=Path)
+        phase.add_argument("--output", required=True, type=Path)
+    track.add_argument("--candidates", required=True, type=Path)
+    for phase in (annotate, link):
+        phase.add_argument("--tracking", required=True, type=Path)
+    link_binding = link.add_mutually_exclusive_group(required=True)
+    link_binding.add_argument(
+        "--base-manifest-sha256", help="Bind sidecars to the final release manifest"
+    )
+    link_binding.add_argument(
+        "--staging",
+        action="store_true",
+        help="Bind sidecars to the tracking digest for local comparison",
+    )
+    annotate.add_argument("--v4", required=True, type=Path)
+    annotate.add_argument("--old-tracking", required=True, type=Path)
+    annotate.add_argument("--source-gt", type=Path, default=GROUND_TRUTH_PATH)
+    annotate.add_argument("--visual-review", type=Path)
+    args = parser.parse_args()
+
+    if args.phase == "compare":
+        _compare(args.annotation, args.auto, args.historical_run, args.output)
+        return
+
+    clips = load_meiji_tracking_clips(args.v5, args.observations)
+    if args.phase == "track":
+        _require_separate_output(
+            args.output, args.v5, args.observations, args.candidates
+        )
+        refs = regenerate_tracking(clips, args.candidates, args.output)
+        manifest = tracking_manifest(refs)
+        write_json_atomic(args.output / TRACKING_MANIFEST_FILE, manifest)
+        print(manifest["tracking_sha256"])
+        return
+
+    refs = read_tracking_manifest(args.tracking / TRACKING_MANIFEST_FILE)
+    if args.phase == "link":
+        _require_separate_output(args.output, args.v5, args.observations, args.tracking)
+        auto = build_tracking_auto_links(clips, args.tracking, refs)
+        digests = auto.write(
+            args.output,
+            base_manifest_sha256=(
+                auto.inputs["tracking_sha256"]
+                if args.staging
+                else args.base_manifest_sha256
+            ),
+        )
+        print(
+            json.dumps(
+                {
+                    **asdict(digests),
+                    "tracking_sha256": auto.inputs["tracking_sha256"],
+                },
+                sort_keys=True,
+            )
+        )
+        return
+
+    inputs = [
+        args.v4,
+        args.v5,
+        args.observations,
+        args.old_tracking,
+        args.tracking,
+        args.source_gt,
+    ]
+    if args.visual_review is not None:
+        inputs.append(args.visual_review)
+    _require_separate_output(args.output, *inputs)
+    annotations = build_tracking_annotations(
+        clips,
+        args.tracking,
+        refs,
+        v4=args.v4,
+        v5=args.v5,
+        old_tracking=args.old_tracking,
+        source_gt=args.source_gt,
+        visual_review=None
+        if args.visual_review is None
+        else json.loads(args.visual_review.read_bytes()),
+    )
+    annotation_digests = annotations.write(args.output)
+    summary = {
+        name: value
+        for name, value in annotations.audit["summary"].items()
+        if name != "non_accepted_tracks"
+    }
+    print(
+        json.dumps(
+            {
+                **summary,
+                "tracking_sha256": annotations.document["tracking_sha256"],
+                **annotation_digests,
+            },
+            sort_keys=True,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
