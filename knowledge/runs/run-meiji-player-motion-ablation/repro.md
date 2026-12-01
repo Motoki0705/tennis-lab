@@ -33,6 +33,8 @@ testの比較CLI本体は731.953秒。先行後処理はclip 064のstage残差�
 
 ## 保存資料と再生入口
 
+mainの比較CLIではE0・E1・E2・E4・E5を実行できる。E6を追加した `dc1e2454fec9629a00b2222a51b51e19ec576d6c` は歴史的な実験履歴に保持し、標準pipelineとV6ビルダーのキャッシュキーを保つため記録PRでrevertした。取り込み時点のmainと記録branchの `src` 集合SHA-256はともに `03ab0ed93571178619a9915141069bac5b672205435c2557c557b80d08155d1f` で、`src/` と `tests/` の差分は0件。E6を含む固定testの再生には、その実験commitを含む `4004ac4acaf086a8511c62695fb6c29200720387` を使う。[正式レビュー](https://github.com/Motoki0705/tennis-lab/pull/3125#issuecomment-7314299176) · [比較したmainと実装ハッシュ](run.json)
+
 元のrunディレクトリは主checkoutの `.worktree-outputs/parent-2743-issue-2855-primary/validation-2855/`。validationの基準CLIとE6は `baseline/` と `turn3-e6-cli/`、正式採点は `turn3-formal/`。固定設定の選定は `turn3-validation-summary.json` と `turn4-validation-decisions.json` にある。validationの再採点は実行版 `dc1e2454fec9629a00b2222a51b51e19ec576d6c` で `replay/turn3_validation.py` に原本の `--previous`、D0の `--d0`、S0の `--trace`、#2874 HEADの `--reference` を渡し、別の `--output` を指定する。共通の `--benchmark`、`--tracks`、`--faces` は [run.json](run.json) の固定入力。元のvalidationの設定比較・入力・各コマンドは永続出力下のreceiptsを参照する。
 
 testを再生成する場合は、依存を固定した別のworktreeで上記のtest HEADを使う。幾何参照のファイル照合には #2874 の途中HEADとmerge時HEADのGitオブジェクトも必要。必要なら `84f671cdb7655c4dc895bd57c301296905057004` をfetchする。記録PRのcheckoutから `repro.sh` のパスを取得し、testの歴史的checkoutから呼び出す。引数の実パスは [run.json](run.json) に対応する。

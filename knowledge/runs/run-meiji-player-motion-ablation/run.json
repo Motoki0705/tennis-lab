@@ -46,6 +46,19 @@
     "tracking_root_relative_to_main_checkout": ".worktree-outputs/parent-1739-issue-2445-primary/i2445/integrated/meiji4",
     "v5_benchmark_directory": "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5"
   },
+  "merge_source_parity": {
+    "branch_src_sha256": "03ab0ed93571178619a9915141069bac5b672205435c2557c557b80d08155d1f",
+    "compared_branch_commit": "d2e5c14819e4127a6c991a4c7fff9280c4e96e42",
+    "method": "document_digest(source_digests(worktree / 'src'))",
+    "origin_main_commit": "2d2c7b253bbce57e3715ce4c257198055b32dbe7",
+    "origin_main_src_sha256": "03ab0ed93571178619a9915141069bac5b672205435c2557c557b80d08155d1f",
+    "python_source_files_each": 1982,
+    "revert_commit": "9e6245dc96fdb5482abd0025415faad88be6e0fd",
+    "reverted_e6_exposure_commit": "dc1e2454fec9629a00b2222a51b51e19ec576d6c",
+    "review": "https://github.com/Motoki0705/tennis-lab/pull/3125#issuecomment-7314299176",
+    "source_maps_equal": true,
+    "src_and_tests_changed_paths": 0
+  },
   "output_root_relative_to_main_checkout": ".worktree-outputs/parent-2743-issue-2855-primary/validation-2855",
   "schema_version": 1,
   "split_sizes_train_val_test": [

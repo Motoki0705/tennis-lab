@@ -45,3 +45,5 @@ tags:
 V6は現行の向きA0と補完なしC0を採用する。E1はheading・ターンの非劣性条件を超え、E2は主指標の改善が確認できず、testではターンのピーク差も許容上限を超えた。E4・E5は段階的な比較で確認した。E5は事前登録条件を満たしたが、testのmesh可用率は+0.176 pp、現行mesh gate相当の通過は補完53 frame中1 frameだった。V6への後段補正の導入は見送るという人間の判断をsummaryへ反映した。[比較結果・限界](../../runs/run-meiji-player-motion-ablation/README.md) · [人間の方針](https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7303330909)
 
 幾何参照は独立GTに相当せず、人工欠落からの復元は元推定との一致度を評価する。B1は将来の改善候補に移し、同期4視点とE0・E5・E6のvalidation比較動画8本を研究証拠として保存した。[再現手順](../../runs/run-meiji-player-motion-ablation/repro.md) · [動画目録](../../runs/run-meiji-player-motion-ablation/videos.md)
+
+標準pipelineとV6ビルダーのキャッシュキーを保つため、E6公開の実験commitを記録PRでrevertした。E6は固定testと同じ歴史的checkoutで再現できる。[ソース照合と実行版](../../runs/run-meiji-player-motion-ablation/repro.md)

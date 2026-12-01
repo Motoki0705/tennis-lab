@@ -1,6 +1,8 @@
 # 明治4カメラの人物heading平滑化とSMPL欠落補完
 
-V6は向きの現行処理A0を使い、E4・E5の欠落補完は不採用とした。E5は事前登録した数値条件をすべて満たした。実データでのmesh可用率の増分は+0.176ポイントで、補完53 frameのうち現行mesh gate相当を通ったのは1 frameだった。人間はこの実測を踏まえ、2026-12-01にV6への導入を見送った。標準生成・可視化・統計・学習は現行のSceneResultを使う。比較CLIと既存の動画は検証資料として保存した。[人間の方針](https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7303330909) · [合意変更](https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7307205780)
+V6は向きの現行処理A0を使い、E4・E5の欠落補完は不採用とした。E5は事前登録した数値条件をすべて満たした。実データでのmesh可用率の増分は+0.176ポイントで、補完53 frameのうち現行mesh gate相当を通ったのは1 frameだった。人間はこの実測を踏まえ、2026-12-01にV6への導入を見送った。標準生成・可視化・統計・学習は現行のSceneResultを使う。[人間の方針](https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7303330909) · [合意変更](https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7307205780)
+
+mainの比較CLIはE0・E1・E2・E4・E5を提供する。標準pipelineとV6ビルダーのキャッシュキーを保つため、実験commit `dc1e2454fec9629a00b2222a51b51e19ec576d6c` のE6公開を記録PRでrevertし、差分をknowledgeに限定した。E6はこのcommitを含む固定test時点の `4004ac4acaf086a8511c62695fb6c29200720387` で再現する。[再現手順](repro.md) · [ソース照合](run.json)
 
 ## 構成と採点
 
