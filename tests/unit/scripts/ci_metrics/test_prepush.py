@@ -1,0 +1,157 @@
+"""Local pre-push selection covers recorded CI regressions and preserves failure."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.ci_metrics import prepush
+
+ROOT = Path(__file__).resolve().parents[4]
+ARCHITECTURE = "tests/e2e/development/test_architecture_boundaries.py"
+
+
+@pytest.mark.parametrize(
+    ("changed", "failed_nodes"),
+    [
+        # PR #2851, CI run 46226551162. Exercise specific changed paths from
+        # the PR to keep unrelated shared changes from masking a coverage gap.
+        pytest.param(
+            "src/tennis_scene/installation.py",
+            (
+                f"{ARCHITECTURE}::test_library_main_guards_are_absent",
+                "tests/unit/utils/configuration/test_audit.py::test_repository_source_satisfies_current_audit",
+                "tests/unit/utils/configuration/test_contracts.py::test_all_inventoried_runtime_boundaries_expose_truthful_authorities",
+            ),
+            id="pr2851-source",
+        ),
+        pytest.param(
+            "docs/installation/README.ja.md",
+            (
+                "tests/e2e/tennis_scene/test_preflight_cli.py::test_documented_preflight_exits_zero_when_assets_are_ready",
+            ),
+            id="pr2851-documented-command",
+        ),
+        # PR #2874, PR run 46233473890 and main run 46377728472.
+        pytest.param(
+            "knowledge/runs/run-meiji-heading-reference/repro.sh",
+            (
+                "tests/e2e/skills/test_knowledge_repro_paths.py::test_the_repository_bundles_reference_only_reproducible_scripts",
+            ),
+            id="pr2874-reproduction",
+        ),
+        pytest.param(
+            "src/tennis_scene/evaluation/body_placement/stages.py",
+            (f"{ARCHITECTURE}::test_tennis_scene_does_not_reexport_imported_symbols",),
+            id="pr2874-reexport",
+        ),
+    ],
+)
+def test_recorded_regressions_are_selected_for_their_changed_path(
+    changed: str, failed_nodes: tuple[str, ...]
+) -> None:
+    selected, reasons = prepush.select_tests(ROOT, [changed])
+    for node in failed_nodes:
+        assert node in selected or node.split("::", 1)[0] in selected
+    assert any(changed in reason for reason in reasons if reason.startswith("run "))
+
+
+def test_unrelated_changes_do_not_request_unscoped_tests() -> None:
+    selected, reasons = prepush.select_tests(ROOT, ["assets/demonstration.webm"])
+
+    # This can affect public documentation. An unrelated media file has no
+    # effect on the architecture snapshot or configuration audit.
+    assert "tests/e2e/development/test_readme_layout.py" in selected
+    assert ARCHITECTURE not in selected
+    assert "tests/unit/utils/configuration/test_audit.py" not in selected
+    assert "skip architecture-boundaries (no matching change)" in reasons
+
+
+def test_consumer_checks_are_covered_once_when_a_source_file_also_changes() -> None:
+    script = "scripts/audit_configuration.py"
+    node = f"{ARCHITECTURE}::test_repository_cli_and_dynamic_target_modules_exist"
+
+    selected, _ = prepush.select_tests(ROOT, [script])
+    assert node in selected and ARCHITECTURE not in selected
+
+    selected, _ = prepush.select_tests(
+        ROOT, [script, "src/utils/configuration/audit.py"]
+    )
+    assert [target for target in selected if target.startswith(ARCHITECTURE)] == [
+        ARCHITECTURE
+    ]
+
+
+def test_diff_excludes_main_only_changes_and_includes_both_rename_paths(
+    tmp_path: Path,
+) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-b", "main")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.com")
+    git("config", "commit.gpgSign", "false")
+    before = "before\nrename.py"
+    after = "after rename.py"
+    (tmp_path / before).write_text("print('example')\n")
+    git("add", "--", before)
+    git("commit", "-m", "base")
+    git("branch", "work")
+    (tmp_path / "main-only.py").touch()
+    git("add", "main-only.py")
+    git("commit", "-m", "main change")
+    git("update-ref", "refs/remotes/origin/main", "main")
+    git("switch", "work")
+    git("mv", "--", before, after)
+    git("commit", "-m", "work change")
+    (tmp_path / "uncommitted.py").touch()
+    git("add", "uncommitted.py")
+
+    assert set(prepush.changed_paths(tmp_path, "origin/main", "HEAD")) == {
+        before,
+        after,
+    }
+
+
+def test_cli_propagates_pytest_failure_with_the_selected_target(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = subprocess.run
+    target = "tests/e2e/development/test_precommit.py"
+
+    def run_with_pytest_failure(
+        command: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        if command[0] == "git":
+            result: subprocess.CompletedProcess[bytes] = run(command, **kwargs)
+            return result
+        assert command[:3] == [sys.executable, "-m", "pytest"]
+        assert command[-1] == target
+        assert kwargs["cwd"] == ROOT
+        assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == ""
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(prepush.subprocess, "run", run_with_pytest_failure)
+
+    assert prepush.main([".pre-commit-config.yaml"]) == 1
+    output = capsys.readouterr().out
+    assert "run precommit-wrapper" in output and target in output
+    assert "Pre-push pytest exited 1" in output
+
+
+def test_missing_base_is_a_selection_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        prepush.main(["--base", "refs/heads/missing-prepush-base", "--list"])
+
+    assert error.value.code == 2
+    assert "cannot determine changed paths" in capsys.readouterr().err

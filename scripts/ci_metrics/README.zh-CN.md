@@ -45,6 +45,23 @@ plan与汇总summary列出延后suite、负责人、理由以及main最近一次
 缺失/过期/不兼容证据与API失败均保留为附理由的 **unknown**。coverage artifact保留90天；
 不向仓库commit成功index。
 
+## Push 前的规范测试
+
+提交后，在工作树根目录运行与改动相关的规范测试。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+默认输入是 `origin/main...HEAD` 的已提交差异。可用 `--base REF` 指定其他比较基准，
+也可直接传入仓库相对路径。重命名时检查新旧路径。选择器使用注册表中的规范测试依赖关系，
+并对架构、配置、安装文档与复现流程应用[本地规则](prepush.py)。输出包含 HEAD、比较基准或
+输入路径、各 suite 的选择理由，以及 pytest 退出码和耗时。用 `--list` 查看选择结果。
+
+如果未选中的规范测试在 PR CI 中失败，在 PR 中记录为选择规则缺陷，并附上失败的 node ID、
+CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
+
 ## 额外的测试运行环境
 
 `player-publication` 通道准备固定版本的 `third_party/DINO`，通过

@@ -58,6 +58,27 @@ do not establish suite success. Missing/expired/incompatible evidence and API
 errors remain **unknown**, with a reason. Coverage artifacts are kept for 90 days;
 no success index is committed to the repository.
 
+## Pre-push convention tests
+
+After committing, run the convention tests for your changes from the worktree root.
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+The default input is the committed `origin/main...HEAD` diff. Use `--base REF` for
+another comparison base, or pass repository-relative paths directly. Renames are
+checked at both paths. The selector uses registered convention test dependencies
+and [local rules](prepush.py) for architecture, configuration, setup documentation,
+and reproduction checks. It prints the HEAD, comparison base or input paths,
+the reason for each suite's selection, and the pytest exit code and duration.
+Use `--list` to preview the selection.
+
+If a convention test omitted from the selection fails in PR CI, record it as a
+selection rule defect in the PR. Include the failed node ID, CI run and attempt
+URL, and selection output for that HEAD.
+
 ## Optional test runtimes
 
 The `player-publication` lane initializes pinned `third_party/DINO` and runs
