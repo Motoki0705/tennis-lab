@@ -8,9 +8,11 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tarfile
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from importlib.metadata import version
 from io import BytesIO
@@ -643,6 +645,342 @@ def _state_files(directory: Path) -> dict[str, bytes]:
         for path in directory.rglob("*")
         if path.is_file()
     }
+
+
+BOARD_STORAGE = ".agents/ops/board/storage.py"
+BOARD_MIGRATION_ENV = "TL_RUNTIME_BOARD_MIGRATION_SUPPORTED"
+BOARD_POST_ID = "00000000000000000000000000000001"
+
+
+@dataclass
+class BoardRuntime:
+    publisher: Path
+    repo: Path
+    env: dict[str, str]
+    database: Path
+
+    def run(self, command: str, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(ROOT / ".native/bin" / command), *args],
+            cwd=self.repo,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=35,
+        )
+
+    def runtime(self, *args: str) -> dict[str, Any]:
+        result = self.run("tl-runtime", *args)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        value: dict[str, Any] = json.loads(result.stdout)
+        return value
+
+    def publish(self, storage_source: str) -> str:
+        (self.publisher / BOARD_STORAGE).write_text(storage_source)
+        _git(self.publisher, "add", "-u")
+        return _publish_board_generation(self.publisher)
+
+
+def _publish_board_generation(publisher: Path) -> str:
+    _git(
+        publisher,
+        "-c",
+        "user.name=runtime fixture",
+        "-c",
+        "user.email=runtime@example.invalid",
+        "commit",
+        "-qm",
+        "board generation",
+    )
+    _git(publisher, "push", "-q", "origin", "main")
+    return _git(publisher, "rev-parse", "HEAD").decode().strip()
+
+
+@pytest.fixture
+def board_runtime(tmp_path: Path, archived: Archive) -> BoardRuntime:
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
+    publisher = tmp_path / "publisher"
+    shutil.copytree(archived.root, publisher)
+    _git(publisher, "init", "-q", "--initial-branch=main")
+    _git(publisher, "remote", "add", "origin", str(origin))
+    # Keep the archive fixture's real verifier and parent CLI. Reuse its built
+    # registry binary so repeated generation preparations need no Cargo build.
+    paths = [".agents/ops", "src", "uv.lock"]
+    workspace = ".agents/ops/native"
+    (publisher / MANIFEST).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "paths": paths,
+                "native": {"workspace": workspace, "binaries": ["tl-registry"]},
+            }
+        )
+    )
+    (publisher / TABLE).write_text(
+        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+    )
+    _write_dependency_lock(publisher / "uv.lock", mismatch=None)
+    storage = publisher / BOARD_STORAGE
+    storage.write_text(
+        storage.read_text()
+        .replace("    _question_details_schema,\n", "")
+        .replace(
+            "    connection.execute(\n"
+            '        "SELECT post_id, operation, options, while_waiting FROM question_details LIMIT 0"\n'
+            "    )\n",
+            "",
+        )
+    )
+    _git(publisher, "add", "-f", "--", *paths)
+    _publish_board_generation(publisher)
+    repo = tmp_path / "checkout"
+    _git(tmp_path, "clone", "-q", str(origin), str(repo))
+    env = archived.environment(tmp_path, repo)
+    home = tmp_path / "runtime"
+    env.update(TL_RUNTIME_HOME=str(home))
+    state = Path(env["XDG_STATE_HOME"]) / "tennis-lab-agents"
+    database = state / "board/board.sqlite3"
+    runtime = BoardRuntime(publisher, repo, env, database)
+    initialized = runtime.run(
+        "tl-runtime",
+        "init",
+        "--repo-root",
+        str(repo),
+        "--python",
+        sys.executable,
+        "--cargo",
+        "/bin/false",
+    )
+    assert initialized.returncode == 0, initialized.stderr
+    tree = _git(publisher, "rev-parse", f"HEAD:{workspace}").decode().strip()
+    cache = home / "native-cache" / tree
+    cache.mkdir(parents=True)
+    shutil.copy2(archived.root / ".native/bin/tl-registry", cache)
+    update = runtime.runtime("update")
+    assert update["outcome"] == "activated", update
+    assert not database.parent.exists()
+    database.parent.mkdir(parents=True)
+    registry = state / "parent-sessions/registry.json"
+    registry.parent.mkdir()
+    registry.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "parents": {
+                    "o/r#1": {
+                        "session": "codex:fixture",
+                        "status": "active",
+                        "generation": 1,
+                        "tasks": {},
+                        "reviews": [],
+                    }
+                },
+            }
+        )
+    )
+    return runtime
+
+
+def _seed_v6_board(connection: sqlite3.Connection) -> None:
+    storage = importlib.import_module("board.storage")
+    assert connection.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    connection.execute("PRAGMA wal_autocheckpoint=0")
+    connection.execute("PRAGMA foreign_keys=ON")
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for migration in storage.MIGRATIONS[:6]:
+            migration(connection)
+        connection.execute("PRAGMA user_version=6")
+        connection.execute(
+            "INSERT INTO name_assignments (id, name, repo, parent, assigned_at) "
+            "VALUES (1, 'Aaron', 'o/r', 1, '2026-11-01T00:00:00+00:00')"
+        )
+        connection.execute(
+            "INSERT INTO posts (id, created_at, sender_assignment_id, sender_name, "
+            "sender_repo, sender_parent, kind, broadcast, subject, body, thread_id) "
+            "VALUES (?, '2026-11-01T00:00:01+00:00', 1, 'Aaron', 'o/r', 1, "
+            "'question', 0, 'Fixture question', 'Keep this text', ?)",
+            (BOARD_POST_ID, BOARD_POST_ID),
+        )
+        connection.execute(
+            "INSERT INTO recipients (post_id, name) VALUES (?, 'human')",
+            (BOARD_POST_ID,),
+        )
+        connection.execute(
+            "INSERT INTO deliveries (post_id, idempotency_key, state) "
+            "VALUES (?, ?, 'available')",
+            (BOARD_POST_ID, "fixture-delivery"),
+        )
+
+
+def _board_bytes_and_signatures(
+    database: Path,
+) -> dict[str, tuple[bytes, tuple[int, ...]]]:
+    snapshot: dict[str, tuple[bytes, tuple[int, ...]]] = {}
+    for path in (database, database.with_name(database.name + "-wal")):
+        if path.exists():
+            info = path.stat()
+            snapshot[path.name] = (
+                path.read_bytes(),
+                (
+                    info.st_dev,
+                    info.st_ino,
+                    info.st_size,
+                    info.st_mtime_ns,
+                    info.st_ctime_ns,
+                ),
+            )
+    return snapshot
+
+
+def test_runtime_update_migrates_board_before_switching(
+    tmp_path: Path, board_runtime: BoardRuntime, archived: Archive
+) -> None:
+    runtime = board_runtime
+    state = runtime.runtime("status")
+    old_id = state["active"]["id"]
+    sha = runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    candidate = Archive(runtime.publisher, sha)
+    verifier_env = candidate.environment(tmp_path, runtime.repo, inherit=runtime.env)
+
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        _seed_v6_board(connection)
+        # The main DB alone is unversioned. The verifier needs the live WAL
+        # even to discover the starting schema, and must leave both files alone.
+        before = _board_bytes_and_signatures(runtime.database)
+        assert len(before) == 2
+        with closing(
+            sqlite3.connect(runtime.database.as_uri() + "?immutable=1", uri=True)
+        ) as main:
+            assert main.execute("PRAGMA user_version").fetchone() == (0,)
+
+        legacy_verify = _run(
+            "runtime.verify",
+            "--json",
+            cwd=tmp_path,
+            env=verifier_env,
+            by_supervisor=True,
+        )
+        assert legacy_verify.returncode == 3, (
+            legacy_verify.stdout,
+            legacy_verify.stderr,
+        )
+        assert "install a Stable Core" in json.loads(legacy_verify.stdout)["detail"]
+
+        verified = _run(
+            "runtime.verify",
+            "--json",
+            cwd=tmp_path,
+            env={**verifier_env, BOARD_MIGRATION_ENV: "1"},
+            by_supervisor=True,
+        )
+        assert verified.returncode == 0, (verified.stdout, verified.stderr)
+        assert json.loads(verified.stdout)["checks"]["board_migration_required"] is True
+        assert _board_bytes_and_signatures(runtime.database) == before
+        assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+
+        assert runtime.runtime("update")["outcome"] == "activated"
+        status = runtime.runtime("status")
+        assert status["active"]["source_sha"] == sha
+        assert status["active"]["verification"]["checks"]["board_migration"] == "passed"
+        assert status["last_update"]["pending"] is None
+        with closing(sqlite3.connect(runtime.database)) as migrated:
+            assert migrated.execute("PRAGMA user_version").fetchone() == (7,)
+            assert migrated.execute("SELECT body FROM posts").fetchall() == [
+                ("Keep this text",)
+            ]
+            assert migrated.execute("SELECT name FROM recipients").fetchall() == [
+                ("human",)
+            ]
+            assert migrated.execute(
+                "SELECT idempotency_key FROM deliveries"
+            ).fetchall() == [("fixture-delivery",)]
+            assert migrated.execute(
+                "SELECT count(*) FROM question_details"
+            ).fetchone() == (0,)
+
+        questions = runtime.run("tl", "parent", "board", "questions")
+        assert questions.returncode == 0, questions.stderr
+        assert [row["id"] for row in json.loads(questions.stdout)["questions"]] == [
+            BOARD_POST_ID
+        ]
+        old = runtime.run("tl", "--generation", old_id, "parent", "board", "questions")
+        assert old.returncode == 2 and "unknown board schema version" in old.stderr
+
+
+@pytest.mark.parametrize(
+    ("failure", "diagnostic"),
+    [
+        ("unknown", "unknown board schema version"),
+        ("corrupt", "corrupt or inconsistent"),
+        ("copy", "schema migration failed (RuntimeError)"),
+        ("activation", "activation schema migration failed (RuntimeError)"),
+    ],
+)
+def test_runtime_holds_unmigratable_board(
+    board_runtime: BoardRuntime, archived: Archive, failure: str, diagnostic: str
+) -> None:
+    runtime = board_runtime
+    old_id = runtime.runtime("status")["active"]["id"]
+    source = (archived.root / BOARD_STORAGE).read_text()
+    with ExitStack() as stack:
+        if failure == "corrupt":
+            runtime.database.write_bytes(b"not a SQLite database")
+        elif failure == "unknown":
+            with closing(sqlite3.connect(runtime.database)) as connection:
+                connection.execute("PRAGMA user_version=999")
+        else:
+            connection = stack.enter_context(closing(sqlite3.connect(runtime.database)))
+            _seed_v6_board(connection)
+            runtime.env["TEST_BOARD_MIGRATION_FAILURE"] = failure
+            source += """
+
+def _interrupted_migration(connection):
+    _question_details_schema(connection)
+    path = Path(connection.execute("PRAGMA database_list").fetchone()[2])
+    live = path.parent.name == "board"
+    if live:
+        assert (Path(os.environ["TL_RUNTIME_HOME"]) / "active").readlink().name != os.environ["TL_RUNTIME_GENERATION"]
+    if os.environ.get("TEST_BOARD_MIGRATION_FAILURE") == ("activation" if live else "copy"):
+        raise RuntimeError(f"migration interrupted in {path}")
+
+
+MIGRATIONS = (*MIGRATIONS[:6], _interrupted_migration)
+"""
+        sha = runtime.publish(source)
+        before = _board_bytes_and_signatures(runtime.database)
+        held = runtime.runtime("update")
+        status = runtime.runtime("status")
+        assert held["outcome"] == held["candidate_state"] == "held"
+        assert held["detected_sha"] == sha
+        assert status["active"]["id"] == old_id
+        pending = status["last_update"]["pending"]
+        assert pending["reason"] == "state_incompatible"
+        assert pending["detail"].startswith("board/board.sqlite3: ")
+        assert diagnostic in pending["detail"]
+        assert str(runtime.database.parent) not in pending["detail"]
+        assert "tl-board-verify-" not in pending["detail"]
+        if failure != "activation":
+            assert _board_bytes_and_signatures(runtime.database) == before
+        else:
+            assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+            assert (
+                connection.execute(
+                    "SELECT name FROM sqlite_master WHERE name='question_details'"
+                ).fetchall()
+                == []
+            )
+            del runtime.env["TEST_BOARD_MIGRATION_FAILURE"]
+            retry = runtime.runtime("update", "--recheck")
+            assert retry["outcome"] == "activated"
+            assert retry["candidate_id"] == held["candidate_id"]
+            with closing(sqlite3.connect(runtime.database)) as migrated:
+                assert migrated.execute("PRAGMA user_version").fetchone() == (7,)
+                assert migrated.execute("SELECT body FROM posts").fetchall() == [
+                    ("Keep this text",)
+                ]
 
 
 @pytest.mark.parametrize(

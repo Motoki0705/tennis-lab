@@ -6,11 +6,11 @@ import fcntl
 import os
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from .agy_schema import upgrade as _agy_schema
-from .errors import BoardError
+from .errors import BoardError, SchemaMigrationRequired
 from .human_schema import upgrade as _human_schema
 
 
@@ -223,6 +223,13 @@ def _version(connection: sqlite3.Connection) -> int:
     return version
 
 
+def _require_current_version(connection: sqlite3.Connection) -> None:
+    if _version(connection) != SCHEMA_VERSION:
+        raise SchemaMigrationRequired(
+            "board schema requires migration via tl-runtime update"
+        )
+
+
 def _validate(connection: sqlite3.Connection) -> None:
     if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         raise BoardError("board database integrity check failed")
@@ -272,8 +279,9 @@ class Store:
         self.directory = root
         self.path = root / "board.sqlite3"
 
-    def _connect(self) -> sqlite3.Connection:
-        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    def _connect(self, *, create: bool) -> sqlite3.Connection:
+        if create:
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.directory.chmod(0o700)
         # Serialize first creation/migration, including the gap between O_EXCL
         # and SQLite's first transaction. Ordinary writes use SQLite's lock.
@@ -285,13 +293,16 @@ class Store:
         with os.fdopen(fd, "r+") as lock:
             os.fchmod(lock.fileno(), 0o600)
             fcntl.flock(lock, fcntl.LOCK_EX)
-            created = False
-            try:
-                db_fd = os.open(
-                    self.path, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600
-                )
-                created = True
-            except FileExistsError:
+            db_fd = None
+            if create:
+                with suppress(FileExistsError):
+                    db_fd = os.open(
+                        self.path,
+                        os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW,
+                        0o600,
+                    )
+            created = db_fd is not None
+            if db_fd is None:
                 db_fd = os.open(self.path, os.O_RDWR | os.O_NOFOLLOW)
             with os.fdopen(db_fd, "rb") as database:
                 os.fchmod(database.fileno(), 0o600)
@@ -321,13 +332,19 @@ class Store:
                 connection.close()
                 raise
 
+    def migrate_existing(self) -> None:
+        """Apply the write path's migrations without initializing a missing DB."""
+        self._connect(create=False).close()
+
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         """A complete write unit. Name checks and allocation share this lock."""
         connection = None
         try:
-            connection = self._connect()
+            connection = self._connect(create=True)
             connection.execute("BEGIN IMMEDIATE")
+            # A newer generation may have migrated the DB since _connect.
+            _require_current_version(connection)
             yield connection
             connection.commit()
         except sqlite3.Error:
@@ -355,10 +372,7 @@ class Store:
             )
             connection.execute("PRAGMA query_only=ON")
             connection.execute("BEGIN")
-            if _version(connection) != SCHEMA_VERSION:
-                raise BoardError(
-                    "board schema requires migration through parent register"
-                )
+            _require_current_version(connection)
             _validate(connection)
             yield connection
         except sqlite3.Error:

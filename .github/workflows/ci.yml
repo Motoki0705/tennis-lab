@@ -113,11 +113,11 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print('suites=' + json.dumps(suites), file=output)
           PY
-      - name: Build registry for Python tests
+      - name: Build native runtime and registry for Python tests
         run: |
           rustup toolchain install 1.95.0 --profile minimal
-          cargo +1.95.0 build --manifest-path .agents/ops/native/Cargo.toml --target-dir "$RUNNER_TEMP/tl-native" --release --locked -p tl-registry
-          install -m 755 "$RUNNER_TEMP/tl-native/release/tl-registry" .ci-plan/tl-registry
+          cargo +1.95.0 build --manifest-path .agents/ops/native/Cargo.toml --target-dir "$RUNNER_TEMP/tl-native" --release --locked -p tl-registry -p tl-runtime
+          install -m 755 "$RUNNER_TEMP/tl-native/release/"{tl,tl-runtime,tl-registry} .ci-plan/
       - name: Upload CPU lane plan
         if: always()
         uses: actions/upload-artifact@v7
@@ -244,8 +244,10 @@ jobs:
           npm ci --prefix scripts/ci_metrics --no-audit --no-fund
           scripts/ci_metrics/node_modules/.bin/playwright install chromium --only-shell
 
-      - name: Install registry for Python tests
-        run: install -Dm 755 .ci-plan/tl-registry .native/bin/tl-registry
+      - name: Install native binaries for Python tests
+        run: |
+          install -d .native/bin
+          install -m 755 .ci-plan/{tl,tl-runtime,tl-registry} .native/bin/
 
       - name: Test
         # Long dataset generation/recovery integrations are run explicitly.
@@ -343,8 +345,10 @@ jobs:
         timeout-minutes: 8
         run: bash scripts/ci_metrics/install_system_deps.sh
 
-      - name: Install registry for Python tests
-        run: install -Dm 755 .ci-plan/tl-registry .native/bin/tl-registry
+      - name: Install native binaries for Python tests
+        run: |
+          install -d .native/bin
+          install -m 755 .ci-plan/{tl,tl-runtime,tl-registry} .native/bin/
 
       - name: Test
         # Long dataset generation/recovery integrations are run explicitly.

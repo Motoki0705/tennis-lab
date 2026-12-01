@@ -262,7 +262,7 @@ fn select_and_update(
         }
     };
 
-    candidate.verification = verify::run(layout, config, &candidate)?;
+    candidate.verification = verify::for_activation(layout, config, &candidate)?;
     source::finish_verification(layout, &candidate)?;
     index.insert(&candidate);
     cycle.candidate(&candidate.id, index.generations[&candidate.id].state);

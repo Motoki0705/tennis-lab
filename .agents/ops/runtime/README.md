@@ -36,4 +36,6 @@ Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が
 
 依存検査は Python の版と、`dependencies.py` に列挙した運用依存および現在の環境で有効な推移依存の版を、候補の `uv.lock` と照合する。運用モジュールが依存を追加したときはこの列挙も見直す。
 
-State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。SQLite は一時コピーを使う。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。`tl-runtime` は verifier を `tl` を通さずに起動するので、verifier が各入口に `tl` と同じ起動を与える。起動 PID は渡さず、世代の directory を共有 lock 付きで開いて `TL_RUNTIME_GENERATION_FD` として渡す。
+State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。掲示板はDBとWALのsignatureを照合して一時コピーを作り、旧schemaなら同じ書き込み経路でコピーを移行して読み取る。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。`tl-runtime` は verifier を `tl` を通さずに起動するので、verifier が各入口に `tl` と同じ起動を与える。起動 PID は渡さず、世代の directory を共有 lock 付きで開いて `TL_RUNTIME_GENERATION_FD` として渡す。
+
+移行に対応した Supervisor は verifier に `TL_RUNTIME_BOARD_MIGRATION_SUPPORTED=1` を渡す。検査結果の `checks.board_migration_required` が `true` の場合、Supervisor は候補世代の `runtime.verify --json --migrate-board` を別プロセスで実行する。移行の実行上限は120秒で、失敗時は `held/state_incompatible` になる。`update`・`pin`・`enable` の有効化はこの経路を共有する。運用手順は [共有DBのschema更新](../board/README.md#共有dbのschemaを更新する)を参照。

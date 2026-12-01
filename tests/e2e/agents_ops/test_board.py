@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -104,7 +105,9 @@ def test_invalid_catalog_is_rejected(board: SimpleNamespace, values: list[str]) 
         board.names.validate_names(values)
 
 
-def test_catalog_keeps_names_sharing_different_deletions(board: SimpleNamespace) -> None:
+def test_catalog_keeps_names_sharing_different_deletions(
+    board: SimpleNamespace,
+) -> None:
     values = ["Abc", "Bca", "Bbbb"]
     assert board.names.validate_names(values) == tuple(values)
 
@@ -912,6 +915,25 @@ def test_version_migration_is_atomic_and_unknown_or_corrupt_is_not_replaced(
     with pytest.raises(board.errors.BoardError, match="unknown"), store.transaction():
         pass
     assert store.path.read_bytes() == original
+
+
+def test_writer_rechecks_schema_after_waiting_for_sqlite(
+    board: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = board.storage.Store(tmp_path / "board")
+    with store.transaction():
+        pass
+    connect = store._connect
+
+    def after_schema_lock(*, create: bool) -> sqlite3.Connection:
+        connection: sqlite3.Connection = connect(create=create)
+        with closing(sqlite3.connect(store.path)) as newer:
+            newer.execute("PRAGMA user_version=999")
+        return connection
+
+    monkeypatch.setattr(store, "_connect", after_schema_lock)
+    with pytest.raises(board.errors.BoardError, match="unknown"), store.transaction():
+        pytest.fail("old writer started a write on the newer schema")
 
 
 @pytest.mark.parametrize("contents", [b"broken sqlite database", b""])

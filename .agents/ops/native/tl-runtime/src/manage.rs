@@ -136,7 +136,7 @@ pub fn pin(layout: &Layout, id: &str) -> Result<()> {
     let path = index_path(layout)?;
     let mut index = Index::read(&path)?;
     let manifest = passed_generation(layout, id)?;
-    let result = verify::run(layout, &config, &manifest)?;
+    let result = verify::for_activation(layout, &config, &manifest)?;
     ensure!(
         result.reason.is_none(),
         "pin verification failed: {}",
@@ -204,15 +204,6 @@ pub fn enable(layout: &Layout, generation: Option<&str>) -> Result<()> {
         manifest.is_some() || !remember_activation(layout, &current_index)?,
         "parked generation is missing; use enable --generation"
     );
-    if let Some(manifest) = &manifest {
-        EntryTable::read(&layout.generations().join(&manifest.id))?;
-        let result = verify::run(layout, &Config::read(layout)?, manifest)?;
-        ensure!(
-            result.reason.is_none(),
-            "enable verification failed: {}",
-            json!(result)
-        );
-    }
     let index = layout.home.join(INDEX);
     let saved = layout.home.join(DISABLED_INDEX);
     let restore_index = exists(&saved)?;
@@ -220,6 +211,15 @@ pub fn enable(layout: &Layout, generation: Option<&str>) -> Result<()> {
         !restore_index || !exists(&index)?,
         "both current and disabled index files exist"
     );
+    if let Some(manifest) = &manifest {
+        EntryTable::read(&layout.generations().join(&manifest.id))?;
+        let result = verify::for_activation(layout, &Config::read(layout)?, manifest)?;
+        ensure!(
+            result.reason.is_none(),
+            "enable verification failed: {}",
+            json!(result)
+        );
+    }
     let gc_guard = layout.gc_lock()?;
     gc_guard.lock()?;
     if let Some(id) = generation {

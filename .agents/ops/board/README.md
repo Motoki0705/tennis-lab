@@ -723,33 +723,23 @@ version 6→7は質問の3項目を格納する表を追加し、既存の投稿
 `executescript`の暗黙commitを避け、既存migrationは編集しない。
 `SCHEMA_VERSION`はmigration数から決まり、途中失敗ではschemaとversionの両方をrollbackする。
 
-### 共有DBをv7へ切り替える
+### 共有DBのschemaを更新する
 
-1. マージ後、この版を含む[有効世代](../native/README.md#常駐serviceの入替え)への切替を確認する。
-   v7に更新したDBは、旧世代のCLIとWebでは開けなくなる。
-2. 既存の担当親は共有DBを使う環境のまま
-   `tl parent --parent "$PARENT_NUMBER" register --summary "$PARENT_SUMMARY"`
-   を実行する。親番号と要約は現在の担当の値を使う。同じ担当の登録で名前同期がDBを移行する。
-   結果の `board_sync` を確認する。v7の読み取りCLIとWebは、旧版のDBを移行するまで取得エラーを返す。
-3. 運用担当は同じ環境で共有DBの版を確認する。
+初回だけ、[Stable Core の更新](../native/README.md#stable-core-の更新)に従って有効化時の移行に対応した版を導入する。
+対応前の `tl-runtime` は既存DBに移行が必要な場合、導入手順を `status` に出して候補を保留する。
 
-   ```bash
-   PYTHONPATH=.agents/ops .venv/bin/python - <<'PY'
-   import os
-   import sqlite3
-   from board.storage import Store, directory
-
-   database = Store(directory(os.environ)).path
-   with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as connection:
-       (version,) = connection.execute("PRAGMA user_version").fetchone()
-   if version != 7:
-       raise SystemExit(f"board schema is {version}, expected 7")
-   print(version)
-   PY
-   ```
-
-4. 常駐Webは世代切替時の再起動で新しいコードへ移る。手動起動のWebを利用中なら再起動する。
+1. schema変更をマージしたら、通常の更新周期を待つか、共有DBを使う環境で `tl-runtime update` を実行する。
+   `tl-runtime` はDBとWALの一時コピーで候補を検査し、合格後に候補のコードで共有DBを移行してから有効世代を切り替える。
+2. `tl-runtime status` で `active.source_sha` と `last_update.pending` を確認する。
+   掲示板の検査または共有DBの移行に失敗した場合は旧世代が残り、`last_update.pending.reason` が `state_incompatible`、
+   `detail` が理由を示す。原因を解消して `tl-runtime update --recheck` を実行する。
+   共有DBの移行直後に更新が中断した場合も `tl-runtime update --recheck` で切替を再試行できる。
+3. `tl parent board questions` が成功することを確認する。常駐Webは[世代切替時の入替え](../native/README.md#常駐serviceの入替え)で新しいコードへ移る。
+   手動起動のWebは新しい有効世代で起動し直す。
    `curl -fsS -o /dev/null http://127.0.0.1:8790/api/changes` の成功と、既存の投稿・質問が表示されることを確認する。
+
+共有DBへの移行がcommitされると、新しい世代で起動し直すまで、旧世代の読み取りCLIとWebは新schemaを開けない。
+世代を指定せずに起動するCLIは、有効世代の切替直後から新schemaを読める。
 
 ### テーブルの契約
 

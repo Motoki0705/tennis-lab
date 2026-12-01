@@ -231,8 +231,8 @@ subprocess.Popen(child_command(entry, *args), pass_fds=(fd,))
 3. 取得が必要なら `git fetch --no-tags` で `refs/tennis-lab/runtime/candidate` に取得する。検出と取得の間に branch が進んだ場合は次の周期で扱う。作業ツリー、ローカルブランチ、リモート追跡 ref は保持する。
 4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。どちらの継続も、有効世代の manifest の `preparation` がこの Supervisor の版以上のときだけ行う。古い Supervisor が準備した世代は、同じ SHA でも新しい ID で準備し直して切り替える。
 5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。書込ビットを落とす前に、設定済み Python で `python -I -m compileall -q -j 0 -o 0 --invalidation-mode unchecked-hash .` を実行する。凍結した世代には `__pycache__` を書けず、事前生成がないと起動のたびに import する全 module を compile し直すため。Launcher は `-O` なしで起動するので最適化 level は 0。`unchecked-hash` は source を照合せずに pyc を使う。凍結後の tree は変わらず、timestamp 方式は archive の mtime に依存し、checked-hash は import のたびに source を読み直すため選ばない。compile に失敗した候補は `rejected`。
-6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値と再検査の間隔は [runtime の検査契約](../runtime/README.md#候補の検査) を参照。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。
-7. 合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査に失敗した周期は有効世代を維持する。
+6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値と再検査の間隔は [runtime の検査契約](../runtime/README.md#候補の検査) を参照。
+7. 合格した候補で移行が必要なら、[共有board DBを移行する](../board/README.md#共有dbのschemaを更新する)。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査・移行に失敗した周期は有効世代を維持する。
 8. 同じ SHA を検出した周期も GC を行う。
 
 `generation.json` は `schema_version: 1` とリポジトリ内の字面どおりの相対 `paths` を持つ。
@@ -327,8 +327,10 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 本番 unit・共通 venv・メイン checkout の状態から独立して実行できる。
 
 開発 worktree の Python 試験では、その worktree の root でバイナリを準備する。
+`tl-registry` は親registryを使う試験、`tl` と `tl-runtime` は共有board DBの移行を有効化まで通す試験で使う。
 
 ```bash
-"$HOME/.cargo/bin/cargo" build --manifest-path .agents/ops/native/Cargo.toml --target-dir .native/target --release --locked --offline -p tl-registry
-install -Dm 755 .native/target/release/tl-registry .native/bin/tl-registry
+"$HOME/.cargo/bin/cargo" build --manifest-path .agents/ops/native/Cargo.toml --target-dir .native/target --release --locked --offline -p tl-registry -p tl-runtime
+install -d .native/bin
+install -m 755 .native/target/release/{tl,tl-runtime,tl-registry} .native/bin/
 ```

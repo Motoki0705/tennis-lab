@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TextIO
 
-from board.errors import BoardError
+from board.errors import BoardError, SchemaMigrationRequired
 from board.storage import Store as BoardStore
 from board.storage import directory as board_directory
 from dispatcher.schedule import Schedule
@@ -34,6 +34,7 @@ class RegistryLockBusy(RuntimeError):
 
 REGISTRY_LOCK_WAIT_SECONDS = 30.0
 REGISTRY_LOCK_RETRY_SECONDS = 0.05
+BOARD_STATE = "board/board.sqlite3"
 
 
 def _wait_for_registry_lock(lock: TextIO) -> None:
@@ -96,13 +97,21 @@ def _signature(path: Path) -> tuple[int, int, int, int, int] | None:
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def _board(directory: Path) -> None:
+def _migrate_board(store: BoardStore) -> None:
+    try:
+        store.migrate_existing()
+    except Exception as exc:
+        # Migration exceptions may include private paths and SQLite input.
+        raise BoardError(f"schema migration failed ({type(exc).__name__})") from None
+
+
+def _board(directory: Path) -> bool:
     db = BoardStore(directory).path
     if _signature(db) is None:
-        return
+        return False
     wal = db.with_name(db.name + "-wal")
     # SQLite can write WAL sidecars even with mode=ro. Open a private copy of
-    # a stable DB/WAL pair so the candidate's normal reader cannot touch them.
+    # a stable DB/WAL pair for both migration and reading.
     with TemporaryDirectory(prefix="tl-board-verify-") as temporary:
         copy = BoardStore(Path(temporary))
         for _ in range(3):
@@ -119,26 +128,47 @@ def _board(directory: Path) -> None:
             if before[0] is not None and before == [
                 _signature(path) for path in (db, wal)
             ]:
-                with copy.read():
-                    return
+                try:
+                    with copy.read():
+                        return False
+                except SchemaMigrationRequired:
+                    _migrate_board(copy)
+                    with copy.read():
+                        return True
     raise ValueError("board database changed while checking its schema")
 
 
-def check() -> list[str]:
+def _check_board() -> bool:
+    try:
+        return _board(board_directory(os.environ))
+    except OSError as exc:
+        raise BoardError(f"database snapshot failed ({type(exc).__name__})") from None
+
+
+def migrate_board() -> None:
+    """Migrate the live board as part of activation, after verification."""
+    try:
+        _migrate_board(BoardStore(board_directory(os.environ)))
+    except BoardError as exc:
+        raise StateIncompatible(f"{BOARD_STATE}: activation {exc}") from None
+
+
+def check() -> tuple[list[str], bool]:
     parent = state_directory()
     root = state_root()
     checks: dict[str, Callable[[], object]] = {
         "parent-sessions/registry.json": lambda: _registry(parent),
         "parent-sessions/progressions": lambda: _progressions(parent),
         "dispatcher/schedule.json": Schedule(root / "dispatcher").read_optional,
-        "board/board.sqlite3": lambda: _board(board_directory(os.environ)),
+        BOARD_STATE: _check_board,
         f"shared-memory/{STATE_FILE}": lambda: read_state(
             root / "shared-memory" / STATE_FILE
         ),
     }
+    checked = {}
     for name, verify in checks.items():
         try:
-            verify()
+            checked[name] = verify()
         except (
             BoardError,
             OSError,
@@ -150,4 +180,4 @@ def check() -> list[str]:
             RecursionError,
         ) as exc:
             raise StateIncompatible(f"{name}: {exc}") from exc
-    return list(checks)
+    return list(checked), checked[BOARD_STATE] is True
