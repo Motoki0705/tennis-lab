@@ -31,9 +31,11 @@ timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
 - **配送。** PRのclose対象と親の担当課題、またはPRのhead branchと割当済みbranchを照合する。
   親を一意に照合できた候補の担当親へ、テスト・完全SHA・runとattempt・候補を届ける。
   どの候補でも担当親を特定できないときは同じrepoの全担当親へ要約を出す。
-  ClaudeとCodexは既存のreceiverを使う。agyのhookは同一担当世代の未受領通知を回復済みも含めて表示する。
+  ClaudeとCodexは[boardの共通配送](../board/parent_bells.py)で受信経路を照合する。
+  agyのhookは同一担当世代の未受領通知を回復済みも含めて表示する。
   確認した通知は担当のagyから `tl ci-watch main-ack --incident <id>` で受領を記録する。
-  送信先の担当世代を固定し、明示的に未配送だった場合は再試行する。送信結果が不明なら状態を残す。
+  送信先を親番号・担当sessionのハッシュ・世代・engineで固定し、明示的に未配送だった場合は同じ冪等キーで再試行する。
+  送信結果が不明なら状態を残す。
 - **回復。** 取得済みの結果をfirst-parent順に再評価する。通常CPU shard間でテストが移動しても、同じテストと
   エラー本文を1つの失敗として追跡する。間の合格が遅れて届いた場合は回復とその後の再発を記録し、既送の通知を引き継ぐ。
   後続SHAの合格は、通常CPU shardとSystem dependency testsの計測artifact `results.json`、

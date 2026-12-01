@@ -8,9 +8,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from typing import Any
 
-from board import notifiers, receivers
+from board import parent_bells
 from board.access import ownership_fence
-from board.errors import BoardError
 from board.safety import public
 from board.storage import directory
 from herdr_labels.coordination import owner_token
@@ -23,12 +22,11 @@ from .watch_store import WatchStore
 
 
 def _targets(
-    env: Mapping[str, str],
+    store: ParentStore,
     repo: str,
     candidates: list[dict[str, Any]],
 ) -> tuple[str, list[dict[str, Any]], list[int]]:
     repo = repo.casefold()
-    store = ParentStore(directory(env).parent / "parent-sessions")
     with store.snapshot():
         owners = {
             key: owner
@@ -90,62 +88,31 @@ def _summary(repo: str, incident: Mapping[str, Any]) -> str:
 
 def _deliver(
     env: Mapping[str, str],
+    parents: ParentStore,
     repo: str,
     incident: dict[str, Any],
     target: dict[str, Any],
     notice_id: str,
 ) -> tuple[str, bool]:
-    state = "route_unavailable"
-    try:
-        with ownership_fence(env):
-            owners = registry(env)
-            parent = target["parent"]
-            owner = owners.get(f"{repo}#{parent}", {})
-            identity = owner.get("session", "")
-            if (
-                owner.get("status") != "active"
-                or owner_token(identity) != target["owner"]
-                or owner.get("generation") != target["generation"]
-                or identity.partition(":")[0] != target["engine"]
-            ):
-                return "owner_changed", False
-            bell = _summary(repo, incident)
-            try:
-                public(bell, owners, env)
-            except BoardError:
-                return "notice_contains_private_text", False
-            if target["engine"] == "agy":
-                return "awaiting_hook", False
-            send = {"claude": notifiers.claude, "codex": notifiers.codex}.get(
-                target["engine"]
-            )
-            assignment = receivers.active_assignment(env, repo, parent)
-            if assignment is None or send is None:
-                return state, True
-            state = "notification_uncertain"
-            result = send(
-                env,
-                receivers.ReceiverBell(
-                    repo=repo,
-                    parent=parent,
-                    assignment_id=assignment.id,
-                    engine=target["engine"],
-                    owner_session=identity,
-                    owner_generation=target["generation"],
-                    idempotency_key=digest(
-                        ["main-ci", notice_id, identity, target["generation"]]
-                    ),
-                    bell=bell,
-                ),
-            )
-            if result.accepted:
-                return "notified", False
-            if result.reason in {"route_unavailable", "receiver_not_accepting"}:
-                return result.reason, result.retryable
-    except (BoardError, OSError, ValueError, KeyError, TypeError):
-        # Never expose exception text from private routes.
-        return state, state == "route_unavailable"
-    return state, False
+    def prepare_message(owners: Mapping[str, Any]) -> str:
+        message = _summary(repo, incident)
+        public(message, owners, env)
+        return message
+
+    generation = target["generation"]
+    return parent_bells.deliver_result(
+        env,
+        parents,
+        repo=repo,
+        parent=target["parent"],
+        owner=parent_bells.OwnerToken(target["owner"], target["engine"]),
+        generation=generation,
+        make_idempotency_key=lambda identity: digest(
+            ["main-ci", notice_id, identity, generation]
+        ),
+        prepare_message=prepare_message,
+        source="tennis-main-ci",
+    )
 
 
 def notify(
@@ -156,11 +123,12 @@ def notify(
     notice: dict[str, Any],
 ) -> None:
     repo = repo.casefold()
+    parents = ParentStore(directory(env).parent / "parent-sessions")
     resolved = notice.get("delivery", {})
     targets = resolved.get("targets")
     if not targets:
         try:
-            mode, targets, unresolved = _targets(env, repo, incident["candidates"])
+            mode, targets, unresolved = _targets(parents, repo, incident["candidates"])
         except (OSError, ValueError, TypeError, KeyError):
             mode, targets, unresolved = "parent_registry_unavailable", [], []
         resolved = {
@@ -185,7 +153,7 @@ def notify(
         )
         with store.db:
             store.put("notice", notice["id"], notice)
-        state, retryable = _deliver(env, repo, incident, target, notice["id"])
+        state, retryable = _deliver(env, parents, repo, incident, target, notice["id"])
         target.update(state=state, retryable=retryable)
         with store.db:
             store.put("notice", notice["id"], notice)

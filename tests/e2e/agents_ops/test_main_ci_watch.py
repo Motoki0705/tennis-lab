@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import importlib
 import io
 import json
 import os
+import sqlite3
 import zipfile
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from urllib.parse import urlsplit
@@ -59,8 +63,12 @@ class Watch:
             "request_response",
             lambda _, *args, **kw: self.request(*args, **kw),
         )
-        monkeypatch.setattr(notifiers, "claude", self.send)
-        monkeypatch.setattr(notifiers, "codex", self.send)
+        monkeypatch.setattr(
+            notifiers, "claude", lambda env, bell: self.send("claude", env, bell)
+        )
+        monkeypatch.setattr(
+            notifiers, "codex", lambda env, bell: self.send("codex", env, bell)
+        )
         github = importlib.import_module("ci_watch.watch_source").WatchGitHub
         download = github.download
 
@@ -84,9 +92,15 @@ class Watch:
         self.requests.append((endpoint, status))
         return self.response(status, returned_headers, "" if status == 304 else body)
 
-    def send(self, env: dict[str, str], bell: Any) -> Any:
+    def send(self, engine: str, env: dict[str, str], bell: Any) -> Any:
         assert env["XDG_STATE_HOME"] == self.ci.env["XDG_STATE_HOME"]
+        assert bell.engine == engine
+        lock_path = self.ci.local.parent / "parent-sessions/ownership.lock"
+        with lock_path.open() as lock, pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.bells.append(bell)
+        if isinstance(self.delivery, Exception):
+            raise self.delivery
         return self.delivery
 
     def run(
@@ -194,16 +208,21 @@ class Watch:
         )
 
     def owners(
-        self, *, generation: int = 1, agy: bool = False, agy_generation: int = 1
-    ) -> None:
+        self,
+        *,
+        generation: int = 1,
+        claude_owner: str = "claude:fake-owner-one",
+        agy: bool = False,
+        agy_generation: int = 1,
+    ) -> Path:
         ensure_name = importlib.import_module("board.names").ensure_name
         storage = importlib.import_module("board.storage")
-        root = storage.directory(self.ci.env)
+        root: Path = storage.directory(self.ci.env)
         registry = root.parent / "parent-sessions/registry.json"
         registry.parent.mkdir(parents=True, exist_ok=True)
         parents = {
             "o/r#10": {
-                "session": "claude:fake-owner-one",
+                "session": claude_owner,
                 "status": "active",
                 "generation": generation,
                 "tasks": {"501": {"branch": "feature"}},
@@ -236,6 +255,7 @@ class Watch:
         with storage.Store(root).transaction() as connection:
             for parent in (10, 20, 40) if agy else (10, 20):
                 ensure_name(connection, "o/r", parent, str(parent), now=self.now)
+        return registry
 
     def command(self, *args: str, code: int = 0) -> dict[str, Any]:
         self.ci.remote.write_text(json.dumps(self.ci.state))
@@ -302,7 +322,10 @@ def test_main_watch_notifies_on_first_parent_candidates_within_five_minutes(
     )
     assert [bell.parent for bell in watch.bells] == ([10] if assigned else [10, 20])
     assert all(
-        NODE in bell.bell and "run 300" in bell.bell and "#102, #103" in bell.bell
+        bell.source == "tennis-main-ci"
+        and NODE in bell.bell
+        and "run 300" in bell.bell
+        and "#102, #103" in bell.bell
         for bell in watch.bells
     )
     assert bool(agy_notice(watch.ci.env, "agy:fake-owner-agy")) is not assigned
@@ -635,8 +658,15 @@ def test_main_watch_agy_lists_and_acknowledges_each_pinned_notice(
     assert notify.agy_notice(watch.ci.env, identity) == ""
 
 
-def test_main_watch_does_not_redeliver_to_a_replaced_parent_generation(
+@pytest.mark.parametrize(
+    ("generation", "claude_owner"),
+    [(2, "claude:fake-owner-one"), (1, "claude:fake-owner-replacement")],
+    ids=["new-generation", "new-session"],
+)
+def test_main_watch_does_not_redeliver_to_a_replaced_parent(
     watch: Watch,
+    generation: int,
+    claude_owner: str,
 ) -> None:
     watch.owners()
     watch.run(1)
@@ -645,7 +675,7 @@ def test_main_watch_does_not_redeliver_to_a_replaced_parent_generation(
     watch.delivery = watch.result(False, "route_unavailable", True)
     (notice,) = watch.poll(start=True)["pending_delivery"]
     assert notice["targets"] == [{"parent": 10, "state": "route_unavailable"}]
-    watch.owners(generation=2)
+    watch.owners(generation=generation, claude_owner=claude_owner)
     watch.delivery = watch.result(True)
     (notice,) = watch.poll()["pending_delivery"]
     assert notice["targets"] == [{"parent": 10, "state": "owner_changed"}]
@@ -664,6 +694,141 @@ def test_main_watch_retries_known_unsent_with_the_same_key(watch: Watch) -> None
     watch.poll()
     before, after = watch.bells
     assert before.idempotency_key == after.idempotency_key
+
+
+@pytest.mark.parametrize("raised", [True, False], ids=["exception", "not-retryable"])
+def test_main_watch_does_not_retry_without_proof_of_non_delivery(
+    watch: Watch, raised: bool
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    private_detail = "private transport failure /private/fixture"
+    if raised:
+        watch.delivery = RuntimeError(private_detail)
+    else:
+        watch.delivery = watch.result(False, "route_unavailable")
+
+    identifier = watch.poll(start=True)["opened"][0]
+    watch.delivery = watch.result(True)
+    watch.poll()
+    detail = watch.status("--incident", identifier)
+    (target,) = detail["incidents"][0]["delivery"]["targets"]
+    assert target["state"] == (
+        "notification_uncertain" if raised else "route_unavailable"
+    )
+    assert not target["retryable"]
+    assert len(watch.bells) == 1
+    assert private_detail not in json.dumps(detail)
+
+
+def test_main_watch_rejects_private_notice_before_delivery(watch: Watch) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(
+        2, "failure", log=f"FAILED /private/fixture/{NODE} - AssertionError: fail"
+    )
+    watch.pull(2, 102, child=501)
+
+    identifier = watch.poll(start=True)["opened"][0]
+    (target,) = watch.status("--incident", identifier)["incidents"][0]["delivery"][
+        "targets"
+    ]
+    assert target["state"] == "notice_contains_private_text"
+    assert not target["retryable"]
+    assert not watch.bells
+
+
+def test_main_watch_does_not_borrow_a_receiver_for_a_separate_registry(
+    watch: Watch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch.owners()
+    other = tmp_path / "separate-parents"
+    other.mkdir(mode=0o700)
+    (other / registry.name).write_bytes(registry.read_bytes())
+    notify = importlib.import_module("ci_watch.notify")
+    parent_store = notify.ParentStore
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(notify, "ParentStore", lambda path: parent_store(other))
+        (notice,) = watch.poll(start=True)["pending_delivery"]
+
+    assert notice["targets"] == [{"parent": 10, "state": "route_unavailable"}]
+    assert not watch.bells
+    assert watch.poll()["pending_delivery"] == []
+    assert [bell.parent for bell in watch.bells] == [10]
+
+
+def test_main_watch_resumes_notices_saved_before_shared_delivery(
+    watch: Watch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    watch.owners(agy=True)
+    watch.run(1)
+    watch.run(2, "failure")
+    identifier = watch.poll("--detect-only", start=True)["opened"][0]
+    owners = {
+        10: "claude:fake-owner-one",
+        20: "codex:fake-owner-two",
+        40: "agy:fake-owner-agy",
+    }
+    states = {10: "pending", 20: "receiver_not_accepting", 40: "awaiting_hook"}
+    at = watch.now.isoformat()
+    # Store the old notice JSON directly, without using the new delivery path.
+    targets = [
+        {
+            "parent": parent,
+            "owner": hashlib.sha256(identity.encode()).hexdigest(),
+            "engine": identity.split(":")[0],
+            "generation": 1,
+            "state": states[parent],
+            "retryable": parent != 40,
+            **({"attempted_at": at} if parent != 10 else {}),
+        }
+        for parent, identity in owners.items()
+    ]
+    saved = {
+        "id": identifier,
+        "notification_at": at,
+        "delivery": {
+            "mode": "all_active_parents",
+            "unresolved_prs": [],
+            "targets": targets,
+            "reason": None,
+        },
+    }
+    database = watch.ci.local / "main/observations.sqlite3"
+    with closing(sqlite3.connect(database)) as db:
+        with db:
+            updated = db.execute(
+                "UPDATE main_watch SET value=? WHERE kind='notice' AND key=?",
+                (json.dumps(saved), identifier),
+            )
+            assert updated.rowcount == 1
+
+        (pending,) = watch.status("--incident", identifier)["pending_delivery"]
+        assert {row["parent"]: row["state"] for row in pending["targets"]} == states
+        (pending,) = watch.poll()["pending_delivery"]
+        assert pending["targets"] == [{"parent": 40, "state": "awaiting_hook"}]
+        (payload,) = db.execute(
+            "SELECT value FROM main_watch WHERE kind='notice' AND key=?", (identifier,)
+        ).fetchone()
+
+    assert [bell.parent for bell in watch.bells] == [10, 20]
+    for bell in watch.bells:
+        identity = owners[bell.parent]
+        legacy_key = f'["main-ci","{identifier}","{identity}",1]'
+        assert bell.idempotency_key == hashlib.sha256(legacy_key.encode()).hexdigest()
+    assert all(identity not in payload for identity in owners.values())
+    notify = importlib.import_module("ci_watch.notify")
+    monkeypatch.setattr(notify, "session_identity", lambda env: owners[40])
+    assert identifier in notify.agy_notice(watch.ci.env, owners[40])
+    assert watch.command("main-ack", "--incident", identifier)["acknowledged"] == 1
+    assert watch.poll()["pending_delivery"] == []
+    assert len(watch.bells) == 2
 
 
 def test_main_watch_revalidates_only_mutable_feeds_and_persists_rate_limit(
