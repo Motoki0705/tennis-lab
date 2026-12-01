@@ -131,7 +131,6 @@ CONFIGURATIONS = {
     "E2": RefinementConfig(heading="window"),
     "E4": RefinementConfig(gap="linear"),
     "E5": RefinementConfig(gap="gaussian_process"),
-    "E6": RefinementConfig(heading="window", gap="gaussian_process"),
 }
 
 

@@ -12,11 +12,7 @@ import pytest
 
 from src.tennis_scene.player_motion_refinement import __main__ as cli
 from src.tennis_scene.player_motion_refinement import v5_replay
-from src.tennis_scene.player_motion_refinement.contracts import (
-    GPConfig,
-    HeadingWindowConfig,
-    RefinementConfig,
-)
+from src.tennis_scene.player_motion_refinement.contracts import RefinementConfig
 from src.utils.configuration.errors import PathContractError
 
 VAL_CLIPS = ["video_000/clip_001", "video_000/clip_002"]
@@ -272,49 +268,6 @@ def test_cli_rejects_reuse_of_completed_comparison(
         cli.main([*cli_args, "--split", "val", "--config", "E1", "--seed", "18"])
 
     assert (published.read_bytes(), clip_data.read_bytes()) == previous
-
-
-def test_cli_combines_e2_and_e5_settings_in_e6_on_validation(
-    cli_args: list[str],
-    validation_document: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        cli, "load_replay", Mock(return_value=SimpleNamespace(body_spec={}))
-    )
-    monkeypatch.setattr(cli, "load_geometry", Mock(return_value=object()))
-    compare = Mock(return_value={})
-    monkeypatch.setattr(cli, "compare_clip", compare)
-
-    cli.main(
-        [
-            *cli_args,
-            "--split",
-            "val",
-            "--clip",
-            VAL_CLIPS[0],
-            "--config",
-            "E6",
-            "--a2-window-s",
-            "0.15",
-            "--a2-strength-s4",
-            "1e-6",
-            "--gp-context-frames",
-            "3",
-            "--gp-length-s",
-            "0.08",
-        ]
-    )
-
-    compare.assert_called_once()
-    assert compare.call_args.args[2] == {
-        "E6": RefinementConfig(
-            heading="window",
-            gap="gaussian_process",
-            window=HeadingWindowConfig(0.15, 1e-6),
-            gp=GPConfig(3, 0.08),
-        ),
-    }
 
 
 def test_cli_failed_second_clip_leaves_no_published_comparison(

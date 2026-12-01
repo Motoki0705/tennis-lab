@@ -39,7 +39,6 @@ specified split. Run long comparisons through the repository's local jobs runner
 | E2 | Robust centered window | Disabled |
 | E4 | Saved placement | Linear root and rotational SLERP |
 | E5 | Saved placement | Local root GP and rotational SLERP |
-| E6 | Robust centered window | Local root GP and rotational SLERP |
 
 E1 uses the original clip timestamps, wrapped angular velocity and a causal
 filter. `--one-euro-cutoff-hz` and `--one-euro-beta` control the cutoff. E2 uses
@@ -65,9 +64,8 @@ tracking and fragment evidence. Each frame without a measured tracking row is
 marked as an exit risk. A gap crossing such a frame is rejected with `exit_risk`,
 even when its two sides share an accepted ID. E5 fits the residual about a linear
 bridge with a squared-exponential kernel, exact gap endpoints and noise on context samples.
-`--gp-context-frames` and `--gp-length-s` provide six combinations. The GP acts
-only where the root field is missing. E6 applies the E2 heading window before
-the E5 gap fill, using the same options as the two separate conditions.
+`--gp-context-frames` and `--gp-length-s` provide six combinations. E5 acts only
+where the root field is missing.
 
 The v5 source uses 21 SMPL-X local rotations (63 values) in the stored body joint
 order. Regeneration runs the verified SMPL-X model and its pinned SMPL topology
