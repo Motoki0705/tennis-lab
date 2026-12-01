@@ -6,10 +6,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
-    game_ended,
     initial_position,
     side_for_team,
 )
@@ -18,13 +16,14 @@ from src.tennis_scene.clip_studio.project import (
     count_from_dict,
     count_to_dict,
 )
-from src.tennis_scene.clip_studio.score_chain import Position
 from src.utils.tennis_scoring import (
+    CourtEnd,
     ScoreCount,
+    ScorePosition,
     Side,
-    SoftTennisRules,
-    TennisRules,
-    _point_target,
+    end_changes_after_point,
+    game_ended,
+    game_rule,
     match_over,
 )
 
@@ -35,8 +34,8 @@ MAX_SCORE_CANDIDATES = 1024
 
 @dataclass(frozen=True, slots=True)
 class ScoreCandidate:
-    position: Position
-    team_a_court_side: CourtSide
+    position: ScorePosition
+    team_a_court_side: CourtEnd
     hard_tiebreak_phase: int = 0
 
     def to_record(self) -> dict[str, Any]:
@@ -50,25 +49,25 @@ class ScoreCandidate:
     @classmethod
     def from_record(cls, row: Mapping[str, Any]) -> ScoreCandidate:
         return cls(
-            Position(count_from_dict(row["count"]), row["first_server"]),
+            ScorePosition(count_from_dict(row["count"]), row["first_server"]),
             row["team_a_court_side"],
             row["hard_tiebreak_phase"],
         )
 
     def advance(self, match: MatchSettings, winner: Side) -> ScoreCandidate:
         before = self.position.count
-        following = self.position.advance(match, winner)
-        next_phase = 0
-        change = False
-        if game_ended(before, following.count):
-            change = sum(before.games) % 2 == 0
-        elif _point_target(match.rules, before) > 4:
-            if isinstance(match.rules, SoftTennisRules):
-                # The final game changes ends after 2, 6, 10, ... points.
-                change = (sum(before.points) + 1) % 4 == 2
-            else:
-                next_phase = (self.hard_tiebreak_phase + 1) % 6
-                change = next_phase == 0
+        rules = match.rules
+        following = self.position.advance(rules, winner)
+        hard_break = (
+            rules.sport == "tennis" and game_rule(rules, before).kind != "regular"
+        )
+        phase = self.hard_tiebreak_phase if hard_break else sum(before.points)
+        change = end_changes_after_point(rules, before, following.count, phase)
+        next_phase = (
+            (phase + 1) % rules.ends.break_interval
+            if hard_break and not game_ended(before, following.count)
+            else 0
+        )
         a_side = (
             side_for_team("B", self.team_a_court_side)
             if change
@@ -112,20 +111,17 @@ class CandidateStep:
 
 
 def _initial_candidates(
-    match: MatchSettings, count: ScoreCount, a_side: CourtSide | None
+    match: MatchSettings, count: ScoreCount, a_side: CourtEnd | None
 ) -> tuple[tuple[ScoreCandidate, ...], str | None]:
     position = initial_position(match, count)
     if position is None:
         return (), "initial_service_order_unknown"
     if a_side is None:
         return (), "initial_court_side_unavailable"
-    target = _point_target(match.rules, count)
+    game = game_rule(match.rules, count)
     phases: tuple[int, ...] = (0,)
-    if isinstance(match.rules, TennisRules) and target > 4:
-        # Removing four points preserves service blocks. A normalized mid-game
-        # count at deuce can stand for three different points modulo six.
-        phases = (0, 4, 8) if min(count.points) >= target - 1 else (0,)
-        phases = tuple((sum(count.points) + extra) % 6 for extra in phases)
+    if match.rules.sport == "tennis" and game.kind != "regular":
+        phases = game.possible_phases(count.points, match.rules.ends.break_interval)
     return tuple(ScoreCandidate(position, a_side, phase) for phase in phases), None
 
 
@@ -145,7 +141,7 @@ def _advance_candidates(
 ) -> tuple[CandidateStep, tuple[ScoreCandidate, ...]]:
     incoming = len(candidates)
     playable = [
-        (candidate, candidate.position.server(match))
+        (candidate, candidate.position.server(match.rules))
         for candidate in candidates
         if not match_over(match.rules, candidate.position.count)
     ]
@@ -194,7 +190,7 @@ def reconstruct_score_candidates(
     timeline: Iterable[ScoreInput],
     *,
     initial_score: ScoreCount,
-    team_a_court_side: CourtSide | None,
+    team_a_court_side: CourtEnd | None,
     observation_policy: ObservationPolicy,
     limit: int = MAX_SCORE_CANDIDATES,
 ) -> tuple[CandidateStep, ...]:

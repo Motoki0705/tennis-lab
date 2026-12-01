@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
-from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITIONS,
     POINT_RULE_SOURCE,
@@ -60,7 +60,6 @@ from src.tennis_scene.analytics.statistics_scoring import (
     Game,
     ScoreOpportunity,
     score_populations,
-    score_rules,
 )
 from src.tennis_scene.analytics.statistics_serves import (
     OUTCOME_GT_NUMBERING,
@@ -1374,7 +1373,7 @@ def aggregate_cells(
     config = runs[0]["summary_json"].get(SCORE_EVIDENCE, {}) if runs else {}
     candidate_population = None
     if config.get("estimator_version") == AUTO_SCORE_VERSION:
-        rules = score_rules(match)
+        rules = match_scoring_rules(match)
         if rules is None:
             raise ValueError("Candidate score statistics require valid scoring rules")
         candidate_population = score_candidate_population(data.points, rules)

@@ -14,10 +14,10 @@ from src.tennis_scene.analytics.statistics_inputs import (
     statistics_input,
 )
 from src.tennis_scene.clip_studio.project import count_to_dict
+from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ScoreCount,
     Side,
-    SoftTennisRules,
     advance_point,
     server_at,
 )
@@ -958,7 +958,7 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
 def _score_ledger(
     fixture: MatchFixture, score: ScoreCount, winners: list[Side]
 ) -> None:
-    rules = SoftTennisRules(3)
+    rules = ScoringRules.soft_tennis(3)
     for winner in winners:
         after = advance_point(rules, score, winner)
         fixture.point(
@@ -969,6 +969,25 @@ def _score_ledger(
             score_after_json=count_to_dict(after),
         )
         score = after
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+        ({"match_games": 11}, "three, five, seven or nine"),
+    ],
+)
+def test_statistics_reject_incompatible_stored_match_rules(
+    extra: dict[str, Any], message: str
+) -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["A"])
+    fixture.tables["match_contexts"][0]["rules_json"].update(extra)
+    with pytest.raises(ValueError, match=message):
+        fixture.aggregate()
 
 
 def test_score_populations_count_repeated_break_points_and_hold_incomplete_games() -> (

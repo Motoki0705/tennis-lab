@@ -15,7 +15,8 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
     GroundTruthPoint,
 )
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide, PointOutcome
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
+from src.utils.tennis_scoring import CourtEnd
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 
 
@@ -80,28 +81,28 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     assert {row["clip_id"] for row in report["rows"]} == predictions.keys()
     combined = report["metrics"]["overall"]
     points = combined["point_outcome"]["oracle_v4"]
-    assert points["point_count"] == 5
+    assert points["point_count"] == 6
     assert points["cause_by_label"]["net_error"]["tp"] == 1
-    assert points["cause_by_label"]["net_error"]["fn"] == 2
-    assert points["cause_macro_f1"] == 0.25
+    assert points["cause_by_label"]["net_error"]["fn"] == 3
+    assert points["cause_macro_f1"] == 0.2
     assert points["unknown_gt_cause_count"] == 1
-    assert points["cause"]["reference_count"] == 4
-    assert points["terminal_time"]["reference_count"] == 4
+    assert points["cause"]["reference_count"] == 5
+    assert points["terminal_time"]["reference_count"] == 5
     assert points["terminal_time"]["missing_reference_count"] == 1
     assert points["terminal_time"]["paired_count"] == 1
     assert points["terminal_time"]["absolute_error_frames"]["median"] == 3
     high = combined["point_outcome_high_confidence"]["oracle_v4"]
-    assert high["point_count"] == 4
-    assert high["cause_macro_f1"] == 0.5
-    assert high["winner_side"]["reference_count"] == 4
+    assert high["point_count"] == 5
+    assert high["cause_macro_f1"] == 0.4
+    assert high["winner_side"]["reference_count"] == 5
     a_scores, b_scores = (
         combined["score_chain"]["A"],
         combined["score_chain"]["B/oracle_v4"],
     )
     assert a_scores["P0"]["after_score"]["correct"] == 2
-    assert a_scores["P2"]["after_score"]["correct"] == 5
+    assert a_scores["P2"]["after_score"]["correct"] == 6
     assert b_scores["P2"]["after_score"]["correct"] == 1
-    assert b_scores["P2"]["unknown_count"] == 4
+    assert b_scores["P2"]["unknown_count"] == 5
     assert not report["chain_match_complete"]["A"]["P2"]
 
 
@@ -146,7 +147,7 @@ def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
         score = scored.confirmed
         assert score is not None
         # One wrong winner, a subsequent correct one, then a missing winner.
-        a_side: CourtSide = 1 if score.server == "A" else -1
+        a_side: CourtEnd = 1 if score.server == "A" else -1
         outcome = (
             PointOutcome(
                 terminal_cause="net_error",
@@ -170,6 +171,6 @@ def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
     result = evaluate(video, {"oracle_v4": predictions}, ("train", "val", "test"), None)
     policies = result["metrics"]["overall"]["score_chain"]["B/oracle_v4"]
     assert policies["P0"]["wrong_emitted_after_streak_lengths"] == [2]
-    assert policies["P0"]["non_exact_after_streak_lengths"] == [7]
+    assert policies["P0"]["non_exact_after_streak_lengths"] == [8]
     assert policies["P2"]["non_exact_after_streak_lengths"] == [3]
     assert policies["P2"]["anchor_recovery_rate"] == 1.0

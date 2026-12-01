@@ -16,6 +16,7 @@ from typing import Any
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from replay_evidence import CAMERAS, CLIPS, VIDEO
 
+from src.tennis_scene.clip_studio.project import score_rules_from_dict
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, DatasetManifest
 from src.tennis_scene.pipeline.imports.external_ball_positions import (
     STATUSES,
@@ -25,7 +26,6 @@ from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_scoring import (
     ScoreCount,
-    SoftTennisRules,
     advance_point,
     require_side,
 )
@@ -75,7 +75,7 @@ def verify_media(path: Path, expected: dict[str, Any], clip: ClipManifest) -> di
 def compare_intervals(project_rows: list[dict[str, Any]], rows: dict[str, Any], match: dict[str, Any]) -> dict[str, Any]:
     """Check true source ranges and the score chain through deuce."""
     ordered = sorted(project_rows, key=lambda row: row["start_sec"])
-    rules = SoftTennisRules(match["rules"]["match_games"])
+    rules = score_rules_from_dict(match["rules"])
     expected = None
     scores = defaultdict(list)
     previous, min_gap = None, None
