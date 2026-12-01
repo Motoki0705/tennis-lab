@@ -4,7 +4,7 @@
 
 ## Co-DINO
 
-[Release sources, inference contract, and reproduction commands](CODINO.md)
+[Release sources, inference contract, smoke results, and reproduction commands](CODINO.md)
 
 ## DINOv3
 

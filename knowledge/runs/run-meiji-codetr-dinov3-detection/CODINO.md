@@ -106,15 +106,50 @@ enqueue trt16-speed-b1 speed --backend TRT16 --engine-dir "$engine" \
   --conversion "$result/onnx-b1.json" --conversion "$result/build-b1.json"
 ```
 
-## Preparation status and initial resource bounds
+## Qualification results
 
-The reference and timing manifest digests match the published values. Unit tests use asymmetric CPU fixtures to catch RGB/BGR exchange, padded coordinate inversion, person-first top-k, score loss after NMS, reordered batch rows and non-finite outputs. Test the official model output and numerical parity independently on the pinned frame before relying on the adapter.
+Both PT16 smoke jobs completed on the RTX 5060 Ti with PyTorch 2.13.0+cu130, four Torch threads, one OpenCV thread and TF32 disabled. Their queue records pin execution commit `3d3bb4bc27fe284b0f42eff8caac8489123073e4` and an empty working-tree patch. Both used the same four decoded images from `video_000/clip_003` cam0. Every score was finite and in [0, 1], and all boxes had positive area within the source image bounds.
 
-| Model/backend, B=1 | Full accuracy GPU time | Speed GPU time | VRAM | Disk planning bounds |
-| --- | --- | --- | --- | --- |
-| Swin-L PT16 | Pending smoke. 6,844 × warmed ms/image plus video decode and scoring | 331 forwards plus loading | FP32 parameters alone 0.88 GiB, activations pending | 2.83 GB checkpoint, up to ~0.25 GB JSONL |
-| ViT-L PT16 | Pending smoke. Same basis | 331 forwards plus loading | FP32 parameters alone 1.36 GiB. One dense global-attention matrix uses 2.53 GiB in FP16 at 9,216 tokens and 16 heads | 2.93 GB checkpoint, up to ~0.82 GB JSONL |
-| Swin-L TRT16 | Pending conversion and parity | Pending conversion and parity | Build/runtime pending, default tactic workspace cap 1 GiB | FP16 parameter payload ~0.44 GB, full ONNX and plan sizes pending |
-| ViT-L TRT16 | Pending conversion and parity | Pending conversion and parity | Build/runtime pending. Batch 2 doubles the dense attention matrix | FP16 parameter payload ~0.70 GB, full ONNX and plan sizes pending |
+| Model | Frame | Wall (ms) | Person rows | Score ≥ 0.50 | Highest score |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Swin-L | 120 | 4,384.837 | 87 | 9 | 0.86749 |
+| Swin-L | 122 | 628.512 | 74 | 9 | 0.85729 |
+| Swin-L | 124 | 673.712 | 81 | 9 | 0.85872 |
+| Swin-L | 126 | 617.846 | 71 | 9 | 0.85294 |
+| ViT-L | 120 | 10,345.204 | 211 | 9 | 0.84872 |
+| ViT-L | 122 | 1,369.422 | 198 | 9 | 0.84209 |
+| ViT-L | 124 | 1,275.251 | 192 | 9 | 0.83973 |
+| ViT-L | 126 | 1,365.571 | 215 | 9 | 0.83387 |
 
-The JSONL estimates use the cap and 120 bytes per detection row. ONNX CPU export also creates a temporary FP32 graph before FP16 conversion. CPU smoke, ONNX export, CUDA smoke and measured resource projections are pending.
+| Model | Load (s) | Torch allocated / reserved peak (GiB) | NVML sampled total / delta (GiB) |
+| --- | ---: | ---: | ---: |
+| Swin-L | 6.209 | 3.117 / 4.520 | 4.953 / 4.561 |
+| ViT-L | 12.326 | 9.157 / 10.006 | 10.439 / 10.047 |
+
+The wall times start with decoded BGR and end with synchronized native pixel boxes and scores. The first row per model is cold. NVML samples were taken before load and after each image. Both sampled peaks were below 14 GiB at B=1. Batch 2 needs separate qualification. For ViT-L, one dense global-attention matrix already uses 2.53 GiB in FP16 at B=1 and doubles at B=2.
+
+The full smoke receipts are under `outputs/tennis_scene/evaluate/co-detr-dinov3/qualification-v1` in the execution worktree. Each queue job ID also identifies its reproduction bundle and terminal log in the shared training queue.
+
+| Smoke | Receipt SHA-256 | Queue job ID |
+| --- | --- | --- |
+| `codino-swin-l-gpu/smoke.json` | `d4e71676ed4469ffac52117feb3ffcd1c3df33d1f7d2b195f45b34c5645c7bf1` | `0-8203854848164041309_2026-12-01T17-12-31-835958690Z_1281618_i2702-codino-swin-l-pt16-smoke.job` |
+| `codino-vit-l-gpu/smoke.json` | `8481ef9ef92ae1a38f8fc0b65fd66125d097622124f2c23c2d7a9b331334286f` | `0-8203854847732088326_2026-12-01T17-12-32-267911673Z_1282067_i2702-codino-vit-l-pt16-smoke.job` |
+
+On source frame 120, Swin-L CPU FP32 produced 83 person rows, including 9 with score ≥ 0.50 and a high score of 0.86630. The prepared tensor, pixel boxes and scores matched upstream `simple_test` exactly. The first adapter call took 113.88 s and the process peak RSS was 14.86 GiB. The `swin-cpu.json` SHA-256 is `11c4cbd00b503392a021ae24643d9cbeb278299356855abe79cf2188752bd9dd`. ViT-L CPU comparison is pending.
+
+A diagnostic using the common detection comparator matched 79 of 83 Swin-L CPU FP32 boxes to the same frame's CUDA PT16 output. It found 4 missing and 8 extra rows, matched IoU P05 of 0.86567 and absolute score difference P95 of 0.00531. The unfiltered outputs failed the shared IoU and missing/extra limits. At the predeclared common score of 0.50, all 9 rows matched (IoU P05 0.98202, score difference P95 0.00149). This one-frame comparison spans both precision and attention-kernel differences. TRT16 parity will compare against the CUDA PT16 output for the matching plan and batch.
+
+The Swin-L B=1 CPU export completed in 200.71 s and passed `onnx.checker`. Its graph and external initializers occupy 470,779,455 bytes across two files. The graph has 60 standard `GridSample` nodes and takes FP32 pixels of shape `[1, 3, 1152, 2048]`. The graph SHA-256 is `d8f33d90dfcbb00d0a1b56d5d3f4cd3d2071601aaf8a5fcecf79127a3532eea6`. The external data SHA-256 is `7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053`. ViT-L B=1 CPU export is pending. TensorRT build and parity require GPU qualification.
+
+## Full-run time and storage estimates
+
+PT16 projections use the median of the three warm smoke images for each model. Multiply by 6,844 for accuracy, then add source video decoding, scoring and writing. Speed uses 30 warm-ups and 300 timed calls, plus the measured model load and cold call. Both projections assume sustained smoke throughput. The fixed 96-image schedule supplies the measured P50/P95.
+
+| Model/backend, B=1 | Inference time for 6,844 images | Full speed run time | VRAM basis | Disk planning bounds |
+| --- | ---: | ---: | --- | --- |
+| Swin-L PT16 | ~72 min | ~3.6 min | 4.95 GiB sampled NVML | 2.83 GB checkpoint, up to ~0.25 GB predictions |
+| ViT-L PT16 | ~156 min | ~7.9 min | 10.44 GiB sampled NVML | 2.93 GB checkpoint, up to ~0.82 GB predictions |
+| Swin-L TRT16 | Unmeasured | Unmeasured | Build and runtime unmeasured. Default tactic workspace cap 1 GiB | 0.47 GB measured ONNX, plan size unmeasured |
+| ViT-L TRT16 | Unmeasured | Unmeasured | Build and runtime unmeasured. Default tactic workspace cap 1 GiB | ~0.70 GB FP16 parameter payload, ONNX and plan sizes pending |
+
+Prediction storage uses the per-image cap and an approximate 120 bytes per detection row. Allow additional host disk space for the temporary FP32 graph during CPU export. TensorRT build time, total build memory and plan size depend on parser and tactic selection and have no measured basis yet.
