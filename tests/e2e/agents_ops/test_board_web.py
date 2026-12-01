@@ -694,11 +694,12 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
 
     monkeypatch.setattr(runtime.AgyTui, "conversation", conversation)
 
-    registry_data = json.loads(world.labels.registry.read_text())
-    registry_data["version"] = 2
-    for row in registry_data["parents"].values():
-        row.pop("tasks")
-    world.labels.registry.write_text(json.dumps(registry_data))
+    # Use the real v2 owner index and its matching split records.
+    registry = importlib.import_module("parent.state").Store(
+        world.labels.registry.parent
+    )
+    with registry.locked():
+        registry.migrate()
 
     env = {
         **world.env(),
@@ -859,7 +860,9 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
         )
         assert updated["summary"]["messages"][-1]["text"] == "新しい途中報告"
 
-        world.change(1, generation=2)
+        with registry.locked():
+            registry.parents["o/r#1"]["generation"] = 2
+            registry.save()
         execution.snapshot["parents"][0]["generation"] = 2
         handoff = client.get("/api/execution").raise_for_status().json()
         assert handoff["parents"][0]["herdr"]["status"] == "not_observed"
