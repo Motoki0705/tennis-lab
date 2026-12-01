@@ -25,6 +25,7 @@ RUN = "20261001T123456Z-123a"
 STAND_INS = r"""
 import json
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -58,10 +59,12 @@ elif name == "nvidia-smi" and args[0].startswith("--query-gpu"):
     samples = int(counter.read_text()) if counter.exists() else 0
     counter.write_text(str(samples + 1))
     memory = 2049 if scenario == "memory" or (scenario == "clears" and samples < 3) else 2048
-    utilization = 11 if scenario == "utilization" or (scenario == "transient" and samples % 3 != 1) else 10
+    busy = (scenario == "utilization" or (scenario == "transient" and samples % 3 != 1)
+            or (scenario == "gpu_deadline" and samples < 3))
+    utilization = 11 if busy else 10
     print(f"Test A100, {memory}, {utilization}, 42.5")
 elif name == "nvidia-smi":
-    if scenario == "foreign" or (scenario == "cancel" and state == "running"):
+    if scenario == "foreign" or (scenario == "cancel" and state == "running") or (test / "gpu-occupied").exists():
         print("123456")
 elif name == "ssh":
     if args[0] == "-G":
@@ -87,6 +90,14 @@ elif name == "rclone":
         assert uri.startswith("gdrive:tennis_lab/")
         return test / "drive" / uri.split("/", 1)[1]
 
+    def interrupt_supervisor():
+        fd = os.open(test / "signal-ack", os.O_RDWR | os.O_NONBLOCK)
+        try:
+            os.kill(os.getppid(), signal.SIGINT)
+            assert select.select([fd], [], [], 3)[0] and os.read(fd, 1) == b"1"
+        finally:
+            os.close(fd)
+
     if (scenario == "drive_preflight" and state == "preflight") or (
         scenario == "drive_running" and state == "running"
     ):
@@ -96,6 +107,9 @@ elif name == "rclone":
             log.write(operation + "\n")
         sys.exit(1)
     if operation == "copy":
+        if scenario == "cancel_before_status" and state == "finalizing" and not (test / "signal-sent").exists():
+            (test / "signal-sent").touch()
+            interrupt_supervisor()
         shutil.copytree(vals[0], path(vals[1]), dirs_exist_ok=True)
     elif operation == "copyto":
         source, dest = Path(vals[0]), path(vals[1])
@@ -107,6 +121,10 @@ elif name == "rclone":
                 log.write(next_state + "\n")
             if next_state == "completed" and scenario == "final_status":
                 sys.exit(1)
+            if next_state == "completed" and scenario in {"cancel_during_status", "cancel_during_failed_status"}:
+                interrupt_supervisor()
+                if scenario == "cancel_during_failed_status":
+                    sys.exit(1)
         shutil.copyfile(source, dest)
     elif operation == "cat":
         value = path(vals[-1])
@@ -150,6 +168,34 @@ lsf_job.HEARTBEAT_SECONDS = 0.25
 lsf_job.DRIVE_FAILURE_SECONDS = 1.0
 lsf_job.TEMP_ROOT = Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "local"
 probes.process_owner = lambda pid: os.getuid() + 1 if pid == 123456 else os.getuid()
+scenario = os.environ.get("TEST_SCENARIO", "")
+if scenario == "gpu_deadline":
+    class Clock:
+        now = 0.0
+
+        def monotonic(self):
+            return self.now
+
+        def sleep(self, seconds):
+            self.now += seconds
+
+    lsf_job.time = Clock()
+    lsf_job.POLL_SECONDS = 1
+    lsf_job.GPU_SAMPLE_SECONDS = 1
+    lsf_job.GPU_RECHECK_SECONDS = int(os.environ["TEST_GPU_RECHECK"])
+    lsf_job.HEARTBEAT_SECONDS = 60
+elif scenario.startswith("cancel_"):
+    cancel = lsf_job.Job.cancel
+
+    def notify(job, signum, frame):
+        cancel(job, signum, frame)
+        fd = os.open(job.root.parent / "signal-ack", os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            os.write(fd, b"1")
+        finally:
+            os.close(fd)
+
+    lsf_job.Job.cancel = notify
 sys.argv = sys.argv[2:]
 sys.exit(lsf_job.main())
 """
@@ -168,6 +214,8 @@ if os.environ.get("TEST_SCENARIO") == "inputs":
 target = Path(dst)
 target.mkdir(parents=True)
 (target / "frame.txt").write_text("12345")
+if os.environ.get("TEST_SCENARIO") == "gpu_during_input":
+    (Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "gpu-occupied").touch()
 print(json.dumps({
     "source": src, "verified": True, "total_files": 1, "total_bytes": 5,
     "expected_manifest_sha256": "a" * 64,
@@ -296,8 +344,12 @@ def host(tmp_path: Path) -> Host:
     site = next((root / "venv").glob("lib/python*/site-packages"))
     (site / "editable.pth").write_text(str(checkout) + "\n")
     (site / "torch.py").write_text(
-        "from types import SimpleNamespace\n"
-        'cuda = SimpleNamespace(is_available=lambda: True, device_count=lambda: 1, get_device_name=lambda i: "Fake A100")\n',
+        'import os\nfrom pathlib import Path\nfrom types import SimpleNamespace\n'
+        'def device_name(index):\n'
+        '    if os.environ.get("TEST_SCENARIO") == "gpu_after_cuda":\n'
+        '        (Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "gpu-occupied").touch()\n'
+        '    return "Fake A100"\n'
+        'cuda = SimpleNamespace(is_available=lambda: True, device_count=lambda: 1, get_device_name=device_name)\n',
     )
     return Host(root, binaries, env, selected)
 
@@ -351,7 +403,7 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     Path("uv.lock"), Path("setup.py"), REMOTE / "bootstrap.sh",
     Path("scripts/ci_metrics/system_deps.py"),
     Path("src/utils/models/components/ops/compressed_time_local/added_kernel.cu"),
-])
+], ids=["lock", "setup", "cuda-rpm", "system-installer", "new-cuda-source"])
 def test_incompatible_environment_refuses_before_bsub(host: Host, file: Path) -> None:
     checkout = host.root / "checkout"
     changed = checkout / file
@@ -374,7 +426,7 @@ def test_incompatible_environment_refuses_before_bsub(host: Host, file: Path) ->
 
 @pytest.mark.parametrize("reason", ["foreign", "memory", "utilization"])
 def test_gpu_busy_stops_before_workload(host: Host, reason: str) -> None:
-    _, run = host.submit("--gpu-wait", "1s" if reason == "memory" else "0s", command=("false",))
+    _, run = host.submit("--gpu-wait", "0s", command=("false",))
     result = host.call(*host.job_args(), TEST_SCENARIO=reason)
     assert result.returncode == 75, result.stderr
     value = host.status(run)
@@ -382,9 +434,39 @@ def test_gpu_busy_stops_before_workload(host: Host, reason: str) -> None:
     assert all(event["state"] != "running" for event in value["history"])
     blocked = {"foreign": "foreign_process", "memory": "memory", "utilization": "utilization"}
     assert value["gpu"]["preflight"]["blocked_by"] == [blocked[reason]]
-    if reason == "memory":
-        assert int((host.root.parent / "sample-count").read_text()) >= 6
     assert json.loads(host.remote_record(run).read_text()) == value
+
+
+@pytest.mark.parametrize(("scenario", "stage"), [
+    ("gpu_during_input", "cuda"), ("gpu_after_cuda", "command"),
+])
+def test_gpu_is_rechecked_after_input_and_cuda(host: Host, scenario: str, stage: str) -> None:
+    _, run = host.submit("--input", "data/test", "--gpu-wait", "0s", command=("false",))
+    result = host.call(*host.job_args(), TEST_SCENARIO=scenario)
+    assert result.returncode == 75, result.stderr
+    value = host.status(run)
+    assert value["inputs"][0]["total_files"] == 1
+    assert value["gpu"]["preflight"]["stage"] == stage
+    assert value["gpu"]["preflight"]["blocked_by"] == ["foreign_process"]
+    assert value["gpu"]["device"] == ("Fake A100" if stage == "command" else None)
+    assert value["state"] == "gpu_busy"
+    assert "running" not in [event["state"] for event in value["history"]]
+
+
+@pytest.mark.parametrize(("recheck", "samples"), [("60", 3), ("2", 4)])
+def test_gpu_sampling_never_accepts_a_result_from_the_wait_cutoff(
+    host: Host, recheck: str, samples: int,
+) -> None:
+    _, run = host.submit("--gpu-wait", "5s", command=("true",))
+    # The user leaves after the initial three samples. In the 2s recheck case
+    # the first idle sample is at t=4s, too late to take two more before t=5s.
+    result = host.call(*host.job_args(), TEST_SCENARIO="gpu_deadline", TEST_GPU_RECHECK=recheck)
+    assert result.returncode == 75, result.stderr
+    value = host.status(run)
+    assert value["state"] == "gpu_busy"
+    assert value["gpu"]["device"] is None
+    assert "running" not in [event["state"] for event in value["history"]]
+    assert int((host.root.parent / "sample-count").read_text()) == samples
 
 
 def test_gpu_retry_starts_when_use_clears(host: Host) -> None:
@@ -478,6 +560,29 @@ def test_bkill_finalizes_once_and_saves_a_bounded_log(host: Host) -> None:
     assert json.loads(host.remote_record(run).read_text()) == value
     assert (host.remote_record(run).parent / "stdout.tail.log").stat().st_size == 128 * 1024
     assert not list((host.root.parent / "local").glob("*/*"))
+
+
+@pytest.mark.parametrize(("scenario", "state", "code"), [
+    ("cancel_before_status", "cancelled", 130),
+    ("cancel_during_status", "completed", 0),
+    ("cancel_during_failed_status", "cancelled", 130),
+])
+def test_terminal_status_and_bkill_have_a_single_commit_order(
+    host: Host, scenario: str, state: str, code: int,
+) -> None:
+    os.mkfifo(host.root.parent / "signal-ack")
+    _, run = host.submit(command=("true",))
+    result = host.call(*host.job_args(), TEST_SCENARIO=scenario)
+    assert result.returncode == code, result.stderr
+    value = host.status(run)
+    assert value["state"] == state
+    assert value["exit_code"] == code
+    assert (run / "record/status.json").read_bytes() == host.remote_record(run).read_bytes()
+    assert [event["state"] for event in value["history"]].count("finalizing") == 1
+    log = (run / "record/job.log").read_text()
+    assert ("bkill recorded after terminal status upload began" in log) == (state == "completed")
+    if scenario == "cancel_before_status":
+        assert "completed" not in (host.root.parent / "drive-statuses").read_text()
 
 
 def _cli(host: Host, *args: str, **env: str) -> tuple[int, dict]:

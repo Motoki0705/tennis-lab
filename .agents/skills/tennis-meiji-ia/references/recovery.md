@@ -26,5 +26,6 @@ checkpoint のない推論・診断は、固定された入力と commit から�
 | venv や opt が消えた | `env.sh --job` の失敗や doctor の `environment_invalid` を確認し、bootstrap を再実行する。 |
 | VPN が切れた | ジョブと Drive 同期は継続する。WSL は `status --via drive` に切り替える。SSH 操作が必要なときに人間が VPN を再接続する。 |
 | 他の利用者の GPU 使用 | `gpu_busy` や `foreign_gpu_process` と `gpu.csv` を確認する。空いていることを確かめてから予算内で再投入する。 |
-| Drive 書き込み失敗・認証失効 | `drive_unwritable`、`drive_save_failed`、古い heartbeat を確認する。人間が再認証し、サーバーのホームに専用設定を配置する。残っているサーバー側の成果物を先に照合・回収する。 |
+| ラッパーの Drive 保存失敗・認証失効 | 運用記録の周期保存・正常終了時の保存と `--outputs` の最終照合には 10 分間の再試行を適用する。`drive_unwritable`、`drive_save_failed`、古い heartbeat を確認する。認証が失効したら人間が再認証し、サーバーのホームに専用設定を配置する。残っているサーバー側の成果物を先に照合・回収する。 |
+| 学習の checkpoint 保存失敗 | ArtifactStore の保存エラーでコマンドはその時点で `command_failed` になる。`stderr.log`（コマンドが出力を統合している場合は `stdout.log`）の `ArtifactStoreError` を確認し、Drive の最新の照合済み checkpoint から再開する。 |
 | サーバー再起動・LSF 停止 | `bjobs` の `EXIT` または古い heartbeat を照合する。SIGKILL や再起動で残った run 固有の `/tmp` はジョブ終端と回収状況を確認して片付ける。 |

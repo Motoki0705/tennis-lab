@@ -98,18 +98,18 @@ class Job:
         if self.cancellation is None:
             self.cancellation = (signum, time.monotonic() + CANCEL_SECONDS)
 
-    def _check(self, watching=False, finalizing=False):
-        if self.cancellation is not None and not finalizing:
+    def _check(self, watching=False, allow_cancelled=False):
+        if self.cancellation is not None and not allow_cancelled:
             raise JobCancelled()
         if watching and self.stop_watch.is_set():
             raise JobCancelled()
-        if not watching and not finalizing and self.watch_failure:
+        if not watching and self.watch_failure:
             raise self.watch_failure
         if not self.record.is_dir():
             raise JobFailure("run_storage_lost")
 
-    def _command(self, args, *, deadline=None, output=None, errors=None, watching=False, finalizing=False):
-        self._check(watching, finalizing)
+    def _command(self, args, *, deadline=None, output=None, errors=None, watching=False, allow_cancelled=False):
+        self._check(watching, allow_cancelled)
         if deadline is not None and time.monotonic() >= deadline:
             raise CommandFailed("deadline reached")
         try:
@@ -123,7 +123,10 @@ class Job:
             raise CommandFailed("command unavailable") from exc
         try:
             while True:
-                self._check(watching, finalizing)
+                self._check(watching, allow_cancelled)
+                if allow_cancelled and self.cancellation is not None:
+                    cancel_deadline = self.cancellation[1]
+                    deadline = cancel_deadline if deadline is None else min(deadline, cancel_deadline)
                 wait = POLL_SECONDS
                 if deadline is not None:
                     wait = min(wait, deadline - time.monotonic())
@@ -173,7 +176,7 @@ class Job:
             transition(status, state, stamp, **fields)
         return status
 
-    def _publish(self, status, *, deadline, watching=False, finalizing=False, small=False):
+    def _publish(self, status, *, deadline, watching=False, terminal=False, small=False):
         """Commit the Drive status only after its record files have been uploaded."""
         remote = drive_uri(status["drive_record"])
         flags = []
@@ -181,7 +184,7 @@ class Job:
             remote = DRIVE_ROOT.split(":", 1)[0] + ":"
             flags = ["--drive-root-folder-id", self.drive_folder_id]
         status_uri = remote + ("" if remote.endswith(":") else "/") + "status.json"
-        options = dict(deadline=deadline, watching=watching, finalizing=finalizing)
+        options = dict(deadline=deadline, watching=watching, allow_cancelled=small)
         with tempfile.TemporaryDirectory(dir=str(self.run), prefix=".publish-") as scratch:
             stage = Path(scratch)
             for name in LOG_NAMES:
@@ -196,7 +199,7 @@ class Job:
                         remaining = CANCEL_LOG_BYTES
                     with (stage / name).open("wb") as target:
                         while remaining:
-                            self._check(watching, finalizing)
+                            self._check(watching, small)
                             if time.monotonic() >= deadline:
                                 raise CommandFailed("record snapshot timed out")
                             chunk = handle.read(min(1024 * 1024, remaining))
@@ -207,6 +210,11 @@ class Job:
             self._drive(*flags, "copy", "--checksum", str(stage), remote, **options)
             path = stage / "status.json"
             write_json(path, status)
+            if terminal:
+                # The last cancellation check gates publication. Once Drive
+                # acknowledges this payload, the local status must be identical.
+                self._check(allow_cancelled=small)
+                options["allow_cancelled"] = True
             self._drive(*flags, "copyto", "--checksum", str(path), status_uri, **options)
 
     def _bind_drive_folder(self):
@@ -228,10 +236,14 @@ class Job:
         else:
             self._warn("drive_record_folder_id_unavailable")
 
-    def _query_gpu(self, *, watching=False):
-        return gpu_sample(lambda args: self._checked_command(
-            args, deadline=time.monotonic() + 8, watching=watching,
-        ).decode("utf-8"))
+    def _query_gpu(self, *, watching=False, deadline=None):
+        def query(args):
+            limit = time.monotonic() + 8
+            if deadline is not None:
+                limit = min(limit, deadline)
+            return self._checked_command(args, deadline=limit, watching=watching).decode("utf-8")
+
+        return gpu_sample(query)
 
     def _record_gpu(self, sample):
         csv_path = self.record / "gpu.csv"
@@ -255,8 +267,10 @@ class Job:
         if warning not in self.status["warnings"]:
             self.status["warnings"].append(warning)
 
-    def _pause(self, seconds):
+    def _pause(self, seconds, *, until=None):
         deadline = time.monotonic() + seconds
+        if until is not None:
+            deadline = min(deadline, until)
         while True:
             self._check()
             remaining = deadline - time.monotonic()
@@ -264,19 +278,22 @@ class Job:
                 return
             time.sleep(min(POLL_SECONDS, remaining))
 
-    def _gpu_preflight(self):
-        deadline = time.monotonic() + self.status["resources"]["gpu_wait_seconds"]
-        while True:
+    def _gpu_preflight(self, deadline, stage):
+        while deadline is None or time.monotonic() < deadline:
             samples = []
             try:
                 for index in range(3):
                     if index:
-                        self._pause(GPU_SAMPLE_SECONDS)
-                    sample = self._query_gpu()
+                        self._pause(GPU_SAMPLE_SECONDS, until=deadline)
+                    sample = self._query_gpu(deadline=deadline)
                     self._record_gpu(sample)
                     samples.append(sample)
             except (CommandFailed, ValueError) as exc:
+                if deadline is not None and time.monotonic() >= deadline:
+                    break
                 raise JobFailure("gpu_query_failed") from exc
+            if deadline is not None and time.monotonic() >= deadline:
+                break
             blocked_by = []
             if any(sample["foreign_pids"] for sample in samples):
                 blocked_by.append("foreign_process")
@@ -285,14 +302,24 @@ class Job:
             if all(sample["utilization_pct"] > 10 for sample in samples):
                 blocked_by.append("utilization")
             with self.lock:
-                self.status["gpu"]["preflight"] = {"samples": samples, "blocked_by": blocked_by}
+                self.status["gpu"]["preflight"] = {"stage": stage, "samples": samples, "blocked_by": blocked_by}
                 self._write()
-            if not blocked_by:
+            if not blocked_by and (deadline is None or time.monotonic() < deadline):
                 return
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise JobFailure("gpu_busy", exit_code=75, state="gpu_busy")
-            self._pause(min(GPU_RECHECK_SECONDS, remaining))
+            if deadline is None:
+                break
+            self._pause(GPU_RECHECK_SECONDS, until=deadline)
+        raise JobFailure("gpu_busy", exit_code=75, state="gpu_busy")
+
+    def _drive_retry_delay(self, started):
+        now = time.monotonic()
+        if self.drive_failed_since is None:
+            self.drive_failed_since = now
+        cutoff = self.drive_failed_since + DRIVE_FAILURE_SECONDS
+        if now >= cutoff:
+            return None
+        # The cutoff schedules a final attempt, which gets the usual I/O timeout.
+        return max(0, min(started + HEARTBEAT_SECONDS, cutoff) - now)
 
     def _watch_record(self):
         delay = HEARTBEAT_SECONDS
@@ -301,10 +328,6 @@ class Job:
                 self.wake_watch.wait(delay)
                 self.wake_watch.clear()
                 self._check(watching=True)
-                started = time.monotonic()
-                deadline = started + SYNC_SECONDS
-                if self.drive_failed_since is not None:
-                    deadline = min(deadline, self.drive_failed_since + DRIVE_FAILURE_SECONDS)
                 if self.status["state"] == "running":
                     try:
                         self._record_gpu(self._query_gpu(watching=True))
@@ -315,23 +338,20 @@ class Job:
                     self.status["heartbeat_at"] = utc_now()
                     self._write()
                 snapshot = self._snapshot()
+                started = time.monotonic()
                 try:
-                    self._publish(snapshot, deadline=deadline, watching=True)
+                    self._publish(snapshot, deadline=started + SYNC_SECONDS, watching=True)
                 except CommandFailed:
-                    if self.drive_failed_since is None:
-                        self.drive_failed_since = started
+                    delay = self._drive_retry_delay(started)
                     self._log("periodic Drive save failed")
-                    if time.monotonic() >= self.drive_failed_since + DRIVE_FAILURE_SECONDS:
+                    if delay is None:
                         raise JobFailure("drive_save_failed") from None
                 else:
                     self.drive_failed_since = None
                     with self.lock:
                         self.status["record_synced_at"] = snapshot["record_synced_at"]
                         self._write()
-                due = started + HEARTBEAT_SECONDS
-                if self.drive_failed_since is not None:
-                    due = min(due, self.drive_failed_since + DRIVE_FAILURE_SECONDS)
-                delay = max(0, due - time.monotonic())
+                    delay = max(0, started + HEARTBEAT_SECONDS - time.monotonic())
         except JobCancelled:
             return
         except JobFailure as exc:
@@ -443,11 +463,14 @@ class Job:
         self.wake_watch.clear()
         self.watch = threading.Thread(target=self._watch_record, daemon=True)
         self.watch.start()
-        self._gpu_preflight()
         self._stage_inputs()
+        gpu_wait = self.status["resources"]["gpu_wait_seconds"]
+        gpu_deadline = time.monotonic() + gpu_wait if gpu_wait else None
+        self._gpu_preflight(gpu_deadline, stage="cuda")
         self._cuda_preflight()
-        self._state("running")
         with (self.record / "stdout.log").open("ab") as stdout, (self.record / "stderr.log").open("ab") as stderr:
+            self._gpu_preflight(gpu_deadline, stage="command")
+            self._state("running")
             try:
                 code, _ = self._command(
                     ["bash", str(self.record / "command.sh")], output=stdout, errors=stderr,
@@ -464,38 +487,36 @@ class Job:
         if (state == "completed" and destination
                 and not any(path.is_file() for path in (self.run / OUTPUT_DIRECTORY).rglob("*"))):
             state, reason, code = "failed", "outputs_missing", 1
-        failed_since = self.drive_failed_since if self.drive_failed_since is not None else time.monotonic()
-        gives_up_at = failed_since + DRIVE_FAILURE_SECONDS
         while True:
+            started = time.monotonic()
             cancelled = self.cancellation is not None
             if cancelled:
                 state, reason, code = "cancelled", "bkill", 128 + self.cancellation[0]
                 deadline = self.cancellation[1]
             else:
-                deadline = time.monotonic() + SYNC_SECONDS
-                if state == "completed":
-                    deadline = min(deadline, gives_up_at)
+                deadline = started + SYNC_SECONDS
             snapshot = self._snapshot(state, reason=reason, exit_code=code)
             try:
                 if state == "completed" and destination:
                     self._drive("check", "--one-way", str(self.run / OUTPUT_DIRECTORY), drive_uri(destination),
                                 deadline=deadline)
                     snapshot["outputs"]["last_saved_at"] = utc_now()
-                self._publish(snapshot, deadline=deadline, finalizing=cancelled, small=cancelled)
+                self._publish(snapshot, deadline=deadline, terminal=True, small=cancelled)
             except JobCancelled:
                 continue
             except CommandFailed:
                 if self.cancellation is not None and not cancelled:
                     continue
-                if state == "completed" and time.monotonic() < gives_up_at:
-                    self._log("final Drive save failed; retrying")
-                    with self.lock:
-                        self.status["heartbeat_at"] = utc_now()
-                        self._write()
-                    with suppress(JobCancelled):
-                        self._pause(min(HEARTBEAT_SECONDS, max(0, gives_up_at - time.monotonic())))
-                    continue
                 if state == "completed":
+                    delay = self._drive_retry_delay(started)
+                    if delay is not None:
+                        self._log("final Drive save failed; retrying")
+                        with self.lock:
+                            self.status["heartbeat_at"] = utc_now()
+                            self._write()
+                        with suppress(JobCancelled):
+                            self._pause(delay)
+                        continue
                     state, reason, code = "failed", "drive_save_failed", 1
                     continue  # A Drive record may still be writable when output checks fail.
                 self._warn("final_record_not_saved")
@@ -503,6 +524,8 @@ class Job:
             else:
                 self.status = snapshot
                 self._write()
+                if self.cancellation is not None and not cancelled:
+                    self._log("bkill recorded after terminal status upload began")
             return code
 
     def execute(self):

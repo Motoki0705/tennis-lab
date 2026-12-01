@@ -34,11 +34,13 @@ sidecar とファイル集合を照合し、ローカル XFS の `/tmp/$USER/<ru
 
 ## GPU の開始前判定
 
-`env.sh --job` で環境物を照合し、Drive への書き込み、GPU の空き、入力の取得・照合、
-`torch.cuda.is_available()` と GPU 名を順に検査する。
+`env.sh --job` で環境物を照合し、Drive への書き込みと入力の取得・照合を済ませる。
+GPU の空きは CUDA 初期化の前と、コマンド起動の直前に確かめる。
+最初の判定が通ったら `torch.cuda.is_available()` と GPU 名を検査する。
 GPU 判定は約 1 秒間隔の 3 サンプルを取り、他の UID の計算プロセス、2 GiB を超える使用メモリ、
-3 サンプルすべてで 10% を超える使用率のいずれかで使用中とする。60 秒ごとに再確認し、
-`--gpu-wait`（既定 15 分、`0s` は初回判定のみ）の上限で `gpu_busy`、終了値 75。
+3 サンプルすべてで 10% を超える使用率のいずれかで使用中とする。使用中なら 60 秒ごとに再確認する。
+`--gpu-wait`（既定 15 分）は入力取得後から両方の判定に使う上限で、再採取の時間も含む。
+期限内に空きが確認できなければ `gpu_busy`、終了値 75。`0s` では各箇所で一度ずつ判定する。
 UID を確認できない計算プロセスも使用中として扱う。
 必要な再投入は利用者が判断する。実行中に他のプロセスを検知したら警告を記録し、
 他の利用者の処理にはシグナルを送らない。
@@ -56,7 +58,9 @@ UID を確認できない計算プロセスも使用中として扱う。
 `run.output_dir` は `"${TENNIS_MEIJI_IA_OUTPUT_DIR##*/}"` にする。
 取得した入力は `paths.data_root="$TENNIS_MEIJI_IA_INPUT_DIR/data"` と
 `paths.checkpoint_root="$TENNIS_MEIJI_IA_INPUT_DIR/ckpt"` から相対パスで指定できる。
-checkpoint は保存のたびに runner が Drive へ送る。
+checkpoint は保存のたびに runner が Drive へ送る。ArtifactStore の保存エラーが伝播したら、
+ジョブはその時点で `command_failed` で終わる。`stderr.log` に出る `ArtifactStoreError`
+を確認する。コマンドで `2>&1` を使う場合は `stdout.log` に記録される。
 推論などの任意の処理では成果物を書いた後に、例えば次のように出力を送る。
 
 ```bash
@@ -78,8 +82,10 @@ rclone copy --checksum "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUT
 ジョブログの末尾も返る。LSF の状態は SSH 経路で確認する。運用記録は
 `operations/meiji-ia/<session>/<run-id>/`、サーバーでは `runs/<run-id>/record/`。
 run の状態、heartbeat、GPU の CSV（使用率、メモリ、電力、計算 PID）、コマンド、ログを
-実行中から 60 秒ごとに保存する。Drive 保存に 10 分間続けて失敗したら `failed` と
-`drive_save_failed` を記録し、実行中のコマンドを止める。
+実行中から 60 秒ごとに保存する。ラッパーが行う運用記録の周期保存・正常終了時の保存と
+`--outputs` の最終照合には、最初の失敗から 10 分間の再試行を適用する。
+期限に達した試行にも通常の I/O タイムアウトを与える。
+その結果も失敗なら `failed` と `drive_save_failed` を記録し、実行中のコマンドを止める。
 
 `status.json` は `schema_version: 1`。主な項目は以下。
 
@@ -95,8 +101,12 @@ run の状態、heartbeat、GPU の CSV（使用率、メモリ、電力、計�
 非終端の heartbeat が 10 分以上古いとき、CLI の表示状態を `unknown` とする。
 元の状態は `recorded_state` に残る。
 
-`bkill <LSF ID>` は RUN 中に INT、続いて TERM を送る。最初の信号から一度だけ終了処理し、
-転送に時間のかかるログは末尾だけを `*.tail.log` として保存する。成果物は実行中に逐次送っておく。
+`bkill <LSF ID>` は RUN 中に INT、続いて TERM を送る。終端の `status.json` を送る直前の
+取消確認までに届いた最初の信号を反映し、転送に時間のかかるログは末尾を `*.tail.log` に保存する。
+その確認からアップロード完了までに信号が届き、送信が成功した場合、Drive が受理した状態をローカルにも確定し、
+信号をサーバー側の `job.log` に記録する。アップロードが失敗した場合は、受け取った信号を使って
+`cancelled` の保存を試みる。この順序で Drive に公開した終端 JSON とローカル記録を一致させる。
+成果物は実行中に逐次送っておく。
 PEND 中の取消や SIGKILL ではジョブ内の終了処理が動かないため、LSF の状態と heartbeat を照合する。
 Drive の保存状態に応じた復旧は [復旧手順](recovery.md) を参照する。
 
