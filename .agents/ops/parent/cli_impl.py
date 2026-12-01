@@ -18,8 +18,9 @@ from decision_logs.capture import CURRENT
 from lib.agent_settings import implementation_models
 from lib.agy_session import AGY_LAUNCH_ENV, CONVERSATION_ENV, AgyExcluded
 from lib.identity import session_identity
+from lib.state_files import StateFileError
 from runtime import skill_notice
-from runtime.context import repo_root
+from runtime.context import RuntimeContextError, repo_root
 from runtime.context import response as runtime_response
 from worker_logs.sources import read_original
 
@@ -106,6 +107,7 @@ def parser() -> argparse.ArgumentParser:
         help="sidebar summary (<= 24 display columns); required unless already saved",
     )
     commands.add_parser("summary").add_argument("--text", required=True)
+    commands.add_parser("assignments")
     for command in (
         "status",
         "checking",
@@ -498,9 +500,17 @@ def parser() -> argparse.ArgumentParser:
 
 def _runtime_info(
     args: argparse.Namespace,
+    *,
+    session_scope: bool,
 ) -> tuple[dict[str, Any], skill_notice.Observation | None]:
     """The response's runtime block, and the Skill state its delivery saves."""
     info = runtime_response()
+    if session_scope:
+        return {
+            key: value
+            for key, value in info.items()
+            if key in {"mode", "generation", "source_sha"}
+        }, None
     observation = None
     if info["mode"] == "generation":
         try:
@@ -520,6 +530,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
     capture_token = None
     continuation = None
+    session_scope = args.command == "assignments" or (
+        args.command == "summary" and args.parent is None
+    )
 
     unacknowledged: skill_notice.Observation | None = None
     worker_recipient: tuple[Store, str, str] | None = None
@@ -548,7 +561,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             unacknowledged = None
 
     try:
-        runtime_info, unacknowledged = _runtime_info(args)
+        runtime_info, unacknowledged = _runtime_info(args, session_scope=session_scope)
         if args.command == "run-worker":
             require_runner_environment()
         if args.command == "publish-worker-log":
@@ -649,6 +662,56 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "start agy with .agents/ops/herdr_labels/agy-parent.sh to enable the board hook"
             )
         args.state_dir = (args.state_dir or state_directory()).absolute()
+        if args.command == "assignments":
+            from .assignments import list_assignments
+
+            if args.parent is not None:
+                raise ValueError("assignments uses the current session; omit --parent")
+            emit(
+                {
+                    "assignments": list_assignments(
+                        Store(args.state_dir), nonempty(identity, "parent identity")
+                    )
+                },
+                indent=2,
+            )
+            return 0
+        if args.command == "summary" and session_scope:
+            from herdr_labels.service import sync as sync_display
+
+            from .session_records import session_assignments, update_summary
+
+            with Store(args.state_dir).locked() as summary_store:
+                summary_identity = nonempty(identity, "parent identity")
+                summary = update_summary(
+                    summary_store,
+                    summary_identity,
+                    args.text,
+                    args.dispatcher_state_dir,
+                )
+                multiple = len(session_assignments(summary_store, summary_identity)) > 1
+            if multiple:
+                # Herdr still projects one assignment per session in this release.
+                display = {"status": "deferred", "reason": "multiple_assignments"}
+            else:
+                try:
+                    display = sync_display(dict(os.environ))
+                except (
+                    ValueError,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    subprocess.SubprocessError,
+                ):
+                    display = {"status": "error", "reason": "display_sync_failed"}
+            emit(
+                {
+                    "display_summary": summary,
+                    "display_sync": display,
+                },
+                indent=2,
+            )
+            return int(display["status"] == "error")
         workers = {"start-worker", "continue-worker", "inspect-worker", "stop-worker"}
         store: Store
         if args.command in workers | {
@@ -1104,6 +1167,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         transaction = store.snapshot() if read_only(args) else store.locked()
         history_reads = gh.history_read_scope()
         handled_review_generation: int | None = None
+        multiple_summary_assignments = False
         from .improvements import lock_key
 
         improvement_operation = (
@@ -1180,9 +1244,23 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "basis-check":
                 result = validate_candidate(session, args.basis_sha256, args.generation)
             elif command == "register":
-                result = session.register(args.summary)
+                result = session.register(
+                    args.summary, dispatcher_directory=args.dispatcher_state_dir
+                )
             elif command == "summary":
-                result = session.set_summary(args.text)
+                from .session_records import session_assignments
+
+                result = session.set_summary(
+                    args.text, dispatcher_directory=args.dispatcher_state_dir
+                )
+                multiple_summary_assignments = (
+                    len(
+                        session_assignments(
+                            store, nonempty(identity, "parent identity")
+                        )
+                    )
+                    > 1
+                )
             elif command == "status":
                 # Status works outside a live session; disclose no raw session identifiers.
                 session.session = recipient
@@ -1249,7 +1327,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     raise ValueError("handoff --summary requires --accept")
                 note = read_text(args.note_file)
                 result = (
-                    session.accept(note, args.recover, summary=args.summary)
+                    session.accept(
+                        note,
+                        args.recover,
+                        summary=args.summary,
+                        dispatcher_directory=args.dispatcher_state_dir,
+                    )
                     if args.accept
                     else session.lifecycle("handoff_pending", note)
                 )
@@ -1482,7 +1565,16 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     for k, r in candidates(source_session).items()
                     if r["proposal"] is None and r["publication"] is None
                 ]
-        if command in {
+        if multiple_summary_assignments:
+            result = {
+                **result,
+                "parent_action_applied": True,
+                "display_sync": {
+                    "status": "deferred",
+                    "reason": "multiple_assignments",
+                },
+            }
+        elif command in {
             "register",
             "summary",
             "reconcile",
@@ -1591,8 +1683,18 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 emit(observed_exit)
         # Do not echo arbitrary gh payloads/registry contents containing local IDs.
         reason = f"{exc.reason}: " if isinstance(exc, RegistryStateError) else ""
+        detail = str(exc)
+        if session_scope:
+            if isinstance(exc, (StateFileError, RegistryStateError)):
+                reason, detail = "", f"parent session state unavailable ({exc.reason})"
+            elif isinstance(exc, RuntimeContextError):
+                detail = f"parent CLI runtime unavailable ({exc.code})"
+            elif isinstance(
+                exc, (OSError, KeyError, TypeError, subprocess.TimeoutExpired)
+            ):
+                detail = "could not read or update parent session state"
         print(
-            f"parent-session: {reason}{exc}\n操作の説明: parent {args.command} --help",
+            f"parent-session: {reason}{detail}\n操作の説明: parent {args.command} --help",
             file=sys.stderr,
         )
         return 2

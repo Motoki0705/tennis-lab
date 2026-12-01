@@ -16,6 +16,7 @@ from typing import Any
 from dispatcher.runtime import Runtime, alive, gate
 from dispatcher.supervisor import Supervisor, event, managed
 from parent.manual_workers import run_directory, worker_runs
+from parent.state import set_assignment_status
 from runtime.context import code_root, ops_root
 
 from . import processes, references
@@ -143,7 +144,8 @@ class Stopper:
                         "result": "stop_requested",
                     }
                     # This is forced release, never successful completion.
-                    row["status"] = "released"
+                    if row["status"] != "released":
+                        set_assignment_status(row, "released")
                     if dispatch:
                         dispatch.update(
                             phase="stopped",

@@ -15,11 +15,11 @@
 | `prepare`、`publish` | `prepare` は親の `updates`、`migrate`、`expiry` | `prepare` は `null`。 `publish` は保存後の `load` と同じ形式 |
 | `recover_expiry` | 書込みロック内で `load` の前に呼ぶ | `null` |
 
-`local`、`owners`、`updates` はキーから値への対応で、値の `null` は削除を示す。通常の終了は標準入力を閉じて子を回収する。準備済みの一時ファイルは子の終了時に片付ける。欠落した実行ファイルは `native_binary_unavailable` で失敗する。
+`local`、`owners`、`updates` はキーから値への対応で、値の `null` は削除を示す。`accept` の `owners` は索引の3項目に、編集中の親記録で確定済みなら `owner_mode` を加える。通常の終了は標準入力を閉じて子を回収する。準備済みの一時ファイルは子の終了時に片付ける。欠落した実行ファイルは `native_binary_unavailable` で失敗する。
 
 ## 永続形式とエラー
 
-- `registry.json` は `version` と `parents` を持つ。v1 の `parents` は記録本体、v2 は `session`、`status`、`generation` の所有者索引。v2 本体は `parents/<digest>.json`。digest は索引の元のキーを UTF-8 の JSON 文字列として符号化した SHA-256。操作上のキーは casefold する。エイリアスの衝突と、同じ session の `active` / `handoff_pending` の重複を拒否する。
+- `registry.json` は `version` と `parents` を持つ。v1 の `parents` は記録本体、v2 は `session`、`status`、`generation` の所有者索引。v2 本体は `parents/<digest>.json`。digest は索引の元のキーを UTF-8 の JSON 文字列として符号化した SHA-256。操作上のキーは casefold し、エイリアスの衝突を拒否する。同じセッションの `active` / `handoff_pending` が複数ある場合、該当記録の `owner_mode` がすべて `manual` の場合に限り受理する。v2 はこの検査で重複する記録の本体だけを読む。
 - 状態が未作成なら空の v1 として扱う。移行は明示操作で行い、v1 の記録を `registry-v1.backup.json` に残す。既存の backup が移行対象と異なる場合は拒否する。旧世代も引き続き読み書きできる。
 - JSON 文法、UTF-8、入れ子を含む重複キーは `registry_json`。形式と型、所有者の重複は `registry_format`。索引にある本体の欠落は `registry_record_missing`。本体と索引の所有者情報の不一致は `registry_mismatch`。v2 本体の内容は取得時に検査する。候補世代の状態検査では全記録を取得する。タスクの権限やレビュー設定の業務契約は Python の既存の検査を使う。
 - 旧 `read_data` 相当の構造の読取りは、v1 の部分レコードと元のキーを保持する。v2 の索引形式と索引・本体の所有者照合は適用する。snapshot と排他操作は所有者と業務データを検査し、v1 では取得時に全記録を検査する。
@@ -33,7 +33,7 @@ Python が `registry.lock` と従来の外側のロックを取得する。Pytho
 
 指紋は device、inode、サイズ、mtime と ctime の秒とナノ秒を含む。ロックを再取得したときは、指紋が変わった索引と本体だけを読み直す。通常の書き手は一時ファイルからの rename で公開し、本体の旧 FD を使って変更前後の JSON を比較できる。同内容の原子的な差し替えは再検証を通る。その場での書換えを示す指紋の変化は、変更前の内容を復元できなくても変更として扱う。I/O 前に既に永続状態が変わっていれば操作を止める。
 
-フォーカスした親と version の変更は競合になる。全体に依存する操作は、いずれかの変更で競合になる。別の親だけが変わった場合は、その親にローカル編集がなく、反映後に同一 session の重複が生じなければ取り込む。フォーカスした親の未保存編集と参照は保持する。
+フォーカスした親と version の変更は競合になる。全体に依存する操作は、いずれかの変更で競合になる。別の親だけが変わった場合は、その親にローカル編集がなく、反映後の担当集合が上記の役割の検査を通れば取り込む。フォーカスした親の未保存編集と参照は保持する。
 
 ロック内で v2 の変更した本体と必要な索引を準備する。同じディレクトリの排他的に作成した一時ファイルに書き、fsync の後に本体、索引の順で rename する。索引公開までの失敗では公開した本体を旧内容へ戻す。v1 と移行 backup も一時ファイルの fsync と rename を使う。既存の worktree expiry の永続 journal は、同じ形式で未完了の更新を照合・再開できる。
 

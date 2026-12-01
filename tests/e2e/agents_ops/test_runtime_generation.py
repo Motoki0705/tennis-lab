@@ -430,6 +430,39 @@ def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)["runtime"]["skill_notice"]
 
+    env = first.environment(work, parent_env.repo, inherit=parent_env.env)
+    session = f"claude:{env['CLAUDE_CODE_SESSION_ID']}"
+    directory = Path(env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    directory.mkdir(parents=True)
+    (directory / "registry.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "parents": {
+                    "o/r#1": {
+                        "session": session,
+                        "status": "active",
+                        "generation": 1,
+                        "tasks": {},
+                        "reviews": [],
+                    }
+                },
+            }
+        )
+    )
+    (Path(env["TL_RUNTIME_HOME"]) / "status.json").write_text(
+        json.dumps({"pending": {"detail": str(first.root)}})
+    )
+    for command in (("summary", "--text", "世代の試験"), ("assignments",)):
+        response = _run("parent", *command, cwd=old, env=env)
+        assert response.returncode == 0, response.stderr
+        assert json.loads(response.stdout)["runtime"] == {
+            "mode": "generation",
+            "generation": first.generation,
+            "source_sha": first.source_sha,
+        }
+        assert session not in response.stdout and str(work) not in response.stdout
+
     # A response that is never written out does not consume its notice.
     read, write = os.pipe()
     os.close(read)

@@ -17,7 +17,7 @@ from typing import Any
 
 from lib.agent_settings import check_saved_implementation_model, implementation_model
 from lib.d_capacity import REFUSED, CapacityError, require_capacity
-from lib.state_files import StateFileError
+from lib.state_files import StateFileError, read_state_text
 from parent import worker_preflight, worker_slots
 from parent.adopted_tasks import check_task_adoptions
 from parent.execution import (
@@ -26,12 +26,14 @@ from parent.execution import (
     validate_candidate,
 )
 from parent.github import GitHub
-from parent.policy import closing_issues, digest, nonempty, number
+from parent.policy import ACTIVE, closing_issues, digest, nonempty, number, object_value
 from parent.session import ParentSession
+from parent.session_records import save_session, summary_for
 from parent.state import (
     RegistryConflict,
     Store,
     session_identity,
+    set_assignment_status,
     start_fresh_assignment,
 )
 from parent.worker_instruction import prepare_instruction
@@ -49,6 +51,7 @@ from .collect import (
 )
 from .diagnostics import report_failure
 from .outcomes import read_result
+from .records import read_json
 from .runtime import Runtime, alive, capacity_refusal, gate, load, process_identity
 from .schedule import Schedule, latest_slot, next_slot
 from .state import DispatchStore, client_for, progression_reads, require_client
@@ -102,6 +105,131 @@ def managed(row: dict[str, Any]) -> dict[str, Any] | None:
         ):
             raise ValueError("invalid managed runtime record")
     return value
+
+
+def parent_task_id(key: str, generation: int) -> str:
+    return f"development:{key}:generation:{generation}"
+
+
+def parent_runtime_directory(
+    key: str,
+    row: dict[str, Any],
+    job: dict[str, Any],
+    env: Mapping[str, str],
+    dispatcher_directory: Path | None,
+) -> Path:
+    dispatch = managed(row)
+    if dispatch is None:
+        raise ValueError("no saved dispatcher parent reservation")
+    reservation = f"dispatcher-reservation:{dispatch['assignment_id']}"
+    root = Path(
+        nonempty(job.get("dispatcher_state_dir"), "saved dispatcher state directory")
+    )
+    directory = root / "workers" / dispatch["assignment_id"] / job["id"] / "runtime"
+    if (
+        not root.is_absolute()
+        or (
+            dispatcher_directory is not None and dispatcher_directory.absolute() != root
+        )
+        or row["status"] != "active"
+        or dispatch["session"] != row["session"]
+        or dispatch.get("controller_mode") == "handoff"
+        or dispatch["active_job"] != job["id"]
+        or job["role"] != "parent"
+        or job["child"] is not None
+        or job["phase"] != "starting"
+        or job["assignment_id"] != dispatch["assignment_id"]
+        or job["authorization"]["generation"] != row["generation"]
+        or job["task_id"] != parent_task_id(key, row["generation"])
+        or Path(job["directory"]) / "runtime" != directory
+        or env.get("AGENT_RUNTIME_RUN_DIR") != str(directory)
+        or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
+        or (
+            row["session"].startswith("dispatcher-reservation:")
+            and row["session"] != reservation
+        )
+    ):
+        raise ValueError(
+            "dispatcher parent runtime does not match its saved reservation"
+        )
+    return directory
+
+
+def verify_parent_runner(
+    row: dict[str, Any], job: dict[str, Any], identity: str, record: dict[str, Any]
+) -> None:
+    Supervisor._check_contract(job, record)
+    run = nonempty(record.get("run_id"), "saved runner run ID")
+    if (
+        type(record.get("schema_version")) is not int
+        or record["schema_version"] != 1
+        or record.get("result") != "running"
+        or job.get("runtime_run_id") not in (None, run)
+        or job.get("observation", {}).get("run_id") not in (None, run)
+    ):
+        raise ValueError(
+            "dispatcher parent runner record does not match the running job"
+        )
+    actual = object_value(record.get("runtime")).get("session_id")
+    if (
+        not isinstance(actual, str)
+        or not actual
+        or identity != f"claude:{actual}"
+        or (
+            not row["session"].startswith("dispatcher-reservation:")
+            and row["session"] != identity
+        )
+    ):
+        raise ValueError("dispatcher parent identity must match the runner root")
+
+
+def _parent_runner_record(directory: Path) -> dict[str, Any]:
+    return object_value(read_json(read_state_text(directory / "result.json")))
+
+
+def require_one_autonomous_assignment(store: Store, key: str, identity: str) -> None:
+    if any(
+        other != key and owner["session"] == identity and owner["status"] in ACTIVE
+        for other, owner in store.ownership_index().items()
+    ):
+        raise ValueError("runtime already owns another parent")
+
+
+def resolve_parent_runtime(
+    store: Store,
+    identity: str,
+    env: Mapping[str, str],
+    dispatcher_directory: Path | None,
+) -> str:
+    """Return the parent bound to the actual root, including before bootstrap accept."""
+    task_id, run_dir = (
+        env.get("AGENT_RUNTIME_TASK_ID"),
+        env.get("AGENT_RUNTIME_RUN_DIR"),
+    )
+    if not task_id or not run_dir:
+        raise ValueError(
+            "dispatcher parent runtime requires both runner environment references"
+        )
+    prefix = "development:"
+    key, separator, _ = task_id.removeprefix(prefix).rpartition(":generation:")
+    try:
+        row = (
+            store.parents.get(key) if task_id.startswith(prefix) and separator else None
+        )
+        dispatch = managed(row) if row is not None else None
+        if row is None or dispatch is None:
+            raise ValueError("no saved dispatcher parent reservation")
+        job = dispatch["jobs"][dispatch["active_job"]]
+        directory = parent_runtime_directory(key, row, job, env, dispatcher_directory)
+        verify_parent_runner(row, job, identity, _parent_runner_record(directory))
+    except FileNotFoundError as exc:
+        raise ValueError("dispatcher parent runner record is missing") from exc
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(
+            "dispatcher parent reservation, runner record or root identity did not match"
+        ) from exc
+    require_one_autonomous_assignment(store, key, identity)
+    return key
 
 
 def children_pending(row: dict[str, Any]) -> list[int]:
@@ -571,7 +699,7 @@ class Supervisor:
                     row["session"] == f"dispatcher-reservation:{job['assignment_id']}"
                     and row["generation"] == job["authorization"]["generation"]
                 ):
-                    row["status"] = "released"
+                    set_assignment_status(row, "released")
             self.store.save()
 
     def claim(self, key: str, job_id: str) -> dict[str, Any] | None:
@@ -822,7 +950,7 @@ class Supervisor:
             "dispatcher_state_dir": str(self.schedule.directory),
             "cwd": cwd,
             "branch": branch,
-            "task_id": f"development:{key}:generation:{row['generation']}"
+            "task_id": parent_task_id(key, row["generation"])
             + (f":child:{child}" if child is not None else "")
             + (f":worker:{worker}" if worker != "primary" else ""),
             "model": model,
@@ -991,6 +1119,7 @@ class Supervisor:
                         reservation,
                         candidate["generation"],
                         origin="dispatcher",
+                        owner_mode="autonomous",
                     )
                     row.update(
                         launch_policy={
@@ -1068,44 +1197,43 @@ class Supervisor:
                 or inputs["max_implementation_children"] != dispatch["child_limit"]
                 or job["id"] != inputs["job_id"]
                 or job["phase"] != "starting"
-                or env.get("AGENT_RUNTIME_RUN_DIR")
-                != str(Path(job["directory"]) / "runtime")
-                or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
             ):
                 raise ValueError("bootstrap runtime/assignment mismatch")
+            directory = parent_runtime_directory(
+                key, row, job, env, self.schedule.directory
+            )
             expected = observation_intent(self.store, row, job, "accept")
-        evidence = Runtime(Path(job["runner"])).inspect(
-            Path(job["directory"]) / "runtime"
-        )
+        evidence = Runtime(Path(job["runner"])).inspect(directory)
         check_observation(expected["job"], evidence)
         with self.store.ownership(), self.store.locked():
             row, job = current_job(self.store, key, expected)
-            dispatch = row["dispatch"]
-            self._check_contract(job, evidence["record"])
-            actual = evidence["record"]["runtime"].get("session_id")
-            if identity != f"claude:{actual}" or not evidence["summary"]["agent_alive"]:
+            verify_parent_runner(row, job, identity, evidence["record"])
+            if not evidence["summary"]["agent_alive"]:
                 raise ValueError(
                     "bootstrap identity must match the live Claude runtime"
                 )
-            if (
-                not row["session"].startswith("dispatcher-reservation:")
-                and row["session"] != identity
-            ):
-                raise ValueError("never replace an existing runtime session")
             self._authorized(key, row)
             row, job = current_job(self.store, key, expected)
             dispatch = row["dispatch"]
-            if any(
-                k != key
-                and r["session"] == identity
-                and r["status"] in {"active", "handoff_pending"}
-                for k, r in self.store.ownership_index().items()
-            ):
-                raise ValueError("runtime already owns another parent")
+            try:
+                record = _parent_runner_record(directory)
+            except (OSError, ValueError) as exc:
+                raise ValueError(
+                    "bootstrap runner record could not be revalidated"
+                ) from exc
+            verify_parent_runner(row, job, identity, record)
+            require_one_autonomous_assignment(self.store, key, identity)
+            if row["session"] != identity:
+                set_assignment_status(row, "active")
             row["session"] = dispatch["session"] = identity
+            row["owner_mode"] = "autonomous"
             dispatch.update(phase="running", reason="runtime identity確認済み")
             event(dispatch, "parent_accepted", job_id=job["id"])
-            self.store.save()
+            summary = summary_for(self.store, row)
+            with save_session(self.store, identity, "autonomous", summary):
+                if summary is not None:
+                    row["display_summary"] = summary
+                self.store.save()
             return {
                 "parent": inputs["parent"],
                 "accepted": True,
@@ -1445,7 +1573,7 @@ class Supervisor:
                 phase="resume_pending", reason="子runtimeの終了イベントを確認する"
             )
         if response["state"] == "completed":
-            row["status"] = "ended"
+            set_assignment_status(row, "ended")
             row["publication_exit_pending"] = {
                 "generation": row["generation"],
                 "root": job["cwd"],

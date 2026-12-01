@@ -7,9 +7,46 @@
 | 保存先 | 管理する事実 |
 |---|---|
 | GitHub Issue・PR | 要件、正式な親子関係、受入条件、closing対象、マージ結果。書式は [issues](../issues/README.md) を参照。 |
-| ローカル `parent-sessions/` | `registry.json` と `parents/` が担当・世代・委任を保持する。runと自動進行には固有のIDを使う。[state.py](state.py) |
+| ローカル `parent-sessions/` | `registry.json` と `parents/` が担当・世代・委任を保持する。`sessions/` がセッションの役割と表示要約を保持する。runと自動進行には固有のIDを使う。[state.py](state.py) |
 | 証拠用Issue | 機械イベントと人間の元発言への参照。保存先のbindingと公開再送を照合する。[evidence.py](evidence.py) |
 | ワーカー・親のログ | [ワーカーの各ターン](../worker_logs/README.md) と [親の判断](../decision_logs/README.ja.md) を別々に保存する。 |
+
+## セッションの要約と担当一覧
+
+```bash
+tl parent summary --text "推論時間の検証"
+tl parent assignments
+```
+
+`summary` は、現在のセッションに担当中または引継ぎ待ちの親があるとき、表示幅24桁以内の要約を保存する。
+`--parent N summary --text …` も同じ要約を更新し、指定した親の active な所有を照合する。
+要約と役割の非公開レコードは `sessions/<digest>.json` に保存する。
+digest はセッションのroot identityをUTF-8のJSON文字列として符号化したSHA-256。
+レコードは `version: 1`、`mode: "manual" | "autonomous"`、`display_summary`、UTCの `updated_at` を持つ。
+dispatcherの受理直後は、要約が未入力なら `display_summary` は `null` になる。
+
+`register` と `handoff --accept` は、受け取るセッションに保存済みの要約があればそれを使う。
+要約を初めて保存する場合は `--summary` を使う。省略時に対象の親記録に旧 `display_summary` があれば、その値を引き継ぐ。
+`status` は親記録の所有者に対応するセッション要約を返す。セッション記録がまだ無い場合は親記録の旧フィールドを読む。
+既存のHerdr表示との互換のため、担当操作と要約更新では親記録にも表示値を保存する。
+複数担当がある場合、要約は保存し、Herdrへの反映は保留する。
+
+`assignments` は、指定された状態ディレクトリから現在のセッションの全 `active`・`handoff_pending` を集める。
+各行に `repo`、`parent`、`status` と、検証済みGitHub履歴から計算した `phase`
+（`assigned`、`checking`、`agreed`、`autonomous`）を返す。
+`assignment_updated_at` は登録・受領・引継ぎ申し出・解除・終了と同じ保存で記録する。
+`assignment_updated_at_source` はローカルに記録済みなら `registry`、旧記録と同じ担当世代の検証済みコメントから得た場合はそのURL。
+時刻を確認できない場合は `assignment_updated_at: null` と `assignment_updated_at_reason: "missing_verified_assignment_timestamp"` を返す。
+GitHubとの通信中はregistryのロックを解放し、返す前に担当集合と担当世代を照合する。変化があればコマンドの再実行を求める。
+親番号を省略した要約更新と担当一覧の `runtime` には `mode` と、有効世代で実行した場合の `generation`・`source_sha` を返す。
+
+担当の確定時に親記録へ `owner_mode` を保存する。自律親の証拠は `AGENT_RUNTIME_RUN_DIR` と
+`AGENT_RUNTIME_TASK_ID`、registryのdispatcher予約・親job、保存済みrunner契約とroot IDを照合して確認する。
+`--dispatcher-state-dir` を省略した場合も、保存済みjobの状態ディレクトリを照合する。
+runner環境の片方が欠けている場合、保存済みの自律親にrunnerの参照が無い場合、照合が失敗した場合は担当の追加を拒否する。
+`controller_mode="handoff"` の親も、引継ぎ先のセッションの役割を保存する。
+registryは、該当するすべての親記録で手動と確認できるセッションの複数担当を保持できる。
+`register` と `handoff --accept` は、この段階では同じセッションに別の担当がある場合に拒否する。
 
 ## 掲示板と表示の入口
 

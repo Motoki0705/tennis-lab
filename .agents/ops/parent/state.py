@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator, MutableMapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any, Literal, NoReturn, TextIO
@@ -41,23 +42,36 @@ class _RegistryFiles:
     lock: TextIO | None = None
 
 
+OwnerMode = Literal["manual", "autonomous"]
+
+
+def assignment_timestamp() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def set_assignment_status(row: dict[str, Any], status: str) -> None:
+    row.update(status=status, assignment_updated_at=assignment_timestamp())
+
+
 def start_fresh_assignment(
     previous: dict[str, Any],
     session: str,
     generation: int,
     *,
     origin: Literal["register", "dispatcher"],
+    owner_mode: OwnerMode,
 ) -> dict[str, Any]:
     """Start a new owner generation while retaining prior work and ended jobs."""
     row = {
         **previous,
         "session": session,
-        "status": "active",
         "generation": generation,
         "assignment_origin": origin,
+        "owner_mode": owner_mode,
         "tasks": previous.get("tasks", {}),
         "reviews": previous.get("reviews", []),
     }
+    set_assignment_status(row, "active")
     for field in (
         "owner_runtime",
         "handoff_generation",
@@ -179,11 +193,21 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
     def __len__(self) -> int:
         return sum(1 for _ in self)
 
-    def local_owners(self) -> dict[str, dict[str, Any] | None]:
+    def local_owners(
+        self, *, include_mode: bool = False
+    ) -> dict[str, dict[str, Any] | None]:
+        fields = ("session", "status", "generation")
         return {
             key: None
             if row is None
-            else {field: row[field] for field in ("session", "status", "generation")}
+            else {
+                **{field: row[field] for field in fields},
+                **(
+                    {"owner_mode": row["owner_mode"]}
+                    if include_mode and "owner_mode" in row
+                    else {}
+                ),
+            }
             for key, row in self.local.items()
         }
 
@@ -193,7 +217,7 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
             self.metadata = self.native.request(
                 "accept",
                 local={key: self.local[key] for key in changed if key in self.local},
-                owners=self.local_owners(),
+                owners=self.local_owners(include_mode=True),
             )
             for key in changed:
                 self.local.pop(key, None)
