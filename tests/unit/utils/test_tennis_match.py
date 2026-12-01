@@ -1,5 +1,6 @@
 """Official service rotations and full-match transition constraints."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Literal
 
@@ -75,6 +76,17 @@ def test_initial_hypotheses_keep_score_service_and_end_correlations() -> None:
     }
 
 
+def test_overlapping_initial_hypotheses_yield_each_state_once() -> None:
+    unknown_end = InitialCondition(ScoreCount(), "A")
+    known_end = replace(unknown_end, team_a_end=1)
+    setup = MatchSetup(SOFT, "singles", (unknown_end, known_end))
+
+    states = initial_states(setup)
+
+    assert len(states) == 2
+    assert {state.team_a_end for state in states} == {-1, 1}
+
+
 def test_profile_version_cannot_be_unknown_or_used_for_different_rules() -> None:
     assert rule_profile("jsta-2021.v1") is JSTA_2021
     assert rule_profile("itf-2026.v1") is ITF_2026
@@ -82,12 +94,40 @@ def test_profile_version_cannot_be_unknown_or_used_for_different_rules() -> None
         rule_profile("jsta-2021.v0")
     with pytest.raises(ValueError, match="registered profile"):
         replace(SOFT, profile=replace(JSTA_2021, service_attempts=1))
-    with pytest.raises(ValueError, match="three, five, seven or nine"):
-        _setup(ScoringRules.soft_tennis(11), "singles", ScoreCount())
     with pytest.raises(ValueError, match="Appendix VIII"):
         ScoringRules(ITF_2026, "game_match", 2, None)
+
+
+@pytest.mark.parametrize(
+    "configure",
+    [
+        pytest.param(lambda: replace(SOFT, point_scoring="no_ad"), id="no-ad"),
+        pytest.param(lambda: replace(SOFT, net_service_let=False), id="no-let"),
+        pytest.param(
+            lambda: replace(SOFT, standard_set="tie_break"), id="standard-set"
+        ),
+        pytest.param(lambda: replace(SOFT, final_set="tie_break"), id="final-set"),
+        pytest.param(
+            lambda: replace(SOFT, match_tie_break_points=7), id="match-tie-break"
+        ),
+        pytest.param(
+            lambda: replace(SOFT, tie_break_end_changes=ITF_ALTERNATIVE_ENDS),
+            id="change-of-ends",
+        ),
+    ],
+)
+def test_jsta_rejects_itf_scoring_and_service_options(
+    configure: Callable[[], ScoringRules],
+) -> None:
     with pytest.raises(ValueError, match="JSTA matches"):
-        replace(SOFT, net_service_let=False)
+        configure()
+
+
+@pytest.mark.parametrize("match_games", [1, 11])
+def test_jsta_match_setup_rejects_unsupported_game_counts(match_games: int) -> None:
+    rules = ScoringRules.soft_tennis(match_games)
+    with pytest.raises(ValueError, match="three, five, seven or nine"):
+        _setup(rules, "singles", ScoreCount())
 
 
 def test_impossible_initial_state_is_rejected_instead_of_replaced() -> None:
@@ -103,6 +143,41 @@ def test_impossible_initial_state_is_rejected_instead_of_replaced() -> None:
         initial_states(
             replace(setup, initial=(replace(opening, service=ServiceState(3)),))
         )
+
+
+@pytest.mark.parametrize(
+    ("games", "expected_orders"),
+    [
+        pytest.param(ZERO, {(0, 0), (1, 0)}, id="a-serving"),
+        pytest.param((1, 0), {(0, 0), (0, 1)}, id="b-serving"),
+    ],
+)
+def test_jsta_regular_doubles_only_branches_on_the_serving_players(
+    games: tuple[int, int], expected_orders: set[tuple[int, int]]
+) -> None:
+    setup = MatchSetup(
+        SOFT, "doubles", (InitialCondition(ScoreCount(games=games), "A", 1),)
+    )
+
+    states = initial_states(setup)
+
+    assert len(states) == 2
+    assert {state.first_players for state in states} == expected_orders
+
+
+@pytest.mark.parametrize(
+    ("games", "first_players"),
+    [
+        pytest.param(ZERO, (0, 1), id="a-serving"),
+        pytest.param((1, 0), (1, 0), id="b-serving"),
+    ],
+)
+def test_jsta_regular_doubles_rejects_a_receiving_player_slot(
+    games: tuple[int, int], first_players: tuple[int, int]
+) -> None:
+    setup = _setup(SOFT, "doubles", ScoreCount(games=games), first_players)
+    with pytest.raises(ValueError, match="First player slot"):
+        initial_states(setup)
 
 
 def test_meiji_doubles_regular_game_rotates_partners_and_reopens_choice() -> None:
