@@ -33,7 +33,7 @@ from .layout import (
     is_entry_filename,
 )
 from .operations import apply_operations, validation_error
-from .schema import Entry, parse_entry
+from .schema import Entry, jst_today, parse_entry
 from .tree import EditedTree
 from .validate import AuditReport, LimitUsage, Problem, audit, plan_sync, validate
 
@@ -389,7 +389,7 @@ def run(
                 ),
             )
             raise ValueError(error) from exc
-        today = started.date()
+        today = jst_today(started)
         state = replace(
             state,
             last_run_at=started_at,

@@ -296,9 +296,18 @@ def test_generated_drift_repairs_only_the_index_files(
     repo = memory_repo
     _run(repo, _plan(), force=True)
     original = repo.bare("show", f"main:{SUMMARY}")
+    write_entry(
+        repo.source,
+        CURRENT,
+        title="Current observation",
+        summary="Current summary.",
+        last_verified="2026-01-03",
+        citations=[],
+    )
     (repo.source / SUMMARY).write_text("Wrong generated document.\n")
-    base = _commit_main(repo, "Drift generated summary")
-    result = _run(repo, _plan(repair_index=request_repair), NOW + timedelta(hours=1))
+    base = _commit_main(repo, "Verify observation in JST and drift generated summary")
+    at_jst_midnight = datetime(2026, 1, 2, 15, 0, tzinfo=UTC)
+    result = _run(repo, _plan(repair_index=request_repair), at_jst_midnight)
     assert _state(repo)["last_trigger"]["reasons"] == ["generated_drift"]
     assert result["publication"]["base"] == base
     assert _state(repo)["last_consolidated_sha"] == repo.bare("rev-parse", "main")

@@ -4,7 +4,7 @@
 
 ## コマンド
 
-リポジトリのルートから実行する。
+リポジトリのルートから実行する。日付の既定値、検証、`SUMMARY.md` と各層の `index.md` の生成では、基準日として Asia/Tokyo の当日を使う。
 
 ```bash
 tl shared-memory add --spec add.json --dry-run
@@ -71,7 +71,7 @@ tl shared-memory audit
 .venv/bin/python -m pytest tests/unit/agents_ops/test_shared_memory_core.py \
   tests/e2e/agents_ops/test_shared_memory_publish.py \
   tests/e2e/agents_ops/test_agents_docs.py \
-  tests/e2e/agents_ops/test_interactive_checkout.py \
+  tests/e2e/agents_ops/test_runtime_entry_scan.py \
   tests/e2e/development/test_ci_test_lanes.py \
   -n 2 -q
 ```
