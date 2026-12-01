@@ -23,8 +23,8 @@ doctor は名前解決、SSH の TCP ポート、鍵認証、作業ルートの�
 初回構築と環境が消えたときは [実行環境の構築手順](environment.md#構築と再構築) に従い、
 完全な commit SHA を指定して CPU キューで bootstrap する。ホームの枠は 1 GB。
 作業ディレクトリやツール、キャッシュは作業ルートに置く。ジョブ投入には
-`cache/environment-commit` が必要。旧 bootstrap で構築したルートは、利用中のジョブが
-なくなってから同じ commit で現行の bootstrap を再実行する。
+`cache/environment-commit` と `cache/environment-inputs` が必要。入力の記録がない旧環境は、
+現行スキルを含む commit を指定して別の作業ルートで bootstrap する。
 
 サーバー専用の Drive 設定は `~/.config/tennis-lab/rclone-drive.conf` に mode 600 で置く。
 認証と更新は [tennis-drive の認証手順](../../tennis-drive/references/authentication.md) を参照する。

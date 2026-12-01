@@ -147,7 +147,10 @@ def doctor(root):
     return {
         "root": {"exists": exists, "mode": format(mode, "04o") if mode is not None else None},
         "home": _observe(lambda: _home_space(home)),
-        "environment": {"artifacts_match": environment, "commit": stamp},
+        "environment": {
+            "artifacts_match": environment, "commit": stamp,
+            "inputs_recorded": bool(_observe(lambda: (root / "cache/environment-inputs").stat().st_size)),
+        },
         "lsf_gpu_queue": queue[1] if queue and len(queue) == 2 and queue[0] == "gpu" else None,
         "gpu": gpu,
         "drive_writable": bool(drive),

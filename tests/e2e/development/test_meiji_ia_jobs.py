@@ -273,6 +273,8 @@ def host(tmp_path: Path) -> Host:
         'export PATH="$TENNIS_MEIJI_IA_ROOT/venv/bin:$PATH"\n'
         'export PYTHONPATH="$TENNIS_MEIJI_IA_ROOT/ext"\n',
     )
+    env_script.with_name("bootstrap.sh").write_bytes((REPO / REMOTE / "bootstrap.sh").read_bytes())
+    env_script.with_name("environment_inputs.py").write_bytes((REPO / REMOTE / "environment_inputs.py").read_bytes())
     (checkout / DRIVE / "references").mkdir(parents=True)
     (checkout / DRIVE / "references/manifest-pins.json").write_text("{}\n")
     (checkout / DRIVE / "scripts").mkdir()
@@ -282,6 +284,9 @@ def host(tmp_path: Path) -> Host:
     selected = commit(checkout)
     git(checkout, "checkout", "--detach", base)
     (root / "cache/environment-commit").write_text(base + "\n")
+    (root / "cache/environment-inputs").write_bytes(subprocess.check_output(
+        [sys.executable, str(REPO / REMOTE / "environment_inputs.py"), str(checkout), base], timeout=5,
+    ))
     (root / "cache/job-artifacts.sha256").touch()
     build = checkout / "outputs/dino_extension/build"
     build.mkdir(parents=True)
@@ -342,10 +347,22 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     assert (run / "record/status.json").is_file()
 
 
-@pytest.mark.parametrize("file", ["uv.lock", "setup.py"])
-def test_incompatible_environment_refuses_before_bsub(host: Host, file: str) -> None:
+@pytest.mark.parametrize("file", [
+    Path("uv.lock"), Path("setup.py"), REMOTE / "bootstrap.sh",
+    Path("scripts/ci_metrics/system_deps.py"),
+    Path("src/utils/models/components/ops/compressed_time_local/added_kernel.cu"),
+])
+def test_incompatible_environment_refuses_before_bsub(host: Host, file: Path) -> None:
     checkout = host.root / "checkout"
-    (checkout / file).write_text("changed\n")
+    changed = checkout / file
+    changed.parent.mkdir(parents=True, exist_ok=True)
+    if file.name == "bootstrap.sh":
+        previous = changed.read_text()
+        modified = previous.replace("cuda-nvcc-13-2-13.2.86", "cuda-nvcc-13-2-13.2.87")
+        assert modified != previous
+        changed.write_text(modified)
+    else:
+        changed.write_text("changed\n")
     alternate = commit(checkout)
     result = host.call(
         "bash", str(REPO / REMOTE / "submit.sh"), "--session", "test", "--commit", alternate, "--", "true",

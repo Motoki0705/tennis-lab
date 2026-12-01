@@ -95,7 +95,7 @@ def doctor(root: str) -> dict[str, Any]:
         issues.append("root_missing")
     elif host["root"]["mode"] != "0700":
         issues.append("root_mode_invalid")
-    if not host["environment"]["artifacts_match"] or not host["environment"]["commit"]:
+    if not all(host["environment"][key] for key in ("artifacts_match", "commit", "inputs_recorded")):
         issues.append("environment_invalid")
     if host["lsf_gpu_queue"] != "Open:Active":
         issues.append("gpu_queue_unavailable")

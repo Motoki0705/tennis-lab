@@ -13,13 +13,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from probes import LABEL, REMOTE_SCRIPTS, RUN_ID, TERMINAL, host_root, run_text
+from environment_inputs import input_tree
+from probes import LABEL, RUN_ID, TERMINAL, host_root, run_text
 from records import (
     OUTPUT_DIRECTORY,
     drive_uri,
     lease,
     rclone_args,
-    read_json,
     require_private_root,
     transition,
     utc_now,
@@ -46,26 +46,16 @@ def require_compatible(root, commit):
         raise ValueError("commit is not available as a commit in checkout")
     try:
         base = (root / "cache/environment-commit").read_text().strip()
-        if not SHA.fullmatch(base) or not (root / "cache/job-artifacts.sha256").is_file():
+        recorded = (root / "cache/environment-inputs").read_bytes()
+        if not SHA.fullmatch(base) or not recorded or not (root / "cache/job-artifacts.sha256").is_file():
             raise ValueError("missing bootstrap metadata")
-        extension = Path((root / "cache/extension-path").read_text().strip())
-        sources = read_json(extension / "build.json")["setup_inputs"]["sources"]
-        if not isinstance(sources, dict) or not sources:
-            raise ValueError("missing recorded build sources")
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise ValueError("environment metadata unavailable; run bootstrap.sh for this root") from exc
-
-    lock = git(checkout, "show", commit + ":uv.lock")
-    paths = [
-        "uv.lock", ".python-version", "pyproject.toml", "third_party/DINO", "third_party/dinov3",
-        "scripts/ci_metrics/system-deps.json", str(REMOTE_SCRIPTS / "build-constraints.txt"),
-        str(REMOTE_SCRIPTS / "env.sh"),
-    ]
-    paths.extend(path for path in sources if not path.startswith("third_party/"))
-    diff = git(checkout, "diff", "--name-only", base, commit, "--", *sorted(set(paths)))
-    if diff:
+    except (OSError, ValueError) as exc:
+        raise ValueError("environment input record unavailable; bootstrap a root for the run commit") from exc
+    if input_tree(checkout, base) != recorded:
+        raise ValueError("environment input record does not match its bootstrap commit")
+    if input_tree(checkout, commit) != recorded:
         raise ValueError("uv.lock or build inputs differ; bootstrap the run commit in a separate root")
-    return hashlib.sha256(lock).hexdigest()
+    return hashlib.sha256(git(checkout, "show", commit + ":uv.lock")).hexdigest()
 
 
 def create_run(root):
