@@ -60,6 +60,7 @@ COMMANDS = (
     "status",
     "register",
     "delegate",
+    "create-child",
     "review-request",
     "wait-worker",
     "merge-status",
@@ -308,6 +309,14 @@ class Bench:
             }
             for n in numbers
         }
+        for n in range(10000, 10000 + self.args.unrelated_issues):
+            issues[str(n)] = {
+                "id": 10000 + n,
+                "number": n,
+                "body": body,
+                "labels": [],
+                "state": "closed",
+            }
         self.github_state.write_text(
             json.dumps(
                 {
@@ -317,6 +326,7 @@ class Bench:
                     "prs": [],
                     "next": CHILD_START,
                     "default_branch": "main",
+                    "include_sub_issue_counts": True,
                 }
             )
         )
@@ -447,7 +457,7 @@ class Bench:
             self.children[k] = {}
             # wait: delegated without a run; delegate: undelegated with a
             # worktree; review: closed by the PR that review-request takes.
-            for role in ("wait", "delegate", "review"):
+            for role in ("wait", "delegate", "review", "new"):
                 sections = {
                     name: name + "を計測する。" for name in formats.CHILD_REQUIRED
                 }
@@ -466,13 +476,11 @@ class Bench:
                     },
                     "dependencies": [],
                 }
+                path = self.write_input(f"child-{k}-{role}.json", manifest)
+                if role == "new":
+                    continue
                 before = set(json.loads(self.github_state.read_text())["issues"])
-                self.cli(
-                    k,
-                    "create-child",
-                    "--spec",
-                    self.write_input(f"child-{k}-{role}.json", manifest),
-                )
+                self.cli(k, "create-child", "--spec", path)
                 created = (
                     set(json.loads(self.github_state.read_text())["issues"]) - before
                 )
@@ -756,6 +764,12 @@ class Bench:
             return target, ["register", "--summary", f"計測親{target}"]
         if command == "delegate":
             return k, list(self.delegate_args(k, "delegate"))
+        if command == "create-child":
+            return k, [
+                "create-child",
+                "--spec",
+                str(self.inputs / f"child-{k}-new.json"),
+            ]
         if command == "wait-worker":
             return k, [
                 "wait-worker",
@@ -1018,6 +1032,46 @@ def compact(row: dict[str, Any]) -> dict[str, Any]:
         )
     result["metrics"] = compacted
     return result
+
+
+def summarize_wall_metrics(path: Path) -> dict[str, Any]:
+    """Summarize one raw PARENT_METRICS_FILE or one benchmark runs.jsonl."""
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    commands = {"create-child", "review-preflight", "review-request"}
+    for line in path.read_text().splitlines():
+        row = json.loads(line)
+        command = row["command"]
+        if command not in commands:
+            continue
+        metrics = row.get("metrics", row)
+        if metrics is None or "wall_breakdown_seconds" not in metrics:
+            raise ValueError(f"{path.name}: {command} is missing the wall breakdown")
+        grouped[command].append(metrics)
+    if not grouped:
+        raise ValueError(f"{path.name}: no create-child or review measurements")
+    summary = {}
+    for command, rows in sorted(grouped.items()):
+        successful = [row for row in rows if row["exit_code"] == 0]
+        summary[command] = {
+            "successes": len(successful),
+            "other_exits": len(rows) - len(successful),
+            "elapsed_p50": _round(
+                percentile([row["elapsed_seconds"] for row in successful], 0.5)
+            ),
+            "github_requests_p50": percentile(
+                [row["github_requests"] for row in successful], 0.5
+            ),
+            "wall_breakdown_p50": {
+                section: _round(
+                    percentile(
+                        [row["wall_breakdown_seconds"][section] for row in successful],
+                        0.5,
+                    )
+                )
+                for section in ("github", "lock_wait", "publication", "local")
+            },
+        }
+    return summary
 
 
 # Component groups of the CPU tables; a process's groups sum to its wait4 CPU.
@@ -1544,6 +1598,12 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--state-scale", type=float, default=1.0)
     parser.add_argument(
+        "--unrelated-issues",
+        type=int,
+        default=0,
+        help="extra closed GitHub issues, to exercise create-child pagination",
+    )
+    parser.add_argument(
         "--no-metrics-repeats",
         type=int,
         default=0,
@@ -1582,7 +1642,24 @@ def main() -> None:
         metavar="SUMMARY",
         help="print the markdown tables of a summary.json and exit",
     )
+    parser.add_argument(
+        "--wall-metrics",
+        type=Path,
+        nargs="+",
+        metavar="JSONL",
+        help="summarize command wall times from raw parent metrics or benchmark runs",
+    )
     args = parser.parse_args()
+    if args.wall_metrics:
+        try:
+            summaries = [
+                {"file": path.name, "commands": summarize_wall_metrics(path)}
+                for path in args.wall_metrics
+            ]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(summaries, ensure_ascii=False, indent=2))
+        return
     if args.summarize or args.report:
         if args.summarize:
             rows = [
@@ -1596,6 +1673,8 @@ def main() -> None:
         return
     if args.checkout is None or args.output is None:
         parser.error("measuring needs --checkout and --output")
+    if args.unrelated_issues < 0:
+        parser.error("--unrelated-issues must be nonnegative")
     unknown = set(args.commands + args.profile_commands) - set(COMMANDS)
     if unknown or not set(args.cache) <= {"cold", "warm"}:
         parser.error(f"unknown commands or cache modes: {sorted(unknown)} {args.cache}")

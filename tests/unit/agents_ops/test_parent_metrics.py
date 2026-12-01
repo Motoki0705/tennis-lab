@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -168,6 +169,46 @@ def test_components_are_exclusive_and_cover_nested_cpu(
     assert 0.015 <= outer["cpu_seconds"] < 0.03
     assert inner["cpu_seconds"] >= 0.03
     assert outer["wall_seconds"] < inner["wall_seconds"] + 0.02
+
+
+def test_command_wall_breakdown_counts_nested_publication_work_once(
+    metrics: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seconds = 0.0
+    monkeypatch.setattr(
+        metrics,
+        "time",
+        SimpleNamespace(
+            time=lambda: seconds,
+            monotonic=lambda: seconds,
+            monotonic_ns=lambda: int(seconds * 1e9),
+            perf_counter=lambda: seconds,
+            thread_time=lambda: seconds,
+        ),
+    )
+    path = tmp_path / "metrics.jsonl"
+    with metrics.command("review-request", path):
+        seconds += 1
+        with metrics.timed("github.http"):
+            seconds += 2
+        with metrics.timed("publication.worker_logs"):
+            seconds += 3
+            with metrics.timed("subprocess.wait"):
+                seconds += 4
+            with metrics.timed("github.http"):
+                seconds += 5
+            with metrics.timed("lock.wait"):
+                seconds += 6
+        seconds += 7
+    row = recorded(path)
+    assert row["elapsed_seconds"] == 28
+    assert row["wall_breakdown_seconds"] == {
+        "github": 2,
+        "lock_wait": 6,
+        "publication": 12,
+        "local": 8,
+    }
+    assert row["components"]["github.http"]["wall_seconds"] == 7
 
 
 def test_lock_kinds_record_wait_hold_and_release_on_close(

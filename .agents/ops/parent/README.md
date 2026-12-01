@@ -87,6 +87,24 @@ GETの送信数とstatus別の件数は [条件付きGET](../issues/README.md#�
 並行した複数の親による負荷の計測と、cProfileによる関数単位の内訳は [parent_profile.py](../../../tests/benchmarks/agents_ops/parent_profile.py) で行う。
 fake GitHubに対して各コマンドを実行し、条件ごとのp50/p95と部品別のCPU時間を集計する。
 
+`create-child`・`review-request`・`review-preflight` の `wall_breakdown_seconds` は、引数解析後の `elapsed_seconds` を次の4区間に分ける。
+
+| キー | 区間 |
+|---|---|
+| `github` | 認証取得、HTTP、JSONの無害化と解析、通信の再試行待ち、比較オブジェクトのGit fetch |
+| `lock_wait` | 観測したregistry・操作・公開journalなどのlock取得時間。保持時間は `locks` に記録する |
+| `publication` | ワーカーログの公開・再開と証拠コメントの公開。区間内のHTTPやGitの時間を含み、lock取得時間を差し引く |
+| `local` | 残りの壁時計。状態の照合、判断記録のローカル捕捉、制御プロセスの起動など |
+
+`phases` の `review_prepare`・`review_start`・`review_wait` は、レビュー依頼の照合・登録、制御プロセスの起動、`--wait` の各経過時間を含む。これらの計測は `wall_breakdown_seconds` と重なる。
+
+同じホストで、比較する実装の版と入力条件を固定する。`review-request` は `--wait` なしとし、新規依頼と既存runの再利用は各々のファイルに記録する。`create-child` も新規作成と再送は各々のファイルに記録する。親子の件数、公開待ちのログの有無、lock競合の状況を記録し、同じ条件で版ごと・コマンドごとに3回測る。各操作で `PARENT_METRICS_FILE` にその版のファイルを指定し、完了後に集計する。成功回の中央値と他の終了値の件数が出る。
+
+```bash
+.venv/bin/python tests/benchmarks/agents_ops/parent_profile.py \
+  --wall-metrics "$before_metrics" "$after_metrics"
+```
+
 ## 実装の入口
 
 - [session.py](session.py) と [execution.py](execution.py) が担当と実行根拠を照合する。

@@ -25,6 +25,7 @@ from worker_logs.reconciliation import (
 )
 from worker_logs.schema import integer
 
+from . import metrics
 from .state import Store
 
 READ_ONLY = {
@@ -482,16 +483,17 @@ class Continuation:
                 "workflow-report",
                 "publish-worker-log",
             }
-            values = continue_workers(
-                self.repo,
-                self.parent,
-                state_dir=self.store.directory,
-                exclude=exclude,
-                milestone=milestone,
-                owner_check=publication_owner(
-                    self.store, self.repo, self.parent, self.identity, self.generation
-                ),
-            )
+            with metrics.timed("publication.worker_logs"):
+                values = continue_workers(
+                    self.repo,
+                    self.parent,
+                    state_dir=self.store.directory,
+                    exclude=exclude,
+                    milestone=milestone,
+                    owner_check=publication_owner(
+                        self.store, self.repo, self.parent, self.identity, self.generation
+                    ),
+                )
             with self.store.operation(self.key), self.store.locked():
                 owner = self.store.parents.get(self.key, {})
                 if (
@@ -529,7 +531,8 @@ class Continuation:
         from decision_logs import parent_commands as capture
 
         self.sweep()
-        value = capture.complete(args, value, exit_code=exit_code)
+        with metrics.timed("decision.capture"):
+            value = capture.complete(args, value, exit_code=exit_code)
         return self.finish_exit(args, value)
 
     def failed(self) -> Any:
