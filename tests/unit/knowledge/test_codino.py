@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import runpy
+import subprocess
 import sys
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -205,3 +207,196 @@ def test_accuracy_parser_rejects_pt32(adapter):
     with pytest.raises(SystemExit) as failure:
         adapter._parser().parse_args(args)
     assert failure.value.code == 2
+
+
+@pytest.fixture
+def precision_probe(adapter, tmp_path, monkeypatch):
+    batches = [
+        adapter.Batch((f"frame-{i}",), (np.full((1, 1, 3), i, dtype=np.uint8),))
+        for i in range(96)
+    ]
+    globals_ = adapter._precision_parity.__globals__
+
+    def inputs(_directory, digest, size):
+        assert digest == adapter.SPEED_SHA256
+        assert size == 1
+        return batches, None
+
+    @contextmanager
+    def nvml(_device):
+        yield lambda: 2 * adapter.GIB
+
+    monkeypatch.setitem(globals_, "_batches", inputs)
+    monkeypatch.setitem(globals_, "_runtime", lambda _device: {})
+    monkeypatch.setitem(globals_, "_nvml_memory", nvml)
+    for name in ("empty_cache", "reset_peak_memory_stats"):
+        monkeypatch.setattr(torch.cuda, name, lambda *_args: None)
+    for name in ("max_memory_allocated", "max_memory_reserved"):
+        monkeypatch.setattr(torch.cuda, name, lambda _device: 100)
+    return SimpleNamespace(
+        args=SimpleNamespace(
+            inputs=tmp_path,
+            inputs_sha256=adapter.SPEED_SHA256,
+            output=tmp_path / "precision.json",
+        ),
+        assets=adapter.Assets("codino-vit-l", tmp_path, tmp_path / "checkpoint.pth"),
+        device=torch.device("cuda:0"),
+        globals_=globals_,
+    )
+
+
+def test_cuda_precision_probe_compares_fixed_order_and_common_score(
+    adapter, precision_probe, monkeypatch
+):
+    calls = []
+
+    def load_detector(_assets, backend, device, engine_dir):
+        assert device.type == "cuda" and engine_dir is None
+
+        def detect(images):
+            (image,) = images
+            index = int(image[0, 0, 0])
+            calls.append((backend, index))
+            boxes, scores = [[index, 1, index + 20, 6]], [0.50]
+            if backend is adapter.Backend.PT16:
+                boxes.append([index, 10, index + 20, 16])
+                scores.append(0.49)
+            return [adapter.Predictions(np.array(boxes, dtype=float), np.array(scores))]
+
+        return detect
+
+    probe = precision_probe
+    monkeypatch.setitem(probe.globals_, "load_detector", load_detector)
+    adapter._precision_parity(probe.args, probe.assets, probe.device)
+
+    receipt = json.loads(probe.args.output.read_text())
+    assert calls == [
+        (backend, i)
+        for backend in (adapter.Backend.PT32, adapter.Backend.PT16)
+        for i in range(96)
+    ]
+    assert receipt["ids"] == [f"frame-{i}" for i in range(96)]
+    assert receipt["status"] == "measured"
+    all_rows = receipt["comparisons"]["all_person_rows"]
+    common = receipt["comparisons"]["common_score_rows"]
+    assert all_rows["metrics"]["extra"] == 96 and not all_rows["passed"]
+    assert common["metrics"]["iou_p05"] == 1 and common["passed"]
+    assert common["metrics"]["matched_boxes"] == 96
+
+
+def test_cuda_precision_probe_records_oom_without_fallback(
+    adapter, precision_probe, monkeypatch
+):
+    def load_detector(_assets, backend, _device, _engine_dir):
+        assert backend is adapter.Backend.PT32
+
+        def detect(images):
+            if images[0][0, 0, 0] == 1:
+                raise torch.OutOfMemoryError("allocator limit")
+            return [adapter.Predictions(np.empty((0, 4)), np.empty(0))]
+
+        return detect
+
+    probe = precision_probe
+    monkeypatch.setitem(probe.globals_, "load_detector", load_detector)
+    with pytest.raises(SystemExit, match="could not complete"):
+        adapter._precision_parity(probe.args, probe.assets, probe.device)
+
+    receipt = json.loads(probe.args.output.read_text())
+    assert receipt["status"] == "failed" and "comparisons" not in receipt
+    assert receipt["failure"]["status"] == "oom"
+    assert receipt["failure"]["phase"] == "PT32"
+    assert set(receipt["runs"]) == {"PT32"}
+    assert receipt["runs"]["PT32"]["completed_images"] == 1
+
+
+@pytest.mark.parametrize("breach", [False, True])
+def test_trt_build_publishes_only_with_resource_headroom(
+    adapter, tmp_path, monkeypatch, breach
+):
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    graph_names = (
+        adapter.EXPORT_MANIFEST,
+        adapter.ONNX_FILE,
+        f"{adapter.ONNX_FILE}.data",
+    )
+    for name in graph_names:
+        (engine / name).write_bytes(b"qualified graph")
+    args = SimpleNamespace(
+        engine_dir=engine,
+        batch_size=1,
+        workspace_gib=1.0,
+        receipt=tmp_path / "build.json",
+    )
+    assets = adapter.Assets("codino-vit-l", tmp_path, tmp_path / "checkpoint.pth")
+    samples = iter(
+        [adapter.GIB, adapter.DEVICE_MEMORY_LIMIT if breach else 2 * adapter.GIB]
+    )
+    killed = []
+
+    @contextmanager
+    def nvml(_device):
+        yield lambda: next(samples)
+
+    class BuildProcess:
+        returncode = None
+
+        def __init__(self, command):
+            stage = Path(command[command.index("--engine-dir") + 1])
+            assert stage != engine
+            for name in graph_names:
+                assert (stage / name).samefile(engine / name)
+            (stage / adapter.PLAN_FILE).write_bytes(b"candidate plan")
+            (stage / adapter.ENGINE_MANIFEST).write_bytes(b"manifest")
+            Path(command[command.index("--receipt") + 1]).write_text(
+                json.dumps({"phase": "engine_build", "wall_ms": 1.0, "failure": None})
+            )
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def wait(self, *, timeout):
+            if breach:
+                raise subprocess.TimeoutExpired("test build", timeout)
+            self.returncode = 0
+            return self.returncode
+
+        def kill(self):
+            killed.append(True)
+            self.returncode = -9
+
+    globals_ = adapter._build_with_resource_guard.__globals__
+    monkeypatch.setitem(globals_, "_nvml_memory", nvml)
+    monkeypatch.setitem(globals_, "available_ram_bytes", lambda: 16 * adapter.GIB)
+    monkeypatch.setitem(globals_, "process_tree_rss_bytes", lambda: 4 * adapter.GIB)
+    monkeypatch.setattr(subprocess, "Popen", BuildProcess)
+
+    if breach:
+        with pytest.raises(SystemExit, match="14 GiB"):
+            adapter._build_with_resource_guard(args, assets, torch.device("cuda:0"))
+        assert killed == [True]
+        assert sorted(path.name for path in engine.iterdir()) == sorted(graph_names)
+        args.output = tmp_path / "parity.json"
+        args.inputs_sha256 = adapter.SPEED_SHA256
+        with pytest.raises(SystemExit, match="No Co-DINO TensorRT engine"):
+            adapter._parity(args, assets, torch.device("cuda:0"))
+        assert json.loads(args.output.read_text())["status"] == "not_run"
+    else:
+        adapter._build_with_resource_guard(args, assets, torch.device("cuda:0"))
+        assert (engine / adapter.PLAN_FILE).read_bytes() == b"candidate plan"
+        assert (engine / adapter.ENGINE_MANIFEST).read_bytes() == b"manifest"
+        assert not killed
+
+    receipt = json.loads(args.receipt.read_text())
+    assert receipt["resources"]["nvml_peak_sampled_bytes"] == (
+        14 * adapter.GIB if breach else 2 * adapter.GIB
+    )
+    assert (
+        receipt["resources"]["host_ram"]["peak_process_tree_rss_bytes"]
+        == 4 * adapter.GIB
+    )
+    assert (receipt["failure"] is not None) == breach

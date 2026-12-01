@@ -7,7 +7,9 @@ import json
 import os
 import resource
 import subprocess
-from collections.abc import Callable, Sequence
+import sys
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from importlib import import_module
@@ -48,10 +50,12 @@ from src.utils.inference_benchmark import (
     measure_conversion,
 )
 from src.utils.inference_benchmark_inputs import PinnedBenchmarkInputs, TimingSchedule
-from src.utils.inference_parity import compare_detections
+from src.utils.inference_parity import DetectionOutput, compare_detections
 from src.utils.io import write_json_atomic
 from src.utils.models.tensorrt_artifacts import (
+    ENGINE_MANIFEST,
     EXPORT_MANIFEST,
+    ONNX_FILE,
     PLAN_FILE,
     EngineBundle,
     ExportManifest,
@@ -60,6 +64,11 @@ from src.utils.models.tensorrt_artifacts import (
 )
 from src.utils.models.tensorrt_build import build_bundle, export_bundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
+from src.utils.resource_guard import (
+    HostRAMGuard,
+    available_ram_bytes,
+    process_tree_rss_bytes,
+)
 from src.utils.video.reader import RandomAccessVideoReader
 
 UPSTREAM_COMMIT = "26653521e47157fdd819e764b4bb949057ea9f3b"
@@ -88,6 +97,9 @@ GIB = 1024**3
 # Leave capacity for the CUDA context, libraries and WSL/display usage.
 CUDA_ALLOCATOR_LIMIT = 12 * GIB
 DEVICE_MEMORY_LIMIT = 14 * GIB
+BUILD_SAMPLE_SECONDS = 0.5
+PRECISION_IMAGES = 96
+COMMON_SCORE = 0.50
 
 ImageBGR: TypeAlias = NDArray[np.uint8]
 RawOutput: TypeAlias = tuple[torch.Tensor, torch.Tensor]
@@ -566,6 +578,157 @@ def _build(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
     )
 
 
+@contextmanager
+def _nvml_memory(device: torch.device) -> Iterator[Callable[[], int]]:
+    nvml = import_module("pynvml")
+    try:
+        nvml.nvmlInit()
+        try:
+            handle = nvml.nvmlDeviceGetHandleByUUID(
+                str(torch.cuda.get_device_properties(device).uuid)
+            )
+            yield lambda: int(nvml.nvmlDeviceGetMemoryInfo(handle).used)
+        finally:
+            nvml.nvmlShutdown()
+    except nvml.NVMLError as error:
+        raise RuntimeError(f"Co-DINO NVML memory telemetry failed: {error}") from error
+
+
+def _check_device_memory(used: int) -> None:
+    if used >= DEVICE_MEMORY_LIMIT:
+        raise ConditionUnavailable(
+            Status.UNAVAILABLE,
+            f"Co-DINO reached the 14 GiB device limit: {used} bytes used",
+        )
+
+
+def _build_with_resource_guard(
+    args: argparse.Namespace, assets: Assets, device: torch.device
+) -> None:
+    _require_new(args.receipt)
+    started = perf_counter()
+    ram = HostRAMGuard()
+    device_samples: list[int] = []
+    process: subprocess.Popen[bytes] | None = None
+    engine_sha256 = None
+    plan = args.engine_dir / PLAN_FILE
+    manifest = args.engine_dir / ENGINE_MANIFEST
+
+    def sample(used: Callable[[], int]) -> None:
+        device_samples.append(used())
+        host_failure = ram.sample(
+            available_ram_bytes(),
+            perf_counter() - started,
+            rss_bytes=process_tree_rss_bytes(),
+        )
+        _check_device_memory(device_samples[-1])
+        if host_failure:
+            raise ConditionUnavailable(Status.UNAVAILABLE, host_failure)
+
+    try:
+        _require_new(plan)
+        _require_new(manifest)
+        # TensorRT's own allocations are outside the Torch allocator budget.
+        # Supervise a separate process, and publish its plan only after the guard passes.
+        with TemporaryDirectory(prefix=".codino-build-", dir=args.engine_dir) as tmp:
+            stage = Path(tmp)
+            for name in (EXPORT_MANIFEST, ONNX_FILE, f"{ONNX_FILE}.data"):
+                os.link(args.engine_dir / name, stage / name)
+            worker_receipt = stage / "build.json"
+            command = [
+                sys.executable,
+                "-B",
+                "-u",
+                str(Path(__file__).resolve()),
+                "--model-id",
+                assets.model_id,
+                "--upstream",
+                str(assets.upstream),
+                "--weights",
+                str(assets.weights),
+                "build",
+                "--build-worker",
+                "--device",
+                str(device),
+                "--engine-dir",
+                str(stage),
+                "--batch-size",
+                str(args.batch_size),
+                "--workspace-gib",
+                str(args.workspace_gib),
+                "--receipt",
+                str(worker_receipt),
+            ]
+            with _nvml_memory(device) as used:
+                sample(used)
+                with subprocess.Popen(command) as process:
+                    try:
+                        while True:
+                            try:
+                                exit_code = process.wait(timeout=BUILD_SAMPLE_SECONDS)
+                                break
+                            except subprocess.TimeoutExpired:
+                                sample(used)
+                        sample(used)
+                    finally:
+                        if process.returncode is None:
+                            process.kill()
+            if not worker_receipt.is_file():
+                raise RuntimeError(
+                    f"TensorRT build worker exited {exit_code} without a receipt"
+                )
+            result = _conversion(worker_receipt)
+            if exit_code != 0 and result.failure is None:
+                raise RuntimeError(f"TensorRT build worker exited {exit_code}")
+            if result.failure is None:
+                digest = dual_sha256(stage / PLAN_FILE)
+                os.link(stage / PLAN_FILE, plan)
+                try:
+                    os.link(stage / ENGINE_MANIFEST, manifest)
+                except OSError:
+                    plan.unlink()
+                    raise
+                engine_sha256 = digest
+    except (OSError, RuntimeError, ValueError) as error:
+        status = (
+            error.status
+            if isinstance(error, ConditionUnavailable)
+            else Status.CONVERSION_FAILED
+        )
+        result = ConversionResult(
+            Conversion.ENGINE_BUILD,
+            None,
+            Failure(
+                status, Conversion.ENGINE_BUILD, f"{type(error).__name__}: {error}"
+            ),
+        )
+    peak = max(device_samples, default=None)
+    write_json_atomic(
+        args.receipt,
+        {
+            **asdict(result),
+            **_condition(assets),
+            "engine_sha256": engine_sha256,
+            "job_id": os.getenv("TENNIS_RUN_ID"),
+            "batch_size": args.batch_size,
+            "workspace_gib": args.workspace_gib,
+            "worker_exit_code": None if process is None else process.returncode,
+            "elapsed_sec": perf_counter() - started,
+            "resources": {
+                "sample_interval_seconds": BUILD_SAMPLE_SECONDS,
+                "nvml_device_limit_bytes": DEVICE_MEMORY_LIMIT,
+                "nvml_peak_sampled_bytes": peak,
+                "nvml_peak_sampled_delta_bytes": None
+                if peak is None
+                else peak - device_samples[0],
+                "host_ram": ram.report(),
+            },
+        },
+    )
+    if result.failure is not None:
+        raise SystemExit(result.failure.message)
+
+
 def _condition(assets: Assets) -> dict[str, Any]:
     return {
         "model": assets.model_id,
@@ -793,25 +956,37 @@ def _speed(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
 
 def _parity(args: argparse.Namespace, assets: Assets, device: torch.device) -> None:
     _require_new(args.output)
+    if not all(
+        (args.engine_dir / name).is_file() for name in (PLAN_FILE, ENGINE_MANIFEST)
+    ):
+        write_json_atomic(
+            args.output,
+            {
+                **_condition(assets),
+                "batch_size": args.batch_size,
+                "inputs_sha256": args.inputs_sha256,
+                "job_id": os.getenv("TENNIS_RUN_ID"),
+                "status": "not_run",
+                "reason": "No published TensorRT plan and manifest. See the build receipt.",
+            },
+        )
+        raise SystemExit(f"No Co-DINO TensorRT engine to compare. See {args.output}")
     batches, _ = _batches(args.inputs, args.inputs_sha256, args.batch_size, limit=4)
     receipt = _parity_identity(assets, args.engine_dir, args.batch_size)
+    receipt["job_id"] = os.getenv("TENNIS_RUN_ID")
     receipt["ids"] = [key for batch in batches for key in batch.ids]
 
-    def collect(detector: Detector, *, reverse: bool = False) -> dict[str, Predictions]:
-        result = {}
-        for batch in reversed(batches) if reverse else batches:
-            ids = batch.ids[::-1] if reverse else batch.ids
-            rows = batch.data[::-1] if reverse else batch.data
-            result.update(zip(ids, detector(rows), strict=True))
-        return result
-
     try:
-        reference = collect(load_detector(assets, Backend.PT16, device, None))
+        reference = dict(
+            _prediction_rows(load_detector(assets, Backend.PT16, device, None), batches)
+        )
         torch.cuda.empty_cache()
         detector = load_detector(assets, Backend.TRT16, device, args.engine_dir)
-        candidate = collect(detector)
+        candidate = dict(_prediction_rows(detector, batches))
         precision = compare_detections(reference, candidate)
-        ordering = compare_detections(candidate, collect(detector, reverse=True))
+        ordering = compare_detections(
+            candidate, dict(_prediction_rows(detector, batches, reverse=True))
+        )
         passed = precision.passed and ordering.passed
         receipt.update(
             status="passed" if passed else "failed",
@@ -823,6 +998,125 @@ def _parity(args: argparse.Namespace, assets: Assets, device: torch.device) -> N
     write_json_atomic(args.output, receipt)
     if receipt["status"] != "passed":
         raise SystemExit(f"Co-DINO TRT16 parity failed. See {args.output}")
+
+
+def _prediction_rows(
+    detector: Detector,
+    batches: Sequence[Batch[Sequence[ImageBGR]]],
+    *,
+    reverse: bool = False,
+) -> Iterator[tuple[str, DetectionOutput]]:
+    for batch in reversed(batches) if reverse else batches:
+        ids = batch.ids[::-1] if reverse else batch.ids
+        images = batch.data[::-1] if reverse else batch.data
+        for key, row in zip(ids, detector(images), strict=True):
+            yield key, DetectionOutput(row.boxes_xyxy, row.scores)
+
+
+def _common_score_rows(rows: dict[str, DetectionOutput]) -> dict[str, DetectionOutput]:
+    selected = {}
+    for key, row in rows.items():
+        boxes, scores = np.asarray(row.boxes_xyxy), np.asarray(row.scores)
+        keep = scores >= COMMON_SCORE
+        selected[key] = DetectionOutput(boxes[keep], scores[keep])
+    return selected
+
+
+def _precision_parity(
+    args: argparse.Namespace, assets: Assets, device: torch.device
+) -> None:
+    _require_new(args.output)
+    batches, _ = _batches(args.inputs, args.inputs_sha256, 1)
+    ids = [key for batch in batches for key in batch.ids]
+    if (
+        len(set(ids)) != PRECISION_IMAGES
+        or len(batches) != PRECISION_IMAGES
+        or any(len(batch.ids) != 1 or len(batch.data) != 1 for batch in batches)
+    ):
+        raise ValueError(
+            "CUDA precision parity requires the 96 distinct pinned images at B=1"
+        )
+
+    runs: dict[str, dict[str, int | float]] = {}
+    receipt = {
+        **_condition(assets),
+        "runtime": _runtime(device),
+        "inputs_sha256": args.inputs_sha256,
+        "timing_protocol_sha256": TIMING_SHA256,
+        "batch_size": 1,
+        "ids": ids,
+        "reference": Backend.PT32.value,
+        "candidate": Backend.PT16.value,
+        "common_score_cutoff": COMMON_SCORE,
+        "runs": runs,
+    }
+
+    def collect(
+        backend: Backend, used: Callable[[], int]
+    ) -> dict[str, DetectionOutput]:
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
+        baseline = used()
+        samples = [baseline]
+        rows: dict[str, DetectionOutput] = {}
+        stats: dict[str, int | float] = {}
+        runs[backend.value] = stats
+        started = perf_counter()
+        try:
+            _check_device_memory(baseline)
+            detector = load_detector(assets, backend, device, None)
+            samples.append(used())
+            _check_device_memory(samples[-1])
+            for key, row in _prediction_rows(detector, batches):
+                rows[key] = row
+                samples.append(used())
+                _check_device_memory(samples[-1])
+            return rows
+        finally:
+            stats.update(
+                completed_images=len(rows),
+                wall_sec=perf_counter() - started,
+                torch_peak_allocated_bytes=torch.cuda.max_memory_allocated(device),
+                torch_peak_reserved_bytes=torch.cuda.max_memory_reserved(device),
+                nvml_peak_sampled_bytes=max(samples),
+                nvml_peak_sampled_delta_bytes=max(samples) - baseline,
+            )
+
+    phase = Backend.PT32.value
+    try:
+        with _nvml_memory(device) as used:
+            reference = collect(Backend.PT32, used)
+            phase = Backend.PT16.value
+            candidate = collect(Backend.PT16, used)
+        phase = "comparison"
+        comparisons = {
+            "all_person_rows": compare_detections(reference, candidate),
+            "common_score_rows": compare_detections(
+                _common_score_rows(reference), _common_score_rows(candidate)
+            ),
+        }
+        receipt["comparisons"] = {
+            name: asdict(result) for name, result in comparisons.items()
+        }
+        for result in comparisons.values():
+            if result.metrics.get("invalid"):
+                raise ValueError(result.reason)
+        receipt["status"] = "measured"
+    except (OSError, RuntimeError, ValueError) as error:
+        status = Status.PARITY_UNAVAILABLE
+        if isinstance(error, torch.OutOfMemoryError):
+            status = Status.OOM
+        elif isinstance(error, ConditionUnavailable):
+            status = error.status
+        receipt["status"] = "failed"
+        receipt["failure"] = asdict(
+            Failure(status, phase, f"{type(error).__name__}: {error}")
+        )
+    write_json_atomic(args.output, receipt)
+    if receipt["status"] != "measured":
+        raise SystemExit(
+            f"Co-DINO CUDA precision parity could not complete. See {args.output}"
+        )
 
 
 def _cuda_limits(device: torch.device) -> None:
@@ -991,9 +1285,10 @@ def _parser() -> argparse.ArgumentParser:
             "export",
             "build",
             "parity",
+            "precision-parity",
         )
     }
-    for mode in ("smoke", "accuracy", "speed", "build", "parity"):
+    for mode in ("smoke", "accuracy", "speed", "build", "parity", "precision-parity"):
         modes[mode].add_argument("--device", type=torch.device, required=True)
     for mode in ("smoke", "accuracy", "speed"):
         backends = ("PT32", "PT16") if mode == "smoke" else ("PT16", "TRT16")
@@ -1016,7 +1311,7 @@ def _parser() -> argparse.ArgumentParser:
         modes[mode].add_argument("--source", type=Path, required=True)
         modes[mode].add_argument("--benchmark", type=Path, required=True)
         modes[mode].add_argument("--manifest-sha256", default=COHORT_SHA256)
-    for mode in ("speed", "parity"):
+    for mode in ("speed", "parity", "precision-parity"):
         modes[mode].add_argument("--inputs", type=Path, required=True)
         modes[mode].add_argument("--inputs-sha256", default=SPEED_SHA256)
     for mode in ("speed", "export", "build", "parity"):
@@ -1025,11 +1320,15 @@ def _parser() -> argparse.ArgumentParser:
         modes[mode].add_argument("--engine-dir", type=Path, required=True)
     for mode in ("export", "build"):
         modes[mode].add_argument("--receipt", type=Path, required=True)
-    modes["parity"].add_argument("--output", type=Path, required=True)
+    for mode in ("parity", "precision-parity"):
+        modes[mode].add_argument("--output", type=Path, required=True)
     modes["smoke"].add_argument("--frames", type=int, nargs="+", default=[120])
     modes["smoke"].add_argument("--official-check", action="store_true")
     modes["speed"].add_argument("--conversion", type=Path, action="append", default=[])
     modes["build"].add_argument("--workspace-gib", type=float, default=1.0)
+    modes["build"].add_argument(
+        "--build-worker", action="store_true", help=argparse.SUPPRESS
+    )
     return parser
 
 
@@ -1066,14 +1365,23 @@ def main() -> None:
         if device.type == "cuda":
             if not os.getenv("TENNIS_RUN_ID"):
                 raise ValueError("Run CUDA operations in the shared training queue")
-            _cuda_limits(device)
+            if args.mode == "build" and not args.build_worker:
+                _build_with_resource_guard(args, assets, device)
+                return
+            if args.mode != "build":
+                _cuda_limits(device)
         elif (args.mode, device.type) != ("smoke", "cpu"):
             raise ValueError("This Co-DINO command requires CUDA")
         if args.mode == "build":
             _require_new(args.receipt)
+
+            def build() -> None:
+                _cuda_limits(device)
+                _build(args, assets, device)
+
             result = measure_conversion(
                 Conversion.ENGINE_BUILD,
-                lambda: _build(args, assets, device),
+                build,
                 device=device,
             )
         else:
@@ -1082,6 +1390,7 @@ def main() -> None:
                 "speed": _speed,
                 "smoke": _smoke,
                 "parity": _parity,
+                "precision-parity": _precision_parity,
             }
             commands[args.mode](args, assets, device)
             return

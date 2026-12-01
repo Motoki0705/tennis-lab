@@ -151,7 +151,7 @@ case "$action" in
     export)
         exec env CUDA_VISIBLE_DEVICES="" "${runner[@]}" export "$@"
         ;;
-    build|parity)
+    build|parity|precision-parity)
         exec "${runner[@]}" "$action" --device cuda:0 "$@"
         ;;
     accuracy)

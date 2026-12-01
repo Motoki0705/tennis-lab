@@ -102,12 +102,19 @@ tl parent-local-jobs start --name "$model-export-b1" --cpu-slots 4 --memory-mib 
   --engine-dir "$engine" --receipt "$result/onnx-b1.json"
 ```
 
-Continue after a successful CPU export and build memory qualification. The build and parity commands produce separate receipts.
+Continue after the CPU export passes. The build runs in a child process with 1 GiB of TensorRT tactic workspace. The supervisor samples NVML device usage, host `MemAvailable` and process-tree RSS every 0.5 s. It stops the child at the sampled 14 GiB device limit or at the repository's host RAM guard thresholds and only publishes a plan after a successful build. The separate build and parity receipts distinguish a build failure, skipped parity without a plan, and numerical parity failure.
 
 ```bash
 enqueue trt-build-b1 build --engine-dir "$engine" --receipt "$result/build-b1.json"
 enqueue trt-parity-b1 parity --engine-dir "$engine" \
   --inputs "$speed_inputs" --output "$result/parity-b1.json"
+```
+
+The bounded CUDA precision diagnostic uses each of the fixed 96 images once per precision at B=1. CUDA PT32 and PT16 both use the native MMCV CUDA attention kernel with FP32 arithmetic and TF32 disabled. Compare all person rows and those with score ≥ 0.50 using the common detection comparator. Both passes use the 12 GiB Torch allocator cap. The receipt includes completed image counts, memory peaks and any execution failure. This probe has no cohort scoring or timed speed repetitions.
+
+```bash
+enqueue cuda-precision-b1 precision-parity \
+  --inputs "$speed_inputs" --output "$result/precision-parity-b1.json"
 ```
 
 Use the matching passed parity receipt for TRT16 accuracy and speed. For an optional B=2 speed result, use `--batch-size 2` with a distinct engine, export/build/parity receipts, and a separate speed process. Qualify B=2 memory before scheduling speed.
