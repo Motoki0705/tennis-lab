@@ -89,3 +89,42 @@ timeout --foreground --signal=TERM --kill-after=20s 19m \
 ```
 
 このコマンドは共有training queueに登録する。 `runs/speed-a0-s42/speed.json` に初期weightとdraw順のハッシュ、更新ブロック、CUDA allocated/reservedのピーク、checkpoint書込／読込時間、validation見積もりを保存する。全条件のUはこの速度を使って親が決める。 [queueの登録手順](../../../.agents/skills/training-queue/SKILL.md)
+
+100更新の実測値と予算計算は速度確認ノードに記録した。 [A0速度確認](../../nodes/court_detection/000085-run-court-weather-sun-a0-speed-20261202.md)
+
+### 本番の学習・評価コマンド案
+
+5条件の画像公開とQAがそろってから、親が各コマンドを共有queueへ登録する。 `CONDITION` にA0/W1/W2/S1/S2、 `U` と `WARMUP` に親が確定した共通値を指定する。以下は速度を測った構成で、GPU予約は `all`。fitのvalidationとexact checkpointは最終更新で1回ずつ。5条件の実行時は初期weightとdraw順を記録し、条件間で照合する。初期stateのハッシュ化は `speed.py` の `initial_state_sha256` を再利用できる。
+
+```bash
+appearance=()
+if [[ "$CONDITION" != A0 ]]; then
+  appearance=("data.source.appearance_manifest=pool/appearance/$CONDITION/variant.json")
+fi
+.venv/bin/python -m src.tasks.court_detection.scripts.train \
+  --config-name train_data_scaling \
+  data/source=synthetic_court_dataset_subset \
+  data.source.manifest=pool/A0.train.subset.json \
+  data.source.validation_manifest=pool/common.val.subset.json \
+  mixed.sources.tennis_court_detector.root=tcd \
+  mixed.sources.tennis_court_detector.registry=registry.json \
+  paths.data_root="$CAMPAIGN/inputs" paths.artifact_root="$CAMPAIGN/inputs" \
+  paths.output_root="$CAMPAIGN" paths.checkpoint_root="$CHECKPOINT_ROOT" \
+  paths.external_asset_root="$EXTERNAL_ASSET_ROOT" \
+  training.step_schedule.max_steps="$U" \
+  training.step_schedule.validation_every_n_steps="$U" \
+  training.step_schedule.checkpoint_every_n_steps="$U" \
+  training.warmup_steps="$WARMUP" training.checkpoint.save_top_k=0 \
+  training.compile.enabled=false run.seed=42 run.output_dir="runs/$CONDITION-s42" \
+  "${appearance[@]}"
+```
+
+実画像の集計は、 `FIT_CHECKPOINT` に該当条件の `update-XXXXXXXX.ckpt`、 `SPLIT` に `val` または `test` を指定する。下記のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
+
+```bash
+.venv/bin/python -m src.tasks.court_detection.scripts.evaluate_ablation \
+  --checkpoint "$FIT_CHECKPOINT" --expected-step "$U" --split "$SPLIT" \
+  --series weather-sun-ablation-v1 --data-root "$CAMPAIGN/inputs" \
+  --artifact-root "$CAMPAIGN/inputs" \
+  --output "$CAMPAIGN/evaluation/$CONDITION-s42/$SPLIT"
+```
