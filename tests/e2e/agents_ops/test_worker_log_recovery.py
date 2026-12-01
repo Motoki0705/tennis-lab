@@ -12,6 +12,7 @@ import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from time import perf_counter
 from types import SimpleNamespace
 from typing import Any
 
@@ -1059,12 +1060,15 @@ def test_handoff_during_first_worker_merge_stops_later_journals(
 
 @pytest.mark.parametrize("snapshot_unavailable", [False, True])
 def test_decision_publication_postlude_keeps_its_original_generation(
-    logs: LogEnv, monkeypatch: pytest.MonkeyPatch, snapshot_unavailable: bool
+    logs: LogEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    snapshot_unavailable: bool,
 ) -> None:
     cli = importlib.import_module("parent.cli_impl")
     decisions = importlib.import_module("decision_logs.publication")
     path = logs.ready(legacy=True)
-    owner = {
+    owner: dict[str, Any] = {
         "session": "codex:previous",
         "status": "active",
         "generation": 1,
@@ -1080,13 +1084,18 @@ def test_decision_publication_postlude_keeps_its_original_generation(
 
         monkeypatch.setattr(cli.Continuation, "_owner_snapshot", unavailable)
 
+    published_generations: list[int] = []
+
     def published_before_registration(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["owner_check"]()
+        published_generations.append(owner["generation"])
         owner["generation"] = 2
         journal.atomic(logs.state / "registry.json", document)
         return {
             "state": "merged",
             "error": None,
             "blocked": False,
+            "unpublished": 0,
             "saved_to_main": True,
         }
 
@@ -1103,26 +1112,32 @@ def test_decision_publication_postlude_keeps_its_original_generation(
     monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
     monkeypatch.setattr(cli, "session_identity", lambda env: "codex:previous")
     use_repository(monkeypatch, logs.root)
-    assert (
-        cli._main(
-            [
-                "--repo",
-                "o/r",
-                "--parent",
-                "1",
-                "--state-dir",
-                str(logs.state),
-                "publish-decision-log",
-            ]
-        )
-        == 0
+    code = cli._main(
+        [
+            "--repo",
+            "o/r",
+            "--parent",
+            "1",
+            "--state-dir",
+            str(logs.state),
+            "publish-decision-log",
+        ]
     )
+    output = capsys.readouterr()
+    if snapshot_unavailable:
+        assert code == 2 and "log_owner_mismatch" in output.err
+        assert not output.out and not published_generations
+    else:
+        assert code == 0 and published_generations == [1]
+        assert json.loads(output.out)["saved_to_main"] is True
     assert journal.read(path)["state"] == "ready", (
         "the old decision-publication postlude adopted a successor generation"
     )
     assert not logs.github.calls
     state = importlib.import_module("parent.state")
-    assert state.Store(logs.state).read_data()["parents"]["o/r#1"] == owner
+    saved_owner = state.Store(logs.state).read_data()["parents"]["o/r#1"]
+    assert saved_owner == owner
+    assert saved_owner["generation"] == (1 if snapshot_unavailable else 2)
 
 
 def test_existing_journal_merge_refusal_reaches_orphan_cli_exit(
@@ -1501,9 +1516,14 @@ def test_common_continuation_visits_pending_turn_once_outside_operation_lock(
 
 
 @pytest.mark.parametrize(
-    "command,accept", [("release", False), ("handoff", False), ("handoff", True)]
+    "command,accept,handoff_after_workers",
+    [("release", False, False)]
+    + [
+        ("handoff", accept, handoff)
+        for accept in (False, True)
+        for handoff in (False, True)
+    ],
 )
-@pytest.mark.parametrize("handoff_after_workers", [False, True])
 def test_saved_assignment_exit_is_reconciled_even_when_the_original_command_fails(
     logs: LogEnv,
     monkeypatch: pytest.MonkeyPatch,
@@ -1525,9 +1545,8 @@ def test_saved_assignment_exit_is_reconciled_even_when_the_original_command_fail
     journal.atomic(logs.state / "registry.json", document)
     identity = "codex:next" if accept else owner["session"]
     args = SimpleNamespace(command=command, accept=accept, ended=True, dry_run=False)
-    continuation = module.Continuation(
-        args, state.Store(logs.state), "o/r", 1, identity
-    )
+    store = state.Store(logs.state)
+    continuation = module.Continuation(args, store, "o/r", 1, identity)
     owner.update(
         session=identity,
         generation=2 if accept else 1,
@@ -1537,7 +1556,17 @@ def test_saved_assignment_exit_is_reconciled_even_when_the_original_command_fail
         if command == "release"
         else "handoff_pending",
     )
-    journal.atomic(logs.state / "registry.json", document)
+    if command == "release":
+        with (
+            pytest.raises(OSError, match="fixture failed after saving the exit"),
+            store.locked(),
+            continuation.ending_assignment(),
+        ):
+            store.parents["o/r#1"] = owner
+            store.save()
+            raise OSError("fixture failed after saving the exit")
+    else:
+        journal.atomic(logs.state / "registry.json", document)
     applied_status, applied_generation = owner["status"], owner["generation"]
     monkeypatch.setattr(
         service, "Publisher", lambda root, target: logs.publisher(target)
@@ -1545,6 +1574,7 @@ def test_saved_assignment_exit_is_reconciled_even_when_the_original_command_fail
     continue_workers = module.continue_workers
 
     def workers(*args: Any, **kwargs: Any) -> list:
+        assert command != "release", "ended release started worker publication"
         value: list = continue_workers(*args, **kwargs)
         if handoff_after_workers:
             owner.update(
@@ -1556,6 +1586,7 @@ def test_saved_assignment_exit_is_reconciled_even_when_the_original_command_fail
         return value
 
     def decisions(*args: Any, **kwargs: Any) -> dict:
+        assert command != "release", "ended release started decision publication"
         assert not handoff_after_workers, "old generation started another publication"
         return {"error": "github_failed"}
 
@@ -1572,40 +1603,60 @@ def test_saved_assignment_exit_is_reconciled_even_when_the_original_command_fail
         if command == "release"
         else "handoff_pending"
     )
+    assert (
+        observed["remaining_publications"] == observed["publication_exit"]["remaining"]
+    )
     assert observed["publication_exit"]["error"] == (
-        "log_owner_mismatch" if handoff_after_workers else "github_failed"
+        None
+        if command == "release"
+        else "log_owner_mismatch"
+        if handoff_after_workers
+        else "github_failed"
     )
     current = state.Store(logs.state).read_data()["parents"]["o/r#1"]
-    if handoff_after_workers:
+    if command == "release":
+        assert current == owner
+        assert journal.read(path)["state"] == "ready" and logs.github.calls == []
+    elif handoff_after_workers:
         assert current == owner
     else:
         assert {field: current[field] for field in owner} == owner
         assert current["publication_continuation"]["logs"][0]["saved_to_main"] is True
-    assert journal.read(path)["state"] == "merged" and logs.github.calls == [
-        "create",
-        "merge",
-    ]
+    if command == "handoff":
+        assert journal.read(path)["state"] == "merged" and logs.github.calls == [
+            "create",
+            "merge",
+        ]
 
 
-@pytest.mark.parametrize("handoff_at", ["worker", "decision"])
+@pytest.mark.parametrize("handoff_at", ["worker", "decision", "capture_release"])
 def test_exit_checks_generation_before_decision_publication_and_after_it_finishes(
     logs: LogEnv, monkeypatch: pytest.MonkeyPatch, handoff_at: str
 ) -> None:
     module = importlib.import_module("parent.log_publication")
     state = importlib.import_module("parent.state")
+    deferred = handoff_at == "capture_release"
+    event = "ended" if deferred else "handoff_pending"
     owner: dict[str, Any] = {
         "session": "codex:previous",
-        "status": "ended",
+        "status": event,
         "generation": 1,
         "tasks": {},
         "reviews": [],
     }
     document = {"version": 1, "parents": {"o/r#1": owner}}
     journal.atomic(logs.state / "registry.json", document)
-    args = SimpleNamespace(command="release", accept=False, ended=True, dry_run=False)
-    continuation = module.Continuation(
-        args, state.Store(logs.state), "o/r", 1, owner["session"]
+    args = SimpleNamespace(
+        command="release" if deferred else "handoff",
+        accept=False,
+        ended=deferred,
+        dry_run=False,
     )
+    store = state.Store(logs.state)
+    continuation = module.Continuation(args, store, "o/r", 1, owner["session"])
+    if deferred:
+        with store.locked(), continuation.ending_assignment():
+            pass  # The fixture has already written the confirmed assignment.
     calls = []
 
     def handoff() -> None:
@@ -1613,6 +1664,7 @@ def test_exit_checks_generation_before_decision_publication_and_after_it_finishe
         journal.atomic(logs.state / "registry.json", document)
 
     def workers(*a: Any, **kw: Any) -> list:
+        assert not deferred, "ended release started worker publication"
         if handoff_at == "worker":
             handoff()
         return []
@@ -1625,12 +1677,21 @@ def test_exit_checks_generation_before_decision_publication_and_after_it_finishe
 
     monkeypatch.setattr(module, "continue_workers", workers)
     monkeypatch.setattr(module, "publish_decisions", decisions)
-    original = {"assignment": "ended", "parent_action_applied": True}
+    if deferred:
+        capture_exit = module.capture_exit
+
+        def capture(*a: Any, **kw: Any) -> Any:
+            result = capture_exit(*a, **kw)
+            handoff()
+            return result
+
+        monkeypatch.setattr(module, "capture_exit", capture)
+    original = {"assignment": event, "parent_action_applied": True}
     value = continuation.complete(args, original)
-    assert value["parent_action_applied"] is True and value["assignment"] == "ended"
+    assert value["parent_action_applied"] is True and value["assignment"] == event
     checkpoint = value["publication_exit"]
     assert checkpoint["generation"] == 1 and checkpoint["error"] == "log_owner_mismatch"
-    assert checkpoint["publication_actor"] == 1 and checkpoint["event"] == "ended"
+    assert checkpoint["publication_actor"] == 1 and checkpoint["event"] == event
     assert calls == (["decision"] if handoff_at == "decision" else [])
     assert state.Store(logs.state).read_data()["parents"]["o/r#1"] == owner
 
@@ -1722,23 +1783,47 @@ def test_lifecycle_cli_records_remaining_publication_without_refusing_exit(
     parent_env: ParentEnv,
     command: str,
     event: str,
+    record_property: Callable[[str, Any], None],
 ) -> None:
     p = parent_env
     p.agreed()
+    directory = state_dir(p)
     args = [command, "--note-file", p.note("終了・引継ぎと未公開記録の確認。")]
     if command == "release":
         args.append("--ended")
+        support = importlib.import_module("tests.support.agents_ops.decision_logs")
+        log = support.journal.Journal(directory, "o/r", 1)
+        row = log.read()
+        for _ in range(659):
+            item = support.result()
+            row["entries"].append(
+                {
+                    "sequence": len(row["entries"]) + 1,
+                    "event": "capture",
+                    "key": item["id"],
+                    "record": item,
+                    "private": support.private_runs(),
+                }
+            )
+        journal.atomic(log.path, row)
+    started = perf_counter()
     value = json.loads(p.cli(*args).stdout)
+    if command == "release":
+        elapsed = perf_counter() - started
+        record_property("release_seconds", elapsed)
+        assert elapsed < 60
     assert value["assignment"] == event and value["parent_action_applied"] is True
     checkpoint = value["publication_exit"]
     assert checkpoint["event"] == event and checkpoint["generation"] == 1
     assert checkpoint["publication_actor"] == "unassigned"
     assert any(
-        r["kind"] == "decision_log" and r["unpublished_count"] > 0
+        r["kind"] == "decision_log"
+        and r["unpublished_count"] > (659 if command == "release" else 0)
         for r in checkpoint["remaining"]
     )
+    assert value["remaining_publications"] == checkpoint["remaining"]
+    assert value["decision_resume_command"] == checkpoint["decision_resume_command"]
     assert checkpoint["resume_command"] and checkpoint["observed_at"]
-    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     saved = (
         directory
         / "publication-exits"
@@ -1747,6 +1832,72 @@ def test_lifecycle_cli_records_remaining_publication_without_refusing_exit(
         / f"1-{event}.json"
     )
     assert json.loads(saved.read_text()) == checkpoint
+
+
+def test_ended_release_records_reregistered_generation_under_lock(
+    parent_env: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    p = parent_env
+    p.cli("register")
+    p.cli("release", "--ended", "--note-file", p.note("最初の担当を終了する。"))
+    directory = state_dir(p)
+    schema = importlib.import_module("worker_logs.schema")
+    checkpoints = directory / "publication-exits" / schema.sha(b"o/r") / "1"
+    previous = checkpoints / "1-ended.json"
+    old_checkpoint = previous.read_bytes()
+
+    cli = importlib.import_module("parent.cli_impl")
+    snapshot = cli.Continuation._owner_snapshot
+
+    def reregister_after_initial_read(instance: Any) -> Any:
+        owner = snapshot(instance)
+        assert owner["status"] == "ended" and owner["generation"] == 1
+        assert json.loads(p.cli("register").stdout)["assignment"] == "active"
+        return owner
+
+    for key, value in p.env.items():
+        monkeypatch.setenv(key, value)
+    use_repository(monkeypatch, p.repo)
+    monkeypatch.setattr(
+        cli.Continuation, "_owner_snapshot", reregister_after_initial_read
+    )
+    note = p.note("再登録した担当を終了する。")
+    assert (
+        cli.main(
+            [
+                "--repo",
+                "o/r",
+                "--parent",
+                "1",
+                "release",
+                "--ended",
+                "--note-file",
+                note,
+            ]
+        )
+        == 0
+    )
+    response = json.loads(capsys.readouterr().out)
+    assert response["assignment"] == "ended"
+    checkpoint = response["publication_exit"]
+    assert checkpoint["generation"] == 2 and checkpoint["error"] is None
+    assert previous.read_bytes() == old_checkpoint
+    assert json.loads((checkpoints / "2-ended.json").read_bytes()) == checkpoint
+
+    store = cli.Store(directory)
+    owner = store.read_record("o/r#1")
+    assert owner["status"] == "ended" and owner["generation"] == 2
+    log = recovery.decision_journal("o/r", 1, state_dir=directory)
+    observations = [
+        entry["record"]["data"].get("observation", {})
+        for entry in log.read()["entries"]
+        if entry["event"] == "capture" and entry["record"]["kind"] == "result"
+    ]
+    assert [
+        o["generation"] for o in observations if o.get("kind") == "termination"
+    ] == [1, 2]
 
 
 @pytest.mark.parametrize(

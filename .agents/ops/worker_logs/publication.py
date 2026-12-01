@@ -262,11 +262,14 @@ class Publisher:
         self.path = path
         self.github = github
 
-    def git(self, *args: str, cwd: Path | None = None) -> bytes:
+    def git(
+        self, *args: str, cwd: Path | None = None, stdin: bytes | None = None
+    ) -> bytes:
         result = subprocess.run(
             ["git", *args],
             env=git_environment(),
             cwd=cwd or self.root,
+            input=stdin,
             capture_output=True,
             check=False,
             timeout=60,

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -96,12 +98,113 @@ def read_only(args: Any) -> bool:
     )
 
 
+def publish_decision_boundary(
+    repo: str,
+    parent: int,
+    *,
+    state_dir: Path,
+    root: Path,
+    retry: bool,
+    owner_check: Callable[[], bool],
+    actor: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Finish at most one existing batch and one fixed set of new captures."""
+    from decision_logs.capture import status as capture_status
+    from decision_logs.publication import Publisher
+    from decision_logs.publication_state import read
+
+    require(owner_check(), "log_owner_mismatch")
+    log = decision_journal(repo, parent, state_dir=state_dir)
+    captured = capture_status(state_dir, log.repo, parent, include_records=False)
+    if captured["status"] != "captured":
+        require(owner_check(), "log_owner_mismatch")
+        captured = capture_status(
+            state_dir, log.repo, parent, retry=True, include_records=False
+        )
+    existing = read(log.path.with_name("publication.json"), log.repo, parent)
+    require_batch_captures(log, existing)
+    limit = {r["id"] for r in log.status() if r["publication_status"] != "published"}
+    value: dict[str, Any] = {}
+    for _ in range(2):
+        value = Publisher(root, log, record_ids=limit).publish(
+            retry=retry, owner_check=owner_check, actor=actor
+        )
+        if value["state"] != "merged" or value.get("error") or not value["unpublished"]:
+            break
+        if not any(
+            r["id"] in limit and r["publication_status"] != "published"
+            for r in log.status()
+        ):
+            break
+    if captured["status"] != "captured":
+        value.update(
+            saved_to_main=False, error=value.get("error") or "input_capture_failed"
+        )
+    return value
+
+
+def refresh_ended_exit(
+    value: dict[str, Any],
+    *,
+    repo: str,
+    parent: int,
+    owner: dict[str, Any],
+    state_dir: Path,
+    root: Path,
+    owner_check: Callable[[], bool],
+) -> dict[str, Any]:
+    generation = owner.get("generation")
+    if owner.get("status") != "ended" or type(generation) is not int or generation < 1:
+        return value
+    try:
+        checkpoint = record_exit(
+            repo,
+            parent,
+            generation,
+            "ended",
+            state_dir=state_dir,
+            root=root,
+            publication_error=value.get("error"),
+            owner_check=owner_check,
+        )
+    except (
+        ValueError,
+        OSError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        checkpoint = unavailable_exit(repo, parent, generation, "ended")
+        if isinstance(exc, PublicationError):
+            checkpoint["error"] = str(exc)
+    if checkpoint["error"] and not value.get("error"):
+        value = {**value, "error": checkpoint["error"]}
+    if "unpublished" in value:
+        unpublished = (
+            next(
+                (
+                    r["unpublished_count"]
+                    for r in checkpoint["remaining"]
+                    if r["kind"] == "decision_log"
+                ),
+                0,
+            )
+            if checkpoint["remaining_complete"]
+            else None
+        )
+        value = {
+            **value,
+            "unpublished": unpublished,
+            "saved_to_main": value["saved_to_main"] and unpublished == 0,
+        }
+    return {**value, "publication_exit": checkpoint}
+
+
 def publish_unassigned_decisions(
     args: Any, continuation: Continuation, *, root: Path
 ) -> dict[str, Any]:
     """An active parent publishes a foreign journal without adopting its work."""
     from decision_logs.publication import Publisher
-    from decision_logs.publication_state import read
 
     store, repo, parent, identity = (
         continuation.store,
@@ -151,37 +254,38 @@ def publish_unassigned_decisions(
         except (ValueError, OSError, KeyError, TypeError):
             raise PublicationError("log_owner_mismatch") from None
 
-    log = decision_journal(repo, target, state_dir=store.directory)
-    actor = {
-        "parent": parent,
-        "session": identity,
-        "generation": continuation.generation,
-    }
-    existing = read(log.path.with_name("publication.json"), log.repo, target)
-    require_batch_captures(log, existing)
     if args.dry_run:
+        from decision_logs.publication_state import read
+
+        log = decision_journal(repo, target, state_dir=store.directory)
+        existing = read(log.path.with_name("publication.json"), log.repo, target)
+        require_batch_captures(log, existing)
         value = Publisher(root, log).publish(
             dry_run=True, retry=args.retry, owner_check=current
         )
     else:
-        # A fixed old batch is reconciled first. The attribution request may
-        # therefore need one following batch. Always allow two visits: another
-        # publisher may have created the old batch after the admission read.
-        limit = {
-            r["id"] for r in log.status() if r["publication_status"] != "published"
-        }
-        value = {}
-        for _ in range(2):
-            value = Publisher(root, log, record_ids=limit).publish(
-                retry=args.retry, owner_check=current, actor=actor
-            )
-            if value["state"] != "merged" or value.get("error"):
-                break
-            pending = {
-                r["id"] for r in log.status() if r["publication_status"] != "published"
-            }
-            if not limit.intersection(pending):
-                break
+        value = publish_decision_boundary(
+            repo,
+            target,
+            state_dir=store.directory,
+            root=root,
+            retry=args.retry,
+            owner_check=current,
+            actor={
+                "parent": parent,
+                "session": identity,
+                "generation": continuation.generation,
+            },
+        )
+        value = refresh_ended_exit(
+            value,
+            repo=repo,
+            parent=target,
+            owner=original_target,
+            state_dir=store.directory,
+            root=root,
+            owner_check=current,
+        )
     return {**value, "recovery_parent": parent, "parent": target}
 
 
@@ -197,6 +301,7 @@ class Continuation:
             identity,
         )
         self.done = False
+        self.deferred_end = args.command == "release" and getattr(args, "ended", False)
         self.error: str | None = None
         self.generation: int | None = None
         self.key = f"{repo.casefold()}#{parent}"
@@ -229,6 +334,74 @@ class Continuation:
             and owner.get("generation") == self.generation
         )
 
+    @contextmanager
+    def ending_assignment(self) -> Iterator[None]:
+        """Pin the ended generation before releasing the assignment locks."""
+        if not self.deferred_end:
+            yield
+            return
+        self.store.require_transaction()
+        original = self.store.parents.get(self.key, {})
+        generation = original.get("generation")
+        was_active = original.get("status") == "active"
+        if (
+            self.identity is None
+            or original.get("session") != self.identity
+            or type(generation) is not int
+            or generation < 1
+        ):
+            yield
+            return
+
+        completed = False
+        try:
+            yield
+            completed = True
+        finally:
+            ended = {}
+            if completed:
+                ended = self.store.parents.get(self.key, {})
+            elif was_active:
+                # A failed save can leave the transaction's local row marked
+                # ended. Only durable evidence confirms an exit on error.
+                with suppress(ValueError, OSError, KeyError, TypeError):
+                    ended = self.store.read_record(self.key) or {}
+            if (
+                ended.get("session") == self.identity
+                and ended.get("status") == "ended"
+                and ended.get("generation") == generation
+            ):
+                self.generation = generation
+
+    def refresh_worker_resume(
+        self,
+        value: dict[str, Any],
+        *,
+        root: Path,
+        source: int,
+        source_owner: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Refresh the ended source's checkpoint after its scoped bulk resume."""
+
+        def current() -> bool:
+            with self.store.snapshot():
+                actor = self.store.parents.get(self.key, {})
+                target = self.store.parents.get(f"{self.repo.casefold()}#{source}", {})
+                return self._same_owner(actor) and all(
+                    target.get(k) == source_owner.get(k)
+                    for k in ("session", "status", "generation")
+                )
+
+        return refresh_ended_exit(
+            value,
+            repo=self.repo,
+            parent=source,
+            owner=source_owner,
+            state_dir=self.store.directory,
+            root=root,
+            owner_check=current,
+        )
+
     def recovery_visits(self, value: Any) -> None:
         """Exclude journals already visited by an explicit bulk operation."""
         if not isinstance(value, dict):
@@ -246,6 +419,8 @@ class Continuation:
         if self.done or read_only(self.args):
             return
         self.done = True
+        if self.deferred_end:
+            return
         if (
             self.args.command == "publish-decision-log"
             and getattr(self.args, "unassigned_parent", None) is not None
@@ -356,6 +531,10 @@ class Continuation:
 
     def failed(self) -> Any:
         """A durable assignment change still needs reconciliation on API failure."""
+        if self.deferred_end:
+            if self.generation is None:
+                return None
+            return self.finish_exit(self.args, {"assignment_observed": "ended"})
         if self.args.command not in {"release", "handoff"}:
             # A rejected progression request does not reach a batch milestone.
             self.sweep(
@@ -437,29 +616,32 @@ class Continuation:
                 self.error = self.error or "input_capture_failed"
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
             self.error = self.error or "input_capture_failed"
-        try:
-            owner = self._publication_owner()
-            if not self._same_owner(owner):
-                self.error = "log_owner_mismatch"
-            else:
-                published = publish_decisions(
-                    self.repo,
-                    self.parent,
-                    state_dir=self.store.directory,
-                    root=repo_root(),
-                    owner_check=lambda: self._same_owner(self._publication_owner()),
+        if not self.deferred_end:
+            try:
+                owner = self._publication_owner()
+                if not self._same_owner(owner):
+                    self.error = "log_owner_mismatch"
+                else:
+                    published = publish_decisions(
+                        self.repo,
+                        self.parent,
+                        state_dir=self.store.directory,
+                        root=repo_root(),
+                        owner_check=lambda: self._same_owner(self._publication_owner()),
+                    )
+                    self.error = self.error or published.get("error")
+            except (
+                ValueError,
+                OSError,
+                KeyError,
+                TypeError,
+                subprocess.SubprocessError,
+            ) as exc:
+                self.error = (
+                    str(exc)
+                    if isinstance(exc, PublicationError)
+                    else "publication_failed"
                 )
-                self.error = self.error or published.get("error")
-        except (
-            ValueError,
-            OSError,
-            KeyError,
-            TypeError,
-            subprocess.SubprocessError,
-        ) as exc:
-            self.error = (
-                str(exc) if isinstance(exc, PublicationError) else "publication_failed"
-            )
         try:
             owner = self._publication_owner()
             if not self._same_owner(owner):
@@ -478,11 +660,16 @@ class Continuation:
                 else "unassigned",
                 publication_error=self.error,
             )
-            return {**value, "publication_exit": checkpoint}
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
-            return {
-                **value,
-                "publication_exit": unavailable_exit(
-                    self.repo, self.parent, self.generation, event
-                ),
-            }
+            checkpoint = unavailable_exit(
+                self.repo, self.parent, self.generation, event
+            )
+        return {
+            **value,
+            "publication_exit": checkpoint,
+            "remaining_publications": checkpoint["remaining"],
+            "publication_inventory_error": None
+            if checkpoint["remaining_complete"]
+            else "journal_unavailable",
+            "decision_resume_command": checkpoint["decision_resume_command"],
+        }

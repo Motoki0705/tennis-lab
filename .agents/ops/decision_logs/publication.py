@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
@@ -76,7 +77,7 @@ class Publisher:
         self.root = Path(self.git("rev-parse", "--show-toplevel").decode().strip())
         self.transport = GitTransport(self.root, self.path)
         self.document: dict[str, Any] = {}
-        self._snapshots: dict[str, dict[str, bytes]] = {}
+        self._snapshots: dict[bytes, dict[str, bytes]] = {}
         self.record_ids = record_ids
         self.owner_check: Callable[[], bool] | None = None
         self.actor: dict[str, Any] | None = None
@@ -89,20 +90,53 @@ class Publisher:
         require_owner(self.owner_check)
         return cast(str, self.transport.main())
 
-    def snapshot(self, ref: str) -> dict[str, bytes]:
+    def log_tree(self, ref: str) -> bytes:
         require(digest(ref, 40), "unsafe_reference")
-        if ref in self._snapshots:
-            return dict(self._snapshots[ref])
-        files = {}
+        return self.git("ls-tree", "-z", ref, "--", ROOT)
+
+    def compatible_base(self, base: str, main: str) -> bool:
+        if base == main:
+            return True
+        require(
+            self.git("merge-base", base, main).decode().strip() == base,
+            "base_not_ancestor",
+        )
+        return self.log_tree(base) == self.log_tree(main)
+
+    def snapshot(self, ref: str) -> dict[str, bytes]:
+        tree = self.log_tree(ref)
+        if tree in self._snapshots:
+            return dict(self._snapshots[tree])
+        paths = {}
         raw = self.git("ls-tree", "-r", "-z", ref, "--", ROOT)
         for entry in raw.rstrip(b"\0").split(b"\0") if raw else []:
             metadata, name = entry.split(b"\t", 1)
             mode, kind, oid = metadata.split()
             require(mode == b"100644" and kind == b"blob", "unsafe_file_type")
-            files[name.decode("utf-8")] = self.git(
-                "cat-file", "blob", oid.decode("ascii")
+            paths[name.decode("utf-8")] = oid
+        objects: dict[bytes, bytes] = {}
+        if paths:
+            oids = list(dict.fromkeys(paths.values()))
+            data = BytesIO(
+                self.transport.git(
+                    "cat-file", "--batch", "--buffer", stdin=b"\n".join(oids) + b"\n"
+                )
             )
-        self._snapshots[ref] = files
+            for oid in oids:
+                header = data.readline().split()
+                require(
+                    len(header) == 3
+                    and header[:2] == [oid, b"blob"]
+                    and header[2].isdigit(),
+                    "git_failed",
+                )
+                size = int(header[2])
+                content = data.read(size)
+                require(len(content) == size and data.read(1) == b"\n", "git_failed")
+                objects[oid] = content
+            require(not data.read(1), "git_failed")
+        files = {name: objects[oid] for name, oid in paths.items()}
+        self._snapshots[tree] = files
         return dict(files)
 
     def save(self) -> None:
@@ -255,7 +289,11 @@ class Publisher:
                 or self.git("rev-parse", "HEAD", cwd=tree).decode().strip()
                 != revision["head"]
                 or self.git(
-                    "status", "--porcelain", "--untracked-files=all", "--ignored", cwd=tree
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=all",
+                    "--ignored",
+                    cwd=tree,
                 ).strip()
             ):
                 retained += 1
@@ -470,6 +508,7 @@ class Publisher:
         commit: str | None = None,
     ) -> None:
         current = {r["id"]: r for r in self.journal.status()}
+        facts = {}
         for payload in batch["payloads"]:
             record = payload["record"]
             state = current[record["id"]]
@@ -491,16 +530,15 @@ class Publisher:
                     }
                 ]
             )
-            self.journal.publication(
-                record["id"],
-                key="publication:" + new_id(),
-                status=status,
-                at=now(),
-                evidence=evidence,
-                error=error,
-                publication_actor=self.publication_actor,
-                owner_check=self.owner_check,
-            )
+            facts[record["id"]] = ("publication:" + new_id(), evidence)
+        self.journal.publication_many(
+            facts,
+            status=status,
+            at=now(),
+            error=error,
+            publication_actor=self.publication_actor,
+            owner_check=self.owner_check,
+        )
 
     def confirm(self, batch: dict[str, Any], pr: dict[str, Any]) -> dict[str, Any]:
         self.publication_actor = self.batch_actor(batch)
@@ -663,22 +701,18 @@ class Publisher:
                     return reconciled
         # Reconcile completed work before deriving a new request from pending
         # records. Its actor may already be published while dependents are not.
-        for state in self.journal.status():
-            if self.record_ids is not None and state["id"] not in self.record_ids:
-                continue
-            if (
-                state["publication_status"] == "unprepared"
-                or retry
-                and state["publication_status"] == "blocked"
-            ):
-                require_owner(self.owner_check)
-                self.journal.prepare(
-                    state["id"],
-                    key="publication-prepare:" + new_id(),
-                    at=now(),
-                    retry=retry,
-                    owner_check=self.owner_check,
-                )
+        candidates = {"unprepared", "blocked"} if retry else {"unprepared"}
+        self.journal.prepare_many(
+            {
+                state["id"]: "publication-prepare:" + new_id()
+                for state in self.journal.status()
+                if state["publication_status"] in candidates
+                and (self.record_ids is None or state["id"] in self.record_ids)
+            },
+            at=now(),
+            retry=retry,
+            owner_check=self.owner_check,
+        )
         if self.actor is not None and (
             self.publication_actor is None
             or self.request_actor(self.publication_actor) != self.actor
@@ -800,13 +834,10 @@ class Publisher:
                 require(pr.get("state") == "open", "closed_unmerged")
             require(not active["merge_attempted"], "merge_response_uncertain")
             revisions = active["revisions"]
-            if revisions:
-                require(
-                    self.git("merge-base", revisions[-1]["base"], main).decode().strip()
-                    == revisions[-1]["base"],
-                    "base_not_ancestor",
-                )
-            if not revisions or revisions[-1]["base"] != main:
+            reuse_base = bool(revisions) and self.compatible_base(
+                revisions[-1]["base"], main
+            )
+            if not reuse_base or active["stage"] == "refreshing_readmes":
                 revisions.append({"base": main, "head": None})
                 active.update(state="pending", error=None, stage="regenerating")
                 self.save()
@@ -820,9 +851,10 @@ class Publisher:
                 return self.confirm(active, pr)
             require(pr.get("state") == "open", "closed_unmerged")
             latest = self.main()
-            if latest != main:
+            if latest != main and not self.compatible_base(revision["base"], latest):
                 main = latest
                 continue
+            main = latest
             require(pr.get("mergeable") is not False, "merge_conflict")
             self.verify(active, revision)
             policy.pr_changes(self.github.files(active["pr_number"]), diff)
@@ -832,7 +864,7 @@ class Publisher:
                 return self.confirm(active, fresh)
             require(fresh.get("state") == "open", "closed_unmerged")
             latest = self.main()
-            if latest != main:
+            if latest != main and not self.compatible_base(revision["base"], latest):
                 main = latest
                 continue
             require(fresh.get("mergeable") is not False, "merge_conflict")
