@@ -69,6 +69,16 @@ def _positive(value: object, field: str) -> int:
     return value
 
 
+def _has_no_sub_issues(issue: dict[str, object]) -> bool:
+    if "sub_issues_summary" not in issue:
+        return False
+    summary = _object(issue["sub_issues_summary"], "sub_issues_summary")
+    total = summary.get("total")
+    if type(total) is not int or total < 0:
+        raise ValueError("sub_issues_summary.total: expected a nonnegative integer")
+    return total == 0
+
+
 def _keys(data: dict[str, object], allowed: set[str]) -> None:
     extra = data.keys() - allowed
     if extra:
@@ -275,6 +285,8 @@ class GitHubTransportError(ValueError):
 
 
 class GitHub:
+    use_sub_issue_summary = False
+
     def __init__(self, repo: str | None) -> None:
         self.repo = repo_name(repo) if repo is not None else local_repository()
         self._http = HTTPClient()
@@ -521,6 +533,27 @@ class GitHub:
             raise ValueError("expected an issue, got a pull request")
         return _positive(issue.get("number"), "issue.number")
 
+    def _sub_issue_numbers(self, base: str) -> list[int]:
+        children: list[int] = []
+        page = 1
+        while True:
+            rows = self.get(f"{base}/sub_issues?per_page=100&page={page}")
+            if not isinstance(rows, list) or len(rows) > 100:
+                raise ValueError(
+                    "sub_issues response must be a page of at most 100 issues"
+                )
+            for row in rows:
+                require_work_issue(_object(row, "sub-issue"), allow_proposal=True)
+            page_children = [self.identity(row) for row in rows]
+            if len(set(page_children)) != len(page_children) or set(
+                children
+            ).intersection(page_children):
+                raise ValueError("duplicate sub-issue within/across pages")
+            children.extend(page_children)
+            if len(rows) < 100:
+                return children
+            page += 1
+
     def family(self, number: int) -> dict[int, Issue]:
         pending = deque([_positive(number, "issue")])
         issues: dict[int, Issue] = {}
@@ -537,25 +570,17 @@ class GitHub:
             # request failures abort the check, without a successful partial report.
             parent_raw = self.get(f"{base}/parent", missing_parent=True)
             parent = self.identity(parent_raw) if parent_raw is not None else None
-            children: list[int] = []
-            page = 1
-            while True:
-                rows = self.get(f"{base}/sub_issues?per_page=100&page={page}")
-                if not isinstance(rows, list) or len(rows) > 100:
-                    raise ValueError(
-                        "sub_issues response must be a page of at most 100 issues"
-                    )
-                for row in rows:
-                    require_work_issue(_object(row, "sub-issue"), allow_proposal=True)
-                page_children = [self.identity(row) for row in rows]
-                if len(set(page_children)) != len(page_children) or set(
-                    children
-                ).intersection(page_children):
-                    raise ValueError("duplicate sub-issue within/across pages")
-                children.extend(page_children)
-                if len(rows) < 100:
-                    break
-                page += 1
+            # The requested issue's direct children define the operation's
+            # work targets. Read that relation explicitly on every observation.
+            children = (
+                []
+                if (
+                    self.use_sub_issue_summary
+                    and current != number
+                    and _has_no_sub_issues(raw)
+                )
+                else self._sub_issue_numbers(base)
+            )
             labels_raw = raw.get("labels")
             if not isinstance(labels_raw, list):
                 raise ValueError("issue.labels must be a list")

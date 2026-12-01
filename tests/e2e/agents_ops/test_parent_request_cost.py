@@ -51,6 +51,50 @@ def test_status_keeps_distinct_binding_family_and_pr_observations(
     assert f"repos/o/r/issues/{evidence_number(p.state())}" in endpoints
 
 
+def test_review_preflight_reuses_leaf_summary_and_checks_formal_relations(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    p.agreed()
+    p.child("implementation")
+    state = p.state()
+    leaf = state["issues"]["10"]
+    state["issues"]["1"]["sub_issues_summary"] = {"total": 0}
+    state["issues"]["11"] = {
+        **leaf,
+        "number": 11,
+        "id": 10011,
+        "sub_issues_summary": {"total": 1},
+    }
+    state["issues"]["12"] = {**leaf, "number": 12, "id": 10012}
+    state["parents"].update({"11": 1, "12": 11})
+    leaf["sub_issues_summary"] = {"total": 0}
+    p.save(state)
+    args = ("review-preflight", "--issues", "10", "11")
+    offset = len(p.calls())
+    result = json.loads(p.cli(*args).stdout)
+    assert result["ready"] is True
+    assert result["work_issues"] == [10, 11]
+    endpoints = {arg for call in p.calls()[offset:] for arg in call}
+    for n in (1, 11, 12):
+        assert f"repos/o/r/issues/{n}/sub_issues?per_page=100&page=1" in endpoints
+    assert "repos/o/r/issues/10/sub_issues?per_page=100&page=1" not in endpoints
+    assert "repos/o/r/issues/10/parent" in endpoints
+
+    failed = p.cli(
+        *args, ok=False, extra={"PARENT_FAIL_GET_PATH": "repos/o/r/issues/10/parent"}
+    )
+    errors = json.loads(failed.stdout)["errors"]
+    assert any("issues/10/parent" in error for error in errors)
+
+    leaf["sub_issues_summary"] = {"total": False}
+    p.save(state)
+    failed = json.loads(p.cli(*args, ok=False).stdout)
+    assert failed["errors"] == [
+        "sub_issues_summary.total: expected a nonnegative integer"
+    ]
+
+
 @pytest.mark.parametrize("change", ["proposal-label", "evidence-marker"])
 def test_new_record_still_checks_that_its_parent_is_a_work_issue(
     parent_env: ParentEnv,

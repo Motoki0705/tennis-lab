@@ -1035,8 +1035,9 @@ def compact(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def summarize_wall_metrics(path: Path) -> dict[str, Any]:
-    """Summarize one raw PARENT_METRICS_FILE or one benchmark runs.jsonl."""
+    """Summarize one raw PARENT_METRICS_FILE or one benchmark condition."""
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    conditions = set()
     commands = {"create-child", "review-preflight", "review-request"}
     for line in path.read_text().splitlines():
         row = json.loads(line)
@@ -1046,7 +1047,20 @@ def summarize_wall_metrics(path: Path) -> dict[str, Any]:
         metrics = row.get("metrics", row)
         if metrics is None or "wall_breakdown_seconds" not in metrics:
             raise ValueError(f"{path.name}: {command} is missing the wall breakdown")
+        if "metrics" in row:
+            conditions.add(
+                (
+                    row["revision"],
+                    row["concurrency"],
+                    row["latency_ms"],
+                    row["cache"],
+                    row["overhead"],
+                    row["profile_clock"],
+                )
+            )
         grouped[command].append(metrics)
+    if len(conditions) > 1:
+        raise ValueError(f"{path.name}: provide one benchmark condition per file")
     if not grouped:
         raise ValueError(f"{path.name}: no create-child or review measurements")
     summary = {}

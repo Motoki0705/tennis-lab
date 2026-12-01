@@ -39,6 +39,8 @@ tl parent evidence-close --apply
 
 担当変更と掲示板配送は同じownership fenceを使う。取得順は操作lock、ownership、registry。GitHub・runnerへのI/O中はregistryを解放し、復帰後に担当・対象記録を照合する。読取はsnapshotを使う。版移行と競合時の再検証は [state.py](state.py)、GitHubの取得範囲とキャッシュ境界は [github.py](github.py) を参照。
 
+`create-child`・`review-request`・`review-preflight` は、関連Issueの応答で `sub_issues_summary.total` が0なら、そのIssueの子一覧を空と扱う。指定したIssueの直属子一覧、各Issueの親、子数が正または要約がないIssueの子一覧は個別に照合する。不正な子数はエラーにする。
+
 証拠用Issueの作成直後は、POST応答のIssue番号をjournalに保存し、番号を指定して取得した結果と照合する。
 ラベル付き一覧への反映前でも、直接照合が成功し、一覧に競合する紐付けがなければ確定できる。
 
