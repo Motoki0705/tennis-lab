@@ -453,7 +453,11 @@ def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
     (Path(env["TL_RUNTIME_HOME"]) / "status.json").write_text(
         json.dumps({"pending": {"detail": str(first.root)}})
     )
-    for command in (("summary", "--text", "世代の試験"), ("assignments",)):
+    for command in (
+        ("summary", "--text", "世代の試験"),
+        ("assignments",),
+        ("--parent", "1", "summary", "--text", "親番号付きの要約"),
+    ):
         response = _run("parent", *command, cwd=old, env=env)
         assert response.returncode == 0, response.stderr
         assert json.loads(response.stdout)["runtime"] == {

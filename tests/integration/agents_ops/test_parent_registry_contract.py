@@ -33,6 +33,11 @@ def record(session: str) -> dict[str, Any]:
     }
 
 
+def confirmed(row: dict[str, Any], mode: str = "manual") -> dict[str, Any]:
+    owner = {key: row[key] for key in ("session", "status", "generation")}
+    return row | {"owner_mode": mode, "assignment_binding": owner}
+
+
 def write(path: Path, payload: Any) -> None:
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
@@ -82,8 +87,8 @@ def test_saved_state_and_legacy_migration(
 def test_manual_session_saves_and_loads_multiple_active_parents(
     state: Any, tmp_path: Path, version: int
 ) -> None:
-    first = record("manual-owner") | {"owner_mode": "manual"}
-    second = first | {"generation": 2}
+    first = confirmed(record("manual-owner"))
+    second = confirmed(first | {"generation": 2})
     if version == 1:
         write(tmp_path / "registry.json", {"version": 1, "parents": {"o/r#1": first}})
     else:
@@ -110,13 +115,31 @@ def test_manual_session_saves_and_loads_multiple_active_parents(
 def test_autonomous_session_cannot_save_a_second_active_parent(
     state: Any, tmp_path: Path
 ) -> None:
-    autonomous = record("autonomous-owner") | {"owner_mode": "autonomous"}
+    autonomous = confirmed(record("autonomous-owner"), "autonomous")
     split(tmp_path, {"o/r#1": autonomous})
     with state.Store(tmp_path).locked() as store:
         store.parents["o/r#2"] = autonomous
         with pytest.raises(state.RegistryStateError, match="multiple active parents"):
             store.save()
     assert state.Store(tmp_path).read_data()["parents"] == {"o/r#1": autonomous}
+
+
+def test_stale_manual_mode_does_not_admit_a_duplicate_session(
+    state: Any, tmp_path: Path
+) -> None:
+    binding = {"session": "manual-owner", "status": "active", "generation": 1}
+    row = record("manual-owner") | {
+        "owner_mode": "manual",
+        "assignment_binding": binding,
+    }
+    # A legacy writer advanced the generation without knowing assignment_binding.
+    first = row | {"generation": 2}
+    split(tmp_path, {"o/r#1": first})
+    with state.Store(tmp_path).locked() as store:
+        store.parents["o/r#2"] = row
+        with pytest.raises(state.RegistryStateError, match="multiple active parents"):
+            store.save()
+    assert state.Store(tmp_path).read_data()["parents"] == {"o/r#1": first}
 
 
 @pytest.mark.parametrize(
@@ -139,8 +162,8 @@ def test_rejects_invalid_state(
     if damage == "duplicate session":
         rows["o/r#2"] = record("owner") | {"status": "handoff_pending"}
     elif damage == "autonomous duplicate":
-        rows["O/R#1"]["owner_mode"] = "manual"
-        rows["o/r#2"] = record("owner") | {"owner_mode": "autonomous"}
+        rows["O/R#1"] = confirmed(rows["O/R#1"])
+        rows["o/r#2"] = confirmed(record("owner"), "autonomous")
     elif damage == "alias collision":
         rows["o/r#1"] = record("another")
     files = split(tmp_path, rows)
@@ -187,19 +210,23 @@ def test_peer_cannot_claim_the_session_of_an_unsaved_parent(
     split(
         tmp_path,
         {
-            "o/r#1": record("owner") | {"owner_mode": "autonomous"},
-            "o/r#2": record("peer") | {"owner_mode": "manual"},
+            "o/r#1": confirmed(record("owner"), "autonomous"),
+            "o/r#2": confirmed(record("peer")),
         },
     )
     with state.Store(tmp_path).locked() as first:
         first.focus("o/r#1")
-        first.parents["o/r#1"]["session"] = "same"
+        first.parents["o/r#1"] = confirmed(
+            first.parents["o/r#1"] | {"session": "same"}, "autonomous"
+        )
         with (
             pytest.raises(state.RegistryConflict, match="same session"),
             first.unlocked_read(),
             state.Store(tmp_path).locked() as second,
         ):
-            second.parents["o/r#2"]["session"] = "same"
+            second.parents["o/r#2"] = confirmed(
+                second.parents["o/r#2"] | {"session": "same"}
+            )
             second.save()
         with pytest.raises(state.RegistryConflict):
             first.save()
@@ -211,19 +238,19 @@ def test_peer_cannot_claim_the_session_of_an_unsaved_parent(
 def test_revalidation_merges_a_second_manual_assignment(
     state: Any, tmp_path: Path
 ) -> None:
-    first_row = record("first") | {"owner_mode": "manual"}
+    first_row = confirmed(record("first"))
     split(tmp_path, {"o/r#1": first_row, "o/r#2": record("peer")})
     with state.Store(tmp_path).locked() as first:
         first.focus("o/r#1")
-        first.parents["o/r#1"]["session"] = "same"
+        first.parents["o/r#1"] = confirmed(first_row | {"session": "same"})
         with first.unlocked_read(), state.Store(tmp_path).locked() as second:
-            second.parents["o/r#2"].update(
-                session="same", status="handoff_pending", owner_mode="manual"
+            second.parents["o/r#2"] = confirmed(
+                record("same") | {"status": "handoff_pending"}
             )
             second.save()
         first.save()
     with state.Store(tmp_path).snapshot() as store:
-        assert store.parents["o/r#1"] == first_row | {"session": "same"}
+        assert store.parents["o/r#1"] == confirmed(first_row | {"session": "same"})
         assert store.parents["o/r#2"]["session"] == "same"
         assert store.parents["o/r#2"]["status"] == "handoff_pending"
 
@@ -261,10 +288,7 @@ def test_assignment_listing_checks_ownership_after_unlocked_history_reads(
 ) -> None:
     assignments = importlib.import_module("parent.assignments")
     stamp = "2026-11-30T01:02:03Z"
-    original = record("manual-owner") | {
-        "owner_mode": "manual",
-        "assignment_updated_at": stamp,
-    }
+    original = confirmed(record("manual-owner") | {"assignment_updated_at": stamp})
     split(tmp_path, {"o/r#1": original, "o/r#3": record("unrelated")})
     store = state.Store(tmp_path)
 

@@ -15,7 +15,7 @@ from .github import GitHub
 from .history import History
 from .policy import phase
 from .session_records import dispatcher_owned, session_assignments, utc_timestamp
-from .state import RegistryConflict, Store
+from .state import RegistryConflict, Store, assignment_matches
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class Assignment:
     generation: int
     status: str
     updated_at: str | None
+    stale_time: bool
     origin: str | None
     handoff_generation: int | None
 
@@ -37,13 +38,16 @@ def _snapshot(store: Store, identity: str) -> list[Assignment]:
             if not re.fullmatch(r"[1-9][0-9]*", parent):
                 raise ValueError("invalid parent number in the registry")
             row = store.parents[key]
+            stamp = utc_timestamp(row.get("assignment_updated_at"))
+            matches = assignment_matches(row)
             result.append(
                 Assignment(
                     repo_name(repo),
                     int(parent),
                     owner["generation"],
                     owner["status"],
-                    utc_timestamp(row.get("assignment_updated_at")),
+                    stamp if matches else None,
+                    "assignment_updated_at" in row and not matches,
                     "dispatcher"
                     if dispatcher_owned(row)
                     else row.get("assignment_origin"),
@@ -58,6 +62,11 @@ def _assignment_time(item: Assignment, history: History) -> dict[str, Any]:
         return {
             "assignment_updated_at": item.updated_at,
             "assignment_updated_at_source": "registry",
+        }
+    if item.stale_time:
+        return {
+            "assignment_updated_at": None,
+            "assignment_updated_at_reason": "assignment_timestamp_owner_mismatch",
         }
     if item.status == "handoff_pending":
         expected = {"handoff_pending"}

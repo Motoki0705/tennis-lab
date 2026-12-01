@@ -501,11 +501,11 @@ def parser() -> argparse.ArgumentParser:
 def _runtime_info(
     args: argparse.Namespace,
     *,
-    session_scope: bool,
+    public_session_output: bool,
 ) -> tuple[dict[str, Any], skill_notice.Observation | None]:
     """The response's runtime block, and the Skill state its delivery saves."""
     info = runtime_response()
-    if session_scope:
+    if public_session_output:
         return {
             key: value
             for key, value in info.items()
@@ -530,9 +530,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
     capture_token = None
     continuation = None
-    session_scope = args.command == "assignments" or (
-        args.command == "summary" and args.parent is None
-    )
+    public_session_output = args.command in {"assignments", "summary"}
 
     unacknowledged: skill_notice.Observation | None = None
     worker_recipient: tuple[Store, str, str] | None = None
@@ -561,7 +559,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             unacknowledged = None
 
     try:
-        runtime_info, unacknowledged = _runtime_info(args, session_scope=session_scope)
+        runtime_info, unacknowledged = _runtime_info(
+            args, public_session_output=public_session_output
+        )
         if args.command == "run-worker":
             require_runner_environment()
         if args.command == "publish-worker-log":
@@ -676,7 +676,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 indent=2,
             )
             return 0
-        if args.command == "summary" and session_scope:
+        if args.command == "summary" and args.parent is None:
             from herdr_labels.service import sync as sync_display
 
             from .session_records import session_assignments, update_summary
@@ -1633,7 +1633,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
                 display = {
                     "status": "error",
-                    "error": str(exc),
+                    "error": (
+                        "display synchronization failed"
+                        if public_session_output
+                        else str(exc)
+                    ),
                     "repair": (
                         "担当操作は適用済みです。表示同期の失敗原因を解消してください。"
                         "表示先が未確認の場合は .agents/skills/parent-session/references/display.md の手順で "
@@ -1684,7 +1688,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         # Do not echo arbitrary gh payloads/registry contents containing local IDs.
         reason = f"{exc.reason}: " if isinstance(exc, RegistryStateError) else ""
         detail = str(exc)
-        if session_scope:
+        if public_session_output:
             if isinstance(exc, (StateFileError, RegistryStateError)):
                 reason, detail = "", f"parent session state unavailable ({exc.reason})"
             elif isinstance(exc, RuntimeContextError):

@@ -400,7 +400,16 @@ def test_agy_parent_register_handoff_and_release_use_the_current_root(
         )
         assert tui.lock(OTHER)
         _value(
-            _parent(parent_env, tui, "handoff", "--accept", *args, conversation=OTHER)
+            _parent(
+                parent_env,
+                tui,
+                "handoff",
+                "--accept",
+                "--summary",
+                "引継ぎ後の担当",
+                *args,
+                conversation=OTHER,
+            )
         )
         record = (
             parent_env.root

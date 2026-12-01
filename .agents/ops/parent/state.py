@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any, Literal, NoReturn, TextIO
+from typing import Any, Literal, NoReturn, TextIO, cast
 
 from lib.identity import session_identity as session_identity
 from lib.state_files import (
@@ -43,14 +43,52 @@ class _RegistryFiles:
 
 
 OwnerMode = Literal["manual", "autonomous"]
+OWNERSHIP_FIELDS = ("session", "status", "generation")
 
 
 def assignment_timestamp() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def set_assignment_status(row: dict[str, Any], status: str) -> None:
+def assignment_matches(row: dict[str, Any]) -> bool:
+    binding = row.get("assignment_binding")
+    return (
+        isinstance(binding, dict)
+        and type(binding.get("generation")) is int
+        and binding == {field: row.get(field) for field in OWNERSHIP_FIELDS}
+    )
+
+
+def confirmed_owner_mode(row: dict[str, Any]) -> OwnerMode | None:
+    mode = row.get("owner_mode")
+    return (
+        cast(OwnerMode, mode)
+        if mode in ("manual", "autonomous") and assignment_matches(row)
+        else None
+    )
+
+
+def confirm_owner_mode(row: dict[str, Any], mode: OwnerMode) -> bool:
+    """Record a checked role without inventing a time for legacy ownership."""
+    if confirmed_owner_mode(row) == mode:
+        return False
+    if not assignment_matches(row):
+        row.pop("assignment_updated_at", None)
+    row["owner_mode"] = mode
+    row["assignment_binding"] = {field: row[field] for field in OWNERSHIP_FIELDS}
+    return True
+
+
+def set_assignment_status(
+    row: dict[str, Any], status: str, *, mode: OwnerMode | None = None
+) -> None:
+    mode = mode or confirmed_owner_mode(row)
     row.update(status=status, assignment_updated_at=assignment_timestamp())
+    row["assignment_binding"] = {field: row[field] for field in OWNERSHIP_FIELDS}
+    if mode is None:
+        row.pop("owner_mode", None)
+    else:
+        row["owner_mode"] = mode
 
 
 def start_fresh_assignment(
@@ -67,13 +105,14 @@ def start_fresh_assignment(
         "session": session,
         "generation": generation,
         "assignment_origin": origin,
-        "owner_mode": owner_mode,
         "tasks": previous.get("tasks", {}),
         "reviews": previous.get("reviews", []),
     }
-    set_assignment_status(row, "active")
+    set_assignment_status(row, "active", mode=owner_mode)
     for field in (
         "owner_runtime",
+        "display_summary",
+        "display_summary_projection",
         "handoff_generation",
         "handoff_note_sha256",
         "handoff_recovery",
@@ -196,17 +235,13 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
     def local_owners(
         self, *, include_mode: bool = False
     ) -> dict[str, dict[str, Any] | None]:
-        fields = ("session", "status", "generation")
+        metadata = ("owner_mode", "assignment_binding") if include_mode else ()
         return {
             key: None
             if row is None
             else {
-                **{field: row[field] for field in fields},
-                **(
-                    {"owner_mode": row["owner_mode"]}
-                    if include_mode and "owner_mode" in row
-                    else {}
-                ),
+                **{field: row[field] for field in OWNERSHIP_FIELDS},
+                **{field: row[field] for field in metadata if field in row},
             }
             for key, row in self.local.items()
         }

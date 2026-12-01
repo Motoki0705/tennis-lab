@@ -68,7 +68,11 @@ fn known_status(status: &str) -> bool {
 }
 
 pub(crate) fn manual_owner(value: &Value) -> bool {
-    value["owner_mode"].as_str() == Some("manual")
+    if value["owner_mode"].as_str() != Some("manual") {
+        return false;
+    }
+    Owner::indexed(&value["assignment_binding"])
+        .is_ok_and(|binding| Owner::fields(value).as_ref() == Some(&binding))
 }
 
 pub(crate) fn valid_session_owners<'a>(
@@ -94,6 +98,13 @@ mod ownership_tests {
     use super::*;
     use serde_json::json;
 
+    fn bound_mode(owner: &Owner, mode: &str) -> Value {
+        let mut row = serde_json::to_value(owner).unwrap();
+        row["assignment_binding"] = row.clone();
+        row["owner_mode"] = json!(mode);
+        row
+    }
+
     #[test]
     fn multiple_manual_assignments_only_read_colliding_records() {
         let active = Owner::indexed(&json!({
@@ -114,9 +125,10 @@ mod ownership_tests {
                 ("peer", &unrelated),
                 ("second", &pending),
             ],
-            |key| {
-                assert_ne!(key, "peer");
-                Ok(manual_owner(&json!({"owner_mode": "manual"})))
+            |key| match key {
+                "first" => Ok(manual_owner(&bound_mode(&active, "manual"))),
+                "second" => Ok(manual_owner(&bound_mode(&pending, "manual"))),
+                _ => panic!("unrelated record must not be read"),
             },
         );
         assert!(allowed.unwrap());
@@ -128,14 +140,35 @@ mod ownership_tests {
             "session": "one", "status": "active", "generation": 1,
         }))
         .unwrap();
-        for other in [json!({"owner_mode": "autonomous"}), json!({})] {
-            let manual = json!({"owner_mode": "manual"});
+        for other in [
+            bound_mode(&active, "autonomous"),
+            json!({"owner_mode": "manual"}),
+            json!({}),
+        ] {
+            let manual = bound_mode(&active, "manual");
             for records in [[&manual, &other], [&other, &manual]] {
                 let allowed = valid_session_owners([("a", &active), ("b", &active)], |key| {
                     Ok(manual_owner(records[usize::from(key == "b")]))
                 });
                 assert!(!allowed.unwrap());
             }
+        }
+    }
+
+    #[test]
+    fn old_owner_fields_cannot_supply_a_manual_mode() {
+        let owner = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        for (field, changed) in [
+            ("session", json!("other")),
+            ("status", json!("handoff_pending")),
+            ("generation", json!(2)),
+        ] {
+            let mut record = bound_mode(&owner, "manual");
+            record[field] = changed;
+            assert!(!manual_owner(&record));
         }
     }
 }

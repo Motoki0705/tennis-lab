@@ -62,7 +62,13 @@ from .policy import (
     registration,
     replace_section,
 )
-from .state import OwnerMode, Store, set_assignment_status, start_fresh_assignment
+from .state import (
+    OwnerMode,
+    Store,
+    confirm_owner_mode,
+    set_assignment_status,
+    start_fresh_assignment,
+)
 
 TASK_MARKER = re.compile(
     r"(?m)^<!-- parent-task:v1 parent=([1-9][0-9]*) key=([a-z0-9][a-z0-9-]{0,63}) spec=([0-9a-f]{64}) -->$"
@@ -312,13 +318,12 @@ class ParentSession:
     def _save_assignment(
         self, row: dict[str, Any], mode: OwnerMode, summary: str, *, changed: bool
     ) -> None:
-        with session_records.save_session(self.store, row["session"], mode, summary):
-            if (
-                changed
-                or row.get("owner_mode") != mode
-                or row.get("display_summary") != summary
-            ):
-                row.update(owner_mode=mode, display_summary=summary)
+        with session_records.save_session(
+            self.store, row["session"], mode, summary
+        ) as record:
+            role_changed = confirm_owner_mode(row, mode)
+            summary_changed = session_records.project_summary(row, record)
+            if changed or role_changed or summary_changed:
                 self.store.save()
 
     def register(
@@ -367,7 +372,7 @@ class ParentSession:
             "repo": self.gh.repo,
             "parent": self.parent,
             "assignment": row["status"],
-            "display_summary": session_records.summary_for(self.store, row),
+            **session_records.summary_fields(self.store, row),
             "current_session_is_owner": row["session"] == self.session,
             "phase": None,
         }
@@ -511,7 +516,7 @@ class ParentSession:
                 assigned=row.get("status") in {"active", "handoff_pending"},
             ),
             "assignment": row.get("status", "unassigned"),
-            "display_summary": session_records.summary_for(self.store, row),
+            **session_records.summary_fields(self.store, row),
             "current_session_is_owner": bool(row and row["session"] == self.session),
             "phase": PHASES[phase(history)],
             **(
@@ -698,7 +703,7 @@ class ParentSession:
             handoff_note_sha256=digest(note),
             handoff_recovery=recover,
         )
-        set_assignment_status(row, "active")
+        set_assignment_status(row, "active", mode=mode)
         row.pop("handoff_generation", None)
         self.capture_owner_runtime()
         if row.get("dispatch") is not None:

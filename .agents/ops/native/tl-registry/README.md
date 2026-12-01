@@ -15,11 +15,11 @@
 | `prepare`、`publish` | `prepare` は親の `updates`、`migrate`、`expiry` | `prepare` は `null`。 `publish` は保存後の `load` と同じ形式 |
 | `recover_expiry` | 書込みロック内で `load` の前に呼ぶ | `null` |
 
-`local`、`owners`、`updates` はキーから値への対応で、値の `null` は削除を示す。`accept` の `owners` は索引の3項目に、編集中の親記録で確定済みなら `owner_mode` を加える。通常の終了は標準入力を閉じて子を回収する。準備済みの一時ファイルは子の終了時に片付ける。欠落した実行ファイルは `native_binary_unavailable` で失敗する。
+`local`、`owners`、`updates` はキーから値への対応で、値の `null` は削除を示す。`accept` の `owners` は索引の3項目に、編集中の親記録にあれば `owner_mode` と `assignment_binding` を加える。通常の終了は標準入力を閉じて子を回収する。準備済みの一時ファイルは子の終了時に片付ける。欠落した実行ファイルは `native_binary_unavailable` で失敗する。
 
 ## 永続形式とエラー
 
-- `registry.json` は `version` と `parents` を持つ。v1 の `parents` は記録本体、v2 は `session`、`status`、`generation` の所有者索引。v2 本体は `parents/<digest>.json`。digest は索引の元のキーを UTF-8 の JSON 文字列として符号化した SHA-256。操作上のキーは casefold し、エイリアスの衝突を拒否する。同じセッションの `active` / `handoff_pending` が複数ある場合、該当記録の `owner_mode` がすべて `manual` の場合に限り受理する。v2 はこの検査で重複する記録の本体だけを読む。
+- `registry.json` は `version` と `parents` を持つ。v1 の `parents` は記録本体、v2 は `session`、`status`、`generation` の所有者索引。v2 本体は `parents/<digest>.json`。digest は索引の元のキーを UTF-8 の JSON 文字列として符号化した SHA-256。操作上のキーは casefold し、エイリアスの衝突を拒否する。同じセッションの `active` / `handoff_pending` が複数ある場合、該当記録の `owner_mode` がすべて `manual` で、各 `assignment_binding` が現在の所有者索引3項目と一致する場合に限り受理する。v2 はこの検査で重複する記録の本体だけを読む。
 - 状態が未作成なら空の v1 として扱う。移行は明示操作で行い、v1 の記録を `registry-v1.backup.json` に残す。既存の backup が移行対象と異なる場合は拒否する。旧世代も引き続き読み書きできる。
 - JSON 文法、UTF-8、入れ子を含む重複キーは `registry_json`。形式と型、所有者の重複は `registry_format`。索引にある本体の欠落は `registry_record_missing`。本体と索引の所有者情報の不一致は `registry_mismatch`。v2 本体の内容は取得時に検査する。候補世代の状態検査では全記録を取得する。タスクの権限やレビュー設定の業務契約は Python の既存の検査を使う。
 - 旧 `read_data` 相当の構造の読取りは、v1 の部分レコードと元のキーを保持する。v2 の索引形式と索引・本体の所有者照合は適用する。snapshot と排他操作は所有者と業務データを検査し、v1 では取得時に全記録を検査する。
