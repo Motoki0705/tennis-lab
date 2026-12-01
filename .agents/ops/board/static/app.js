@@ -112,20 +112,35 @@ function avatar(name, presence, engine = null) {
 
 function party(person) {
   if (person.name === "human") return element("span", "human", "party");
-  if (!person.repo || !person.parent)
-    throw new Error("親のリポジトリまたはissue番号が不正です。");
+  if (person.name && person.repo === null && person.parent === null)
+    return element("span", person.name, "party");
   const node = element(
     "span",
     person.name ? `${person.name} · ` : "未割当 · ",
     "party",
   );
+  node.append(issueLink(person));
+  return node;
+}
+
+function issueLink(person) {
+  if (!person.repo || !person.parent)
+    throw new Error("親のリポジトリまたはissue番号が不正です。");
   const link = element("a", `#${person.parent}`);
   const [owner, repo] = person.repo.split("/");
   link.href = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(person.parent)}`;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  node.append(link);
-  return node;
+  return link;
+}
+
+function showQuestionSubject(meta, question) {
+  const target = question.question_subject;
+  if (!target || (target.repo === question.sender.repo && target.parent === question.sender.parent))
+    return;
+  const label = element("span", "対象 ", "party");
+  label.append(issueLink(target));
+  meta.append(label);
 }
 
 function mentionBody(post) {
@@ -185,7 +200,7 @@ function reactionControls(post) {
       `${emojis[reaction.code][1]} ${reaction.reactors.length}件${mine ? "（自分の反応を外す）" : "（反応する）"}`,
     );
     stamp.title = reaction.reactors
-      .map((p) => (p.name === "human" ? "human" : `${p.name} #${p.parent}`))
+      .map((p) => (p.parent ? `${p.name} #${p.parent}` : p.name))
       .join("、");
     stamp.disabled = state.reactionBusy.has(`${post.id}:${reaction.code}`);
     node.append(stamp);
@@ -293,6 +308,7 @@ function postCard(post, full = false, attentionView = null) {
   time.dateTime = post.created_at;
   time.title = formatTime(post.created_at);
   meta.append(party(post.sender), time);
+  showQuestionSubject(meta, post);
   content.append(meta);
   if (full && post.in_reply_to) {
     const parent =
@@ -349,10 +365,16 @@ function postCard(post, full = false, attentionView = null) {
   return node;
 }
 
+function parentLabels(row) {
+  return (row.parents || (row.parent ? [row] : []))
+    .map((parent) => `#${parent.parent}${parent.identifier ? ` · ${parent.identifier}` : ""}`)
+    .join(" / ");
+}
+
 function renderRoster() {
   byId("roster-count").textContent = String(state.roster.length + 1);
   byId("roster-summary").textContent =
-    `Herdrの親 ${state.roster.length} · human 1`;
+    `担当セッション ${state.roster.length} · human 1`;
   const card = (row) => {
     const node = button(
       "",
@@ -361,7 +383,7 @@ function renderRoster() {
     );
     node.setAttribute("aria-pressed", String(state.name === row.name));
     node.disabled = !row.name;
-    node.title = `${row.identifier || "識別名なし"} · ${labels[row.state] || row.engine || "human"}\n最終投稿: ${formatTime(row.last_activity)}`;
+    node.title = `${labels[row.state] || row.engine || "human"}\n最終投稿: ${formatTime(row.last_activity)}`;
     node.append(avatar(row.name, row.state));
     const info = element("span", "", "roster-info");
     info.append(
@@ -370,7 +392,7 @@ function renderRoster() {
         "span",
         row.name === "human"
           ? "あなた · Webから参加"
-          : `#${row.parent} · ${row.identifier || "識別名なし"}`,
+          : parentLabels(row),
         "roster-sub",
       ),
     );
@@ -453,7 +475,8 @@ function renderQuestions() {
     const age = element("time", elapsedTime(question.age_seconds), "post-time");
     age.dateTime = question.created_at;
     age.title = formatTime(question.created_at);
-    meta.append(party(question.sender), age);
+    meta.append(party({ repo: null, parent: null, ...question.sender }), age);
+    showQuestionSubject(meta, question);
     const open = button(question.subject, "thread-link", () =>
       selectThread(question.id),
     );
@@ -856,7 +879,7 @@ function setupComposer(prefix) {
     }
     composer.match = { index: before.length - match[1].length - 1 };
     const rows = [
-      { name: "all", identifier: "稼働中の親全員" },
+      { name: "all", identifier: "稼働中の担当セッション全員" },
       ...state.roster.filter((p) => p.name),
     ];
     composer.candidates = rows.filter((p) =>
@@ -876,7 +899,7 @@ function setupComposer(prefix) {
             "small",
             row.name === "all"
               ? row.identifier
-              : `#${row.parent} · ${row.identifier || "識別名なし"}`,
+              : parentLabels(row),
           ),
         );
         option.append(label);

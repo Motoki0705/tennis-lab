@@ -878,6 +878,9 @@ def test_version_migration_is_atomic_and_unknown_or_corrupt_is_not_replaced(
     with store.transaction() as connection:
         board.names.ensure_name(connection, "o/r", 1, "kept", now=NOW)
     base_version = board.storage.SCHEMA_VERSION
+    # Exercise the generic activation path independently of the explicit v8
+    # session migration, which also requires the parent index.
+    monkeypatch.setattr(board.storage, "SESSION_SCHEMA_VERSION", -1)
 
     def posting_schema(connection: sqlite3.Connection) -> None:
         connection.execute(
@@ -940,20 +943,16 @@ def test_older_writer_with_schema_guard_rejects_write_after_migration(
         pass
     connect = store._connect
     old_version = board.storage.SCHEMA_VERSION
-
-    def next_schema(connection: sqlite3.Connection) -> None:
-        connection.execute("CREATE TABLE future_board_data (id INTEGER PRIMARY KEY)")
+    session_version = board.storage.SESSION_SCHEMA_VERSION
+    monkeypatch.setattr(board.storage, "SESSION_SCHEMA_VERSION", -1)
 
     def after_schema_lock(*, create: bool) -> sqlite3.Connection:
         # The older writer uses this release's Store, including its guard
         # after BEGIN IMMEDIATE. A later generation commits before that BEGIN.
         connection: sqlite3.Connection = connect(create=create)
         with monkeypatch.context() as newer:
-            newer.setattr(
-                board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS, next_schema)
-            )
-            newer.setattr(board.storage, "SCHEMA_VERSION", old_version + 1)
-            board.storage.Store(store.directory).migrate_existing()
+            newer.setattr(board.storage, "SESSION_SCHEMA_VERSION", session_version)
+            board.storage.Store(store.directory).migrate_sessions({})
         return connection
 
     monkeypatch.setattr(store, "_connect", after_schema_lock)
@@ -1067,6 +1066,75 @@ def test_renamed_assignment_survives_parent_sync_and_handoff(
         assert (
             board.names.for_parent(connection, "o/r", 1).id == renamed["assignment_id"]
         )
+
+
+def test_v8_handoff_retires_predecessor_even_when_title_lookup_fails(
+    board: SimpleNamespace, parent_env: ParentEnv
+) -> None:
+    p = parent_env
+    p.cli("register")
+    store = board.storage.Store(board.storage.directory(p.env))
+    store.migrate_sessions(board.service.registry(p.env))
+    predecessor = f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}"
+    with store.read() as connection:
+        original = board.names.for_session(connection, predecessor)
+    assert original is not None
+    note = p.note()
+    p.cli("handoff", "--note-file", note)
+    with store.read() as connection:
+        assert board.names.by_id(connection, original.id).retired_at is None
+
+    # The authority operation uses real CLI wiring and fake gh. Fail only the
+    # board's metadata callback, after the new owner has been committed.
+    script = """
+from board import service
+from parent.cli_impl import main
+
+class TitleFailure:
+    def __init__(self, repo):
+        pass
+
+    def issue(self, number):
+        raise OSError('fixture title lookup failure')
+
+service.GitHub = TitleFailure
+raise SystemExit(main())
+"""
+    env = {**p.env, "CLAUDE_CODE_SESSION_ID": "replacement-owner-private"}
+    accepted = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            "--repo",
+            "o/r",
+            "--parent",
+            "1",
+            "handoff",
+            "--accept",
+            "--summary",
+            "引継ぎ先の要約",
+            "--note-file",
+            note,
+        ],
+        cwd=p.repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert accepted.returncode == 1, accepted.stderr
+    result = json.loads(accepted.stdout)
+    assert result["parent_action_applied"] is True
+    assert result["board_sync"]["status"] == "error"
+    assert "GitHub title/label lookup failed" in result["board_sync"]["error"]
+    owners = board.service.registry(env)
+    assert owners["o/r#1"]["session"] == "claude:replacement-owner-private"
+    assert owners["o/r#1"]["status"] == "active"
+    with store.read() as connection:
+        assert board.names.by_id(connection, original.id).retired_at is not None
+        assert board.names.for_session(connection, owners["o/r#1"]["session"]) is None
 
 
 @pytest.mark.parametrize(

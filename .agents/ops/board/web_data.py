@@ -8,22 +8,23 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Mapping
-from copy import deepcopy
 from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
-from herdr_labels.service import registry
+from parent.session_records import assignments_for
 from worker_status.safety import Guard
 
 from . import activity
+from .access import registry
 from .errors import BoardError
-from .names import for_parent
+from .membership import identifier_for, session_name
 from .records import post_view
+from .retirement import departed_assignments
 from .runtime import session_summary
 from .safety import public
-from .service import agents
-from .storage import Store, directory
+from .service import agents, roster_entry
+from .storage import Store, directory, session_schema
 
 POST_ID = re.compile(r"[0-9a-f]{32}")
 CURSOR = re.compile(r"([0-9a-f]{16})\.([0-9a-f]{16})\.([0-9]{1,20})")
@@ -168,7 +169,11 @@ class BoardReader:
         self,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
         with self.store.read() as connection:
+            sessions = session_schema(connection)
+            parents = registry(self.env) if sessions else self.parents
             retired_assignments = _retired_assignments(connection)
+            if sessions:
+                retired_assignments.update(departed_assignments(connection, parents))
             posts = [
                 web_post_view(
                     connection, post_id, retired_assignments=retired_assignments
@@ -177,22 +182,18 @@ class BoardReader:
                     "SELECT id FROM posts ORDER BY id DESC"
                 )
             ]
-            roster = deepcopy(self.roster)
-            for row in roster:
-                assignment = for_parent(connection, row["repo"], row["parent"])
-                if assignment is not None and assignment.retired_at is not None:
-                    assignment = None
-                state = (
-                    activity.summary(connection, assignment.id)
-                    if assignment is not None
-                    else activity.Activity()
-                )
-                row.update(
-                    name=assignment.name if assignment else None,
-                    name_status="assigned" if assignment else "unassigned",
-                    identifier=assignment.identifier if assignment else None,
-                    unread_count=state.unread_count,
-                    last_activity=state.last_post_at,
+            roster = []
+            for row in self.roster:
+                # Cache presence for the observed session. Name and counts are
+                # refreshed by that same session on each local DB snapshot.
+                parent = row["parents"][0]
+                identity = self.parents[f"{parent['repo']}#{parent['parent']}"][
+                    "session"
+                ]
+                if sessions and not assignments_for(parents, identity):
+                    continue
+                roster.append(
+                    roster_entry(connection, parents, identity, self.env, row["state"])
                 )
             state = activity.summary(connection, None)
             human = {
@@ -206,9 +207,10 @@ class BoardReader:
             }
         # Revalidate saved public text, including legacy/direct-SQL data. Never
         # serialize private source records or exception messages to the browser.
-        public(
-            {"posts": posts, "agents": roster, "human": human}, self.parents, self.env
-        )
+        result = {"posts": posts, "agents": roster, "human": human}
+        public(result, self.parents, self.env)
+        if parents != self.parents:
+            public(result, parents, self.env)
         return posts, roster, human
 
     def changes(
@@ -299,28 +301,31 @@ class BoardReader:
         session_ids = herdr["session_ids"] if herdr else {}
         secrets = {**parents, **private}
         guard = Guard(secrets, self.env)
+        summaries = []
         with self.store.read() as connection:
             for parent in observation["parents"]:
-                assignment = for_parent(connection, parent["repo"], parent["parent"])
-                if assignment is not None and assignment.retired_at is not None:
-                    assignment = None
+                repo, number = parent["repo"].casefold(), parent["parent"]
+                row = parents.get(f"{repo}#{number}")
+                engine, session_id, identifier = None, None, None
+                assignment = None
+                if (
+                    row is not None
+                    and row["generation"] == parent["generation"]
+                    and row["status"] == parent["assignment"]
+                ):
+                    engine, _, session_id = row["session"].partition(":")
+                    assignment = session_name(connection, parents, row["session"])
+                    identifier = identifier_for(connection, repo, number, assignment)
                 parent["roster"] = {
                     "name": assignment.name if assignment else None,
-                    "identifier": assignment.identifier if assignment else None,
+                    "identifier": identifier,
                     "source": "board_names / parent_registry",
                 }
-        for parent in observation["parents"]:
-            row = parents.get(f"{parent['repo']}#{parent['parent']}".casefold())
-            engine, session_id = None, None
-            if (
-                row
-                and row["generation"] == parent["generation"]
-                and row["status"] == parent["assignment"]
-            ):
-                engine, _, session_id = row["session"].partition(":")
-            parent["engine"] = engine
+                parent["engine"] = engine
+                summaries.append((parent, session_id))
+        for parent, session_id in summaries:
             parent["summary"] = session_summary(
-                engine,
+                parent["engine"],
                 session_id
                 if parent["herdr"]["status"] in {"matched", "not_requested"}
                 else None,

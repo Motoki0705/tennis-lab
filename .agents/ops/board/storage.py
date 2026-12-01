@@ -7,7 +7,9 @@ import os
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from .agy_schema import upgrade as _agy_schema
 from .errors import BoardError, SchemaMigrationRequired
@@ -207,6 +209,9 @@ MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _question_details_schema,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
+# Activation still targets v7 during the compatibility rollout. Upgrading to
+# v8 additionally requires a fenced snapshot of parent ownership.
+SESSION_SCHEMA_VERSION = 8
 _DATABASE_ERROR = "board database unavailable, corrupt or inconsistent"
 
 
@@ -219,19 +224,26 @@ def directory(env: Mapping[str, str]) -> Path:
 
 def _version(connection: sqlite3.Connection) -> int:
     version: int = connection.execute("PRAGMA user_version").fetchone()[0]
-    if not 0 <= version <= SCHEMA_VERSION:
+    if not 0 <= version <= SCHEMA_VERSION and version != SESSION_SCHEMA_VERSION:
         raise BoardError("unknown board schema version")
     return version
 
 
-def _require_current_version(version: int) -> None:
-    if version != SCHEMA_VERSION:
+def schema_version(connection: sqlite3.Connection) -> int:
+    version = _version(connection)
+    if version not in (SCHEMA_VERSION, SESSION_SCHEMA_VERSION):
         raise SchemaMigrationRequired(
             "board schema requires migration during runtime activation; run tl-runtime update"
         )
+    return version
+
+
+def session_schema(connection: sqlite3.Connection) -> bool:
+    return _version(connection) == SESSION_SCHEMA_VERSION
 
 
 def _validate(connection: sqlite3.Connection) -> None:
+    sessions = schema_version(connection) == SESSION_SCHEMA_VERSION
     if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         raise BoardError("board database integrity check failed")
     connection.execute(
@@ -240,8 +252,19 @@ def _validate(connection: sqlite3.Connection) -> None:
     indexes = {
         row[1] for row in connection.execute("PRAGMA index_list(name_assignments)")
     }
-    if not {"live_name", "live_parent"} <= indexes:
+    assignment_index = "live_session" if sessions else "live_parent"
+    if not {"live_name", assignment_index} <= indexes or (
+        sessions and "live_parent" in indexes
+    ):
         raise BoardError("board schema is incomplete")
+    if sessions:
+        connection.execute("SELECT session_key FROM name_assignments LIMIT 0")
+        connection.execute(
+            "SELECT repo, parent, identifier FROM parent_identifiers LIMIT 0"
+        )
+        connection.execute(
+            "SELECT post_id, repo, parent FROM question_subjects LIMIT 0"
+        )
     connection.execute(
         "SELECT id, created_at, sender_assignment_id, sender_name, sender_repo, "
         "sender_parent, kind, broadcast, subject, body, in_reply_to, thread_id FROM posts LIMIT 0"
@@ -280,7 +303,13 @@ class Store:
         self.directory = root
         self.path = root / "board.sqlite3"
 
-    def _connect(self, *, create: bool) -> sqlite3.Connection:
+    def _connect(
+        self,
+        *,
+        create: bool,
+        session_owners: Mapping[str, Any] | None = None,
+        now: datetime | None = None,
+    ) -> sqlite3.Connection:
         if create:
             self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.directory.chmod(0o700)
@@ -320,14 +349,28 @@ class Store:
                         "unversioned board database; refusing to replace it"
                     )
                 if create and not created:
-                    _require_current_version(version)
+                    schema_version(connection)
                 connection.execute("PRAGMA foreign_keys=ON")
                 if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
                     raise BoardError("board requires SQLite WAL mode")
                 connection.execute("BEGIN IMMEDIATE")
-                for index in range(version, SCHEMA_VERSION):
-                    MIGRATIONS[index](connection)
-                    connection.execute(f"PRAGMA user_version={index + 1}")
+                if session_owners is not None:
+                    if version == SESSION_SCHEMA_VERSION - 1:
+                        from .session_schema import upgrade
+
+                        _validate(connection)
+                        upgrade(connection, session_owners, now or datetime.now(UTC))
+                        connection.execute(
+                            f"PRAGMA user_version={SESSION_SCHEMA_VERSION}"
+                        )
+                    elif version != SESSION_SCHEMA_VERSION:
+                        raise BoardError(
+                            "session board migration requires schema 7 or 8"
+                        )
+                else:
+                    for index in range(version, SCHEMA_VERSION):
+                        MIGRATIONS[index](connection)
+                        connection.execute(f"PRAGMA user_version={index + 1}")
                 _validate(connection)
                 connection.commit()
                 return connection
@@ -342,6 +385,15 @@ class Store:
         except sqlite3.Error:
             raise BoardError(_DATABASE_ERROR) from None
 
+    def migrate_sessions(
+        self, owners: Mapping[str, Any], *, now: datetime | None = None
+    ) -> None:
+        """Upgrade an existing v7 DB. Caller pins the supplied ownership index."""
+        try:
+            self._connect(create=False, session_owners=owners, now=now).close()
+        except sqlite3.Error:
+            raise BoardError(_DATABASE_ERROR) from None
+
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         """A complete write unit. Name checks and allocation share this lock."""
@@ -350,7 +402,7 @@ class Store:
             connection = self._connect(create=True)
             connection.execute("BEGIN IMMEDIATE")
             # A newer generation may have migrated the DB since _connect.
-            _require_current_version(_version(connection))
+            schema_version(connection)
             yield connection
             connection.commit()
         except sqlite3.Error:
@@ -376,7 +428,6 @@ class Store:
             )
             connection.execute("PRAGMA query_only=ON")
             connection.execute("BEGIN")
-            _require_current_version(_version(connection))
             _validate(connection)
             yield connection
         except sqlite3.Error:

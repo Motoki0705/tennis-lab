@@ -60,7 +60,13 @@ class DispatchGitHub(FakeGitHub):
 
 
 class DispatchHarness:
-    def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        tmp: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        registry_directory: Path | None = None,
+    ) -> None:
         self.h = Harness(tmp, monkeypatch)
         # Workers start in a user scope; keep them off the host's systemd.
         scope = self.h.root / "bin/systemd-run"
@@ -73,7 +79,7 @@ class DispatchHarness:
         self.clock = importlib.import_module("dispatcher.schedule")
         self.schedule = self.clock.Schedule(tmp / "dispatcher")
         self.h.store = importlib.import_module("dispatcher.state").DispatchStore(
-            self.h.store.directory, self.schedule
+            registry_directory or self.h.store.directory, self.schedule
         )
         self.h.gh._store = self.h.store
         with self.h.store.locked():
@@ -451,7 +457,9 @@ def test_v2_results_and_recovered_results_reserve_only_recorded_candidates(
     assert d.state()["runs"][0]["phase"] == outcome
     assert d.control.assign() == ([1] if outcome == "recorded" else [])
     with d.h.store.locked():
-        assert list(d.h.store.read_data()["parents"]) == (["o/r#1"] if outcome == "recorded" else [])
+        assert list(d.h.store.read_data()["parents"]) == (
+            ["o/r#1"] if outcome == "recorded" else []
+        )
     assert len(d.h.calls.read_text().splitlines()) == 1
 
 
@@ -1384,13 +1392,30 @@ def test_parent_completion_does_not_free_unconfirmed_child_reservation(
 
 @pytest.mark.parametrize("handoff_at", [None, "before_worker", "worker", "decision"])
 def test_supervisor_end_reconciles_logs_after_saving_assignment_without_holding_locks(
-    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, handoff_at: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handoff_at: str | None
 ) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    d = DispatchHarness(
+        tmp_path,
+        monkeypatch,
+        registry_directory=tmp_path / "state/tennis-lab-agents/parent-sessions",
+    )
     fixture_runtime(d, monkeypatch)
     d.prepare()
     d.control.assign()
     d.accepted()
     row = d.row()
+    board_storage = importlib.import_module("board.storage")
+    board_names = importlib.import_module("board.names")
+    board = board_storage.Store(board_storage.directory(os.environ))
+    with board.transaction() as connection:
+        name = board_names.ensure_name(
+            connection, "o/r", 1, None, now=d.now("2026-10-22T07:00:00+09:00")
+        )
+    with d.control.store.snapshot() as registry:
+        board.migrate_sessions(registry.ownership_index())
+    with board.read() as connection:
+        assert board_names.by_id(connection, name.id).retired_at is None
     job = d.job(row)
     d.runtime(job, state="completed")
     response = json.loads((Path(job["directory"]) / "runtime/final.md").read_text())
@@ -1428,6 +1453,8 @@ def test_supervisor_end_reconciles_logs_after_saving_assignment_without_holding_
     finish = lifecycle.finish_supervised
 
     def finish_after_handoff(*args: Any, **kwargs: Any) -> dict:
+        with board.read() as connection:
+            assert board_names.by_id(connection, name.id).retired_at is not None
         if handoff_at == "before_worker":
             handoff()
         return dict(finish(*args, **kwargs))

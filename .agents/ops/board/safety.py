@@ -10,6 +10,7 @@ from urllib.parse import unquote
 
 from .errors import BoardError
 from .prose import single_backtick_openers
+from .session_key import PREFIX
 
 MAX_SUBJECT_LENGTH = 200
 MAX_BODY_LENGTH = 60000
@@ -39,7 +40,8 @@ _CODE_IDENTIFIER_LIST = re.compile(
 )
 SESSION_TOKEN = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
-    r"|\b(?:session|thread)[_-]?id\s*[:=]",
+    r"|\b(?:session|thread)[_-]?id\s*[:=]"
+    rf"|{PREFIX}[0-9a-f]{{64}}",
     re.IGNORECASE,
 )
 
@@ -100,6 +102,10 @@ def public(value: Any, parents: Mapping[str, Any], env: Mapping[str, str]) -> No
                 path_text = unicodedata.normalize("NFKC", decoded_text(literal))
             except ValueError:
                 raise BoardError("board text contains ambiguous encoding") from None
+            if SESSION_TOKEN.search(path_text) or any(
+                secret and secret in path_text for secret in secrets
+            ):
+                raise BoardError("board text contains private session information")
             if any(
                 ABSOLUTE_PATH.search(view) or view.strip().strip("\"'`") == "/"
                 for view in (literal, path_text)

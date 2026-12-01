@@ -1,4 +1,4 @@
-"""Ordered name catalog and durable parent-bound assignment lifetimes."""
+"""Ordered name catalog and durable assignment lifetimes."""
 
 from __future__ import annotations
 
@@ -6,12 +6,14 @@ import re
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import activity
 from .errors import BoardError
+from .session_key import session_key
+from .storage import session_schema
 
 REUSE_DELAY = timedelta(days=30)
 PendingCheck = Callable[[sqlite3.Connection, int], bool]
@@ -69,6 +71,7 @@ class Assignment:
     identifier: str | None
     assigned_at: str
     retired_at: str | None
+    session_key: str | None = None
 
     def public(self) -> dict[str, str | int | None]:
         return {
@@ -84,11 +87,35 @@ class Assignment:
 def for_parent(
     connection: sqlite3.Connection, repo: str, parent: int
 ) -> Assignment | None:
+    if session_schema(connection):
+        raise BoardError("parent-bound name lookup requires board schema 7")
     row = connection.execute(
         "SELECT * FROM name_assignments WHERE repo=? AND parent=? ORDER BY id DESC LIMIT 1",
         (repo.casefold(), parent),
     ).fetchone()
     return Assignment(*row) if row else None
+
+
+def for_session(
+    connection: sqlite3.Connection, identity: str, *, include_retired: bool = False
+) -> Assignment | None:
+    query = "SELECT * FROM name_assignments WHERE session_key=?"
+    query += (
+        " ORDER BY (retired_at IS NULL) DESC, retired_at DESC, id DESC LIMIT 1"
+        if include_retired
+        else " AND retired_at IS NULL"
+    )
+    row = connection.execute(query, (session_key(identity),)).fetchone()
+    return Assignment(*row) if row else None
+
+
+def by_id(connection: sqlite3.Connection, assignment_id: int) -> Assignment:
+    row = connection.execute(
+        "SELECT * FROM name_assignments WHERE id=?", (assignment_id,)
+    ).fetchone()
+    if row is None:
+        raise BoardError("board name assignment is missing")
+    return Assignment(*row)
 
 
 def resolve_name(
@@ -174,43 +201,56 @@ def ensure_name(
     now: datetime,
     catalog: Sequence[str] | None = None,
     pending: PendingCheck | None = None,
+    identity: str | None = None,
 ) -> Assignment:
     """Caller holds Store.transaction; selection and insert are one write unit."""
     names = load_names() if catalog is None else validate_names(catalog)
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo) or parent < 1:
         raise BoardError("invalid parent reference")
     stamp = timestamp(now)
-    previous = for_parent(connection, repo, parent)
+    key = None
+    if session_schema(connection):
+        if identity is None:
+            raise BoardError("session name allocation requires a verified identity")
+        key = session_key(identity)
+        previous = for_session(connection, identity, include_retired=True)
+    else:
+        previous = for_parent(connection, repo, parent)
     if previous:
         canonical_name(previous.name, names)
         latest = _latest_name(connection, previous.name)
         if (previous.retired_at is None or latest == previous) and not _reserved(
             connection, previous.name, previous.id
         ):
-            # Resuming the same parent is not reuse by a different parent.
+            if key is not None:
+                connection.execute(
+                    "UPDATE name_assignments SET retired_at=NULL WHERE id=?",
+                    (previous.id,),
+                )
+                return replace(previous, retired_at=None)
             connection.execute(
                 "UPDATE name_assignments SET retired_at=NULL, identifier=? WHERE id=?",
                 (identifier, previous.id),
             )
-            return Assignment(
-                previous.id,
-                previous.name,
-                previous.repo,
-                previous.parent,
-                identifier,
-                previous.assigned_at,
-                None,
-            )
+            return replace(previous, identifier=identifier, retired_at=None)
     pending_check = pending if pending is not None else activity.has_pending
     name = _select_name(connection, names, now, pending_check)
-    cursor = connection.execute(
-        "INSERT INTO name_assignments(name,repo,parent,identifier,assigned_at) VALUES(?,?,?,?,?)",
-        (name, repo.casefold(), parent, identifier, stamp),
+    fields = (name, repo.casefold(), parent, identifier, stamp)
+    cursor = (
+        connection.execute(
+            "INSERT INTO name_assignments(name,repo,parent,identifier,assigned_at) VALUES(?,?,?,?,?)",
+            fields,
+        )
+        if key is None
+        else connection.execute(
+            "INSERT INTO name_assignments(name,repo,parent,identifier,assigned_at,session_key) VALUES(?,?,?,?,?,?)",
+            (*fields, key),
+        )
     )
     if cursor.lastrowid is None:
         raise BoardError("name allocation did not return an assignment")
     return Assignment(
-        cursor.lastrowid, name, repo.casefold(), parent, identifier, stamp, None
+        cursor.lastrowid, name, repo.casefold(), parent, identifier, stamp, None, key
     )
 
 
@@ -224,11 +264,22 @@ def rename_name(
     catalog: Sequence[str] | None = None,
 ) -> Assignment:
     """Rename one live assignment in the caller's transaction, retaining its ID."""
-    names = load_names() if catalog is None else validate_names(catalog)
-    stamp = timestamp(now)
     previous = for_parent(connection, repo, parent)
     if previous is None or previous.retired_at is not None:
         raise BoardError("parent has no live name to rename")
+    return rename_assignment(connection, previous, now=now, name=name, catalog=catalog)
+
+
+def rename_assignment(
+    connection: sqlite3.Connection,
+    previous: Assignment,
+    *,
+    now: datetime,
+    name: str | None = None,
+    catalog: Sequence[str] | None = None,
+) -> Assignment:
+    names = load_names() if catalog is None else validate_names(catalog)
+    stamp = timestamp(now)
     canonical_name(previous.name, names)
     if name is None:
         selected = _select_name(
@@ -249,15 +300,7 @@ def rename_name(
     connection.execute(
         "UPDATE name_assignments SET name=? WHERE id=?", (selected, previous.id)
     )
-    return Assignment(
-        previous.id,
-        selected,
-        previous.repo,
-        previous.parent,
-        previous.identifier,
-        previous.assigned_at,
-        previous.retired_at,
-    )
+    return replace(previous, name=selected)
 
 
 def retire_name(

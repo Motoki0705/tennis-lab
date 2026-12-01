@@ -543,6 +543,110 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
     assert len(world.labels.read()["calls"]) == len(calls)
 
 
+def test_v8_web_joins_two_parents_to_one_session_and_completes_its_questions(
+    world: World, client: TestClient, execution: SimpleNamespace
+) -> None:
+    w = world
+    w.migrate_sessions()
+    w.share_session(7, 1)
+    execution.snapshot["parents"].append(
+        {
+            **execution.snapshot["parents"][0],
+            "parent": 7,
+            "generation": 2,
+            "children": [],
+        }
+    )
+    prompt = {
+        "operation": "受入条件を確認する",
+        "options": "A 現状維持（推奨）",
+        "while_waiting": "合意済みの検証を進める",
+    }
+    messages = w.board.messages
+    requested = messages.ask_human(
+        w.env(7), subject="対象あり", question_parent=7, **prompt
+    )["post"]
+    optional = messages.ask_human(w.env(1), subject="対象なし", **prompt)["post"]
+    response = client.get("/api/changes?refresh_roster=true&include_questions=true")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    name = w.assignments[1].name
+    assert [row["name"] for row in data["agents"]].count(name) == 1
+    (entry,) = [row for row in data["agents"] if row["name"] == name]
+    assert [row["parent"] for row in entry["parents"]] == [1, 7]
+    assert [(q["sender"], q["question_subject"]) for q in data["questions"]] == [
+        ({"name": name}, {"repo": "o/r", "parent": 7}),
+        ({"name": name}, None),
+    ]
+    run_board_rendering(
+        w,
+        {
+            **data,
+            "sessionRoster": {"name": name, "parent": 7, "question": requested["id"]},
+        },
+    )
+
+    panel = client.get("/api/execution?herdr=true")
+    assert panel.status_code == 200, panel.text
+    first, second = panel.json()["parents"]
+    assert (first["parent"], second["parent"]) == (1, 7)
+    assert first["herdr"]["status"] == second["herdr"]["status"] == "matched"
+    assert first["herdr"]["session"]["key"] == second["herdr"]["session"]["key"]
+    assert first["roster"]["name"] == second["roster"]["name"] == name
+
+    answer = client.post(
+        f"/api/posts/{requested['id']}/replies",
+        headers=write_headers(client),
+        json={"body": "Aで進めてください。"},
+    )
+    assert answer.status_code == 200, answer.text
+    saved = answer.json()["post"]
+    assert saved["resolves"] == requested["id"]
+    assert saved["recipients"][0]["assignment_id"] == w.assignments[1].id
+    assert saved["recipients"][0]["parent"] is None
+    assert messages.inbox(w.env(7), unread=True)["posts"][0]["id"] == saved["id"]
+    path = w.labels.root / "conversation-answer.txt"
+    path.write_text("会話で確認しました。", encoding="utf-8")
+    resolved = run_board(
+        w.env(7),
+        "resolve",
+        "--post",
+        optional["id"],
+        "--source",
+        "会話",
+        "--body-file",
+        str(path),
+    )
+    assert resolved.returncode == 0, resolved.stderr
+    assert json.loads(resolved.stdout)["post"]["resolves"] == optional["id"]
+    assert client.get("/api/changes?include_questions=true").json()["questions"] == []
+
+    with w.store.read() as connection:
+        private = connection.execute(
+            "SELECT session_key FROM name_assignments WHERE id=?",
+            (w.assignments[1].id,),
+        ).fetchone()[0]
+    for output in (response.text, panel.text, answer.text, resolved.stdout):
+        private_output_absent(output, w.env())
+        assert private not in output and "session_key" not in output
+    for parent_arg in [(), ("--parent", "7")]:
+        denied = run_board(
+            w.env(),
+            "question",
+            *parent_arg,
+            "--subject",
+            private,
+            "--operation",
+            prompt["operation"],
+            "--options",
+            prompt["options"],
+            "--while-waiting",
+            prompt["while_waiting"],
+        )
+        assert denied.returncode == 2 and "private session" in denied.stderr
+        assert not denied.stdout and private not in denied.stderr
+
+
 def test_execution_session_summaries_follow_cached_herdr_identity(
     world: World,
     web: SimpleNamespace,
@@ -590,11 +694,12 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
 
     monkeypatch.setattr(runtime.AgyTui, "conversation", conversation)
 
-    registry_data = json.loads(world.labels.registry.read_text())
-    registry_data["version"] = 2
-    for row in registry_data["parents"].values():
-        row.pop("tasks")
-    world.labels.registry.write_text(json.dumps(registry_data))
+    # Use the real v2 owner index and its matching split records.
+    registry = importlib.import_module("parent.state").Store(
+        world.labels.registry.parent
+    )
+    with registry.locked():
+        registry.migrate()
 
     env = {
         **world.env(),
@@ -755,7 +860,9 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
         )
         assert updated["summary"]["messages"][-1]["text"] == "新しい途中報告"
 
-        world.change(1, generation=2)
+        with registry.locked():
+            registry.parents["o/r#1"]["generation"] = 2
+            registry.save()
         execution.snapshot["parents"][0]["generation"] = 2
         handoff = client.get("/api/execution").raise_for_status().json()
         assert handoff["parents"][0]["herdr"]["status"] == "not_observed"
@@ -1372,6 +1479,51 @@ def test_name_filters_include_only_matching_sent_and_received_posts(
     ).json()
     assert changed_filter["reset"] is True
     assert [post["id"] for post in changed_filter["posts"]] == [reply["id"]]
+
+
+def test_v8_web_recovers_attention_after_legacy_writer_releases_owner(
+    world: World, web: SimpleNamespace
+) -> None:
+    w = world
+    w.migrate_sessions()
+    question = w.question_for_human()
+    assignment = w.assignments[1]
+    saved = w.message_rows()
+    with TestClient(web.app.create_app(w.env()), base_url="http://localhost") as client:
+        before = client.get("/api/changes", params={"include_questions": True}).json()
+        assert before["posts"][0]["attention"]["waiting"] == "open"
+        assert [row["id"] for row in before["questions"]] == [question["id"]]
+        assert any(row["name"] == assignment.name for row in before["agents"])
+
+        # Simulate an older owner writer that never calls the v8 board.
+        w.change(1, status="released")
+        with w.store.read() as connection:
+            assert w.board.names.by_id(connection, assignment.id).retired_at is None
+        after = client.get(
+            "/api/changes",
+            params={"include_questions": True, "cursor": before["cursor"]},
+        ).json()
+        assert after["changed_threads"] == [question["id"]]
+        (historical,) = after["posts"]
+        assert historical["attention"]["waiting"] == "history"
+        assert historical["recipients"][0]["attention"]["waiting"] == "sender_retired"
+        assert not after["questions"]
+        assert all(row["name"] != assignment.name for row in after["agents"])
+        assert client.get(f"/api/thread/{question['id']}").json()["posts"] == [
+            historical
+        ]
+        with w.store.read() as connection:
+            assert w.board.names.by_id(connection, assignment.id).retired_at is None
+
+    clock = NOW + timedelta(days=2)
+    assert (
+        w.board.service.sync_parent(w.env(), "o/r", 1, now=clock)["status"] == "retired"
+    )
+    with w.store.read() as connection:
+        assert w.board.names.by_id(connection, assignment.id).retired_at == (
+            w.board.names.timestamp(clock)
+        )
+    assert w.message_rows() == saved
 
 
 def test_attention_cursor_tracks_assignment_retirement_and_restoration(

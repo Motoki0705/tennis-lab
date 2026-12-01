@@ -149,9 +149,15 @@ def save_session(
 
 
 def session_assignments(store: Store, identity: str) -> dict[str, dict[str, Any]]:
+    return assignments_for(store.ownership_index(), identity)
+
+
+def assignments_for(
+    owners: Mapping[str, Any], identity: str
+) -> dict[str, dict[str, Any]]:
     return {
         key: owner
-        for key, owner in store.ownership_index().items()
+        for key, owner in owners.items()
         if owner["session"] == identity and owner["status"] in ACTIVE
     }
 
