@@ -6,7 +6,7 @@
 
 ## Co-DINO
 
-Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. TRT16 builds for both weights failed during tactic selection at 1 and 2 GiB of workspace. TRT16 parity, accuracy and speed are unmeasured. [Results and reproduction commands](CODINO.md) · [Stage 1 evidence](stage1-evidence.json) · [TensorRT diagnostic logs and receipt hashes](trt-diagnostic-evidence.json)
+Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. The TRT16 builds failed at 1 and 2 GiB of workspace. Verbose builds confirmed an internal Myelin planning budget failure for each fused detector graph. TRT16 parity, accuracy and speed are unmeasured. [Results and reproduction commands](CODINO.md) · [Stage 1 evidence](stage1-evidence.json) · [TensorRT diagnostic logs and receipt hashes](trt-diagnostic-evidence.json)
 
 ## DINOv3
 

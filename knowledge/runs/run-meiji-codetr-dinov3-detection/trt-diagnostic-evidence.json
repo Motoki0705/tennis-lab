@@ -121,6 +121,66 @@
       },
       "status": "conversion_failed",
       "workspace_gib": 1.0
+    },
+    {
+      "build_receipt": {
+        "bytes": 5261,
+        "path": "codino-vit-l/trt-verbose-level3-ws2/build-b1.json",
+        "sha256": "09d1b27588624963ad29ee8d75e13b88c55860729dd23042114cba3fda497212"
+      },
+      "completion": {
+        "bytes": 264,
+        "path": "control/completions/0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.json",
+        "sha256": "78bb290536a3a18765b4524ac39013a54c1545917cf3966fd3ab05180c97af23"
+      },
+      "elapsed_sec": 162.01943139800278,
+      "execution_head": "00b5d665fc2b81d54834545cd226ee98f0e0a58e",
+      "export_manifest": {
+        "bytes": 825,
+        "path": "codino-vit-l/trt-verbose-level3-ws2/engine-b1/export.json",
+        "sha256": "dd0d23dad4015022a501b64009cbfafe33975659d2d3b9f7ef51ce4eac97213b"
+      },
+      "full_detector_parity": "not_run",
+      "graph_scope": "full_detector",
+      "host_min_available_bytes": 26383863808,
+      "host_peak_process_tree_rss_bytes": 7909548032,
+      "job_id": "0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.job",
+      "log": {
+        "bytes": 23675873,
+        "path": "logs/0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.log",
+        "sha256": "379a5051e7bcfd0f38e87a360b5211f1c458abbc8f07ce73399af7189bb4384e"
+      },
+      "model": "codino-vit-l",
+      "myelin": {
+        "budget_bytes": 2844145008,
+        "error_code": 10,
+        "need_bytes": 2896959488,
+        "optimized_layers": 1,
+        "region": "ForeignNode[graph_input_cast0...graph_output_cast0]"
+      },
+      "nvml_peak_sampled_bytes": 5087100928,
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 6483385,
+          "path": "codino-vit-l/trt-verbose-level3-ws2/engine-b1/model.onnx",
+          "sha256": "7788ed0a5301481ac88f92ada347ab9855fec80fdb5c1c149a6f446b7e86230e"
+        },
+        "model.onnx.data": {
+          "bytes": 695015232,
+          "path": "codino-vit-l/trt-verbose-level3-ws2/engine-b1/model.onnx.data",
+          "sha256": "ebfca4eba22adcdc9101c6bf8caabd03668d75d573c35e44eca16dfae3b69dbd"
+        }
+      },
+      "optimization_level": 3,
+      "plan_sha256": null,
+      "queue_exit_code": 1,
+      "repro": {
+        "bytes": 2109,
+        "path": "repro/0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2/repro.sh",
+        "sha256": "8e55ba19d2c7bb8ec664ed21065893bd85376cc4d661d50f9c81cdc8f4a8c7e8"
+      },
+      "status": "conversion_failed",
+      "workspace_gib": 2.0
     }
   ],
   "diagnostic_attempt_limit": 4,

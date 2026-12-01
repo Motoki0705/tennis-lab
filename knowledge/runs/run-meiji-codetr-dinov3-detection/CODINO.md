@@ -253,14 +253,15 @@ Each retry's logged request rose by exactly 1 GiB with the cap. Both retries sta
 
 The archived RT-DETRv4, EdgeCrafter and RF-DETR builds use 1 GiB, 1.5 GiB and 2 GiB of workspace respectively. They share the strongly typed builder, disabled TF32 and the default optimization level 3. Co-DINO retains its fixed B=1 ONNX shape and uses the RT-DETRv4 workspace for the first diagnostic builds. RT-DETRv4 and EdgeCrafter tested FP32 score and softmax regions in separate attention experiments. Co-DINO's ONNX already keeps GridSample, Softmax and explicit LayerNormalization in FP32. Changing layer precision would define a separate condition. [RT-DETRv4](../run-meiji-player-model-comparison/rtdetrv4.md) · [EdgeCrafter](../run-meiji-player-model-comparison/EDGECRAFTER.md) · [RF-DETR builder](../run-meiji-player-model-comparison/rfdetr.py) · [Builder optimization levels](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/performance/builder-performance.html)
 
-Verbose Swin-L builds at 1 GiB both reached Myelin tactic profiling. At levels 3 and 0, TensorRT fused the detector to one `ForeignNode[graph_input_cast0...graph_output_cast0]`. Its metadata spans the backbone, neck, encoder and decoder. In `pass.cpp:2006: run_passes` the planner exceeded its internal budget, skipped the only timed tactic and returned Error Code 10. The compiler's budget and reported need are separate from the configured workspace and sampled NVML peak. Both builds used the 14 GiB device and host RAM guards and a 14-minute limit. [Verbose logs, build receipts and graph hashes](trt-diagnostic-evidence.json)
+The verbose full-detector builds for Swin-L and ViT-L reached Myelin tactic profiling. TensorRT fused each detector to one `ForeignNode[graph_input_cast0...graph_output_cast0]`. The node metadata spans the backbone, neck, encoder and decoder. In `pass.cpp:2006: run_passes` the planner exceeded its internal budget, skipped the only timed tactic and returned Error Code 10. The compiler's budget and reported need are separate from the configured workspace and sampled NVML peak. All three builds used the 14 GiB device and host RAM guards and a 14-minute limit. [Verbose logs, build receipts and graph hashes](trt-diagnostic-evidence.json)
 
 | Scope | Workspace (GiB) | Optimization level | Myelin budget / need (bytes) | Build wall (s) | Sampled NVML peak (GiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Swin-L full detector | 1 | 3 | 1,540,067,216 / 2,950,310,912 | 206.84 | 4.917 |
 | Swin-L full detector | 1 | 0 | 1,540,067,216 / 2,871,855,104 | 99.65 | 0.906 |
+| ViT-L full detector | 2 | 3 | 2,844,145,008 / 2,896,959,488 | 162.02 | 4.738 |
 
-Level 0 changed tactic search while retaining the graph and tensor types. It reduced the reported need by 78,455,808 bytes. Both full-detector builds failed and parity remained unmeasured.
+Level 0 changed Swin-L's tactic search while retaining the graph and tensor types. It reduced the reported need by 78,455,808 bytes. In ViT-L the internal budget exactly matches the earlier 2 GiB retry's skipped-tactic request. The planner reported a deficit of 52,814,480 bytes with at least 24.572 GiB of host RAM available. These values identify the immediate failure in the fused graph. A passing workspace setting and per-layer costs remain unmeasured. Both full-detector plans and their parity remain unavailable.
 
 ```bash
 for level in 3 0; do
@@ -274,7 +275,7 @@ for level in 3 0; do
 done
 ```
 
-The next two builds use the verified ViT-L full export at 2 GiB and the Swin-L query head at 1 GiB, both at level 3. The query head is extracted on CPU from the original typed ONNX at its five B=1 FP16 neck outputs. It retains 7,041 byte-identical nodes, including all 60 GridSample nodes and three shared scalar constants named under the backbone. ONNX checker passed in the CPU extraction run, which took 11.79 s including verification. A query-head plan accepts the five feature maps and only qualifies that partition. [CPU receipt and tensor bindings](trt-diagnostic-evidence.json)
+To isolate the Swin-L query head at the same 1 GiB and level 3 as the full-detector control, extract it on CPU from the original typed ONNX at its five B=1 FP16 neck outputs. It retains 7,041 byte-identical nodes, including all 60 GridSample nodes and three shared scalar constants named under the backbone. ONNX checker passed in the CPU extraction run, which took 11.79 s including verification. A query-head plan accepts the five feature maps and only qualifies that partition. [CPU receipt and tensor bindings](trt-diagnostic-evidence.json)
 
 ```bash
 full="$PWD/outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1"
