@@ -121,6 +121,36 @@ class VlmInputs:
         text_config = config["text_config"]
         self.context_length = int(text_config["max_position_embeddings"])
         self.document_eos_id = int(text_config["eos_token_id"])
+        self._turn_start_id = int(self.tokenizer.convert_tokens_to_ids(_TURN_START))
+        # The pinned tokenizers use their added IDs for model delimiters and
+        # reserved slots. This includes thinking and tool tags in the chat
+        # templates, even when the tokenizer wrapper leaves them unmarked.
+        self._control_token_ids: frozenset[int] = frozenset(
+            {
+                *self.tokenizer.added_tokens_decoder,
+                *self.tokenizer.all_special_ids,
+                self._turn_start_id,
+                self.tokenizer.eos_token_id,
+                self.document_eos_id,
+                self.image_token_id,
+                self.video_token_id,
+            }
+        )
+
+    def _reject_control_tokens(self, ids: Sequence[int], field: str) -> None:
+        if controls := self._control_token_ids.intersection(ids):
+            raise ValueError(
+                f"{field} contains reserved control token IDs {sorted(controls)}"
+            )
+
+    def _encode_plain_text(self, text: str, field: str) -> list[int]:
+        ids: list[int] = self.tokenizer.encode(
+            text, add_special_tokens=False, truncation=False
+        )
+        if not text.strip() or not ids:
+            raise ValueError(f"{field} must contain nonempty plain text")
+        self._reject_control_tokens(ids, field)
+        return ids
 
     def encode_chat(
         self,
@@ -149,10 +179,7 @@ class VlmInputs:
         )
         rendered = prefix
         if assistant_text is not None:
-            if not assistant_text.strip() or any(
-                token in assistant_text for token in self.tokenizer.all_special_tokens
-            ):
-                raise ValueError("The assistant answer must be nonempty plain text")
+            self._encode_plain_text(assistant_text, "Assistant answer")
             rendered = self.processor.apply_chat_template(
                 [*messages, {"role": "assistant", "content": assistant_text}],
                 tokenize=False,
@@ -217,7 +244,7 @@ class VlmInputs:
             rendered, add_special_tokens=False, return_offsets_mapping=True
         )
         plain_ids: list[int] = plain["input_ids"]
-        turn_id = int(self.tokenizer.convert_tokens_to_ids(_TURN_START))
+        turn_id = self._turn_start_id
         turns = [index for index, token in enumerate(plain_ids) if token == turn_id]
         if not turns or input_ids.ndim != 2 or input_ids.size(0) != 1:
             raise ValueError("Expected one encoded ChatML conversation")
@@ -240,9 +267,14 @@ class VlmInputs:
             or len(target) != target[-1] - target[0] + 1
         ):
             raise ValueError("A token crosses the assistant answer boundary")
-        first, stop = target[0] + shift, target[-1] + shift + 1
+        first, stop = target[0], target[-1] + 1
+        supervised = plain_ids[first:stop]
+        if supervised[-1] != self.tokenizer.eos_token_id:
+            raise ValueError("Expected the assistant turn to end with chat EOS")
+        self._reject_control_tokens(supervised[:-1], "Assistant answer")
         labels = torch.full_like(input_ids, -100)
-        labels[:, first:stop] = input_ids[:, first:stop]
+        label_slice = slice(first + shift, stop + shift)
+        labels[:, label_slice] = input_ids[:, label_slice]
         return labels
 
     def count_tokens(self, batch: Mapping[str, Tensor]) -> TokenCounts:
@@ -270,18 +302,7 @@ class VlmInputs:
 
     def encode_document(self, text: str) -> list[int]:
         """Encode a raw CPT document and append its checkpoint text EOS once."""
-        if not text.strip():
-            raise ValueError("Expected a nonempty CPT document")
-        ids: list[int] = self.tokenizer.encode(text, add_special_tokens=False)
-        reserved = {
-            *self.tokenizer.all_special_ids,
-            self.document_eos_id,
-            self.image_token_id,
-            self.video_token_id,
-        }
-        reserved.discard(self.tokenizer.unk_token_id)
-        if not ids or reserved.intersection(ids):
-            raise ValueError("CPT document contains a reserved control token")
+        ids = self._encode_plain_text(text, "CPT document")
         return [*ids, self.document_eos_id]
 
 
