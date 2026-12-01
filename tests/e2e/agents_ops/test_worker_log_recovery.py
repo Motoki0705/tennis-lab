@@ -530,56 +530,52 @@ def test_orphan_reinspection_refuses_unsafe_pr_and_comments_before_close(
     path, github = public_pr(logs)
     row = github.rows[100]
     head = row["head"]["sha"]
-    directory = json.loads(
-        git(
-            logs.upstream,
-            "show",
-            f"{head}:"
-            + next(
-                n
-                for n in git(
-                    logs.upstream, "ls-tree", "-r", "--name-only", head
-                ).splitlines()
-                if n.endswith("/meta.json")
-            ),
-        )
-    )
-    log_dir = importlib.import_module("worker_logs.schema").path(directory)
-    tree = (
-        logs.root
-        / ".claude/worktrees"
-        / f"worker-log-{directory['delegation_key'][2:]}-0001"
-    )
     if fault == "marker":
         row["body"] = "wrong marker"
-    elif fault == "extra_file":
-        (tree / "extra.txt").write_text("unexpected")
-    elif fault in {"wrong_digest", "credential", "path", "private_identifier"}:
-        (tree / log_dir / "final.md").write_text(
-            "Changed report"
-            if fault == "wrong_digest"
-            else "ghp_" + "x" * 30
-            if fault == "credential"
-            else "/private/user/file"
-            if fault == "path"
-            else "codex:12345678-1234-1234-1234-123456789abc"
+    else:
+        tree = logs.root.parent / "changed-orphan-head"
+        git(logs.root, "worktree", "add", "--detach", str(tree), head)
+        meta_file = next(
+            name
+            for name in git(tree, "ls-files").splitlines()
+            if name.endswith("/meta.json")
         )
-        if fault != "wrong_digest":
-            meta = json.loads((tree / log_dir / "meta.json").read_text())
-            meta["files"]["final.md"] = importlib.import_module(
-                "worker_logs.schema"
-            ).sha((tree / log_dir / "final.md").read_bytes())
-            (tree / log_dir / "meta.json").write_text(json.dumps(meta))
-    elif fault == "mode":
-        (tree / log_dir / "final.md").chmod(0o755)
-    if fault != "marker":
+        meta_path = tree / meta_file
+        final = meta_path.with_name("final.md")
+        if fault == "extra_file":
+            (tree / "extra.txt").write_text("unexpected")
+        elif fault in {"wrong_digest", "credential", "path", "private_identifier"}:
+            final.write_text(
+                "Changed report"
+                if fault == "wrong_digest"
+                else "ghp_" + "x" * 30
+                if fault == "credential"
+                else "/private/user/file"
+                if fault == "path"
+                else "codex:12345678-1234-1234-1234-123456789abc"
+            )
+            if fault != "wrong_digest":
+                meta = json.loads(meta_path.read_text())
+                meta["files"]["final.md"] = importlib.import_module(
+                    "worker_logs.schema"
+                ).sha(final.read_bytes())
+                meta_path.write_text(json.dumps(meta))
+        elif fault == "mode":
+            final.chmod(0o755)
         git(tree, "add", "--all")
         if fault == "second_commit":
             git(tree, "commit", "--allow-empty", "-m", "extra commit")
         else:
             git(tree, "commit", "--amend", "--no-edit")
         new_head = git(tree, "rev-parse", "HEAD")
-        git(tree, "push", "--force", "origin", row["head"]["ref"])
+        branch_ref = f"refs/heads/{row['head']['ref']}"
+        git(
+            tree,
+            "push",
+            f"--force-with-lease={branch_ref}:{head}",
+            "origin",
+            f"HEAD:{branch_ref}",
+        )
         row["body"] = row["body"].replace(head, new_head)
         row["head"]["sha"] = new_head
     worker = orphans.OrphanRecovery(
