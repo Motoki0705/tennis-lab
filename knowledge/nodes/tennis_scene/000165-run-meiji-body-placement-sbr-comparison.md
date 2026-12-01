@@ -2,7 +2,7 @@
 id: run-meiji-body-placement-sbr-comparison
 type: run
 task: tennis_scene
-sequence: 127
+sequence: 165
 recorded_at: '2026-11-30'
 title: 明治4カメラの固定入力で身体配置ソルバと向きの時間項を比較
 issue: 2859
