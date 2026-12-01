@@ -75,6 +75,8 @@ def record(state: dict[str, Any], event: dict[str, Any], at: float) -> dict[str,
 def deliver_bell(
     env: Mapping[str, str], store: Store, notice: dict[str, Any], owner: str
 ) -> str:
+    if notice["delivery"]["engine"] == "agy":
+        return "awaiting_hook"
     parent, generation = notice["parent_issue"], notice["generation"]
     identifier, event_id = notice["progression_id"], notice["event_id"]
     pr = "" if notice["pr"] is None else f" PR #{notice['pr']}"

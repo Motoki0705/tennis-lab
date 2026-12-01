@@ -101,6 +101,8 @@ def target(
         return Target(
             task,
             directory,
+            worker=name,
+            parent_binding=parent_binding,
             followup=worker_followup.for_run(task, [directory], 0),
             parent_row=row,
         )
@@ -254,6 +256,16 @@ def wait_worker(
             value.update(error=error, recovery=RECOVERY)
         if current.followup:
             value["followup"] = worker_followup.public_view(current.followup)
+        identifier = worker_notifications.for_run(
+            current.parent_row,
+            recipient,
+            child,
+            current.worker,
+            current.followup,
+            directory,
+        )
+        if identifier is not None:
+            value["worker_result_id"] = identifier
         value.update(
             worker_notifications.response_fields(current.parent_row, recipient)
         )

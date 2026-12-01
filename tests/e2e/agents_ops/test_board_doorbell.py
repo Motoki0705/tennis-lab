@@ -719,8 +719,10 @@ def confirm_parent_display(bells: Bells) -> dict[str, Any]:
     return cast(dict[str, Any], pane)
 
 
+@pytest.mark.parametrize("board_name", ["assigned", "missing", "retired"])
 def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
     bells: Bells,
+    board_name: str,
 ) -> None:
     b = bells
     confirm_parent_display(b)
@@ -728,6 +730,13 @@ def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
     pane = herdr["panes"]["w1:p1"]
     pane["tokens"].update(tl_parent="o/r#1", tl_inbox="3", tl_inbox_label="未読:3")
     b.w.labels.write(herdr)
+    if board_name == "missing":
+        b.w.store.path.unlink()
+    elif board_name == "retired":
+        with b.w.store.transaction() as connection:
+            connection.execute(
+                "UPDATE name_assignments SET retired_at=assigned_at WHERE parent=1"
+            )
     env = b.w.env()
     notifications = importlib.import_module("parent.worker_notifications")
     Store = importlib.import_module("parent.state").Store
@@ -740,6 +749,7 @@ def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
             {
                 "id": "a" * 32,
                 "run_dir": "b" * 32,
+                "delegation_id": "c" * 32,
                 "owner": owner,
                 "generation": generation,
                 "state": "done",
@@ -763,7 +773,9 @@ def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
         == "updated"
     )
     assert b.w.labels.read()["panes"]["w1:p1"]["tokens"] == pane["tokens"]
-    assert "[worker-result]" not in b.modules.display.context(env)
+    assert not notifications.pending(store.read_record("o/r#1"), owner)
+    if board_name == "missing":
+        assert not b.w.store.path.exists()
 
 
 @pytest.mark.parametrize("reading", ["read", "thread", "ack", "reply"])

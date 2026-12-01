@@ -172,6 +172,14 @@ def test_agy_defers_to_its_foreground_hook(
     engine.pause(engine.state["targets"]["11"], "ci_timeout")
     (notice,) = saved_notices(engine)
     assert notice["delivery"]["state"] == "awaiting_hook"
+    routing = importlib.import_module("lib.ops_review.progression_notify")
+    separate = type(engine.backend.store)(bells.home / "separate-parent-state")
+    assert (
+        routing.deliver_bell(
+            bells.w.labels.env, separate, notice, engine.state["owner"]
+        )
+        == "awaiting_hook"
+    )
     assert not (bells.w.store.directory / "receivers").exists()
     with foreground(bells.home / "agy") as tui:
         assert tui.lock(ROOT)

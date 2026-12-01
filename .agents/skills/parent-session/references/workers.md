@@ -45,7 +45,7 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 - 初回の手動起動を待つには `wait-worker --child 1217 --worker quality --after-run none --timeout 900` を使う。再開時は起動前に `inspect-worker` などで直前の `run_dir` を控え、`--after-run RUN_DIR` を指定する。指定後の最初のrunが記録されるまで待つ。オプションを省略すると記録済みの最新runを待つ。
 - `--after-run` は選んだrunの自動再開系列を追い、後続の手動起動後もその系列の結果を返す。正式レビューの手動修正ターンも、修正予約からrunnerの記録が作られるまで待てる。
 - `wait_state=ended` は、宣言を受けた監視と自動再開がある場合はその一連の終了まで含む。最後のrunの成否は `runner_summary`、成果は `final_file`、監視の成否・親の判断・再開回数は `followup` で確認する。終了コード124は読取側の時間満了。同じ指定で再待機できる。終了コード2は理由を読んで [復旧](recovery.md) へ進む。
-- 手動親には、自動再開の系列が終わると `wait-worker` の有無にかかわらず呼び鈴が届く。`worker_results` がCLIに表示された場合も同じように、対象の子と `--worker` を指定して `inspect-worker` の `followup` と `final_file` を確認する。判断・復旧・受入を行ったら、`status` にある対象のIDを `ack-worker-result --id RESULT_ID` に渡す。通知と待機結果が両方届いた場合は同じ通知IDを一度確認すればよい。[CLIの通知と対応済みの定義](../../../ops/parent/README.md#ワーカー終端通知)
+- 手動親には、自動再開の系列が終わると `wait-worker` の有無にかかわらず呼び鈴が届く。呼び鈴や `worker_results` のIDを `inspect-worker --child 1217 --worker primary --result-id RESULT_ID` に渡して、そのrunの `followup` と `final_file` を確認する。通知と待機が両方届いた場合は `worker_result_id` で照合できる。他の操作で対応した結果は `ack-worker-result --id RESULT_ID` で記録する。[CLIの通知と対応済みの定義](../../../ops/parent/README.md#ワーカー終端通知)
 - 通常PRの実装やmajor修正の依頼には、[CI・ローカルqueueの待機](#ciローカルqueueの待機) に沿って引き渡し条件を書く。親は `done` のターンの終了・回収とローカル検証の結果を照合し、[レビューとマージ](review.md) に進む。
 - 調査だけを任せるターンは `--planning`。結果から次の方針を決め、必要に応じて `decide-worker-plan` で回答を結び付ける。同じ担当に続きやmajor修正を頼むときは、終了・回収を照合して手動の `run-worker --resume` または自律の `continue-worker` を使う。
 - 補助担当はcommitまたは測定結果を返す。統合担当が競合を解消して統合HEADを検証し、担当Issueを閉じるPRに `Closes #1217` を書く。親はPRのbranch・HEADと条件ごとの証拠を確かめ、[レビューとマージ](review.md) の手順に進む。個別に受入だけを記録する場合は `record-result`。

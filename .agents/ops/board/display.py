@@ -98,15 +98,8 @@ def _capture(env: Mapping[str, str], assignment_id: int) -> Projection:
         )
 
 
-def _verify(
-    env: Mapping[str, str], expected: Projection, *, worker_results: bool = False
-) -> None:
-    actual = _capture(env, expected.assignment_id)
-    if actual.inputs() != expected.inputs() or (
-        worker_results
-        and (actual.owner or {}).get(worker_notifications.FIELD)
-        != (expected.owner or {}).get(worker_notifications.FIELD)
-    ):
+def _verify(env: Mapping[str, str], expected: Projection) -> None:
+    if _capture(env, expected.assignment_id).inputs() != expected.inputs():
         raise BoardError("display assignment or projection inputs changed")
 
 
@@ -228,32 +221,51 @@ def _publish(
     return "updated"
 
 
-def _publish_worker_results(
-    env: Mapping[str, str], owner: dict[str, Any], expected: Projection
-) -> str:
-    identity = owner["session"]
-    with _confirmed_target(env, identity, expected.destination) as destination:
+def sync_worker_results(
+    env: Mapping[str, str],
+    store: ParentStore,
+    key: str,
+    identity: str,
+    generation: int,
+) -> dict[str, Any]:
+    """Project onto the confirmed parent pane, independent of board names."""
+    owner = read_record(
+        state_root(env) / "herdr-labels/owners" / f"{owner_token(identity)}.json"
+    )
+    expected = ("active", identity, generation)
+
+    def current() -> tuple[tuple[Any, ...], dict[str, Any]]:
+        row = store.read_record(key, casefold=True) or {}
+        return (row.get("status"), row.get("session"), row.get("generation")), row
+
+    with _confirmed_target(env, identity, owner) as destination:
         if destination is None:
-            return "not_configured"
+            return {"status": "not_configured"}
         client, guard = destination
+        binding, record = current()
+        if binding != expected:
+            return {"status": "owner_changed"}
 
         def check() -> None:
-            _verify(env, expected, worker_results=True)
+            binding, now = current()
+            if binding != expected or now.get(worker_notifications.FIELD) != record.get(
+                worker_notifications.FIELD
+            ):
+                raise BoardError("parent assignment or worker results changed")
             guard.check()
 
         row = guard.pane
         if (
             row.get("tokens", {}).get("tl_owner") != owner_token(identity)
-            or row.get("tokens", {}).get("tl_parent")
-            != f"{expected.repo}#{expected.parent}"
+            or row.get("tokens", {}).get("tl_parent") != key
         ):
             raise BoardError(
                 "confirmed parent label changed; run tl parent display sync"
             )
         label = worker_notifications.label(
-            worker_notifications.pending(owner, identity)
+            worker_notifications.pending(record, identity)
         )
-        result = client.publish(
+        return client.publish(
             row,
             agent=row["agent"],
             display=row.get("display_agent"),
@@ -261,7 +273,6 @@ def _publish_worker_results(
             validate=check,
             tokens_only=True,
         )
-        return str(result["status"])
 
 
 def _publish_name(
@@ -323,11 +334,7 @@ def _publish_name(
 
 
 def update(
-    env: Mapping[str, str],
-    assignments: Sequence[int],
-    *,
-    renamed: bool = False,
-    worker_result_owner: tuple[str, int] | None = None,
+    env: Mapping[str, str], assignments: Sequence[int], *, renamed: bool = False
 ) -> list[dict[str, Any]]:
     results = []
     for assignment_id in sorted(set(assignments)):
@@ -342,12 +349,6 @@ def update(
                 owner = expected.owner
                 if expected.retired or not owner or owner["status"] != "active":
                     result["status"] = "recipient_unavailable"
-                elif worker_result_owner is not None:
-                    result["status"] = (
-                        _publish_worker_results(env, owner, expected)
-                        if worker_result_owner == (owner["session"], owner["generation"])
-                        else "owner_changed"
-                    )
                 elif renamed:
                     result["status"] = _publish_name(
                         env, owner, repo, parent, name, expected=expected
@@ -356,7 +357,7 @@ def update(
                     result["status"] = _publish(
                         env, owner["session"], expected.count, expected=expected
                     )
-                _verify(env, expected, worker_results=worker_result_owner is not None)
+                _verify(env, expected)
         except (
             BoardError,
             OSError,

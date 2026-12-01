@@ -20,16 +20,25 @@ FIELD = "worker_result_notifications"
 PUBLIC_FIELDS = ("id", "child", "worker", "result", "reason", "finished_at", "delivery")
 
 
+def _identifier(followup: Mapping[str, Any]) -> str:
+    return digest(
+        [
+            "worker-result",
+            followup["id"],
+            Path(followup["run_dir"]).name,
+            owner_token(followup["owner"]),
+            followup["generation"],
+        ]
+    )
+
+
 def record(
     row: dict[str, Any], followup: dict[str, Any], child: int, worker: str
 ) -> dict[str, Any] | None:
     """The caller saves this receipt together with the terminal transition."""
     from board.parent_bells import delivery
 
-    owner = owner_token(followup["owner"])
-    generation = followup["generation"]
-    run = Path(followup["run_dir"]).name
-    identifier = digest(["worker-result", followup["id"], run, owner, generation])
+    identifier = _identifier(followup)
     notices = row.setdefault(FIELD, {})
     if identifier in notices:
         return None
@@ -39,11 +48,14 @@ def record(
         "id": identifier,
         "child": child,
         "worker": worker,
+        "delegation_id": followup["delegation_id"],
+        "followup_id": followup["id"],
+        "run_dir_id": Path(followup["run_dir"]).name,
         "result": followup["state"],
         "reason": worker_result.notice_reason(followup["reason"]),
         "finished_at": now,
-        "owner": owner,
-        "generation": generation,
+        "owner": owner_token(followup["owner"]),
+        "generation": followup["generation"],
         "acknowledged": False,
         # A crash around a send leaves a visible result without implying it
         # was accepted or permitting a second send with unknown side effects.
@@ -83,7 +95,7 @@ def publish(
             f"[worker-result:{identifier}] parent #{parent} child #{notice['child']}"
             f" {notice['worker']} {notice['result']}{reason}。"
             f"tl parent --parent {parent} inspect-worker --child {notice['child']}"
-            f" --worker {notice['worker']}"
+            f" --worker {notice['worker']} --result-id {identifier}"
         ),
     )
     with store.locked():
@@ -95,9 +107,7 @@ def publish(
             )
             store.save()
     if result != "owner_changed":
-        display = refresh_display(env, store, repo, parent, owner, generation)
-        if display.get("reason"):
-            print(f"worker result display: {display['reason']}", file=sys.stderr)
+        project_display(env, store, repo, parent, owner, generation)
 
 
 def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
@@ -111,6 +121,64 @@ def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
 
 def _matches(notice: Mapping[str, Any], owner: str, generation: int) -> bool:
     return bool(notice["owner"] == owner and notice["generation"] == generation)
+
+
+def _owned_notice(
+    row: Mapping[str, Any], identity: str | None, identifier: str
+) -> dict[str, Any] | None:
+    if identity is None or not _owned(row, identity):
+        return None
+    notice: dict[str, Any] | None = row.get(FIELD, {}).get(identifier)
+    if notice is not None and _matches(
+        notice, owner_token(identity), row["generation"]
+    ):
+        return notice
+    return None
+
+
+def for_run(
+    row: Mapping[str, Any],
+    identity: str | None,
+    child: int,
+    worker: str,
+    followup: Mapping[str, Any] | None,
+    directory: Path | None,
+) -> str | None:
+    """Find the notice for this exact series and terminal run, including read receipts."""
+    if (
+        identity is None
+        or not row.get(FIELD)
+        or followup is None
+        or directory is None
+        or followup["run_dir"] != str(directory)
+    ):
+        return None
+    identifier = _identifier(followup)
+    notice = _owned_notice(row, identity, identifier)
+    if (
+        notice is not None
+        and notice["child"] == child
+        and notice["worker"] == worker
+        # Pre-existing receipts already bind the series and run in their ID.
+        and notice.get("delegation_id", followup["delegation_id"])
+        == followup["delegation_id"]
+        and notice.get("followup_id", followup["id"]) == followup["id"]
+        and notice.get("run_dir_id", directory.name) == directory.name
+    ):
+        return identifier
+    return None
+
+
+def mark_handled(
+    row: Mapping[str, Any], identity: str | None, identifier: str | None
+) -> bool:
+    if identifier is None:
+        return False
+    notice = _owned_notice(row, identity, identifier)
+    if notice is None or notice["acknowledged"]:
+        return False
+    notice["acknowledged"] = True
+    return True
 
 
 def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
@@ -165,21 +233,19 @@ def label(notices: list[dict[str, Any]]) -> str:
 
 
 def acknowledge(
-    store: Store, key: str, identity: str, identifier: str
+    store: Store, key: str, identity: str, identifier: str, *, if_current: bool = False
 ) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9a-f]{64}", identifier):
         raise ValueError("invalid worker result ID")
     with store.operation(key), store.locked():
         row = store.parents.get(key, {})
-        notice = row.get(FIELD, {}).get(identifier)
-        if (
-            not _owned(row, identity)
-            or notice is None
-            or not _matches(notice, owner_token(identity), row["generation"])
-        ):
+        notice = _owned_notice(row, identity, identifier)
+        if notice is None:
+            if if_current:
+                return {}
             raise ValueError("worker result does not belong to the current assignment")
-        if not notice["acknowledged"]:
-            notice["acknowledged"] = True
+        changed = mark_handled(row, identity, identifier)
+        if changed:
             store.save()
         return {
             "id": identifier,
@@ -187,6 +253,7 @@ def acknowledge(
             "worker": notice["worker"],
             "acknowledged": True,
             "generation": row["generation"],
+            "changed": changed,
         }
 
 
@@ -198,17 +265,27 @@ def refresh_display(
     owner: str,
     generation: int,
 ) -> dict[str, Any]:
-    from board import display, parent_bells, receivers
+    from board import display, parent_bells
     from board.errors import BoardError
 
     try:
         if parent_bells.shared_registry(env, store):
-            assignment = receivers.active_assignment(env, repo, parent)
-            if assignment is not None:
-                (result,) = display.update(
-                    env, [assignment.id], worker_result_owner=(owner, generation)
-                )
-                return result
+            return display.sync_worker_results(
+                env, store, f"{repo.casefold()}#{parent}", owner, generation
+            )
     except (BoardError, OSError, ValueError, KeyError, TypeError):
         return {"status": "error", "reason": "route_unavailable"}
     return {"status": "not_configured"}
+
+
+def project_display(
+    env: Mapping[str, str],
+    store: Store,
+    repo: str,
+    parent: int,
+    owner: str,
+    generation: int,
+) -> None:
+    display = refresh_display(env, store, repo, parent, owner, generation)
+    if display.get("reason"):
+        print(f"worker result display: {display['reason']}", file=sys.stderr)

@@ -21,6 +21,8 @@ PUBLIC_REASONS = frozenset(
         "automatic_resume_refused",
         "capacity_blocked",
         "event_already_consumed",
+        "monitor_exited_before_terminal",
+        "monitor_start_failed",
         "rejected_before_start",
         "runtime_unconfirmed",
         "worker_runtime_failed",

@@ -55,11 +55,13 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 ## ワーカー終端通知
 
-手動親が起動した自動再開の系列が `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。人間への確認が必要なワーカーは `needs_parent` で返す。系列とその最後のrunから作ったIDを使い、終端への遷移が通知を一度だけ作る。
+手動親が起動した自動再開の系列が `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。人間への確認が必要なワーカーは `needs_parent` で返す。通知には委任・系列・最後のrunを結び付け、系列とrunから作ったIDを使う。監視の起動拒否は呼出元が、受付後の異常終了は同じsystemd invocationの `ExecStopPost` が終端通知を記録する。
 
 呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴の受理は `delivery.state: notified`、経路不明・受信拒否・結果不明はそれぞれ理由付きで残す。配信を確定できない通知も、受信先の次の親CLI応答に載る。agyでは受信hookにも載る。
 
-担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。`ack-worker-result --id` で指定した結果を対応済みにし、表示から外す。`status`、`inspect-worker`、`wait-worker` の取得だけでは対応済みにならない。実際の確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
+
+`inspect-worker` と終端まで待った `wait-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`stop-worker` は終了確認時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
 
 ## 計測（PARENT_METRICS_FILE）
 

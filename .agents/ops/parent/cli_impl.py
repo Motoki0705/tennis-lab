@@ -207,6 +207,8 @@ def parser() -> argparse.ArgumentParser:
             )
         if name == "continue-worker":
             worker.add_argument("--evidence-file")
+        if name == "inspect-worker":
+            worker.add_argument("--result-id", help="通知IDで対象の系列とrunを指定する")
         if name == "stop-worker":
             worker.add_argument("--spec", required=True)
     commands.add_parser("ack-worker-result").add_argument("--id", required=True)
@@ -674,6 +676,25 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 recipient = session_identity(os.environ)
         if recipient is not None and args.command != "wait-worker":
             worker_recipient = (store, parent_key, recipient)
+
+        def accept_worker_result(value: dict[str, Any]) -> None:
+            identifier = value.get("worker_result_id")
+            if recipient is None or identifier is None:
+                return
+            # The exact result has already been written to stdout.
+            acknowledgement = worker_notifications.acknowledge(
+                store, parent_key, recipient, identifier, if_current=True
+            )
+            if acknowledgement.get("changed"):
+                worker_notifications.project_display(
+                    os.environ,
+                    store,
+                    gh.repo,
+                    parent,
+                    recipient,
+                    acknowledgement["generation"],
+                )
+
         if args.command in {"merge-status", "wait-merge"}:
             from lib.ops_review.merge_gate_impl import latest, view, wait
 
@@ -698,6 +719,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 recipient=recipient,
             )
             emit(value, indent=2)
+            if value["wait_state"] in {"ended", "followup_error"}:
+                accept_worker_result(value)
             return code
         if args.command == "ack-worker-result":
             owner = nonempty(identity, "parent identity")
@@ -949,6 +972,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
             worker_result = continuation.complete(args, worker_result)
             emit(worker_result, indent=2)
+            if args.command == "inspect-worker" or (
+                args.command == "stop-worker"
+                and worker_result.get("termination_confirmed")
+            ):
+                accept_worker_result(worker_result)
             return 0
         operation = (
             nullcontext()
@@ -967,6 +995,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         )
         transaction = store.snapshot() if read_only(args) else store.locked()
         history_reads = gh.history_read_scope()
+        handled_review_generation: int | None = None
         from .improvements import lock_key
 
         improvement_operation = (
@@ -1253,6 +1282,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     review_selection=review_choice(session, args),
                     options=options,
                 )
+                if result.get("acknowledged_worker_results"):
+                    handled_review_generation = session.row["generation"]
             elif command == "merge-knowledge":
                 from lib.ops_review.knowledge_progression import (
                     register as merge_knowledge,
@@ -1277,6 +1308,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "basis-revoke",
             }:
                 session.sync_progress()
+        if handled_review_generation is not None and recipient is not None:
+            worker_notifications.project_display(
+                os.environ, store, gh.repo, parent, recipient, handled_review_generation
+            )
         if command in {"review-request", "merge-knowledge", "merge-confirm"}:
             from lib.ops_review.merge_gate_impl import start, state_path, wait
 

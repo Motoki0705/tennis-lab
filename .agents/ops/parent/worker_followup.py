@@ -163,7 +163,7 @@ def terminal_notice(
 ) -> dict[str, Any] | None:
     if (
         record is not None
-        and record["monitor_started"]
+        and (record["monitor_started"] or record["wait"] is not None)
         and record["state"] in worker_result.TERMINAL_STATES
         and same_owner(row, record)
         and not row.get("dispatch")

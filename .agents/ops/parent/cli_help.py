@@ -47,7 +47,7 @@ EXAMPLES = {
     "run-worker": "run-worker --child 1217 --worker quality --from BASE_SHA --prompt-file compare.md\n--fromは専用branch・worktree・共有入力・venvを準備して予約し、そのまま起動する。既存予約は--fromを省く。終了後に同じ担当へ追加検証を渡すには --resume --prompt-file next.md。調査結果だけを受け取る場合は --planning。\nagy手動親ではsetsid/&を使わずrun_commandの非同期タスクで直接起動し、wait-worker --after-run を接続する。",
     "start-worker": "start-worker --child 1217 --worker quality --from BASE_SHA --prompt-file compare.md\n自律親用。返されたjob_idで予約を識別し、inspect-workerで終了と成果物を照合する。",
     "continue-worker": "continue-worker --child 1217 --worker primary --prompt-file fix.md\n自律親用。同じbranch・sessionの終了を照合してから修正を渡す。",
-    "inspect-worker": "inspect-worker --child 1217 --worker quality\n実行状態とfinal_fileを確認する。手動担当のrun_dirは次の待機や未起動取消に使う。",
+    "inspect-worker": "inspect-worker --child 1217 --worker quality\n実行状態とfinal_fileを確認する。手動担当は --result-id で通知が指すrunを指定できる。run_dirは次の待機や未起動取消に使う。",
     "ack-worker-result": "ack-worker-result --id RESULT_ID\nstatusのworker_results.pendingにあるIDを指定し、対応済みの終端結果を記録する。",
     "wait-worker": "wait-worker --child 1217 --worker quality --after-run none --timeout 900\n手動担当の再開前は直前のrun_dirを控え、--after-run RUN_DIRで後続runの記録から待つ。省略時は記録済みの最新runを待つ。\n終了値0は終了・回収済み。手動委任は監視・自動再開の終了まで待つ。runner_summary、final_file、followupで結果を確認する。124は時間満了で再待機可。2は理由を読み、inspect-workerで元runの状態を照合する。agy手動親もsetsid/&を付けずrun_commandの非同期タスクで直接実行する。",
     "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\nrun-workerまたはinspect-workerが返したrun_dirを指定する。最新の手動起動でランナーの消滅とrun dirの不在を確認できたときに、予約とログ捕捉を未起動として終結する。同じ委任でrun-workerを再実行できる。",

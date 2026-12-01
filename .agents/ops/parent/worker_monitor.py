@@ -45,6 +45,7 @@ from runtime.context import (  # noqa: E402
 from . import worker_followup, worker_notifications, worker_slots  # noqa: E402
 from .github import GitHub  # noqa: E402
 from .local_jobs import LOCAL_JOB_ENV_VAR, notify_ready  # noqa: E402
+from .policy import digest  # noqa: E402
 from .snapshot import git  # noqa: E402
 from .state import Store  # noqa: E402
 from .worker_wait_sources import ci_result, local_result, queue_result  # noqa: E402
@@ -72,7 +73,18 @@ def start(
     directory = store.directory.resolve()
     setup = [f"--setenv={HOME_ENV}={context.runtime_home}"]
     command = child_command(
-        "parent-worker-monitor", str(directory), repo, str(parent), str(child), worker, chain
+        "parent-worker-monitor",
+        str(directory),
+        repo,
+        str(parent),
+        str(child),
+        worker,
+        chain,
+    )
+    # systemd parses C-escaped words. The colon prefix disables environment
+    # substitution and StopPost still runs if the monitor itself is killed.
+    on_exit = " ".join(
+        json.dumps(arg, ensure_ascii=False) for arg in [*command.argv, "--service-exit"]
     )
     # A transient service is forked by the user manager. setsid alone would
     # still leave a descendant of an agent runner subject to subreaper cleanup.
@@ -92,6 +104,7 @@ def start(
             "--property=UMask=0077",
             f"--property=UnsetEnvironment={GENERATION_FD_ENV}",
             f"--property=WorkingDirectory=-{context.repo_root}",
+            f"--property=ExecStopPost=:{on_exit}",
             *setup,
             *options,
             "--",
@@ -168,7 +181,12 @@ class Monitor:
             _, record = target
             if record["state"] != "waiting" or record["monitor_started"]:
                 return False
-            record.update(monitor_started=True, process=process_identity(os.getpid()))
+            invocation = os.environ.get("INVOCATION_ID")
+            record.update(
+                monitor_started=True,
+                process=process_identity(os.getpid()),
+                monitor_invocation=digest(invocation) if invocation else None,
+            )
             self.store.save()
             return True
 
@@ -320,6 +338,7 @@ class Monitor:
         *,
         state: Literal["error", "needs_parent"] = "error",
         unclaimed_only: bool = False,
+        stopped_invocation: str | None = None,
     ) -> bool:
         with self.store.operation(self.key), self.store.locked():
             target = self.bound(self.store.parents)
@@ -327,6 +346,11 @@ class Monitor:
                 return False
             _, record = target
             if unclaimed_only and record["monitor_started"]:
+                return False
+            if stopped_invocation is not None and (
+                stopped_invocation != record.get("monitor_invocation")
+                or worker_followup.live(record)
+            ):
                 return False
             record.update(state=state, reason=reason)
             notice = worker_followup.terminal_notice(
@@ -441,13 +465,28 @@ def main() -> int:
     parser.add_argument("child", type=int)
     parser.add_argument("worker")
     parser.add_argument("chain")
+    parser.add_argument("--service-exit", action="store_true")
     args = parser.parse_args()
     store = Store(args.state_dir)
     try:
         _require_chain(args.chain)
         context = current()
-        if not os.environ.get("NOTIFY_SOCKET") or Path.cwd() != context.repo_root.resolve():
-            raise ValueError("worker follow-up requires its configured repository and service socket")
+        invocation = os.environ.get("INVOCATION_ID", "")
+        service_result = os.environ.get("SERVICE_RESULT", "")
+        if args.service_exit:
+            if not re.fullmatch(r"[0-9a-f]{32}", invocation) or not re.fullmatch(
+                r"[a-z][a-z-]*", service_result
+            ):
+                raise ValueError(
+                    "worker follow-up exit requires the systemd invocation and result"
+                )
+        elif (
+            not os.environ.get("NOTIFY_SOCKET")
+            or Path.cwd() != context.repo_root.resolve()
+        ):
+            raise ValueError(
+                "worker follow-up requires its configured repository and service socket"
+            )
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"worker follow-up checkout refused: {exc}", file=sys.stderr)
         return 75
@@ -459,6 +498,12 @@ def main() -> int:
         args.worker,
         args.chain,
     )
+    if args.service_exit:
+        monitor.fail(
+            f"monitor_exited_before_terminal: {service_result}",
+            stopped_invocation=digest(invocation),
+        )
+        return 0
     if not monitor.claim():
         return 0
     try:
