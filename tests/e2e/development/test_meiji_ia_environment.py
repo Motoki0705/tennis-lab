@@ -151,6 +151,7 @@ def test_bootstrap_reuses_checkout_at_requested_commit(
     assert all("--require-hashes" in command for command in builds if " pip sync " in command)
     assert all("--no-cache" in command for command in builds if " pip install " in command)
     assert (root / "cache/job-artifacts.sha256").is_file()
+    assert (root / "cache/environment-commit").read_text() == commit + "\n"
 
     result = _bootstrap(root, _git(repo, "rev-parse", "HEAD"), **options)
     assert result.returncode != 0

@@ -13,19 +13,24 @@ repo_url="${TENNIS_MEIJI_IA_REPO_URL:-https://github.com/Motoki0705/tennis-lab.g
 checkout="$root/checkout"
 downloads="$root/cache/downloads"
 job_manifest="$root/cache/job-artifacts.sha256"
+environment_commit="$root/cache/environment-commit"
 
 # Guard managed paths before creating files or invoking installers.
 [[ "$root" == /* && "$root" != / && "$(realpath -m -- "$root")" == "$root" ]] ||
     fail "root must be an absolute, resolved directory"
 for path in .bootstrap.lock checkout checkout/.git checkout/third_party checkout/third_party/DINO \
     checkout/third_party/dinov3 checkout/outputs checkout/outputs/dino_extension \
-    venv data runs cache cache/{tmp,downloads,config,share,state,uv,huggingface,torch,torch_extensions,triton,cuda,matplotlib,extension-path,job-artifacts.sha256} \
+    venv data runs cache cache/{tmp,downloads,config,share,state,uv,huggingface,torch,torch_extensions,triton,cuda,matplotlib,extension-path,environment-commit,job-artifacts.sha256} \
     opt opt/{bin,bin/uv,bin/ninja,cuda,python,system,system/bin,uv-tools}; do
     [[ ! -L "$root/$path" ]] || fail "managed path is a symlink: $path"
 done
 mkdir -p -- "$downloads" "$root"/{cache/tmp,opt/bin,data,runs}
 exec {lock_fd}>> "$root/.bootstrap.lock"
 flock -n "$lock_fd" || fail "another bootstrap already holds this root"
+if [[ -e "$environment_commit" ]]; then
+    [[ -f "$environment_commit" && "$(< "$environment_commit")" == "$commit" ]] ||
+        fail "root was bootstrapped for a different commit; use a separate root for $commit"
+fi
 stage="$(mktemp -d "$root/cache/tmp/bootstrap.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
@@ -184,5 +189,7 @@ write_text_atomic(checkout.parent / "cache/extension-path", f"{extension}\n")
 PY
 stage_log "record job artifact checksums"
 source "$remote_scripts/env.sh" --record > "$stage/job-artifacts.sha256"
+printf '%s\n' "$commit" > "$stage/environment-commit"
+mv -T -- "$stage/environment-commit" "$environment_commit"
 mv -T -- "$stage/job-artifacts.sha256" "$job_manifest"
 stage_log "environment ready for $commit"
