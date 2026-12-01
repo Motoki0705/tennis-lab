@@ -46,6 +46,8 @@ REMOTE
 export TENNIS_MEIJI_IA_ROOT="$(mktemp -d "$base/rebuild-test.XXXXXXXX")"
 ```
 
+2026-12-01 の CPU キューでは、通常ルートの初回構築に 515 秒、修正版でパッケージと拡張を再利用する実行に 44 秒かかった。所要は bootstrap の開始から終了まで。初回構築には Git、Python、wheel、RPM とシステム実行ファイルの取得、および拡張ビルドを含む。別の空ルートでの再構築と GPU ジョブの出力は [#3085](https://github.com/Motoki0705/tennis-lab/issues/3085) に記録する。
+
 ジョブの Bash では `env.sh` を source してから checkout に移る。LSF が設定した `CUDA_VISIBLE_DEVICES` を引き継ぎ、仮想環境、互換ライブラリ、拡張とキャッシュのパスを設定する。
 
 ```bash
