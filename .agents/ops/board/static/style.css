@@ -503,6 +503,16 @@ kbd {
 .feed-scroll {
   padding: 8px 26px 12px;
 }
+.feed-history {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+}
+.feed-history summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 10px 0;
+}
 .execution-panel {
   position: relative;
   flex: 1;
@@ -1010,6 +1020,13 @@ kbd {
 .post-content {
   flex: 1;
   min-width: 0;
+}
+.post-attention {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+  margin: 4px 0;
+  padding-inline-start: 16px;
 }
 .post-meta {
   display: flex;

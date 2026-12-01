@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from .errors import BoardError
 from .reactions import views as reaction_views
+
+PostProjection = Callable[[sqlite3.Connection, str], dict[str, Any]]
 
 REASONS = {
     "awaiting_hook": "agy の次のターンで未読提示",

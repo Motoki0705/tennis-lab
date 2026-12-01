@@ -851,6 +851,8 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
     local = client.get("/api/execution").raise_for_status().json()
     assert local["parents"][-1]["herdr"]["status"] == "not_observed"
     refreshed = client.get("/api/execution?refresh=true").json()
+    world.post()
+    post = client.get("/api/changes").raise_for_status().json()["posts"][0]
     result = subprocess.run(
         [
             "node",
@@ -862,7 +864,7 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
                 "local": local,
                 "refreshed": refreshed,
                 "unobserved": unobserved,
-                "post": world.post(),
+                "post": post,
             }
         ),
         env=world.env(),
@@ -1372,6 +1374,100 @@ def test_name_filters_include_only_matching_sent_and_received_posts(
     assert [post["id"] for post in changed_filter["posts"]] == [reply["id"]]
 
 
+def test_attention_cursor_tracks_assignment_retirement_and_restoration(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    monkeypatch.setattr(
+        w.board.service.GitHub,
+        "issue",
+        lambda _github, _number: {"title": "Standalone issue", "labels": []},
+    )
+    w.fake.fail_once_for.add(w.assignments[2].id)
+    root = w.post(kind="request")
+    question = w.question_for_human()
+    mixed = w.post(to=["human", w.assignments[3].name], kind="request")
+    saved = w.message_rows()
+    received = {"name": w.assignments[2].name, "direction": "received"}
+    sent = {"name": w.assignments[2].name, "direction": "sent"}
+    before = client.get("/api/changes", params=received).json()
+    other = client.get("/api/changes", params=sent).json()
+    assert [post["id"] for post in before["posts"]] == [root["id"]]
+    assert before["posts"][0]["attention"] == {"waiting": "open", "issues": "open"}
+    assert other["posts"] == []
+
+    # The lifecycle sync retains the assignment across release and handoff.
+    for status, session, generation in (
+        ("released", "codex:board-owner-2", 1),
+        ("handoff_pending", "codex:board-owner-2", 1),
+        ("active", "codex:board-successor-2", 2),
+    ):
+        w.change(2, status=status, session=session, generation=generation)
+        assert w.board.service.sync_parent(w.env(2), "o/r", 2)["status"] == "retained"
+        unchanged = client.get(
+            "/api/changes", params={**received, "cursor": before["cursor"]}
+        ).json()
+        assert unchanged["posts"] == [] and unchanged["changed_threads"] == []
+
+    w.change(2, status="ended")
+    assert (
+        client.get(
+            "/api/changes", params={**received, "cursor": before["cursor"]}
+        ).json()["posts"]
+        == []
+    )
+    assert w.board.service.sync_parent(w.env(2), "o/r", 2)["status"] == "retired"
+    retired = client.get(
+        "/api/changes", params={**received, "cursor": before["cursor"]}
+    ).json()
+    assert not retired["reset"] and retired["changed_threads"] == [root["id"]]
+    (archived,) = retired["posts"]
+    assert archived["id"] == root["id"]
+    assert archived["attention"] == {"waiting": "history", "issues": "history"}
+    assert archived["recipients"][0]["attention"] == {
+        "waiting": "recipient_retired",
+        "issues": "recipient_retired",
+    }
+    assert client.get(f"/api/thread/{root['id']}").json()["posts"] == [archived]
+    excluded = client.get(
+        "/api/changes", params={**sent, "cursor": other["cursor"]}
+    ).json()
+    assert not excluded["reset"] and excluded["posts"] == []
+    assert excluded["changed_threads"] == [root["id"]]
+
+    w.change(2, status="active", generation=3)
+    assert w.board.service.sync_parent(w.env(2), "o/r", 2)["status"] == "retained"
+    restored = client.get(
+        "/api/changes", params={**received, "cursor": retired["cursor"]}
+    ).json()
+    assert not restored["reset"] and restored["changed_threads"] == [root["id"]]
+    assert restored["posts"] == before["posts"]
+
+    queries = {"include_questions": "true"}
+    initial = client.get("/api/changes", params=queries).json()
+    assert [row["id"] for row in initial["questions"]] == [question["id"]]
+    w.change(1, status="ended")
+    assert w.board.service.sync_parent(w.env(), "o/r", 1)["status"] == "retired"
+    delta = client.get(
+        "/api/changes", params={**queries, "cursor": initial["cursor"]}
+    ).json()
+    assert delta["questions"] == []
+    assert [post["id"] for post in delta["posts"]] == [mixed["id"], question["id"]]
+    mixed_view, human_view = delta["posts"]
+    assert mixed_view["attention"]["waiting"] == "open"
+    assert {
+        row["name"]: row["attention"]["waiting"] for row in mixed_view["recipients"]
+    } == {
+        "human": "sender_retired",
+        w.assignments[3].name: "open",
+    }
+    assert human_view["attention"]["waiting"] == "history"
+    assert human_view["recipients"][0]["attention"]["waiting"] == "sender_retired"
+    assert w.message_rows() == saved
+    with w.store.read() as connection:
+        assert w.board.activity.has_pending(connection, w.assignments[2].id)
+
+
 def test_cursor_reports_new_posts_and_old_recipient_changes(
     world: World, client: TestClient, web: SimpleNamespace
 ) -> None:
@@ -1390,6 +1486,14 @@ def test_cursor_reports_new_posts_and_old_recipient_changes(
         recipient["read_at"] is not None and recipient["response_state"] == "accepted"
     )
     assert recipient["delivery_state"] == "delivery_failed"
+    assert recipient["attention"] == {
+        "waiting": "responded",
+        "issues": "read_or_answered",
+    }
+    assert updated["posts"][1]["attention"] == {
+        "waiting": "history",
+        "issues": "history",
+    }
     assert updated["agents"] is not None
     # A lagging client can still receive all changes, even after another poll.
     again = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
@@ -1401,6 +1505,13 @@ def test_cursor_reports_new_posts_and_old_recipient_changes(
             "/api/changes", params={"cursor": updated["cursor"]}
         ).json()
     assert reset["reset"] is True and len(reset["posts"]) == 2
+
+    world.board.messages.ack(world.env(2), post_id=root["id"], state="done")
+    done = client.get("/api/changes", params={"cursor": updated["cursor"]}).json()
+    assert done["changed_threads"] == [root["id"]]
+    (finished,) = done["posts"]
+    assert finished["recipients"][0]["response_state"] == "done"
+    assert finished["attention"] == updated["posts"][1]["attention"]
 
 
 def test_open_thread_changes_are_reported_outside_the_name_filter(
@@ -1590,6 +1701,25 @@ def test_security_headers_hosts_assets_and_html_text(
         assert client.get(url).status_code == 404
 
 
+def run_board_rendering(world: World, payload: dict[str, Any]) -> None:
+    result = subprocess.run(
+        [
+            "node",
+            str(Path(__file__).with_name("board_rendering.cjs")),
+            str(
+                Path(__file__).resolve().parents[3] / ".agents/ops/board/static/app.js"
+            ),
+        ],
+        input=json.dumps(payload),
+        env=world.env(),
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("human_sender", [False, True])
 def test_human_posts_render_in_timeline_and_thread(
     world: World, client: TestClient, human_sender: bool
@@ -1607,24 +1737,215 @@ def test_human_posts_render_in_timeline_and_thread(
         assert response.status_code == 200
     else:
         world.question_for_human(body="@human Please check this post.")
-    posts = client.get("/api/changes").json()["posts"]
-    assert len(posts) == 1
-    result = subprocess.run(
-        [
-            "node",
-            str(Path(__file__).with_name("board_rendering.cjs")),
-            str(
-                Path(__file__).resolve().parents[3] / ".agents/ops/board/static/app.js"
-            ),
-        ],
-        input=json.dumps(posts[0]),
-        env=world.env(),
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=15,
+    (post,) = client.get("/api/changes").json()["posts"]
+    if human_sender:
+        assert response.json()["post"] == post
+    run_board_rendering(world, post)
+
+
+def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    # Inbox display publication is separate from saved delivery and Web polling.
+    monkeypatch.setattr(
+        importlib.import_module("board.display"), "update", lambda _env, _ids: []
     )
-    assert result.returncode == 0, result.stderr
+    recipients = [w.assignments[parent].name for parent in (2, 3)]
+    human = w.question_for_human(subject="人間への質問")
+    w.fake.fail_once_for.update(w.assignments[parent].id for parent in (2, 3))
+    multiple = w.post(to=recipients, kind="request", subject="折り返しの依頼")
+    w.fake.fail_once_for.add(w.assignments[3].id)
+    retry = w.post(to=recipients, kind="request", subject="再試行する依頼")
+    w.board.messages.ack(w.env(2), post_id=retry["id"], state="accepted")
+    held = w.post(to=[w.assignments[4].name], subject="一時不在の宛先")
+    uncertain = w.post(
+        kind="info",
+        notifiers={
+            "codex": lambda _notice: w.board.delivery.NotificationResult(
+                False, "notification_uncertain"
+            )
+        },
+    )
+    initial = client.get("/api/changes").json()
+    initial_posts = {post["id"]: post for post in initial["posts"]}
+    assert initial_posts[held["id"]]["attention"]["issues"] == "open"
+    assert initial_posts[uncertain["id"]]["recipients"][0]["retryable"] is False
+    assert initial_posts[uncertain["id"]]["attention"]["waiting"] is None
+    assert initial_posts[uncertain["id"]]["attention"]["issues"] == "open"
+    original = initial_posts[multiple["id"]]
+    assert [row["attention"]["issues"] for row in original["recipients"]] == [
+        "open",
+        "open",
+    ]
+    assert all(row["attempts"] == 1 for row in original["recipients"])
+
+    cli_post = w.board.messages.read(w.env(2), multiple["id"])["post"]
+    assert "attention" not in cli_post
+    assert all("attention" not in row for row in cli_post["recipients"])
+    calls = list(w.fake.calls)
+    skip = w.board.redelivery.dispatch_post(
+        w.env(), w.routes, post_id=multiple["id"], to=recipients[0]
+    )["recipients"][0]
+    assert skip["skip_reason"] == "already_read" and not skip["attempted"]
+    assert w.fake.calls == calls
+    w.board.messages.ack(w.env(2), post_id=multiple["id"], state="declined")
+    first = client.get(
+        "/api/changes",
+        params={"cursor": initial["cursor"], "include_questions": "true"},
+    ).json()
+    (partial,) = first["posts"]
+    assert not first["reset"] and partial["id"] == multiple["id"]
+    assert partial["attention"] == {"waiting": "open", "issues": "open"}
+    assert [row["attention"]["waiting"] for row in partial["recipients"]] == [
+        "responded",
+        "open",
+    ]
+    assert [row["attention"]["issues"] for row in partial["recipients"]] == [
+        "read_or_answered",
+        "open",
+    ]
+    reply = w.board.messages.reply(
+        w.env(3),
+        post_id=multiple["id"],
+        body="依頼を確認しました。",
+        notifiers=w.routes,
+    )["post"]
+    before_retry = len(w.fake.calls)
+    retried = w.board.redelivery.dispatch_post(w.env(), w.routes, post_id=retry["id"])
+    assert [row["skip_reason"] for row in retried["recipients"]] == [
+        "already_notified",
+        None,
+    ]
+    assert (
+        w.board.redelivery.dispatch_post(w.env(), w.routes, post_id=retry["id"])[
+            "status"
+        ]
+        == "no_targets"
+    )
+    assert [call.parent for call in w.fake.calls[before_retry:]] == [3]
+    w.board.messages.ack(w.env(3), post_id=retry["id"], state="done")
+    second = client.get(
+        "/api/changes", params={"cursor": first["cursor"], "include_questions": "true"}
+    ).json()
+    assert not second["reset"]
+    assert [post["id"] for post in second["posts"]] == [
+        reply["id"],
+        retry["id"],
+        multiple["id"],
+    ]
+    reply_view, sent, archived = second["posts"]
+    assert reply_view["attention"]["waiting"] is None
+    assert sent["attention"] == {"waiting": "history", "issues": None}
+    assert sent["recipients"][1]["response_state"] == "done"
+    assert sent["recipients"][1]["attention"]["waiting"] == "responded"
+    assert [row["attempts"] for row in sent["recipients"]] == [1, 2]
+    assert archived["attention"] == {"waiting": "history", "issues": "history"}
+    assert [row["response_state"] for row in archived["recipients"]] == [
+        "declined",
+        "answered",
+    ]
+    for old, current in zip(
+        original["recipients"], archived["recipients"], strict=True
+    ):
+        assert current["attention"]["waiting"] == "responded"
+        assert current["attention"]["issues"] == "read_or_answered"
+        for field in ("delivery_state", "delivery_reason", "attempts", "attempted_at"):
+            assert current[field] == old[field]
+    thread = client.get(f"/api/thread/{multiple['id']}").json()
+    assert thread["posts"][0] == archived
+
+    run_board_rendering(
+        w,
+        {
+            "initial": initial,
+            "partial": first,
+            "resolved": second,
+            "thread": thread,
+            "participant": recipients[1],
+            "ids": {
+                "human": human["id"],
+                "multiple": multiple["id"],
+                "retry": retry["id"],
+                "held": held["id"],
+                "uncertain": uncertain["id"],
+            },
+        },
+    )
+
+
+def test_board_rendering_keeps_cursor_state_after_late_reaction_response(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        importlib.import_module("board.display"), "update", lambda _env, _ids: []
+    )
+    world.fake.fail_once_for.add(world.assignments[2].id)
+    root = world.post(kind="request")["id"]
+    headers = write_headers(client)
+    initial = client.get("/api/changes").raise_for_status().json()
+    reaction = (
+        client.put(f"/api/posts/{root}/reactions/+1", headers=headers)
+        .raise_for_status()
+        .json()
+    )
+    assert reaction["post"]["attention"] == {"waiting": "open", "issues": "open"}
+    world.change(2, status="ended")
+    assert (
+        world.board.service.sync_parent(world.env(2), "o/r", 2)["status"] == "retired"
+    )
+
+    def changes_since(previous: dict[str, Any]) -> dict[str, Any]:
+        payload: dict[str, Any] = (
+            client.get("/api/changes", params={"cursor": previous["cursor"]})
+            .raise_for_status()
+            .json()
+        )
+        return payload
+
+    retired = changes_since(initial)
+    (archived,) = retired["posts"]
+    assert archived["attention"] == {"waiting": "history", "issues": "history"}
+    assert archived["reactions"] == reaction["post"]["reactions"]
+    empty = changes_since(retired)
+    assert not empty["reset"] and empty["posts"] == []
+    thread_url = f"/api/thread/{root}"
+    before_reply = client.get(thread_url).raise_for_status().json()
+
+    created = (
+        client.post(
+            "/api/posts",
+            headers=headers,
+            json={
+                "kind": "request",
+                "subject": "新しい依頼",
+                "body": "次の作業を確認してください。",
+                "to": [world.assignments[3].name],
+            },
+        )
+        .raise_for_status()
+        .json()
+    )
+    reply = (
+        client.post(
+            f"/api/posts/{root}/replies",
+            headers=headers,
+            json={"body": "人間から返信しました。"},
+        )
+        .raise_for_status()
+        .json()
+    )
+    confirmed = changes_since(empty)
+    after_reply = client.get(thread_url).raise_for_status().json()
+    run_board_rendering(
+        world,
+        {
+            "changes": [initial, retired, empty, confirmed],
+            "root": root,
+            "writes": {"reaction": reaction, "created": created, "reply": reply},
+            "threads": [before_reply, after_reply],
+        },
+    )
 
 
 def test_no_external_source_polling_without_explicit_roster_refresh(
@@ -2249,6 +2570,7 @@ def test_cli_human_recipient_unread_response_counts_and_read_api(
     receipt = read.json()["post"]["recipients"][0]
     assert receipt["read_at"] is not None and receipt["response_state"] is None
     assert receipt["delivery_state"] == "available"
+    assert receipt["attention"] == {"waiting": "open", "issues": None}
     repeated = client.post(f"/api/posts/{post['id']}/read", headers=headers).json()
     assert repeated["post"]["recipients"][0]["read_at"] == receipt["read_at"]
     updated = client.get("/api/changes", params={"cursor": changed["cursor"]}).json()
@@ -2288,7 +2610,7 @@ def test_human_can_join_visible_parent_thread_and_react_without_reading_it(
     )
     changed = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
     assert changed["changed_threads"] == [root["id"]]
-    assert changed["posts"][0]["reactions"][0]["reactors"] == reactors
+    assert changed["posts"] == [added.json()["post"]]
     removed = client.delete(url, headers=headers)
     assert removed.status_code == 200
     assert [
@@ -2646,6 +2968,7 @@ def test_shared_board_web_requires_runtime_activation_and_keeps_legacy_questions
         assert [post["id"] for post in payload["questions"]] == [post_id]
         assert payload["posts"][0]["body"] == "共有DBの履歴。"
         assert "question_details" not in payload["posts"][0]
+        assert payload["posts"][0]["attention"] == {"waiting": "open", "issues": None}
         # An older process still using the same state rejects the newer schema.
         with monkeypatch.context() as old:
             old.setattr(board.storage, "SCHEMA_VERSION", old_version)
