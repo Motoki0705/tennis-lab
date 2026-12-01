@@ -1,3 +1,4 @@
+mod activation;
 mod command;
 mod gc;
 mod manage;

@@ -703,6 +703,8 @@ tl parent board rename --parent 123 --name Barry
 全worktreeで共有し、ディレクトリ0700・DBと補助ファイル0600。
 SQLite WALと`BEGIN IMMEDIATE`で、名前の選択・再利用判定・更新を1トランザクションにする。
 最初のファイル作成とmigrationは専用flockで直列化する。失敗したtransactionはrollbackする。
+通常の書き込みは初回に現行schemaのDBを作成し、既存DBへの書き込みには現行schemaを要求する。
+既存DBのmigrationは世代の有効化で行う。
 読み取りは`mode=ro`と`query_only`によるsnapshotで、初期化やmigrationをしない。
 未知version・既存の未version化DB・破損を空状態で置換しない。
 
@@ -729,17 +731,21 @@ version 6→7は質問の3項目を格納する表を追加し、既存の投稿
 対応前の `tl-runtime` は既存DBに移行が必要な場合、導入手順を `status` に出して候補を保留する。
 
 1. schema変更をマージしたら、通常の更新周期を待つか、共有DBを使う環境で `tl-runtime update` を実行する。
-   `tl-runtime` はDBとWALの一時コピーで候補を検査し、合格後に候補のコードで共有DBを移行してから有効世代を切り替える。
+   `tl-runtime` はDBとWALの一時コピーで候補を検査する。合格後に共有DBの版を確認し、必要な移行を行ってから有効世代を切り替える。
 2. `tl-runtime status` で `active.source_sha` と `last_update.pending` を確認する。
    掲示板の検査または共有DBの移行に失敗した場合は旧世代が残り、`last_update.pending.reason` が `state_incompatible`、
    `detail` が理由を示す。原因を解消して `tl-runtime update --recheck` を実行する。
-   共有DBの移行直後に更新が中断した場合も `tl-runtime update --recheck` で切替を再試行できる。
+   移行の確定後に `update`・`pin`・`enable` の切替が中断した場合、`activation` が途中の操作と世代を示す。
+   切替を妨げた原因を解消して `tl-runtime update --recheck` を実行すると、その世代への切替が再開する。
 3. `tl parent board questions` が成功することを確認する。常駐Webは[世代切替時の入替え](../native/README.md#常駐serviceの入替え)で新しいコードへ移る。
    手動起動のWebは新しい有効世代で起動し直す。
    `curl -fsS -o /dev/null http://127.0.0.1:8790/api/changes` の成功と、既存の投稿・質問が表示されることを確認する。
 
 共有DBへの移行がcommitされると、新しい世代で起動し直すまで、旧世代の読み取りCLIとWebは新schemaを開けない。
 世代を指定せずに起動するCLIは、有効世代の切替直後から新schemaを読める。
+この版から、書き込みは `BEGIN IMMEDIATE` の直後にもschemaの版を確かめる。
+それより前の世代では、`_connect()` の版確認が終わってから `BEGIN IMMEDIATE` までの短い間に移行が確定すると、
+旧コードの書き込みが新schemaのDBに入る可能性が残る。
 
 ### テーブルの契約
 

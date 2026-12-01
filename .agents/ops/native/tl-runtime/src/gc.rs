@@ -1,4 +1,4 @@
-use crate::source::remove_frozen;
+use crate::{activation::Activation, source::remove_frozen};
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::fs::{self, TryLockError};
@@ -11,6 +11,9 @@ use tl_core::files::{Layout, open_generation};
 use tl_core::state::{ACTIVE, GenerationState, Index, PARKED, PIN, generation_dirs};
 
 pub fn collect(layout: &Layout, index: &mut Index) -> Result<Vec<String>> {
+    if Activation::read(layout)?.is_some() {
+        return Ok(Vec::new());
+    }
     {
         let guard = layout.gc_lock()?;
         guard.lock()?;

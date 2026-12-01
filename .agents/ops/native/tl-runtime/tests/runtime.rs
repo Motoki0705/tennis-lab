@@ -693,6 +693,75 @@ fn a_generation_from_an_older_preparation_is_prepared_again_for_the_same_source(
 }
 
 #[test]
+fn supervisor_enforces_verifier_success_contract_and_accepts_legacy_pin() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let legacy = fixture.active();
+    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold"]));
+    holder.line();
+    write(
+        &fixture.publisher,
+        ".agents/ops/runtime/entries.json",
+        r#"{"schema_version":1,"board_migration_protocol":1,"entries":{"parent":{"module":"demo"}}}"#,
+    );
+    write(
+        &fixture.publisher,
+        ".agents/ops/runtime/verify.py",
+        r#"
+import json
+import os
+from pathlib import Path
+import sys
+
+assert sys.argv[1:4] == ["--json", "--board-migration-protocol", "1"]
+if len(sys.argv) == 5:
+    assert sys.argv[4] == "--migrate-board"
+    (Path(os.environ["TL_RUNTIME_HOME"]) / "live-check").touch()
+    print(json.dumps({"schema_version": 1, "status": "passed", "reason": "passed",
+                      "checks": {"board_migration": "passed"}}))
+else:
+    print(Path(".agents/ops/verify-response.json").read_text())
+"#,
+    );
+    let good = json!({"schema_version": 1, "status": "passed", "reason": "passed",
+                     "checks": {"board_migration_required": false}});
+    let response = |value: &Value| {
+        write(
+            &fixture.publisher,
+            ".agents/ops/verify-response.json",
+            &value.to_string(),
+        );
+        commit(&fixture.publisher);
+    };
+    for (field, value) in [
+        ("schema_version", json!(2)),
+        ("status", json!("failed")),
+        ("reason", json!("state_incompatible")),
+        ("checks", json!({})),
+        ("checks", json!({"board_migration_required": "false"})),
+    ] {
+        let mut invalid = good.clone();
+        invalid[field] = value;
+        response(&invalid);
+        let result = output(fixture.cmd(SUPERVISOR, &["update"]));
+        assert_eq!(result.status.code(), Some(1));
+        assert_eq!(
+            parse(&result)["pending"]["reason"],
+            "verification_failed",
+            "{invalid}"
+        );
+        assert_eq!(fixture.active(), legacy);
+        assert!(!fixture.home.join("live-check").exists());
+    }
+    response(&good);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    assert!(fixture.home.join("live-check").exists());
+    success(fixture.cmd(SUPERVISOR, &["pin", &legacy]));
+    assert_eq!(fixture.active(), legacy);
+    holder.finish();
+}
+
+#[test]
 fn pin_disable_enable_repair_and_doctor_preserve_active_authority() {
     let fixture = Fixture::new();
     assert_eq!(

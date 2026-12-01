@@ -2055,7 +2055,8 @@ def test_v1_migration_preserves_name_lifetimes_and_nullable_identifier(
         before = connection.execute("SELECT * FROM name_assignments").fetchall()
     with pytest.raises(board.errors.BoardError, match="migration"), store.read():
         pass
-    with store.transaction() as connection:
+    store.migrate_existing()
+    with store.read() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0]
             == board.storage.SCHEMA_VERSION
@@ -2096,11 +2097,8 @@ def test_v2_schema_without_broadcast_is_rejected(message_world: World) -> None:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
     with pytest.raises(w.board.errors.BoardError, match="migration"), w.store.read():
         pass
-    with (
-        pytest.raises(w.board.errors.BoardError, match="inconsistent"),
-        w.store.transaction(),
-    ):
-        pass
+    with pytest.raises(w.board.errors.BoardError, match="inconsistent"):
+        w.store.migrate_existing()
     with sqlite3.connect(w.store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
         assert (

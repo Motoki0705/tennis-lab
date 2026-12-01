@@ -207,6 +207,7 @@ MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _question_details_schema,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
+_DATABASE_ERROR = "board database unavailable, corrupt or inconsistent"
 
 
 def directory(env: Mapping[str, str]) -> Path:
@@ -223,10 +224,10 @@ def _version(connection: sqlite3.Connection) -> int:
     return version
 
 
-def _require_current_version(connection: sqlite3.Connection) -> None:
-    if _version(connection) != SCHEMA_VERSION:
+def _require_current_version(version: int) -> None:
+    if version != SCHEMA_VERSION:
         raise SchemaMigrationRequired(
-            "board schema requires migration via tl-runtime update"
+            "board schema requires migration during runtime activation; run tl-runtime update"
         )
 
 
@@ -318,6 +319,8 @@ class Store:
                     raise BoardError(
                         "unversioned board database; refusing to replace it"
                     )
+                if create and not created:
+                    _require_current_version(version)
                 connection.execute("PRAGMA foreign_keys=ON")
                 if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
                     raise BoardError("board requires SQLite WAL mode")
@@ -334,7 +337,10 @@ class Store:
 
     def migrate_existing(self) -> None:
         """Apply the write path's migrations without initializing a missing DB."""
-        self._connect(create=False).close()
+        try:
+            self._connect(create=False).close()
+        except sqlite3.Error:
+            raise BoardError(_DATABASE_ERROR) from None
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -344,13 +350,11 @@ class Store:
             connection = self._connect(create=True)
             connection.execute("BEGIN IMMEDIATE")
             # A newer generation may have migrated the DB since _connect.
-            _require_current_version(connection)
+            _require_current_version(_version(connection))
             yield connection
             connection.commit()
         except sqlite3.Error:
-            raise BoardError(
-                "board database unavailable, corrupt or inconsistent"
-            ) from None
+            raise BoardError(_DATABASE_ERROR) from None
         finally:
             if connection is not None:
                 connection.close()  # Rolls back an incomplete transaction.
@@ -372,13 +376,11 @@ class Store:
             )
             connection.execute("PRAGMA query_only=ON")
             connection.execute("BEGIN")
-            _require_current_version(connection)
+            _require_current_version(_version(connection))
             _validate(connection)
             yield connection
         except sqlite3.Error:
-            raise BoardError(
-                "board database unavailable, corrupt or inconsistent"
-            ) from None
+            raise BoardError(_DATABASE_ERROR) from None
         finally:
             if connection is not None:
                 connection.close()

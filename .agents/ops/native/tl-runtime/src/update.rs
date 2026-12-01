@@ -1,9 +1,12 @@
-use crate::{gc, manage, source, verify};
+use crate::{
+    activation::{Activation, Operation},
+    gc, manage, source, verify,
+};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::fs::TryLockError;
 use tl_core::contract::{
-    Config, Manifest, PREPARATION, SCHEMA, VerificationStatus, git_id, read_pointer,
+    Config, Manifest, PREPARATION, SCHEMA, Verification, VerificationStatus, git_id, read_pointer,
 };
 use tl_core::files::{Layout, write_json};
 use tl_core::process::now;
@@ -59,6 +62,34 @@ impl Cycle {
         self.candidate_id = Some(id.to_owned());
         self.candidate_state = Some(state);
     }
+
+    fn activation_result(&mut self, id: &str, verification: &Verification) {
+        match verification.status {
+            VerificationStatus::Passed => {
+                self.candidate(id, GenerationState::Active);
+                self.outcome = "activated";
+            }
+            status => {
+                let (state, outcome) = if status == VerificationStatus::Held {
+                    (GenerationState::Held, "held")
+                } else {
+                    (GenerationState::Rejected, "rejected")
+                };
+                self.candidate(id, state);
+                self.pending(
+                    outcome,
+                    verification
+                        .reason
+                        .as_deref()
+                        .unwrap_or("verification_failed"),
+                    verification
+                        .detail
+                        .clone()
+                        .unwrap_or_else(|| format!("runtime.verify for {id}")),
+                );
+            }
+        }
+    }
 }
 
 pub fn run(layout: &Layout, recheck: bool) -> Result<bool> {
@@ -79,7 +110,8 @@ pub fn run(layout: &Layout, recheck: bool) -> Result<bool> {
 }
 
 fn run_cycle(layout: &Layout, recheck: bool, cycle: &mut Cycle) -> Result<()> {
-    if disabled(layout)? {
+    let activation = Activation::read(layout)?;
+    if activation.is_none() && disabled(layout)? {
         cycle.pending(
             "disabled",
             "disabled",
@@ -88,17 +120,37 @@ fn run_cycle(layout: &Layout, recheck: bool, cycle: &mut Cycle) -> Result<()> {
         return Ok(());
     }
     let config = Config::read(layout)?;
-    let path = manage::index_path(layout)?;
-    let mut index = Index::read(&path)?;
-    let result = select_and_update(layout, &config, recheck, cycle, &mut index);
+    let mut index = Index::read(&manage::index_path(layout)?)?;
+    let result = if let Some(activation) = activation {
+        resume(layout, &config, cycle, &mut index, activation)
+    } else {
+        select_and_update(layout, &config, recheck, cycle, &mut index)
+    };
     match gc::collect(layout, &mut index) {
         Ok(removed) => cycle.removed = removed,
         Err(error) => cycle.maintenance_errors.push(format!("gc: {error:#}")),
     }
-    if let Err(error) = index.write(&path) {
+    if let Err(error) = manage::index_path(layout).and_then(|path| index.write(&path)) {
         cycle.maintenance_errors.push(format!("index: {error:#}"));
     }
     result
+}
+
+fn resume(
+    layout: &Layout,
+    config: &Config,
+    cycle: &mut Cycle,
+    index: &mut Index,
+    activation: Activation,
+) -> Result<()> {
+    let mut candidate = activation.candidate(layout)?;
+    cycle.candidate(
+        &candidate.id,
+        GenerationRecord::for_manifest(&candidate).state,
+    );
+    let verification = activation.attempt(layout, config, index, &mut candidate, true)?;
+    cycle.activation_result(&candidate.id, &verification);
+    Ok(())
 }
 
 fn select_and_update(
@@ -262,33 +314,14 @@ fn select_and_update(
         }
     };
 
-    candidate.verification = verify::for_activation(layout, config, &candidate)?;
-    source::finish_verification(layout, &candidate)?;
-    index.insert(&candidate);
-    cycle.candidate(&candidate.id, index.generations[&candidate.id].state);
-    if let Some(reason) = &candidate.verification.reason {
-        let outcome = if candidate.verification.status == VerificationStatus::Held {
-            "held"
-        } else {
-            "rejected"
-        };
-        cycle.pending(
-            outcome,
-            reason,
-            candidate
-                .verification
-                .detail
-                .as_deref()
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("runtime.verify for {}", candidate.id)),
-        );
-    } else {
-        index.write(&layout.home.join(tl_core::state::INDEX))?;
-        manage::activate(layout, &candidate.id)?;
-        index.reconcile_active(Some(&candidate));
-        cycle.candidate(&candidate.id, GenerationState::Active);
-        cycle.outcome = "activated";
-    }
+    let verification = Activation::new(&candidate, Operation::Update).attempt(
+        layout,
+        config,
+        index,
+        &mut candidate,
+        false,
+    )?;
+    cycle.activation_result(&candidate.id, &verification);
     Ok(())
 }
 

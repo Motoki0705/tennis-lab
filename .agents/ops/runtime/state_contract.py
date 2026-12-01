@@ -105,6 +105,14 @@ def _migrate_board(store: BoardStore) -> None:
         raise BoardError(f"schema migration failed ({type(exc).__name__})") from None
 
 
+def _requires_migration(store: BoardStore) -> bool:
+    try:
+        with store.read():
+            return False
+    except SchemaMigrationRequired:
+        return True
+
+
 def _board(directory: Path) -> bool:
     db = BoardStore(directory).path
     if _signature(db) is None:
@@ -128,13 +136,11 @@ def _board(directory: Path) -> bool:
             if before[0] is not None and before == [
                 _signature(path) for path in (db, wal)
             ]:
-                try:
-                    with copy.read():
-                        return False
-                except SchemaMigrationRequired:
-                    _migrate_board(copy)
-                    with copy.read():
-                        return True
+                if not _requires_migration(copy):
+                    return False
+                _migrate_board(copy)
+                with copy.read():
+                    return True
     raise ValueError("board database changed while checking its schema")
 
 
@@ -148,9 +154,17 @@ def _check_board() -> bool:
 def migrate_board() -> None:
     """Migrate the live board as part of activation, after verification."""
     try:
-        _migrate_board(BoardStore(board_directory(os.environ)))
-    except BoardError as exc:
+        store = BoardStore(board_directory(os.environ))
+        if _signature(store.path) is not None:
+            _signature(store.path.with_name(store.path.name + "-wal"))
+            if _requires_migration(store):
+                _migrate_board(store)
+    except ValueError as exc:
         raise StateIncompatible(f"{BOARD_STATE}: activation {exc}") from None
+    except OSError as exc:
+        raise StateIncompatible(
+            f"{BOARD_STATE}: activation database check failed ({type(exc).__name__})"
+        ) from None
 
 
 def check() -> tuple[list[str], bool]:

@@ -648,7 +648,8 @@ def _state_files(directory: Path) -> dict[str, bytes]:
 
 
 BOARD_STORAGE = ".agents/ops/board/storage.py"
-BOARD_MIGRATION_ENV = "TL_RUNTIME_BOARD_MIGRATION_SUPPORTED"
+BOARD_PROTOCOL = ("--board-migration-protocol", "1")
+VERIFY = ".agents/ops/runtime/verify.py"
 BOARD_POST_ID = "00000000000000000000000000000001"
 
 
@@ -719,10 +720,11 @@ def board_runtime(tmp_path: Path, archived: Archive) -> BoardRuntime:
         )
     )
     (publisher / TABLE).write_text(
-        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+        '{"schema_version":1,"board_migration_protocol":1,"entries":{"parent":{"module":"parent"}}}'
     )
     _write_dependency_lock(publisher / "uv.lock", mismatch=None)
     storage = publisher / BOARD_STORAGE
+    # This synthetic v6 generation uses the guarded Store from this release.
     storage.write_text(
         storage.read_text()
         .replace("    _question_details_schema,\n", "")
@@ -758,9 +760,6 @@ def board_runtime(tmp_path: Path, archived: Archive) -> BoardRuntime:
     cache = home / "native-cache" / tree
     cache.mkdir(parents=True)
     shutil.copy2(archived.root / ".native/bin/tl-registry", cache)
-    update = runtime.runtime("update")
-    assert update["outcome"] == "activated", update
-    assert not database.parent.exists()
     database.parent.mkdir(parents=True)
     registry = state / "parent-sessions/registry.json"
     registry.parent.mkdir()
@@ -839,8 +838,10 @@ def test_runtime_update_migrates_board_before_switching(
     tmp_path: Path, board_runtime: BoardRuntime, archived: Archive
 ) -> None:
     runtime = board_runtime
-    state = runtime.runtime("status")
-    old_id = state["active"]["id"]
+    initial = runtime.runtime("update")
+    assert initial["outcome"] == "activated", initial
+    assert not runtime.database.exists()
+    old_id = initial["candidate_id"]
     sha = runtime.publish((archived.root / BOARD_STORAGE).read_text())
     candidate = Archive(runtime.publisher, sha)
     verifier_env = candidate.environment(tmp_path, runtime.repo, inherit=runtime.env)
@@ -860,7 +861,7 @@ def test_runtime_update_migrates_board_before_switching(
             "runtime.verify",
             "--json",
             cwd=tmp_path,
-            env=verifier_env,
+            env={**verifier_env, "TL_RUNTIME_BOARD_MIGRATION_SUPPORTED": "1"},
             by_supervisor=True,
         )
         assert legacy_verify.returncode == 3, (
@@ -868,12 +869,25 @@ def test_runtime_update_migrates_board_before_switching(
             legacy_verify.stderr,
         )
         assert "install a Stable Core" in json.loads(legacy_verify.stdout)["detail"]
+        refused = _run(
+            "runtime.verify",
+            "--json",
+            "--migrate-board",
+            cwd=tmp_path,
+            env={**verifier_env, "TL_RUNTIME_BOARD_MIGRATION_SUPPORTED": "1"},
+            by_supervisor=True,
+        )
+        assert refused.returncode == 1
+        assert (
+            "requires the activation Supervisor" in json.loads(refused.stdout)["detail"]
+        )
 
         verified = _run(
             "runtime.verify",
             "--json",
+            *BOARD_PROTOCOL,
             cwd=tmp_path,
-            env={**verifier_env, BOARD_MIGRATION_ENV: "1"},
+            env=verifier_env,
             by_supervisor=True,
         )
         assert verified.returncode == 0, (verified.stdout, verified.stderr)
@@ -923,7 +937,9 @@ def test_runtime_holds_unmigratable_board(
     board_runtime: BoardRuntime, archived: Archive, failure: str, diagnostic: str
 ) -> None:
     runtime = board_runtime
-    old_id = runtime.runtime("status")["active"]["id"]
+    initial = runtime.runtime("update")
+    assert initial["outcome"] == "activated", initial
+    old_id = initial["candidate_id"]
     source = (archived.root / BOARD_STORAGE).read_text()
     with ExitStack() as stack:
         if failure == "corrupt":
@@ -981,6 +997,133 @@ MIGRATIONS = (*MIGRATIONS[:6], _interrupted_migration)
                 assert migrated.execute("SELECT body FROM posts").fetchall() == [
                     ("Keep this text",)
                 ]
+
+
+def test_activation_migrates_board_created_after_verification(
+    board_runtime: BoardRuntime, archived: Archive
+) -> None:
+    runtime = board_runtime
+    initial = runtime.runtime("update")
+    assert initial["outcome"] == "activated", initial
+    assert not runtime.database.exists()
+    verifier = runtime.publisher / VERIFY
+    verifier.write_text(
+        verifier.read_text().replace(
+            "                _self_test(context)\n",
+            '''                _self_test(context)
+                old_ops = context.runtime_home / "active/.agents/ops"
+                subprocess.run(
+                    [sys.executable, "-P", "-c", """
+import os
+from board.storage import Store, directory
+with Store(directory(os.environ)).transaction() as connection:
+    assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+"""], env={**os.environ, "PYTHONPATH": str(old_ops)}, check=True, capture_output=True,
+                )
+''',
+            1,
+        )
+    )
+    runtime.publish((archived.root / BOARD_STORAGE).read_text())
+
+    update = runtime.runtime("update")
+    assert update["outcome"] == "activated", update
+    checks = runtime.runtime("status")["active"]["verification"]["checks"]
+    assert checks["board_migration_required"] is False
+    assert checks["board_migration"] == "passed"
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
+
+
+@pytest.mark.parametrize("operation", ["initial_update", "update", "pin", "enable"])
+def test_update_recheck_recovers_activation_after_board_commit(
+    tmp_path: Path, board_runtime: BoardRuntime, archived: Archive, operation: str
+) -> None:
+    runtime = board_runtime
+    if operation != "initial_update":
+        first = runtime.runtime("update")
+        assert first["outcome"] == "activated", first
+    verifier = runtime.publisher / VERIFY
+    verifier.write_text(
+        verifier.read_text().replace(
+            "                migrate_board()\n",
+            """                migrate_board()
+                interruption = os.environ.get("TEST_INTERRUPT_ACTIVATION")
+                if interruption == "update":
+                    root = context.code_root
+                    root.rename(root.with_name(f".building-{root.name}"))
+                elif interruption:
+                    active = context.runtime_home / "active"
+                    if active.is_symlink():
+                        active.rename(active.with_name("previous-test-active"))
+                    active.mkdir()
+""",
+            1,
+        )
+    )
+    new_sha = runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    args: tuple[str, ...]
+    if operation in {"initial_update", "update"}:
+        args = ("update",)
+    else:
+        prepared = runtime.runtime("update")
+        assert prepared["outcome"] == "activated", prepared
+        new_id = prepared["candidate_id"]
+        pinned = runtime.run("tl-runtime", "pin", first["candidate_id"])
+        assert pinned.returncode == 0, pinned.stderr
+        if operation == "pin":
+            args = ("pin", new_id)
+        else:
+            disabled = runtime.run("tl-runtime", "disable")
+            assert disabled.returncode == 0, disabled.stderr
+            args = ("enable", "--generation", new_id)
+
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        _seed_v6_board(connection)
+    runtime.env["TEST_INTERRUPT_ACTIVATION"] = operation
+    failed = runtime.run("tl-runtime", *args)
+    assert failed.returncode == 1, (failed.stdout, failed.stderr)
+    status = runtime.runtime("status")
+    home = Path(runtime.env["TL_RUNTIME_HOME"])
+    assert (home / "activated").is_file()
+    assert status["activation"]["generation"].endswith(new_sha[:12])
+    assert "activation pending; run tl-runtime update --recheck" in status["errors"]
+    if operation == "update":
+        assert status["active"]["id"] == first["candidate_id"]
+        staged = (
+            home / "generations" / (".building-" + status["activation"]["generation"])
+        )
+        assert staged.is_dir()
+        assert runtime.runtime("gc")["removed"] == []
+        assert staged.is_dir()
+    else:
+        assert (home / "active").is_dir()
+        if operation == "pin":
+            assert status["pin"] == new_id
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
+        assert connection.execute(
+            "SELECT count(*) FROM question_details"
+        ).fetchone() == (0,)
+
+    if operation != "update":
+        (home / "active").rmdir()
+        if operation == "pin":
+            (home / "previous-test-active").rename(home / "active")
+    del runtime.env["TEST_INTERRUPT_ACTIVATION"]
+    (tmp_path / "origin.git").rename(tmp_path / "offline-origin.git")
+    recovered = runtime.runtime("update", "--recheck")
+    assert recovered["outcome"] == "activated", recovered
+    assert recovered["candidate_id"] == status["activation"]["generation"]
+    final = runtime.runtime("status")
+    assert final["active"]["source_sha"] == new_sha
+    assert final["activation"] is None and final["disabled"] is False
+    assert final["pin"] == (new_id if operation == "pin" else None)
+    questions = runtime.run("tl", "parent", "board", "questions")
+    assert questions.returncode == 0, questions.stderr
+    assert [row["id"] for row in json.loads(questions.stdout)["questions"]] == [
+        BOARD_POST_ID
+    ]
 
 
 @pytest.mark.parametrize(
