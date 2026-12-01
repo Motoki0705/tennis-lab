@@ -1060,12 +1060,15 @@ def test_handoff_during_first_worker_merge_stops_later_journals(
 
 @pytest.mark.parametrize("snapshot_unavailable", [False, True])
 def test_decision_publication_postlude_keeps_its_original_generation(
-    logs: LogEnv, monkeypatch: pytest.MonkeyPatch, snapshot_unavailable: bool
+    logs: LogEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    snapshot_unavailable: bool,
 ) -> None:
     cli = importlib.import_module("parent.cli_impl")
     decisions = importlib.import_module("decision_logs.publication")
     path = logs.ready(legacy=True)
-    owner = {
+    owner: dict[str, Any] = {
         "session": "codex:previous",
         "status": "active",
         "generation": 1,
@@ -1081,13 +1084,18 @@ def test_decision_publication_postlude_keeps_its_original_generation(
 
         monkeypatch.setattr(cli.Continuation, "_owner_snapshot", unavailable)
 
+    published_generations: list[int] = []
+
     def published_before_registration(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["owner_check"]()
+        published_generations.append(owner["generation"])
         owner["generation"] = 2
         journal.atomic(logs.state / "registry.json", document)
         return {
             "state": "merged",
             "error": None,
             "blocked": False,
+            "unpublished": 0,
             "saved_to_main": True,
         }
 
@@ -1104,26 +1112,32 @@ def test_decision_publication_postlude_keeps_its_original_generation(
     monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
     monkeypatch.setattr(cli, "session_identity", lambda env: "codex:previous")
     use_repository(monkeypatch, logs.root)
-    assert (
-        cli._main(
-            [
-                "--repo",
-                "o/r",
-                "--parent",
-                "1",
-                "--state-dir",
-                str(logs.state),
-                "publish-decision-log",
-            ]
-        )
-        == 0
+    code = cli._main(
+        [
+            "--repo",
+            "o/r",
+            "--parent",
+            "1",
+            "--state-dir",
+            str(logs.state),
+            "publish-decision-log",
+        ]
     )
+    output = capsys.readouterr()
+    if snapshot_unavailable:
+        assert code == 2 and "log_owner_mismatch" in output.err
+        assert not output.out and not published_generations
+    else:
+        assert code == 0 and published_generations == [1]
+        assert json.loads(output.out)["saved_to_main"] is True
     assert journal.read(path)["state"] == "ready", (
         "the old decision-publication postlude adopted a successor generation"
     )
     assert not logs.github.calls
     state = importlib.import_module("parent.state")
-    assert state.Store(logs.state).read_data()["parents"]["o/r#1"] == owner
+    saved_owner = state.Store(logs.state).read_data()["parents"]["o/r#1"]
+    assert saved_owner == owner
+    assert saved_owner["generation"] == (1 if snapshot_unavailable else 2)
 
 
 def test_existing_journal_merge_refusal_reaches_orphan_cli_exit(
