@@ -16,6 +16,7 @@ _PIDFD_OPEN.restype = ctypes.c_int
 _PIDFD_SIGNAL = _LIBC.pidfd_send_signal
 _PIDFD_SIGNAL.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint)
 _PIDFD_SIGNAL.restype = ctypes.c_int
+_PF_EXITING = 0x00000004
 
 
 def _checked(result: int) -> int:
@@ -74,7 +75,9 @@ class ProcessIdentity:
         return result
 
 
-def process_snapshot(pid: int) -> tuple[ProcessIdentity, str] | None:
+def process_snapshot(
+    pid: int, *, omit_exiting: bool = False
+) -> tuple[ProcessIdentity, str] | None:
     if pid <= 0:
         raise ValueError("A process PID must be positive")
     try:
@@ -83,6 +86,10 @@ def process_snapshot(pid: int) -> tuple[ProcessIdentity, str] | None:
         return None
     # comm may contain spaces or parentheses. Fields after its final ')' start at state (3).
     fields = raw.rsplit(")", 1)[1].split()
+    # Linux sets PF_EXITING before tearing down the address space or reporting Z.
+    # An exiting leader can still have live threads, so check num_threads as well.
+    if omit_exiting and int(fields[6]) & _PF_EXITING and int(fields[17]) <= 1:
+        return None
     identity = ProcessIdentity(
         pid,
         int(fields[19]),

@@ -222,12 +222,15 @@ def atomic(path: Path, value: dict[str, Any]) -> None:
 
 @contextmanager
 def locked(path: Path) -> Iterator[None]:
+    from parent import metrics
+
     private_directory(path.parent)
     fd = os.open(
         path.with_suffix(".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
     )
     with os.fdopen(fd, "a") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        with metrics.timed("lock.wait"):
+            fcntl.flock(stream, fcntl.LOCK_EX)
         yield
 
 

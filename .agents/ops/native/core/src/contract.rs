@@ -202,6 +202,8 @@ pub fn switch_pointer(layout: &Layout, name: &str, id: &str) -> Result<()> {
 #[derive(Deserialize)]
 pub struct EntryTable {
     schema_version: u32,
+    #[serde(default)]
+    pub board_migration_protocol: Option<u32>,
     entries: BTreeMap<String, Entry>,
 }
 

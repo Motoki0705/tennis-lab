@@ -483,7 +483,7 @@ def test_bounded_local_reads_evidence_integrity_and_no_writes(ci: CIEnv) -> None
         json.loads(line)[:5] == ["api", "--hostname", "github.com", "--method", "GET"]
         for line in calls.splitlines()
     )
-    assert not (ROOT / ".agents/ops/ci_watch/systemd").exists()
+    assert not (ci.local / "main").exists()
     (ci.local / "objects" / source["object"]).write_text("corrupt")
     assert ci.cli("evidence", "--object", source["object"]).returncode == 1
 

@@ -79,9 +79,23 @@ async function main() {
         "1件の返信",
       ),
     );
-    await page.locator("#feed .thread-link").click();
+    await page.locator('[data-view="questions"]').click();
+    const question = page.locator(`#feed article[data-post-id="${rootId}"]`);
+    const openQuestion = question.getByRole("button", {
+      name: "Dependency",
+      exact: true,
+    });
+    await openQuestion.waitFor();
+    assert.match(await question.locator("time").textContent(), /時間\d+分前$/);
+    assert.ok((await question.locator(".party").textContent()).includes(input.sender));
+    await openQuestion.click();
     await page.waitForSelector("#thread article:nth-of-type(2)");
     assert.equal(await page.locator("#thread article").count(), 2);
+    assert.deepEqual(
+      await page.locator("#thread .question-fields dd").allTextContents(),
+      ["比較を追加するか", "A 現行（推奨）・B 追加", "合意済みのテストを進める"],
+    );
+    assert.match(await page.locator("#reply-target").textContent(), /質問に回答$/);
     const root = page.locator(`#thread article[data-post-id="${rootId}"]`);
     await root.hover();
     await root.getByRole("button", { name: "既読にする", exact: true }).click();
@@ -154,11 +168,14 @@ async function main() {
     // notification delivery. Wait for the submission itself before its reset.
     await page.waitForFunction(() => !composers.reply.busy);
     assert.equal(await replyInput.inputValue(), "");
+    assert.equal(await page.locator("#reply-target").textContent(), "回答済み");
+    assert.equal(await page.locator("#reply-send").isDisabled(), true);
     const thread = (
       await (await page.request.get(`${url}/api/thread/${rootId}`)).json()
     ).posts;
     assert.equal(thread.at(-1).sender.name, "human");
     assert.equal(thread.at(-1).in_reply_to, rootId);
+    assert.equal(thread.at(-1).resolves, rootId);
     assert.equal(thread.at(-1).recipients[0].name, input.sender);
     assert.equal(
       thread[0].recipients.find((p) => p.name === "human").response_state,
@@ -166,6 +183,8 @@ async function main() {
     );
     await page.locator("#close-thread").click();
     await page.locator("#thread-pane").waitFor({ state: "hidden" });
+    await question.waitFor({ state: "detached" });
+    await page.locator('[data-view="timeline"]').click();
 
     // Autocomplete accepts a candidate; IME Enter never sends; Shift+Enter
     // inserts a line break. Failures preserve input and are not auto-retried.
@@ -358,7 +377,7 @@ async function main() {
     await page.locator('[data-view="execution"]').click();
     assert.deepEqual(
       await page.locator(".tabs [data-view]").evaluateAll((nodes) => nodes.map((node) => node.dataset.view)),
-      ["timeline", "execution", "waiting", "issues"],
+      ["timeline", "execution", "questions", "waiting", "issues"],
     );
     assert.equal(await page.locator("#thread-pane").isVisible(), false);
     assert.equal(await page.locator("#compose").isVisible(), false);

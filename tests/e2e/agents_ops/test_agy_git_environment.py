@@ -84,9 +84,19 @@ def helper_repo(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\nprint('needle')\n"
     )
     helper.chmod(0o700)
+    # The pager must drain Git's output before it exits.
+    pager = tmp_path / "pager"
+    pager.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "sys.stdin.buffer.read()\n"
+        f"Path({str(marker)!r}).touch()\n"
+    )
+    pager.chmod(0o700)
     for key, value in {
         "core.fsmonitor": str(helper),
-        "core.pager": str(helper),
+        "core.pager": str(pager),
         "pager.status": "true",
         "diff.external": str(helper),
         "diff.probe.command": str(helper),
@@ -165,7 +175,7 @@ def test_allowed_git_forms_do_not_execute_configured_helpers(
         "GIT_CONFIG_VALUE_0": "true",
         "GIT_DIR": str(tmp_path / "wrong-repo"),
         "GIT_WORK_TREE": str(tmp_path),
-        "GIT_PAGER": str(tmp_path / "helper"),
+        "GIT_PAGER": str(tmp_path / "pager"),
     }
     safe = policy.readonly_environment(hostile, cwd=work)
     commands = (

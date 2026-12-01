@@ -8,6 +8,7 @@ usage (T9). Category keys never carry arguments, paths or file names: unknown
 values become ``other`` and dynamic route positions ``:n``, ``{name}`` or
 ``{path}``.
 Components are exclusive: a nested section's time is charged to it alone.
+The command wall breakdown also tracks time spent inside publication sections.
 Field definitions are in the parent README.
 """
 
@@ -119,6 +120,7 @@ _PROGRAMS = frozenset(
         "systemctl",
         "systemd-run",
         "timeout",
+        "tl-registry",
         "tmux",
         "uv",
     }
@@ -152,6 +154,28 @@ _LOCK_NAMES = frozenset(
         "ownership",
         "pr-lease",
         "registry",
+    }
+)
+_GITHUB_WALL_COMPONENTS = frozenset(
+    {
+        "github.auth",
+        "github.decode",
+        "github.fetch",
+        "github.http",
+        "github.redact",
+        "github.retry_wait",
+    }
+)
+_WALL_BREAKDOWN_COMMANDS = frozenset(
+    {
+        "create-child",
+        "handoff",
+        "merge-knowledge",
+        "publish-decision-log",
+        "publish-worker-log",
+        "release",
+        "review-preflight",
+        "review-request",
     }
 )
 _GIT_WORDS = frozenset(
@@ -190,6 +214,7 @@ _GIT_WORDS = frozenset(
         "status",
         "switch",
         "symbolic-ref",
+        "update-index",
         "update-ref",
         "worktree",
         "write-tree",
@@ -201,7 +226,16 @@ _GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree"})
 class _Section:
     """Exclusive wall/CPU time of one component on the main thread."""
 
-    __slots__ = ("process", "name", "count", "wall", "cpu", "child_wall", "child_cpu")
+    __slots__ = (
+        "process",
+        "name",
+        "count",
+        "wall",
+        "cpu",
+        "child_wall",
+        "child_cpu",
+        "publishing",
+    )
 
     def __init__(self, process: _Process, name: str, count: int = 1) -> None:
         self.process = process
@@ -211,7 +245,11 @@ class _Section:
 
     def __enter__(self) -> _Section:
         self.child_wall = self.child_cpu = 0.0
-        self.process.stack.append(self)
+        stack = self.process.stack
+        self.publishing = self.name.startswith("publication.") or bool(
+            stack and stack[-1].publishing
+        )
+        stack.append(self)
         self.wall = time.perf_counter()
         self.cpu = time.thread_time()
         return self
@@ -227,9 +265,16 @@ class _Section:
         if stack:
             stack[-1].child_wall += wall
             stack[-1].child_cpu += cpu
-        self.process.add(
-            self.name, wall - self.child_wall, cpu - self.child_cpu, self.count
-        )
+        own_wall = wall - self.child_wall
+        self.process.add(self.name, own_wall, cpu - self.child_cpu, self.count)
+        breakdown = self.process.wall_breakdown
+        if breakdown is not None:
+            if self.name == "lock.wait":
+                breakdown["lock_wait"] += own_wall
+            elif self.publishing:
+                breakdown["publication"] += own_wall
+            elif self.name in _GITHUB_WALL_COMPONENTS:
+                breakdown["github"] += own_wall
 
 
 class _Disabled:
@@ -259,6 +304,7 @@ class _Process:
         )
         self.psi_start = _psi()
         self.stack: list[_Section] = []
+        self.wall_breakdown: dict[str, float] | None = None
         self.components: dict[str, dict[str, Any]] = {}
         self.phases: dict[str, dict[str, float]] = {}
         self.locks: dict[str, dict[str, Any]] = {}
@@ -719,6 +765,14 @@ def timed(name: str) -> _Section | _Disabled:
     return _Section(process, name)
 
 
+def observing() -> bool:
+    return _process is not None and threading.get_ident() == _process.thread
+
+
+def registry_file_read(path: Path, size: int, seconds: float) -> None:
+    _observe_read(path, size, seconds)
+
+
 @contextmanager
 def phase(name: str) -> Iterator[None]:
     """Inclusive top-level phase (T1-T3) of this process's timeline."""
@@ -810,7 +864,8 @@ def flock(file: Any, operation: int, *, kind: str | None = None) -> None:
         fcntl.flock(file, operation)
         return
     started = time.monotonic()
-    fcntl.flock(file, operation)
+    with timed("lock.wait") if not operation & fcntl.LOCK_UN else _DISABLED:
+        fcntl.flock(file, operation)
     waited = time.monotonic() - started
     if operation & fcntl.LOCK_EX:
         count("lock_wait_seconds", waited)
@@ -905,6 +960,14 @@ def command(name: str, path: Path | None) -> Iterator[dict[str, Any]]:
         # the hooks are removed again when this command ends.
         _enable(_Process(time.monotonic_ns(), None))
     previous, _current = _current, row
+    process = _process
+    previous_breakdown = process.wall_breakdown if process is not None else None
+    if process is not None and path is not None:
+        process.wall_breakdown = (
+            dict.fromkeys(("github", "lock_wait", "publication"), 0.0)
+            if name in _WALL_BREAKDOWN_COMMANDS
+            else None
+        )
     started = time.monotonic()
     command_cpu = time.thread_time()
     try:
@@ -917,8 +980,12 @@ def command(name: str, path: Path | None) -> Iterator[dict[str, Any]]:
         )
         _current = previous
         if path is not None:
-            assert _process is not None
-            row.update(_process_fields(_process, time.thread_time() - command_cpu))
+            assert process is not None
+            if (breakdown := process.wall_breakdown) is not None:
+                breakdown["local"] = row["elapsed_seconds"] - sum(breakdown.values())
+                row["wall_breakdown_seconds"] = breakdown
+            process.wall_breakdown = previous_breakdown
+            row.update(_process_fields(process, time.thread_time() - command_cpu))
             if owned:
                 _disable()
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

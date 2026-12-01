@@ -32,6 +32,7 @@ user managerが停止していても、過去のjournalは読める。
 | `dispatcher` | 常駐supervisorと判定timer/service、既存dispatcher CLIのenable/shutdownを統合 |
 | `report` | 運用レポートの予定確認timer/service |
 | `triage` | 採用提案のissue化timer/service |
+| `ci-watch` | [main push CIの監視](../ci_watch/README.md#main-push-の監視)。agentsに含めない |
 | `agents` | dispatcher・report・triageの集合。同じ個別操作を順番に行う |
 | `proposal-expiry` | 改善提案の[期限切れclose](../parent/README.md#改善提案の期限)を日次実行するtimer/service。agentsに含めない |
 | `memory-autodream` | [共有memoryの定期保守](../shared_memory/README.md#autodream)を点検するtimer/service。agentsに含めない |

@@ -106,7 +106,7 @@ def _return_orders(tables: Tables, contacts: Iterable[Contact]) -> dict[int, str
     return result
 
 
-def _references(
+def line_call_references(
     tables: Tables, policy: OutcomeGtPolicy
 ) -> tuple[list[Reference], dict[str, Any]]:
     data = statistics_input(tables)
@@ -362,7 +362,7 @@ def _observed_landings(contacts: Iterable[Contact]) -> dict[str, Any]:
 
 def evaluate_line_calls(tables: Tables, policy: OutcomeGtPolicy) -> Row:
     """Report geometry line calls by reference source under one GT policy."""
-    references, details = _references(tables, policy)
+    references, details = line_call_references(tables, policy)
     by_source: dict[str, list[Reference]] = defaultdict(list)
     for reference in references:
         by_source[reference.source].append(reference)

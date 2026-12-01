@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Hashable
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, tzinfo
 from html import unescape
 from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -47,6 +48,7 @@ INDEX_MAX_ENTRIES = 30
 ENTRY_MAX_LINES = 40
 SUMMARY_ITEM_MAX_CHARS = 160
 STALE_DAYS = 90
+_JST = ZoneInfo("Asia/Tokyo")
 
 ENTRY_FIELDS = (
     "title",
@@ -143,6 +145,19 @@ def private_data_kinds(text: str) -> tuple[str, ...]:
     if any(_has_local_url(view) for view in views):
         kinds.append("local URL")
     return tuple(kinds)
+
+
+def to_timezone(instant: datetime, zone: tzinfo) -> datetime:
+    """Convert an instant with a known UTC offset to the given timezone."""
+    if instant.utcoffset() is None:
+        raise ValueError("expected a timezone-aware datetime with a UTC offset")
+    return instant.astimezone(zone)
+
+
+def jst_today(now: datetime | None = None) -> date:
+    """Return the calendar date in Asia/Tokyo for the shared memory."""
+    instant = datetime.now(UTC) if now is None else now
+    return to_timezone(instant, _JST).date()
 
 
 def iso_date(value: object, field: str) -> date:

@@ -2,6 +2,10 @@
 
 ## 依頼する前に
 
+正式レビューを予定する作業では、着手前に `tl parent --parent N review-preflight --issues ISSUE …` で、閉鎖予定の Issue が現在の作業対象に含まれることを照合する。PR 作成後は `--prs PR …` を渡す。両方を指定すると、閉鎖指定を予定と照合できる。記録専用 PR は `review-preflight --operation merge-knowledge --prs PR … --evidence-file verified.json` を使う。保存済みの受入確認には `--evidence-ref` を使える。
+
+事前検査は `errors` と `prs[].errors` に共通・PR ごとの拒否理由をまとめる。同一の進行があれば `existing_progression` を返す。結果の登録や controller の起動は、後続の `review-request` または `merge-knowledge` で行う。
+
 人間がレビューするPRは、検証結果と残る判断を付けて人間へ渡す。自動マージを任されたPRでは、`AGENT_AUTO_MERGE=1`、担当・実行根拠、対象Issue・PRの `needs-human` と停止状態を確認する。自動進行自身がこれらの制御を変更することはない。
 
 親は [wait-worker](workers.md#待つ追加する受け入れる) で統合担当の終了と回収を確認し、PRのclosing対象・branch・HEADを元の受入条件と照合する。ローカル検証済みのready PRは、PR CIの完了前に `review-request` を出し、正式レビューとPR CIを並行して進める。ドラフトは準備が整ってからreadyにして依頼する。
@@ -46,7 +50,7 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 | approve、`ci_wait`、`dependency_wait` | CLIが現HEADのPython CI・先行Issue/PRを確認する。待ちの間は独立作業を進め、次の通知を `wait-merge --run-id RUN --after 通知ID` で受ける。 |
 | major | 採用した指摘を統合担当へ渡す。親は `wait-worker` の終了後、修正commitとローカルの回帰テストまたは再現結果を元の指摘と照合する。対象外の指摘には理由を記す。受入条件の変更が必要なら人間に確認する。全件を処理したら、修正後のPR CI完了前でも同じrunに `merge-continue --run-id RUN --instruction-file fixes.md --wait` を出す。controllerが新HEADのPR CIを待ち、失敗時は作成ワーカーの自動修正に進む。 |
 | CI失敗・競合 | CLIは登録された作成ワーカーの同じsessionを修正ターンのhighで再開し、push後は新HEADのCIへ戻る。競合でPR CIが起動しない場合も、CIのタイムアウトを待たずに修正へ進む。自動修正はPR単位でCI・gate合算3回。修正ターンが報告なしに終わった回も数え、`repair_failed` で親へ返る。親が修正をpushしたら `merge-continue` で現HEADのCIから再開する。作成ワーカーがない場合や上限に達した場合は、親が失敗箇所と残作業を判断する。 |
-| `parent_wait` | `merge-status --run-id RUN` のイベントと理由を読む。停止・権限不足は解除条件を確認し、起動やマージの応答喪失は [保存状態から復旧](recovery.md) する。 |
+| `parent_wait` | `merge-status --run-id RUN` のイベントと理由を読む。再合意、base 付替え、作成 worker の紐付けは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) へ進む。停止中の run は `merge-parked` で一覧できる。 |
 
 一時障害で正式レビューの結果が出なかった場合、`merge-continue --retry-review ROUND` を同じrunに明示して再試行できる。[終了・回収の照合と再試行上限](../../../ops/review/README.md#正式レビューの障害復旧)を参照する。
 

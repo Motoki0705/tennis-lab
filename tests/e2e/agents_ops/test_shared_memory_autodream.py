@@ -296,9 +296,18 @@ def test_generated_drift_repairs_only_the_index_files(
     repo = memory_repo
     _run(repo, _plan(), force=True)
     original = repo.bare("show", f"main:{SUMMARY}")
+    write_entry(
+        repo.source,
+        CURRENT,
+        title="Current observation",
+        summary="Current summary.",
+        last_verified="2026-01-03",
+        citations=[],
+    )
     (repo.source / SUMMARY).write_text("Wrong generated document.\n")
-    base = _commit_main(repo, "Drift generated summary")
-    result = _run(repo, _plan(repair_index=request_repair), NOW + timedelta(hours=1))
+    base = _commit_main(repo, "Verify observation in JST and drift generated summary")
+    at_jst_midnight = datetime(2026, 1, 2, 15, 0, tzinfo=UTC)
+    result = _run(repo, _plan(repair_index=request_repair), at_jst_midnight)
     assert _state(repo)["last_trigger"]["reasons"] == ["generated_drift"]
     assert result["publication"]["base"] == base
     assert _state(repo)["last_consolidated_sha"] == repo.bare("rev-parse", "main")
@@ -340,6 +349,29 @@ def test_noop_sets_completion_then_a_skip_only_records_the_check(
         "limits_exceeded": 0,
         "generated_drift": 0,
     }
+    repo.assert_no_publication()
+
+
+def test_naive_completion_clock_preserves_previous_completion(
+    memory_repo: Repository,
+) -> None:
+    repo = memory_repo
+    previous = _run(repo, _plan(), force=True)
+    started = NOW + timedelta(hours=1)
+    samples = iter((started, started.replace(tzinfo=None)))
+    with pytest.raises(ValueError, match="timezone-aware"):
+        autodream.run(
+            repo.source,
+            state_dir=_state_dir(repo),
+            clock=lambda: next(samples),
+            runner=_plan(),
+            force=True,
+        )
+    status = _state(repo)
+    assert status["last_outcome"] == "failed"
+    assert "timezone-aware" in status["last_error"]
+    assert status["last_completed_at"] == previous["last_completed_at"]
+    assert status["last_consolidated_sha"] == previous["last_consolidated_sha"]
     repo.assert_no_publication()
 
 

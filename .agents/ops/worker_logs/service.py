@@ -45,9 +45,11 @@ def publish(
     only_turn: bool = False,
     owner_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
+    admitted = False
     try:
         if not dry_run:
             require_owner(owner_check)
+            admitted = True
         row = journal.read(path)
         result: dict[str, Any]
         if row.get("publication_mode") == "delegation_batch":
@@ -84,7 +86,7 @@ def publish(
         }
         if result["error"] == "journal_unavailable":
             result["journal_reason"] = journal.unavailable_reason(exc)
-    if not dry_run:
+    if admitted and result.get("error") != "log_owner_mismatch":
         from decision_logs.observations import worker_log
 
         worker_log(path, result, retry=retry)
@@ -210,8 +212,7 @@ def _command(
     dry_run: bool = False,
     retry: bool = False,
 ) -> dict[str, Any]:
-    data = store.read_data()
-    owner = data.get("parents", {}).get(f"{gh.repo.casefold()}#{parent}")
+    owner = store.read_record(f"{gh.repo.casefold()}#{parent}")
     if not publish_logs or dry_run:
         owner = owner or {}
     require(isinstance(owner, dict), "log_owner_unavailable")

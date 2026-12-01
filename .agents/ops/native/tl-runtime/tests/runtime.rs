@@ -487,6 +487,34 @@ fn verifies_new_candidates_rechecks_holds_and_compares_tree_ids() {
 }
 
 #[test]
+fn registry_lock_busy_retries_the_same_candidate_on_the_next_update() {
+    let fixture = Fixture::new();
+    fixture.runtime(&["update"]);
+    let active = fixture.active();
+    let candidate_sha = fixture.publish("writer holds registry", 75);
+
+    let held = fixture.runtime(&["update"]);
+    let id = held["candidate_id"].as_str().unwrap();
+    assert_eq!(held["detected_sha"], candidate_sha);
+    assert_eq!(held["outcome"], "held");
+    assert_eq!(held["candidate_state"], "held");
+    assert_eq!(held["pending"]["reason"], "registry_lock_busy");
+    assert_eq!(fixture.active(), active);
+    assert_eq!(fixture.verify_count(), 2);
+    assert_eq!(
+        fixture.manifest(id)["verification"]["reason"],
+        "registry_lock_busy"
+    );
+
+    write(&fixture.home, "verify-exit", "0");
+    let retry = fixture.runtime(&["update"]);
+    assert_eq!(retry["outcome"], "activated");
+    assert_eq!(retry["candidate_id"], id);
+    assert_eq!(fixture.active(), id);
+    assert_eq!(fixture.verify_count(), 3);
+}
+
+#[test]
 fn update_contention_leaves_the_previous_cycle_and_active_untouched() {
     let fixture = Fixture::new();
     fixture.runtime(&["update"]);
@@ -662,6 +690,75 @@ fn a_generation_from_an_older_preparation_is_prepared_again_for_the_same_source(
     }));
     assert_eq!(fixture.launch(&["parent"])["version"], "first");
     assert_eq!(fixture.runtime(&["update"])["outcome"], "unchanged");
+}
+
+#[test]
+fn supervisor_enforces_verifier_success_contract_and_accepts_legacy_pin() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    let legacy = fixture.active();
+    let mut holder = HeldProcess::start(&mut fixture.cmd(TL, &["parent", "--hold"]));
+    holder.line();
+    write(
+        &fixture.publisher,
+        ".agents/ops/runtime/entries.json",
+        r#"{"schema_version":1,"board_migration_protocol":1,"entries":{"parent":{"module":"demo"}}}"#,
+    );
+    write(
+        &fixture.publisher,
+        ".agents/ops/runtime/verify.py",
+        r#"
+import json
+import os
+from pathlib import Path
+import sys
+
+assert sys.argv[1:4] == ["--json", "--board-migration-protocol", "1"]
+if len(sys.argv) == 5:
+    assert sys.argv[4] == "--migrate-board"
+    (Path(os.environ["TL_RUNTIME_HOME"]) / "live-check").touch()
+    print(json.dumps({"schema_version": 1, "status": "passed", "reason": "passed",
+                      "checks": {"board_migration": "passed"}}))
+else:
+    print(Path(".agents/ops/verify-response.json").read_text())
+"#,
+    );
+    let good = json!({"schema_version": 1, "status": "passed", "reason": "passed",
+                     "checks": {"board_migration_required": false}});
+    let response = |value: &Value| {
+        write(
+            &fixture.publisher,
+            ".agents/ops/verify-response.json",
+            &value.to_string(),
+        );
+        commit(&fixture.publisher);
+    };
+    for (field, value) in [
+        ("schema_version", json!(2)),
+        ("status", json!("failed")),
+        ("reason", json!("state_incompatible")),
+        ("checks", json!({})),
+        ("checks", json!({"board_migration_required": "false"})),
+    ] {
+        let mut invalid = good.clone();
+        invalid[field] = value;
+        response(&invalid);
+        let result = output(fixture.cmd(SUPERVISOR, &["update"]));
+        assert_eq!(result.status.code(), Some(1));
+        assert_eq!(
+            parse(&result)["pending"]["reason"],
+            "verification_failed",
+            "{invalid}"
+        );
+        assert_eq!(fixture.active(), legacy);
+        assert!(!fixture.home.join("live-check").exists());
+    }
+    response(&good);
+    assert_eq!(fixture.runtime(&["update"])["outcome"], "activated");
+    assert!(fixture.home.join("live-check").exists());
+    success(fixture.cmd(SUPERVISOR, &["pin", &legacy]));
+    assert_eq!(fixture.active(), legacy);
+    holder.finish();
 }
 
 #[test]

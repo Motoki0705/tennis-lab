@@ -1,0 +1,620 @@
+{
+  "conditions": {
+    "annotation_ball": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 6160,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 6160
+          },
+          "frames": 6160,
+          "observed": {
+            "frames": 6160,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 6160
+          },
+          "reference_frames": 6160
+        },
+        "clips": 10,
+        "rules": {
+          "attempts": {
+            "matched": 11,
+            "number": {
+              "correct": 11,
+              "decided": 11,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 12,
+              "unverifiable": 0
+            },
+            "predicted": 11,
+            "references": 12,
+            "result": {
+              "correct": 10,
+              "decided": 11,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.09090909090909091,
+              "references": 12,
+              "unverifiable": 0
+            },
+            "timed_references": 12,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 10,
+            "predicted": 10,
+            "references": 10
+          },
+          "terminal_and_winner": {
+            "correct": 10,
+            "decided": 12,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 17,
+            "unverifiable": 2
+          },
+          "terminal_cause": {
+            "correct": 4,
+            "decided": 6,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 7,
+            "unverifiable": 2
+          },
+          "winner_team": {
+            "correct": 6,
+            "decided": 6,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 10,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 10,
+            "frames": 420,
+            "longest_gap_frames": 0,
+            "observed_frames": 420,
+            "observed_rate": 1.0,
+            "spans": 10
+          },
+          "reply": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 10,
+            "frames": 751,
+            "longest_gap_frames": 0,
+            "observed_frames": 751,
+            "observed_rate": 1.0,
+            "spans": 10
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 7676,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 7676
+          },
+          "frames": 7676,
+          "observed": {
+            "frames": 7676,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 7676
+          },
+          "reference_frames": 7676
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 13,
+            "number": {
+              "correct": 12,
+              "decided": 13,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 13,
+              "unverifiable": 1
+            },
+            "predicted": 13,
+            "references": 14,
+            "result": {
+              "correct": 11,
+              "decided": 13,
+              "false_confirmed": 1,
+              "false_confirmed_rate": 0.08333333333333333,
+              "references": 13,
+              "unverifiable": 1
+            },
+            "timed_references": 14,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 12,
+            "decided": 14,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 19,
+            "unverifiable": 2
+          },
+          "terminal_cause": {
+            "correct": 5,
+            "decided": 7,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 8,
+            "unverifiable": 2
+          },
+          "winner_team": {
+            "correct": 7,
+            "decided": 7,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 12,
+            "frames": 527,
+            "longest_gap_frames": 0,
+            "observed_frames": 527,
+            "observed_rate": 1.0,
+            "spans": 12
+          },
+          "reply": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 11,
+            "frames": 838,
+            "longest_gap_frames": 0,
+            "observed_frames": 838,
+            "observed_rate": 1.0,
+            "spans": 11
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 1516,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 1516
+          },
+          "frames": 1516,
+          "observed": {
+            "frames": 1516,
+            "position_error_median_m": 0.0,
+            "position_error_p90_m": 0.0,
+            "recall": 1.0,
+            "recalled_frames": 1516
+          },
+          "reference_frames": 1516
+        },
+        "clips": 1,
+        "rules": {
+          "attempts": {
+            "matched": 2,
+            "number": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 1,
+              "unverifiable": 1
+            },
+            "predicted": 2,
+            "references": 2,
+            "result": {
+              "correct": 1,
+              "decided": 2,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 1,
+              "unverifiable": 1
+            },
+            "timed_references": 2,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 1,
+            "predicted": 1,
+            "references": 1
+          },
+          "terminal_and_winner": {
+            "correct": 2,
+            "decided": 2,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 2,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 1,
+            "decided": 1,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 1,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 1,
+            "decided": 1,
+            "false_confirmed": 0,
+            "false_confirmed_rate": 0.0,
+            "references": 1,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 2,
+            "frames": 107,
+            "longest_gap_frames": 0,
+            "observed_frames": 107,
+            "observed_rate": 1.0,
+            "spans": 2
+          },
+          "reply": {
+            "continuous_rate": 1.0,
+            "continuous_spans": 1,
+            "frames": 87,
+            "longest_gap_frames": 0,
+            "observed_frames": 87,
+            "observed_rate": 1.0,
+            "spans": 1
+          }
+        }
+      }
+    },
+    "pilot_c6": {
+      "train": {
+        "ball_3d": {
+          "available": {
+            "frames": 2655,
+            "position_error_median_m": 0.20576287646509475,
+            "position_error_p90_m": 0.7468488635771978,
+            "recall": 0.4310064935064935,
+            "recalled_frames": 2655
+          },
+          "frames": 6160,
+          "observed": {
+            "frames": 2655,
+            "position_error_median_m": 0.20576287646509475,
+            "position_error_p90_m": 0.7468488635771978,
+            "recall": 0.4310064935064935,
+            "recalled_frames": 2655
+          },
+          "reference_frames": 6160
+        },
+        "clips": 10,
+        "rules": {
+          "attempts": {
+            "matched": 5,
+            "number": {
+              "correct": 5,
+              "decided": 5,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 12,
+              "unverifiable": 0
+            },
+            "predicted": 5,
+            "references": 12,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 12,
+              "unverifiable": 0
+            },
+            "timed_references": 12,
+            "unmatched_predictions": 0
+          },
+          "points": {
+            "matched": 10,
+            "predicted": 10,
+            "references": 10
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 17,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 7,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 10,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 420,
+            "longest_gap_frames": 11,
+            "observed_frames": 313,
+            "observed_rate": 0.7452380952380953,
+            "spans": 10
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 751,
+            "longest_gap_frames": 38,
+            "observed_frames": 405,
+            "observed_rate": 0.5392809587217043,
+            "spans": 10
+          }
+        }
+      },
+      "train_val": {
+        "ball_3d": {
+          "available": {
+            "frames": 3318,
+            "position_error_median_m": 0.19870975285577447,
+            "position_error_p90_m": 0.7188141627884964,
+            "recall": 0.43225638353309015,
+            "recalled_frames": 3318
+          },
+          "frames": 7676,
+          "observed": {
+            "frames": 3318,
+            "position_error_median_m": 0.19870975285577447,
+            "position_error_p90_m": 0.7188141627884964,
+            "recall": 0.43225638353309015,
+            "recalled_frames": 3318
+          },
+          "reference_frames": 7676
+        },
+        "clips": 11,
+        "rules": {
+          "attempts": {
+            "matched": 5,
+            "number": {
+              "correct": 5,
+              "decided": 5,
+              "false_confirmed": 0,
+              "false_confirmed_rate": 0.0,
+              "references": 13,
+              "unverifiable": 0
+            },
+            "predicted": 6,
+            "references": 14,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 13,
+              "unverifiable": 0
+            },
+            "timed_references": 14,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 11,
+            "predicted": 11,
+            "references": 11
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 19,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 8,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 11,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 527,
+            "longest_gap_frames": 11,
+            "observed_frames": 396,
+            "observed_rate": 0.7514231499051234,
+            "spans": 12
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 838,
+            "longest_gap_frames": 38,
+            "observed_frames": 453,
+            "observed_rate": 0.5405727923627685,
+            "spans": 11
+          }
+        }
+      },
+      "val": {
+        "ball_3d": {
+          "available": {
+            "frames": 663,
+            "position_error_median_m": 0.1626348073057465,
+            "position_error_p90_m": 0.6348745271182564,
+            "recall": 0.43733509234828494,
+            "recalled_frames": 663
+          },
+          "frames": 1516,
+          "observed": {
+            "frames": 663,
+            "position_error_median_m": 0.1626348073057465,
+            "position_error_p90_m": 0.6348745271182564,
+            "recall": 0.43733509234828494,
+            "recalled_frames": 663
+          },
+          "reference_frames": 1516
+        },
+        "clips": 1,
+        "rules": {
+          "attempts": {
+            "matched": 0,
+            "number": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 1,
+              "unverifiable": 0
+            },
+            "predicted": 1,
+            "references": 2,
+            "result": {
+              "correct": 0,
+              "decided": 0,
+              "false_confirmed": 0,
+              "false_confirmed_rate": null,
+              "references": 1,
+              "unverifiable": 0
+            },
+            "timed_references": 2,
+            "unmatched_predictions": 1
+          },
+          "points": {
+            "matched": 1,
+            "predicted": 1,
+            "references": 1
+          },
+          "terminal_and_winner": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 2,
+            "unverifiable": 0
+          },
+          "terminal_cause": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 1,
+            "unverifiable": 0
+          },
+          "winner_team": {
+            "correct": 0,
+            "decided": 0,
+            "false_confirmed": 0,
+            "false_confirmed_rate": null,
+            "references": 1,
+            "unverifiable": 0
+          }
+        },
+        "serve_continuity": {
+          "landing": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 107,
+            "longest_gap_frames": 8,
+            "observed_frames": 83,
+            "observed_rate": 0.7757009345794392,
+            "spans": 2
+          },
+          "reply": {
+            "continuous_rate": 0.0,
+            "continuous_spans": 0,
+            "frames": 87,
+            "longest_gap_frames": 34,
+            "observed_frames": 48,
+            "observed_rate": 0.5517241379310345,
+            "spans": 1
+          }
+        }
+      }
+    }
+  },
+  "court_profile": {
+    "ball_radius_m": 0.033,
+    "net_height_center_m": 1.07,
+    "net_height_post_m": 1.07,
+    "net_post_offset_x_m": 0.914,
+    "net_profile_kind": "flat",
+    "parameters_json": {
+      "court_length_m": 23.77,
+      "doubles_width_m": 10.97,
+      "net_samples_x_height_m": [],
+      "service_line_m": 6.4,
+      "singles_width_m": 8.23,
+      "source_reference": null
+    },
+    "profile_key": "soft_tennis_standard",
+    "source_kind": "rule_default",
+    "sport_type": "soft_tennis"
+  },
+  "dataset_id": "meiji_4cam",
+  "evaluation_plan_sha256": "b3fdf8f08cb5eed977e3ba845c7bea12295d8c2a21f3da326a42f252ab564e50",
+  "evaluation_sha256": "9100e99aeef5407eb40000add108d4fb54910f0b6d31b91a21b8a3f11c006f2d",
+  "implementation_head": "f3a9ce5ca5477494b236d74b2f4f808d71eb7867",
+  "inputs_sha256": {
+    "c3_oracle_export": "9442ffc9646aff282b5e7d4d464472226c616f4f608af2a3ef5bed9ce1768918",
+    "detector_ball": {
+      "pilot_c6": "22926c2deb6693f58336bb8822136ff74f43f675276d2e26a343c70d7a5ded9a"
+    },
+    "match_settings": "9e0ffdabf7bd9e112ee0f3c6526a46a5c1309e96e4c2394696ab6e9c9e369607",
+    "reference_timeline": "72edbb7d12e4dd248447f16d2970a5c97ca0c3acc0e5f8f4cc10af2d21cfec06",
+    "serve_observations": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "terminal_gt": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "v5_manifest": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "v5_sha256sums": "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b"
+  },
+  "match_format": "doubles",
+  "point_iou_min": 0.1,
+  "point_rule": "analytics.point_rule.v3",
+  "replay_inputs_sha256": "1156649cbabffe3b7f48d1e37e2cdf955c3e1d6f0b3986f013e284284f3e36f0",
+  "schema": "auto_ball_coverage_evaluation.v1",
+  "scope": "pilot_train_val",
+  "serve_match_window_s": 0.425,
+  "video_id": "video_000"
+}

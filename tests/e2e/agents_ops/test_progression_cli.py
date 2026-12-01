@@ -45,6 +45,10 @@ def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
             ],
         )
     p.save(state)
+    return numbers, *fake_reviewer(p)
+
+
+def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
     fake = p.root / "reviewer"
     fake.write_text(f"#!{sys.executable}\n" + FAKE_PARENT_REVIEWER)
     fake.chmod(0o755)
@@ -59,7 +63,7 @@ def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
         REVIEW_AGENT_CALLS=str(calls),
         REVIEW_AGENT_OUTPUT=str(output),
     )
-    return numbers, fake, calls
+    return fake, calls
 
 
 def request(
@@ -293,6 +297,63 @@ def test_review_inspect_and_request_explain_draft_exclusion(
     assert calls.read_text() == ""
     assert p.state()["prs"][0]["draft"] is draft
     assert p.state()["issues"]["10"]["body"] == remote["issues"]["10"]["body"]
+
+
+@pytest.mark.parametrize(
+    ("review", "message"),
+    [
+        ({"schema_version": 99}, "unknown or malformed saved review request"),
+        (
+            {"schema_version": 2, "authorization": {"generation": 1}},
+            "malformed execution authorization",
+        ),
+    ],
+    ids=["unknown-schema", "invalid-authorization"],
+)
+def test_review_request_refuses_invalid_saved_peer_review(
+    parent_env: ParentEnv, review: dict[str, Any], message: str
+) -> None:
+    p = parent_env
+    (number,), fake, calls = prepared(p)
+    p.cli("state-migrate")
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    state = importlib.import_module("parent.state")
+    key = "o/r#2"
+    peer: dict[str, Any] = {
+        "session": "codex:peer",
+        "status": "active",
+        "generation": 1,
+        "tasks": {},
+        "reviews": [],
+    }
+    with state.Store(directory).locked() as store:
+        store.parents[key] = peer
+        store.save()
+    peer["reviews"].append({"request": {**review, "prs": [{"number": number}]}})
+    path = directory / "parents" / (state.digest(key) + ".json")
+    state.Store.write_json(path, peer)
+    index = directory / "registry.json"
+    before = (index.read_bytes(), path.read_bytes())
+
+    rejected = p.cli(
+        "review-request",
+        "--prs",
+        str(number),
+        *p.review_flags(),
+        "--instruction",
+        "受入条件を確認する。",
+        "--evidence-file",
+        p.note(),
+        "--agent-exec",
+        str(fake),
+        "--wait",
+        ok=False,
+    )
+    assert rejected.returncode == 2
+    assert "registry_format: " + message in rejected.stderr
+    assert not list((directory / "progressions").glob("*/state.json"))
+    assert not calls.read_bytes()
+    assert (index.read_bytes(), path.read_bytes()) == before
 
 
 def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> None:

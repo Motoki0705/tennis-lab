@@ -143,10 +143,13 @@ class DispatchStore(RepositoryStore):
     def save(self) -> None:
         self._require_registry()
         changed = []
-        for key, row in self.parents.items():
-            previous = self._saved.get("parents", {}).get(key, {}).get("dispatch") or {}
-            for identifier, job in (row.get("dispatch") or {}).get("jobs", {}).items():
-                if job != previous.get("jobs", {}).get(identifier):
+        for key, row in self.loaded_records():
+            jobs = (row.get("dispatch") or {}).get("jobs", {})
+            if not jobs:
+                continue
+            previous = ((self.saved_record(key) or {}).get("dispatch") or {}).get("jobs", {})
+            for identifier, job in jobs.items():
+                if job != previous.get(identifier):
                     changed.append(deepcopy(job))
         super().save()
         self._job_observations.extend(changed)

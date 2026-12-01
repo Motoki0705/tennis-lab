@@ -7,14 +7,13 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from dispatcher.runtime import INSPECT_TIMEOUT, Runtime, alive
 
-from . import manual_workers, worker_followup, worker_slots
-from .policy import object_value
+from . import manual_workers, worker_followup, worker_notifications, worker_slots
 from .state import Store
 
 RECOVERY = ".agents/skills/parent-session/references/recovery.md"
@@ -30,6 +29,7 @@ class Target:
     parent_binding: tuple[Any, ...] | None = None
     first_run: Path | None = None
     followup: dict[str, Any] | None = None
+    parent_row: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def delegation(self) -> tuple[Any, ...] | None:
@@ -67,21 +67,9 @@ def target(
 ) -> Target:
     # Atomic registry files are sufficient for observation. No operation,
     # registry or session locks, network calls, or state writes are needed.
-    data = store.read_data()
-    if (
-        set(data) != {"version", "parents"}
-        or type(data["version"]) is not int
-        or data["version"] not in {1, 2}
-    ):
-        raise ValueError("unknown or malformed parent-session state")
-    rows = [
-        row
-        for name, row in object_value(data["parents"]).items()
-        if name.casefold() == key.casefold()
-    ]
-    if len(rows) != 1:
+    row = store.read_record(key, casefold=True)
+    if row is None:
         raise ValueError("manual worker parent is missing or ambiguous")
-    row = object_value(rows[0])
     name = worker_slots.select(row, child, worker, creating=after_run == "none")
     if row.get("dispatch"):
         if after_run is not None:
@@ -97,7 +85,9 @@ def target(
     if after_run == "none" and not worker_slots.record(row, child, name).get(
         "delegated"
     ):
-        return Target({}, None, worker=name, parent_binding=parent_binding)
+        return Target(
+            {}, None, worker=name, parent_binding=parent_binding, parent_row=row
+        )
     task = manual_workers.reserved_task(row, child, name)
     runs = [
         run
@@ -109,7 +99,12 @@ def target(
             raise ValueError("no recorded run for the current manual worker delegation")
         directory = manual_workers.run_directory(store, runs[-1])
         return Target(
-            task, directory, followup=worker_followup.for_run(task, [directory], 0)
+            task,
+            directory,
+            worker=name,
+            parent_binding=parent_binding,
+            followup=worker_followup.for_run(task, [directory], 0),
+            parent_row=row,
         )
 
     directories = [manual_workers.run_directory(store, run) for run in runs]
@@ -132,6 +127,7 @@ def target(
         parent_binding=parent_binding,
         first_run=first,
         followup=followup,
+        parent_row=row,
     )
 
 
@@ -190,6 +186,7 @@ def wait_worker(
     worker: str | None = None,
     timeout: float | None = None,
     after_run: str | None = None,
+    recipient: str | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[int, dict[str, Any]]:
@@ -259,6 +256,19 @@ def wait_worker(
             value.update(error=error, recovery=RECOVERY)
         if current.followup:
             value["followup"] = worker_followup.public_view(current.followup)
+        identifier = worker_notifications.for_run(
+            current.parent_row,
+            recipient,
+            child,
+            current.worker,
+            current.followup,
+            directory,
+        )
+        if identifier is not None:
+            value["worker_result_id"] = identifier
+        value.update(
+            worker_notifications.response_fields(current.parent_row, recipient)
+        )
         return value
 
     while True:

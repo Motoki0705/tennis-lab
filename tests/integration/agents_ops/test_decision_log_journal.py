@@ -86,9 +86,11 @@ def test_publication_journal_rechecks_owner_after_validation(
 ) -> None:
     log = journal.Journal(tmp_path, "o/r", 1)
     item = result()
+    successor = result(previous=item)
     log.capture("source", item)
+    log.capture("successor", successor)
     if writer == "publication":
-        log.prepare(item["id"], key="prepared", at=AT)
+        log.prepare_many({item["id"]: "first", successor["id"]: "second"}, at=AT)
     before = log.path.read_bytes()
     allowed = True
     validate = log._validate
@@ -108,7 +110,11 @@ def test_publication_journal_rechecks_owner_after_validation(
     monkeypatch.setattr(log, "_validate", racing)
     with pytest.raises(PublicationError, match="log_owner_mismatch"):
         if writer == "prepare":
-            log.prepare(item["id"], key="guarded", at=AT, owner_check=lambda: allowed)
+            log.prepare_many(
+                {item["id"]: "first", successor["id"]: "guarded"},
+                at=AT,
+                owner_check=lambda: allowed,
+            )
         elif writer == "request":
             log.publication_request(
                 {"parent": 1900, "session": "codex:publisher", "generation": 3},
@@ -116,15 +122,42 @@ def test_publication_journal_rechecks_owner_after_validation(
                 owner_check=lambda: allowed,
             )
         else:
-            log.publication(
-                item["id"],
-                key="guarded",
+            log.publication_many(
+                {item["id"]: ("first-pending", []), successor["id"]: ("guarded", [])},
                 status="pending",
                 at=AT,
-                evidence=[],
                 owner_check=lambda: allowed,
             )
     assert not allowed and log.path.read_bytes() == before
+
+
+def test_batch_publication_rejects_a_late_invalid_fact_without_saving_any(
+    tmp_path: Path,
+) -> None:
+    log = journal.Journal(tmp_path, "o/r", 1)
+    first = log.capture("source", result())
+    second = log.capture("successor", result(previous=first))
+    ids = [first["id"], second["id"]]
+    requests = {key: f"prepare-{index}" for index, key in enumerate(ids)}
+    prepared = log.prepare_many(requests, at=AT)
+    assert [entry["status"] for entry in prepared.values()] == ["ready", "ready"]
+    assert log.prepare_many(requests, at=AT) == prepared
+    before = log.path.read_bytes()
+
+    with pytest.raises(PublicationError, match="record_source"):
+        log.publication_many(
+            {ids[0]: ("published-1", [evidence()]), ids[1]: ("published-2", [])},
+            status="published",
+            at=AT,
+        )
+    assert log.path.read_bytes() == before
+
+    facts = {key: (f"published-{i}", [evidence()]) for i, key in enumerate(ids, 1)}
+    saved = log.publication_many(facts, status="published", at=AT)
+    after = log.path.read_bytes()
+    assert len(log.read()["entries"]) == 6
+    assert log.publication_many(facts, status="published", at=AT) == saved
+    assert log.path.read_bytes() == after
 
 
 def test_capture_replay_and_publication_are_independent_and_private(

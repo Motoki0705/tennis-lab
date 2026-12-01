@@ -6,24 +6,28 @@ import json
 import re
 import subprocess
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from lib.git_environment import git_environment
 from runtime.context import child_command, repo_root
 
+from . import metrics
+
 
 def git(
     *args: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
 ) -> bytes:
-    result = subprocess.run(
-        ["git", *args],
-        cwd=repo_root() if cwd is None else cwd,
-        env=git_environment(env),
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
+    with metrics.timed("github.fetch") if args[:1] == ("fetch",) else nullcontext():
+        result = subprocess.run(
+            ["git", *args],
+            cwd=repo_root() if cwd is None else cwd,
+            env=git_environment(env),
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
     if result.returncode:
         raise ValueError(
             f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}"
@@ -122,7 +126,7 @@ def validate_worktree(worktree: Path, branch: str) -> None:
         raise ValueError("a child requires its own worktree, separate from the parent")
 
 
-def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+def comparison(pr: dict[str, Any]) -> dict[str, Any]:
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     if any(
         not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
@@ -141,6 +145,18 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         if available.returncode:
             git("fetch", "--no-tags", "--no-write-fetch-head", "origin", sha)
     merge_base = git("merge-base", base, head).decode().strip()
+    return {
+        "number": pr["number"],
+        "head_sha": head,
+        "base_sha": base,
+        "base_ref": pr["base"]["ref"],
+        "merge_base_sha": merge_base,
+        "branch": pr["head"]["ref"],
+    }
+
+
+def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    entry = comparison(pr)
     diff = git(
         "diff",
         "--no-ext-diff",
@@ -149,15 +165,8 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         "--full-index",
         "--no-renames",
         "--no-color",
-        merge_base,
-        head,
+        entry["merge_base_sha"],
+        entry["head_sha"],
         "--",
     )
-    return {
-        "number": pr["number"],
-        "head_sha": head,
-        "base_sha": base,
-        "base_ref": pr["base"]["ref"],
-        "merge_base_sha": merge_base,
-        "branch": pr["head"]["ref"],
-    }, diff
+    return entry, diff

@@ -585,18 +585,22 @@ def result_turn(task: dict[str, Any]) -> dict[str, Any] | None:
     return turn
 
 
-def require_implementation(session: ParentSession, child: int) -> str | None:
+def require_implementation(
+    session: ParentSession, child: int, *, persist: bool = True
+) -> str | None:
     """Verify the actual runtime and return the turn ID that was verified."""
     task = session.worker_task(child)
     if not task.get("delegated"):
         return None
     turn = result_turn(task)
-    directory, record = latest_evidence(session, child)
+    directory, record = latest_evidence(session, child, persist_ended=persist)
     value = state(task)
     if turn is not None and (
         turn["source"] != str(directory)
         or record.get("prompt_sha256") != turn.get("prompt_sha256")
     ):
         raise ValueError("worker result does not match the saved instruction")
-    bind_runtime(value, record, directory=directory)
+    bind_runtime(
+        value if persist else copy.deepcopy(value), record, directory=directory
+    )
     return turn["snapshot"]["turn_id"] if turn is not None else None

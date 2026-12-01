@@ -144,6 +144,7 @@ git-sync はメイン checkout を更新するだけで、実行中の service �
 | `config.json` | `{"schema_version":1,"repo_root":"/abs/repo","remote":"origin","branch":"main","python":"/abs/repo/.venv/bin/python","cargo":"/abs/cargo"}` |
 | `active` | `generations/<id>` を指す相対 symlink。有効世代の唯一の正本 |
 | `activated` | 初回の有効化を記録する空ファイル。公開直前に永続化し、repair と GC 後も保持する |
+| `activation.json` | 検査後から有効化の完了まで保持する世代 ID と操作。途中で中断した場合は次の `update` で再検査して再開する |
 | `generations/<id>/` | origin/main の確定 commit から作る `git archive` の tree と宣言された native 成果物。ID は台帳の6桁連番、ハイフン、source SHA の先頭12桁 |
 | `generations/<id>/.tl-generation.json` | `schema_version: 1`、`id`、`seq`、`source_sha`、`tree_ids`、`spec_sha256`、`launch_protocol: 1`、`preparation`、`created_at`、`verification`。 `tree_ids` はパスから Git object ID への対応。 `spec_sha256` は正規化した世代宣言の指紋。 `preparation` は世代を準備した手順の版（現在は `1`: bytecode の事前生成まで）。欠けた manifest は `0` と読む |
 | `locks/update.lock` | Supervisor の更新・管理の排他 |
@@ -231,9 +232,9 @@ subprocess.Popen(child_command(entry, *args), pass_fds=(fd,))
 3. 取得が必要なら `git fetch --no-tags` で `refs/tennis-lab/runtime/candidate` に取得する。検出と取得の間に branch が進んだ場合は次の周期で扱う。作業ツリー、ローカルブランチ、リモート追跡 ref は保持する。
 4. 同じ SHA なら現在の世代を継続する。新しい SHA では、パスの object ID 一式と `spec_sha256` が両方一致すれば継続する。パスは候補 SHA の `.agents/ops/runtime/generation.json` の `paths` から決める。どちらの継続も、有効世代の manifest の `preparation` がこの Supervisor の版以上のときだけ行う。古い Supervisor が準備した世代は、同じ SHA でも新しい ID で準備し直して切り替える。
 5. `.building-<id>` に archive を展開し、候補 manifest を書き、書込ビットを落として `generations/<id>` に rename する。検査前の manifest は `pending`。書込ビットを落とす前に、設定済み Python で `python -I -m compileall -q -j 0 -o 0 --invalidation-mode unchecked-hash .` を実行する。凍結した世代には `__pycache__` を書けず、事前生成がないと起動のたびに import する全 module を compile し直すため。Launcher は `-O` なしで起動するので最適化 level は 0。`unchecked-hash` は source を照合せずに pyc を使う。凍結後の tree は変わらず、timestamp 方式は archive の mtime に依存し、checked-hash は import のたびに source を読み直すため選ばない。compile に失敗した候補は `rejected`。
-6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値 0 は合格、1 は `rejected`、3 は `held/state_incompatible`、4 は `held/dependency_mismatch`。検査内容は候補の Python が持つ。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。
-7. 合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査に失敗した周期は有効世代を維持する。
-8. 同じ SHA を検出した周期も GC を行う。現在のリモート SHA の保留候補は前回の検査から600秒後、または `update --recheck` で再検査する。
+6. 候補の検索パスから `runtime.verify` のソースを確認し、候補の環境と cwd で `python -P -m runtime.verify --json` を子プロセスとして実行する。ソース欠落は `rejected`。実行上限は120秒。終了値と再検査の間隔は [runtime の検査契約](../runtime/README.md#候補の検査) を参照。
+7. 合格した候補の有効化を記録し、対応世代で [共有board DBを確認・移行する](../board/README.md#共有dbのschemaを更新する)。結果確定時は候補を準備用パスに戻して manifest を原子的に更新し、再び凍結した状態で公開する。合格した世代へ `active` を rename で切り替え、台帳と status を更新する。候補の準備・検査・移行に失敗した周期は有効世代を維持する。
+8. 同じ SHA を検出した周期も GC を行う。
 
 `generation.json` は `schema_version: 1` とリポジトリ内の字面どおりの相対 `paths` を持つ。
 ディレクトリ全体または単一ファイルを指定できる。native がある場合は次の形式で追加する。
@@ -253,6 +254,7 @@ workspace とそのリポジトリ内のビルド入力は workspace tree に含
 `generation.json` が展開対象外の場合も、宣言の変更を検出する。旧 manifest も読み取れる。新 SHA との同等判定には両方の指紋が必要になる。
 
 GC は `active`、直近2世代、使用中の世代を保持する。 `pin` と停止中に退避した `active` も保持する。
+`activation.json` がある間は途中の世代を復旧に使うため、GC を見送る。
 使用中かどうかは同じユーザーの `/proc/*/environ` の `TL_RUNTIME_GENERATION` と `/proc/*/cwd` で調べる。
 `gc.lock` は CLOEXEC で閉じる。Linux が新しい環境を `/proc` に公開するまでの隙間を保護するため、
 Launcher は世代ディレクトリの共有 flock も取り、Python のプロセス寿命に結び付ける。
@@ -263,7 +265,7 @@ GC は排他区間で `.removing-<id>` へ rename し、削除はその区間の
 
 | 操作 | 結果 |
 |---|---|
-| `status` | `active` から得た manifest、`parked`、`pin`、`disabled`、`index`、`last_update` と `errors` を JSON で表示 |
+| `status` | `active` から得た manifest、`parked`、`pin`、`disabled`、有効化途中の `activation`、`index`、`last_update` と `errors` を JSON で表示 |
 | `pin <id>` | 検査済み世代を現在の依存・stateで再検査して `active` にし、手動指定を保持 |
 | `pin --clear` | 手動指定を解除。次の `update` から自動選択 |
 | `disable` | `active` を `active.disabled`、台帳を `index.disabled.json` に退避。通常起動を 78 で終了し、更新を停止。明示された `--generation` と `--dev` は使用可能 |
@@ -285,7 +287,7 @@ systemctl --user stop tennis-lab-runtime-update.timer tennis-lab-runtime-update.
 その実行ファイルで次の順に復旧する。
 
 1. `doctor` で設定と世代を確認する。台帳が不正なら `repair` を実行し、`status` で照合する。
-2. 運用済みの `active` が失われると `update` は異常終了する。検査済み manifest のある ID を選び、`pin <id>` で再検査して復旧する。停止中は `enable` で退避した世代を再検査する。その世代が非互換なら、`enable --generation <id>` で別の検査済み世代を指定して復旧する。
+2. `status.activation` があれば、原因を解消して `tl-runtime update --recheck` で記録された切替を再開する。切替の記録が無い状態で運用済みの `active` が失われると `update` は異常終了する。検査済み manifest のある ID を選び、`pin <id>` で再検査して復旧する。停止中は `enable` で退避した世代を再検査する。その世代が非互換なら、`enable --generation <id>` で別の検査済み世代を指定して復旧する。
 3. 上のビルド・導入手順の `install` で Stable Core を再配置する。 `doctor` と `tl parent --help` を確認する。
 4. 追従を再開する場合は `pin --clear`、`update`、timer の起動の順に行う。
 
@@ -315,6 +317,8 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 
 ## 検証
 
+世代の親 registry コンポーネントの入出力と状態形式は [親 registry の契約](tl-registry/README.md) を参照。
+
 ```bash
 "$HOME/.cargo/bin/cargo" fmt --all --check
 "$HOME/.cargo/bin/cargo" clippy --workspace --all-targets --locked --offline -- -D warnings
@@ -323,3 +327,12 @@ cp "$home/bin/tl-<版>" "$old/tl" && cp "$home/bin/tl-runtime-<版>" "$old/tl-ru
 
 結合試験は一時 bare origin、候補 Python、独立した runtime home と実 Linux プロセスを使う。
 本番 unit・共通 venv・メイン checkout の状態から独立して実行できる。
+
+開発 worktree の Python 試験では、その worktree の root でバイナリを準備する。
+`tl-registry` は親registryを使う試験、`tl` と `tl-runtime` は共有board DBの移行を有効化まで通す試験で使う。
+
+```bash
+"$HOME/.cargo/bin/cargo" build --manifest-path .agents/ops/native/Cargo.toml --target-dir .native/target --release --locked --offline -p tl-registry -p tl-runtime
+install -d .native/bin
+install -m 755 .native/target/release/{tl,tl-runtime,tl-registry} .native/bin/
+```

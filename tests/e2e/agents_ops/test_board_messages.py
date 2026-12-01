@@ -38,7 +38,7 @@ from tests.support.agents_ops.locks import available
 def test_reserved_human_rows_preserve_identity_uniqueness_and_delivery_contract(
     message_world: World, statement: str
 ) -> None:
-    message_world.post(to=["human"])
+    message_world.question_for_human()
     before = message_world.message_rows()
     with (
         pytest.raises(message_world.board.errors.BoardError),
@@ -152,6 +152,12 @@ class World:
                 },
             )["post"],
         )
+
+    def question_for_human(self, **values: Any) -> dict[str, Any]:
+        details = importlib.import_module("board.questions").Details(
+            "比較を追加するか", "A 現行（推奨）・B 追加", "合意済みのテストを進める"
+        )
+        return self.post(**({"to": ["human"], "question_details": details} | values))
 
     def own_state(self, post_id: str, parent: int = 1) -> dict[str, Any]:
         return next(
@@ -293,6 +299,46 @@ def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:
         [root["id"], response["id"], nested["id"]]
     )
     private_output_absent(json.dumps(conversation), w.env())
+
+
+def test_only_asking_parent_can_record_conversation_answer(
+    message_world: World, tmp_path: Path
+) -> None:
+    w = message_world
+    root = w.question_for_human(to=["human", w.assignments[2].name])
+    source = "会話 2026-12-01 14:10 JST"
+    answer_file = tmp_path / "answer.md"
+    answer = f"選択肢Aを承認します。@{w.assignments[3].name} は別件です。"
+    answer_file.write_text(answer, encoding="utf-8")
+    args = (
+        "resolve",
+        "--post",
+        root["id"],
+        "--source",
+        source,
+        "--body-file",
+        str(answer_file),
+    )
+    before = w.message_rows()
+    wrong_parent = run_board(w.env(2), *args)
+    assert wrong_parent.returncode == 2 and "asking parent" in wrong_parent.stderr
+    assert w.message_rows() == before
+
+    result = run_board(w.env(1), *args)
+    assert result.returncode == 0, result.stderr
+    saved = json.loads(result.stdout)["post"]
+    assert saved["resolves"] == root["id"]
+    assert saved["sender"]["name"] == w.assignments[1].name
+    assert [row["name"] for row in saved["recipients"]] == ["human"]
+    assert source in saved["body"] and answer in saved["body"]
+    recipients = w.own_state(root["id"])["recipients"]
+    assert recipients[0]["response_state"] == "answered"
+    assert recipients[1]["response_state"] is None
+    assert json.loads(run_board(w.labels.env, "questions").stdout) == {"questions": []}
+    before = w.message_rows()
+    duplicate = run_board(w.env(1), *args)
+    assert duplicate.returncode == 2 and "already answered" in duplicate.stderr
+    assert w.message_rows() == before
 
 
 @pytest.mark.parametrize("separator", ["/", "／"])
@@ -848,7 +894,7 @@ def test_sender_dispatch_retries_only_failed_recipients_with_the_same_key(
 def test_sender_dispatch_never_rings_the_human_recipient(message_world: World) -> None:
     w = message_world
     w.fake.fail_once_for.add(w.assignments[3].id)
-    root = w.post(to=["human", w.assignments[3].name])
+    root = w.question_for_human(to=["human", w.assignments[3].name])
     calls = len(w.fake.calls)
     result = w.board.redelivery.dispatch_post(w.env(), w.routes, post_id=root["id"])
     assert result["status"] == "notified"
@@ -874,7 +920,7 @@ def test_dispatch_to_human_leaves_retryable_parent_deliveries_unchanged(
 ) -> None:
     w = message_world
     w.fake.fail_once_for.add(w.assignments[3].id)
-    root = w.post(to=["human", w.assignments[3].name])
+    root = w.question_for_human(to=["human", w.assignments[3].name])
     parent = next(row for row in root["recipients"] if row["parent"] == 3)
     assert parent["delivery_state"] == "delivery_failed" and parent["retryable"]
     before = w.message_rows()
@@ -2009,7 +2055,8 @@ def test_v1_migration_preserves_name_lifetimes_and_nullable_identifier(
         before = connection.execute("SELECT * FROM name_assignments").fetchall()
     with pytest.raises(board.errors.BoardError, match="migration"), store.read():
         pass
-    with store.transaction() as connection:
+    store.migrate_existing()
+    with store.read() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0]
             == board.storage.SCHEMA_VERSION
@@ -2050,11 +2097,8 @@ def test_v2_schema_without_broadcast_is_rejected(message_world: World) -> None:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
     with pytest.raises(w.board.errors.BoardError, match="migration"), w.store.read():
         pass
-    with (
-        pytest.raises(w.board.errors.BoardError, match="inconsistent"),
-        w.store.transaction(),
-    ):
-        pass
+    with pytest.raises(w.board.errors.BoardError, match="inconsistent"):
+        w.store.migrate_existing()
     with sqlite3.connect(w.store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
         assert (

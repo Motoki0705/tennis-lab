@@ -140,10 +140,15 @@ def _decode_observations(
 
 
 def read_unlabeled_observations(
-    root: Path, row: dict[str, Any], *, extra_columns: tuple[str, ...] = ()
+    root: Path, row: dict[str, Any], *, extra_columns: tuple[str, ...] = (),
+    required_scene_version: int | None = None,
 ) -> ObservationClip:
     """Read selected columns from scene assembly without opening annotation assets."""
     directory, index, base = _read_assembly(root, row)
+    if required_scene_version is not None:
+        version = base["payload"]["metadata"].get("scene_schema_version")
+        if type(version) is not int or version != required_scene_version or base["output_version"] != required_scene_version:
+            raise ValueError(f"{row['clip_id']}: scene assembly requires SceneResult v{required_scene_version} metadata and descriptor")
     return _decode_observations(
         directory, index, base, row, (*_BALL_COLUMNS, *_PLAYER_COLUMNS, *extra_columns)
     )

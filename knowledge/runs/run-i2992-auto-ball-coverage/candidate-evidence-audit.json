@@ -1,0 +1,40 @@
+{
+  "clip": "video_000/chunk_0150000",
+  "camera": "cam0",
+  "descriptor_sha256": "c0c5867ee128b0b8958e383589c7c153db2ca20fdb9a4463eadadb1618c9d486",
+  "config": {
+    "max_candidates": 8,
+    "nms_kernel": 5,
+    "patch_size": 5
+  },
+  "arrays": {
+    "candidate_uv_px": {
+      "shape": [
+        3596,
+        8,
+        2
+      ],
+      "dtype": "float32"
+    },
+    "candidate_scores": {
+      "shape": [
+        3596,
+        8
+      ],
+      "dtype": "float32"
+    },
+    "candidate_valid": {
+      "shape": [
+        3596,
+        8
+      ],
+      "dtype": "bool"
+    }
+  },
+  "train_sample": {
+    "clip_id": "video_000/clip_000",
+    "frames": 356,
+    "all_valid_slots": 2848,
+    "valid_slots_below_score_0_50": 2756
+  }
+}

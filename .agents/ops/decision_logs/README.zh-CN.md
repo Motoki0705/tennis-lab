@@ -247,13 +247,11 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 
 没有定时器、轮询或每次捕获自动发布。普通入口使用已配置的parent state并检查原负责session，
 原负责人也可在担当结束后继续发布，不授予新的实现权限。
-通过 `Journal.prepare()` 准备尚未转换的捕获，将 `Journal.public_payloads()` 中所有ready且
+通过 `Journal.prepare_many()` 批量准备固定的一组捕获，将 `Journal.public_payloads()` 中ready且
 未发布的记录固定到该父issue的一个批次。blocked仍在状态中显示，独立安全的记录可以发布。
-先核对未完成批次，再创建下一批；批次进行中新到达的捕获，在该批merge后的下一次显式调用中处理。
+一次显式调用先核对未完成批次，再发布固定边界内的剩余记录。调用期间新增的捕获由下一次调用处理。
 
-release、handoff和自律父级结束时，也会在worker日志与结束结果捕获后调用发布。
-固定本次捕获边界，最多处理现有批次和一个剩余批次。发布未完成不会撤销负责状态变更，
-剩余工作、负责方和恢复命令写入[结束checkpoint](../worker_logs/README.md#続行一括回収終了checkpoint)。
+release、handoff和自律父级结束时的发布流程参见[结束checkpoint与恢复](../worker_logs/README.md#続行一括回収終了checkpoint)。
 mergeable为null时，完成全部检查后仍发送固定HEAD的merge请求；false和HTTP拒绝保留为失败。
 status和dry-run不创建捕获或锁。
 
@@ -278,7 +276,6 @@ generation与目标担当快照，在prepare、commit、push、PR创建和merge�
 私有来历保留session与generation，每条发布事实通过 `publication_actor` 引用该请求。retry复用同一请求。
 若有固定的旧批次，先完成旧批次，再处理包含请求和剩余记录的一个批次；最多两批，不替换旧payload或PR。
 发布bookkeeping不生成新capture，此入口也不继续worker日志。dry-run不记录请求。
-自身父级的普通发布及release/handoff/supervisor路径保持原有行为。
 
 先核对已merge批次的逐条发布事实，再生成新的请求。private批次固定 `publication_actor`；
 旧批次复用已有发布事实中的担当，拒绝矛盾引用。即使请求本身已经published，确认重放也复用同一请求。
@@ -364,9 +361,8 @@ worker公开键有既有d-前缀；decision公开键等于batch_key或为None。
 未公开件数None显示未确认；即使清单不完整，也保留已知残项，不把不完整空清单当作零残项。
 担当接受active父issue编号或unassigned等公开字符串；显示worker与判断日志各自的恢复指令和核对错误。
 checkpoint保存在private state的 `publication-exits/` 下。
-release、handoff pending/accepted与supervisor结束在判断日志发布前调用
-[lifecycle.capture_checkpoint()](lifecycle.py)。顺序为保存担当变更→worker发布→结束捕获→判断日志发布→最终checkpoint。
-`record_exit(persist=False)` 提供发布前快照，残项可能在后续发布中解决；发布后的结果保存到最终private checkpoint。
+结束流程使用 `record_exit(persist=False)` 读取发布前快照，并由
+[lifecycle.capture_checkpoint()](lifecycle.py) 捕获观察。后续进展保存在[私有结束checkpoint](../worker_logs/README.md#続行一括回収終了checkpoint)。
 发布过程本身不再捕获，避免产生新batch的循环。捕获或发布失败不拒绝担当结束或交接。
 验收来自同代结构化completion评论的固定receipt，不从任意summary或runtime结束推断。
 直接链接结束评论；supervisor通过因果链接指向既有代次结束结果。
@@ -426,9 +422,9 @@ v1 summary中的dict/list literal通过有大小限制的literal解析显示为�
 - 检查origin/repo、branch、固定marker、准确HEAD、main base ref、文件数以及GitHub所有分页的
   PR文件名/状态，并在merge前重新取得PR。
 
-merge前fetch最新main，并从完整记录并集重新生成。main前进时创建新的已验证revision，
-通过准确lease更新同一个PR branch，保留其他父/子issue的记录和链接。
-连续观察到三次main前进时返回 `pending / main_advanced`，等待以后显式重试，不等待或轮询。
+merge前fetch最新main，并比较其日志树与固定base的日志树。base的后代具有相同日志树时复用已验证revision。
+日志树变化时从完整记录并集重新生成，通过准确lease更新同一个PR branch，保留其他父/子issue的记录和链接。
+观察到三次日志树变化时返回 `pending / main_advanced`，等待以后显式重试，不等待或轮询。
 GitHub旧 `base.sha` 是快照，不能据此丢弃main更新。
 按HEAD执行merge，检查实际merge tree的生成内容、main祖先关系和保存的envelope。
 最后一次fetch与merge之间的外部更新也会在merge tree中检测；不一致时停在
@@ -442,13 +438,13 @@ GitHub旧 `base.sha` 是快照，不能据此丢弃main更新。
 未确认的旧批次不会因renderer变化而免除完整检查。
 
 捕获journal旁的私有 `publication.json` 保存所有批次、revision、已尝试的变更和诊断，
-采用flock、fsync和原子写入。`Journal.publication()` 只追加每条记录的pending/blocked/published事实。
+采用flock、fsync和原子写入。准备及pending/blocked/published阶段各自批量验证该阶段的记录，并在确认担当代次后写入。
 发布命令本身不进入捕获适配器，因此不会生成下一轮发布记录。
 commit后中断会复用完全核对的commit；push、PR创建和merge响应丢失时核对相同branch/marker/HEAD，
 不盲目重发结果不明的POST/merge。open PR仍指向已知旧revision时，即使main再次前进，
 也先恢复最新revision的本地commit和带lease的push，再要求最新HEAD一致。
 所有revision均保留在私有历史中，包括从未应用于PR的revision。
-已确认merge但逐记录journal追加中断时，先恢复该批再选择新批次。
+已确认merge但published记录不完整时，先恢复该批再选择新批次，旧版仅保存了部分记录的情况也可恢复。
 不自动reset dirty worktree或损坏journal；只检查和修复受影响的发布。
 确认后移除clean发布worktree，保留dirty或身份未确认的worktree，并返回 `retained_worktrees` 数量。
 恢复检查也包含被ignore规则忽略的未跟踪文件。固定plan之外的ignored文件会以

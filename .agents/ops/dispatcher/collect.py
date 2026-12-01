@@ -300,9 +300,10 @@ def _collect(
             }
         )
     owners = {}
-    for key, row in store.parents.items():
+    for key in store.parents:
         repo, _, owner_number = key.rpartition("#")
         if repo == gh.repo.casefold():
+            row = store.parents[key]
             number(int(owner_number))
             owners[owner_number] = {
                 "status": row["status"],

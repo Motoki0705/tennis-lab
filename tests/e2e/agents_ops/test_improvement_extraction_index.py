@@ -18,7 +18,7 @@ def seed_receipt(h: Harness, *, target: int | None = 1) -> Path:
         "<!-- parent-improvement-extraction:v1 parent=2 proposal=3 candidates=I-2-first,I-2-second -->\n\n"
         + h.gh.issues[1]["body"]
     )
-    return extraction_receipt(
+    receipt: Path = extraction_receipt(
         h.store.directory,
         parent=2,
         proposal=3,
@@ -26,6 +26,7 @@ def seed_receipt(h: Harness, *, target: int | None = 1) -> Path:
         body=h.gh.issues[1]["body"],
         decisions={"first": "a" * 64, "second": "b" * 64},
     )
+    return receipt
 
 
 @pytest.mark.parametrize("edit", ["missing", "candidate", "proposal"])
@@ -106,7 +107,7 @@ def test_supervisor_rechecks_numeric_extraction_binding_before_popen(
     runtime = importlib.import_module("dispatcher.runtime").Runtime(Path(job["runner"]))
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job["id"])
     calls: list[Any] = []
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", lambda *a, **kw: calls.append(a))
     with pytest.raises(ValueError, match="extraction provenance"):
         runtime.execute(job, 0)
     assert calls == [] and d.job()["cancelled_before_start"]

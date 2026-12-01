@@ -251,14 +251,12 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 
 timer・定期poll・捕捉ごとの自動公開は追加しない。通常入口は既存parent stateと元の担当sessionを照合し、
 担当終了後も元担当による公開続行を認める。新しい実装権限は与えない。
-`Journal.prepare()` で未準備の捕捉を変換し、`Journal.public_payloads()` のうちreadyかつ
+`Journal.prepare_many()` で固定した捕捉を一括変換し、`Journal.public_payloads()` のうちreadyかつ
 未公開の全記録を親ごとの1 batchへ固定する。blockedは状態に残し、独立して安全な記録は公開できる。
-未完了batchを照合してから次を作る。batchの途中で増えた捕捉は、そのbatchのmerge後の
-次の明示呼出しでまとめる。
+1回の明示呼出しで未完了batchを照合し、固定した残りの記録を次のbatchで公開する。
+呼出しの途中で増えた捕捉は、次回の明示呼出しの対象になる。
 
-release/handoffと自律親の終了時は、worker公開と今回の終了結果の捕捉後に同じ公開処理を呼ぶ。
-捕捉上限を固定し、既存batchと終了までの残件を最大2回で処理する。公開が未完了でも担当変更を拒否せず、
-残件・担当・再開先を [終了checkpoint](../worker_logs/README.md#続行一括回収終了checkpoint) に残す。
+release・handoff・自律親終了時の公開は [終了checkpointと回収](../worker_logs/README.md#続行一括回収終了checkpoint) を参照。
 mergeableがnullでも全検査後にHEAD指定mergeを要求し、falseとHTTP拒否は失敗として残す。
 statusとdry-runはcaptureもlockも作成しない。
 
@@ -286,7 +284,7 @@ registryの更新を行わない。registryが破損・読取り不能なら拒�
 記録ごとの公開事実は `publication_actor` でその要求を参照する。同じ要求のretryは記録を再利用する。
 既存の固定batchがあれば先に完了させ、要求と残りの記録を含む次のbatchまで最大2回で処理し、
 既存payload・PRを差し替えない。公開のbookkeepingは新たなcaptureを作らず、workerログの続行も行わない。
-dry-runは要求記録を作らない。自分の親の通常公開とrelease／handoff／supervisorの挙動は維持する。
+dry-runは要求記録を作らない。
 
 merge済みbatchの記録別公開事実を先に照合してから、新しい要求を求める。
 private batchに `publication_actor` を固定し、旧batchは既存の公開事実の担当を再利用する。
@@ -380,11 +378,10 @@ workerの公開キーは既存のd-付き、decisionの公開キーはbatch_key�
 不完全な空一覧を残件ゼロの証拠にしない。担当はactiveな親番号またはunassigned等の公開文字列。
 worker・判断ログそれぞれの再開コマンドと照合エラーを表示する。
 checkpointはprivate stateの `publication-exits/` に保存される。
-release・handoff pending/accepted・supervisor終了は、判断ログ公開の前に
-[lifecycle.capture_checkpoint()](lifecycle.py) を呼ぶ。
-順序は担当変更の保存→worker公開→終了結果の捕捉→判断ログ公開→最終checkpoint保存。
-`record_exit(persist=False)` が公開直前のsnapshotを作り、その残件は後続の公開で解消される場合がある。
-公開後の結果は最終private checkpointへ保存する。公開処理自体は再捕捉せず、新しいbatchを作る循環を防ぐ。
+終了処理は `record_exit(persist=False)` で公開前のsnapshotを作り、
+[lifecycle.capture_checkpoint()](lifecycle.py) で観測を捕捉する。その後の進捗は
+[非公開の終了checkpoint](../worker_logs/README.md#続行一括回収終了checkpoint) に保存する。
+公開処理自体は再捕捉せず、新しいbatchを作る循環を防ぐ。
 捕捉・公開の失敗で担当終了や引継ぎを拒否しない。
 受入は同世代の構造化completionコメントの固定receiptから取得し、任意summaryやruntime終了から推定しない。
 終了コメントへリンクし、supervisorでは既存の世代別終了結果へ因果リンクを持つ。
@@ -449,9 +446,9 @@ public `Guard` を通す。切詰め後の文章と区切り文字を付けた�
 - origin/repo、branch、固定marker、HEAD、mainというbase ref、件数と、全ページの
   GitHub PRファイル名/変更種別を確認し、merge直前にPRを再取得する。
 
-merge前に最新mainをfetchし、全記録の和集合から再生成する。mainが進んだら新しい検査済み
-revisionを作り、正確なleaseで同じPR branchを更新する。他の親・子の記録とリンクを保持する。
-3回mainの前進を観測したら、待機やpollをせず `pending / main_advanced` で後の明示再実行へ返す。
+merge前に最新mainをfetchし、固定baseとログ配下の木を照合する。baseの子孫でログ配下が同じ場合は検査済みrevisionを再利用する。
+木が変わった場合は全記録の和集合から再生成し、正確なleaseで同じPR branchを更新する。他の親・子の記録とリンクを保持する。
+ログ配下の木の変化を3回観測したら、待機やpollをせず `pending / main_advanced` で後の明示再実行へ返す。
 GitHubの古い `base.sha` はsnapshotであり、main更新を消す理由にしない。
 HEAD指定でmergeし、実際のmerge treeの生成内容、mainの祖先関係、保存したenvelopeを照合する。
 最終fetchからmergeの間の外部更新もmerge treeで検出する。生成が不一致なら
@@ -467,14 +464,14 @@ published事実で過去の確認を識別し、PR/HEAD/mergeの同一性・Git�
 修復revisionには現行policyの全検査を適用する。未確認の旧batchはrenderer変更を理由に免除しない。
 
 捕捉journalの隣の非公開 `publication.json` にbatch、revision、送信試行、診断を残し、
-flock・fsync・atomic writeを使う。`Journal.publication()` は記録ごとの
-pending/blocked/publishedの事実だけを追記する。公開コマンド自体を捕捉へ送らず、
+flock・fsync・atomic writeを使う。準備・pending・blocked・publishedは各段階の記録行を一括で検証し、担当世代を確認して保存する。
+公開コマンド自体を捕捉へ送らず、
 公開が次の公開記録を生むループを避ける。commit直後の中断は完全照合したcommitを再利用する。
 push・PR作成・mergeの応答喪失は同じbranch/marker/HEADを照合し、不明なPOST/mergeを
 盲目的に再送しない。open PRが既知の古いrevisionを示す場合は、mainがさらに進んでいても
 最新revisionのローカルcommitとlease付きpushを復旧してから最新HEADを照合する。
 PRへ未反映のrevisionも含め、すべてのrevisionを非公開履歴に保持する。
-merge確認後の記録別journal追記が中断しても、次のbatchを選ぶ前に照合する。
+merge確認後にpublishedの行が揃わなければ次のbatchを選ぶ前に照合する。旧版で一部だけ保存された段階も再開できる。
 dirty worktreeや破損journalを自動resetせず、影響する公開だけを確認・修復する。
 確認後はcleanな公開worktreeを削除し、dirtyまたは同一性未確認のものは保持して
 `retained_worktrees` の件数で返す。

@@ -1,4 +1,4 @@
-"""Manual collection and bounded local reads; no scheduler or GitHub writes."""
+"""Collect main CI evidence, poll for failures, or read local records."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from runtime.context import repo_root
 from .collect import collect
 from .github import GitHub, sha
 from .store import Store
+from .watch_store import WatchStore
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,6 +35,21 @@ def main(argv: list[str] | None = None) -> int:
     collection.add_argument(
         "--workflow", action="append", help="filename, repeatable; default ci.yml"
     )
+    watcher = commands.add_parser(
+        "watch", help="poll main push CI and notify parents once"
+    )
+    watcher.add_argument("--repo", required=True)
+    watcher.add_argument("--start-sha")
+    watcher.add_argument("--detect-only", action="store_true")
+    main_status = commands.add_parser(
+        "main-status", help="read main push observations and notices"
+    )
+    main_status.add_argument("--sha")
+    main_status.add_argument("--incident")
+    main_ack = commands.add_parser(
+        "main-ack", help="acknowledge a main CI notice in its agy session"
+    )
+    main_ack.add_argument("--incident", required=True)
     records = commands.add_parser("records")
     records.add_argument("--after", type=int, default=0)
     records.add_argument("--limit", type=int, default=100)
@@ -45,12 +61,24 @@ def main(argv: list[str] | None = None) -> int:
     evidence.add_argument("--start-line", type=int, default=1)
     evidence.add_argument("--limit", type=int, default=100)
     args = parser.parse_args(argv)
-    store = None
+    store: Store | None = None
     try:
-        if args.command == "collect":
+        if args.command in {"collect", "watch"}:
             if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
                 raise ValueError("--repo must be owner/repository")
-            workflows = sorted(set(args.workflow or ["ci.yml"]))
+            watching = args.command == "watch"
+            if watching:
+                from .watch import WORKFLOWS
+
+                workflows = list(WORKFLOWS)
+                args.state_dir /= "main"
+                if (
+                    not args.start_sha
+                    and not (args.state_dir / "observations.sqlite3").is_file()
+                ):
+                    raise ValueError("first watch requires --start-sha (inclusive)")
+            else:
+                workflows = sorted(set(args.workflow or ["ci.yml"]))
             if any(not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", w) for w in workflows):
                 raise ValueError("--workflow must be a workflow filename")
             config = {
@@ -60,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
                 "workflows": workflows,
                 "start_sha": sha(args.start_sha) if args.start_sha else None,
             }
+            if watching:
+                config["mode"] = "main-watch"
             os.umask(0o077)
             args.state_dir.mkdir(parents=True, exist_ok=True)
             with (args.state_dir / "collect.lock").open("a") as lock:
@@ -69,12 +99,51 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(
                         "another CI collector holds the state lock"
                     ) from None
-                store = Store(args.state_dir)
-                config = store.configure(config)
-                now = datetime.now(UTC).isoformat()
-                result = collect(GitHub(args.repo, store, repo_root()), config, now)
+                if watching:
+                    from .watch import watch
+                    from .watch_source import WatchGitHub
+
+                    store = WatchStore(args.state_dir)
+                    config = store.configure(config)
+                    api = WatchGitHub(args.repo, store, repo_root())
+                    try:
+                        result = watch(
+                            api,
+                            config,
+                            datetime.now(UTC),
+                            os.environ,
+                            detect_only=args.detect_only,
+                        )
+                    finally:
+                        api.http.close()
+                else:
+                    store = Store(args.state_dir)
+                    config = store.configure(config)
+                    now = datetime.now(UTC).isoformat()
+                    result = collect(GitHub(args.repo, store, repo_root()), config, now)
             print(json.dumps(result, ensure_ascii=False))
             return 1 if result["errors"] else 0
+        if args.command == "main-status":
+            from .watch import status
+
+            store = WatchStore(args.state_dir / "main", readonly=True)
+            store.db.execute("BEGIN")
+            result = status(store, sha(args.sha) if args.sha else None, args.incident)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
+        if args.command == "main-ack":
+            from .notify import acknowledge
+
+            directory = args.state_dir / "main"
+            if not (directory / "observations.sqlite3").is_file():
+                raise ValueError("main watch is not initialized")
+            store = WatchStore(directory)
+            print(
+                json.dumps(
+                    acknowledge(os.environ, store, args.incident), ensure_ascii=False
+                )
+            )
+            return 0
         store = Store(args.state_dir, readonly=True)
         store.db.execute("BEGIN")
         if args.command == "records":
