@@ -89,7 +89,7 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 
 [共通のワーカー指示](../../../ops/parent/worker_prompt.md) が、最終メッセージ末尾の `PARENT_RESULT` の形式を定める。親が書く具体指示も、投入／push／長時間ローカルコマンド起動までの作業と、結果を受け取ってからの作業に区切る。
 
-- 通常PR・major修正の例「必要なローカル検証とpre-commitを通してcommit・pushする。ready PRの番号・完全なHEAD・検証結果を報告して、PR CI完了前に `state: "done"` を返す」。CI待機と失敗時の自動修復は [レビュー進行](review.md) が担当する。
+- 通常PR・major修正の例「必要なローカル検証とpre-commitを通してcommitし、共通指示の規約テストを実行してからpushする。ready PRの番号・完全なHEAD・規約テストを含む検証結果を報告して、PR CI完了前に `state: "done"` を返す」。CI待機と失敗時の自動修復は [レビュー進行](review.md) が担当する。
 - `wait.kind: "ci"` は、正式レビュー前の中間段階でPython CI成功後に同じworkerが追加実験などを続ける場合や、記録専用PRで `Knowledge library` の完了後に後続作業を行う場合に限る。例えば「追加実験の前提となるCIをドラフトPRで走らせ、成功後に実験を開始する」と具体指示に書く。
 - 計測の例「条件AとBを共有queueに投入し、両方のjob IDを宣言して終了。結果を受け取ったターンで集計して記録する」
 - 長時間ローカル検証の例「`parent.local_jobs start` で全体pytestとmypyを起動し、両方の `job_id` を `kind: "local"` で宣言して終了。結果を受け取ったターンで成否を確認し、問題なければcommit・pushする」

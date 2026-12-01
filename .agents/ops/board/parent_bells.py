@@ -11,7 +11,7 @@ from parent.state import Store
 
 from . import notifiers, receivers
 from .access import ownership_fence
-from .delivery import notification_result
+from .delivery import Notification, NotificationResult, notification_result
 from .storage import directory
 
 
@@ -29,6 +29,16 @@ def shared_registry(env: Mapping[str, str], store: Store) -> bool:
     return store.directory.absolute() == board_directory.parent / "parent-sessions"
 
 
+def send(
+    env: Mapping[str, str], bell: Notification | receivers.ReceiverBell
+) -> NotificationResult:
+    """Send under the caller's ownership fence. The adapter checks the binding."""
+    adapter = {"claude": notifiers.claude, "codex": notifiers.codex}.get(bell.engine)
+    if adapter is None:
+        return NotificationResult(False, "route_unavailable", True)
+    return adapter(env, bell)
+
+
 def deliver(
     env: Mapping[str, str],
     store: Store,
@@ -42,7 +52,6 @@ def deliver(
     source: str,
 ) -> str:
     engine = owner.partition(":")[0]
-    send = {"claude": notifiers.claude, "codex": notifiers.codex}.get(engine)
     failure = "route_unavailable"
     try:
         # A separate registry cannot borrow a matching board receiver.
@@ -58,8 +67,6 @@ def deliver(
                 return "owner_changed"
             if engine == "agy":
                 return "awaiting_hook"
-            if send is None:
-                return failure
             assignment = receivers.active_assignment(env, repo, parent)
             if assignment is None:
                 return failure

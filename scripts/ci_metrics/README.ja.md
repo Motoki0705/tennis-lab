@@ -47,6 +47,25 @@ read-only Actions APIで直近30件までの成功したmain pushを探索し、
 証拠の欠落・期限切れ・非互換・API失敗は理由付きの **unknown** として残します。
 coverage artifactは90日保存し、成功indexをrepoへcommitしません。
 
+## Push 前の規約テスト
+
+コミット後、作業worktreeのルートで変更に関係する規約テストを実行します。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+既定は `origin/main...HEAD` のコミット済み差分です。別の比較元には `--base REF`、
+差分を直接渡すときにはリポジトリ相対パスを使います。名前変更は新旧両方のパスで判定します。
+選択時にはレーンに登録済みの規約テストの依存先を使い、architecture・設定・導入文書・再現手順などの
+検査には [ローカル入口](prepush.py) の条件も適用します。出力には HEAD・比較元または入力パス・
+各suiteの選択理由・pytestの終了コードと所要が含まれます。`--list` は選択内容を表示します。
+pytestの実行は [ローカルjobの共有資源枠](../../.agents/ops/parent/README.md#ローカルjobの資源枠) を使います。
+
+PR CIで未選択の規約テストが失敗したら、失敗したnode ID、CI runとattemptのURL、
+該当HEADの選択出力をPRに残し、選択規則の不具合として記録します。
+
 ## 追加のテスト実行環境
 
 `player-publication` レーンでは固定済み `third_party/DINO` を準備し、
