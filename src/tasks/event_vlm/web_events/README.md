@@ -38,8 +38,8 @@ tl parent-local-jobs start --name web-events-pilot -- \
   --source-root "$source_root" --ball-store "$ball_store" \
   run --inventory "$pilot/inventory.json" --output "$pilot" \
   --version web-events-pilot-v1 --workers 4 --timeout-seconds 900 \
-  --clip-id "$first_clip" --clip-id "$second_clip" --clip-id "$third_clip" \
-  --clip-id "$fourth_clip"
+  --clip-id="$first_clip" --clip-id="$second_clip" --clip-id="$third_clip" \
+  --clip-id="$fourth_clip"
 ```
 
 Select the requested clip IDs from the inventory. The runner uses the default
@@ -49,11 +49,17 @@ materials and guide. The adjudicator receives both complete reviews and their
 alignment. A difference in matched frame, kind, subtype, status or frame uncertainty,
 an unmatched contact or a difference in exclusion or coverage boundaries triggers
 adjudication.
+The review prompt batches overview, detail and native-resolution images to keep
+individual tool turns bounded. The auditor checks the full clip, and the
+adjudicator revisits disputed spans and boundaries.
 
 Keep the fixed inputs and output directory on retry. The same command with
 `--retry-reason "reason"` creates another attempt for a failed stage and recovers
-validated earlier reviews. The final manifest appears when every requested clip
-has passed review. Inspect `report.json` for failures and consumption by attempt.
+validated earlier reviews using their saved prompt hash and evidence receipt.
+When a retry changes code or execution settings, `plan-revisions/` records
+the reason and the revised plan against the initial plan hash. The final
+manifest appears when every requested clip has passed review. Inspect
+`report.json` for failures and consumption by attempt.
 Review the pilot videos and measurements with the parent before expanding the run.
 
 ## Outputs

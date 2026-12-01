@@ -9,6 +9,7 @@ import pytest
 
 from src.tasks.annotation.migration.legacy_format.contracts import ClipManifest
 from src.tasks.ball_detection.data.store import BallFrameStore, ClipRecord, Split
+from src.tasks.event_vlm.web_events import __main__ as web_cli
 from src.tasks.event_vlm.web_events.inventory import (
     verify_source_splits,
     verify_store_clip,
@@ -41,6 +42,28 @@ def test_same_youtube_video_cannot_have_two_splits() -> None:
     clips = [record("segment-a", "train"), record("segment-b", "test")]
     with pytest.raises(ValueError, match="crosses splits"):
         verify_source_splits(clips)
+
+
+def test_inventory_output_cannot_write_below_the_source(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    store = tmp_path / "store"
+    source.mkdir()
+    store.mkdir()
+    output = source / "inventory.json"
+    args = web_cli._parser().parse_args(
+        [
+            "--source-root",
+            str(source),
+            "--ball-store",
+            str(store),
+            "inventory",
+            "--output",
+            str(output),
+        ]
+    )
+    with pytest.raises(ValueError, match="outside the read-only source roots"):
+        web_cli._execute(args)
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(

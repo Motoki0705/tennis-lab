@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
@@ -10,11 +11,76 @@ from typing import Any
 
 from src.tasks.annotation.migration.legacy_format.contracts import read_json
 from src.tasks.ball_detection.data.store import BallFrameStore
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.io import json_value, write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 from .campaign import Campaign
 from .inventory import inventory_document, read_inventory
 from .labels import read_labels
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="event_vlm.web_events",
+    fields=(
+        BoundaryPathField(
+            "source_root",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "ball_store",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "inventory",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "labels",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "inventory_output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+        BoundaryPathField(
+            "campaign_output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            allow_role_root=True,
+            required=False,
+        ),
+    ),
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -38,27 +104,60 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _execute(args: argparse.Namespace) -> dict[str, Any]:
-    root = args.source_root.resolve(strict=True)
-    store_root = args.ball_store.resolve(strict=True)
-    if args.command != "validate":
-        output = args.output.resolve()
-        if any(output.is_relative_to(path) for path in (root, store_root)):
+    root: Path = args.source_root.expanduser().resolve()
+    store_root: Path = args.ball_store.expanduser().resolve()
+    inputs = {"source_root": root, "ball_store": store_root}
+    if args.command == "inventory":
+        inputs["inventory_output"] = args.output.expanduser().resolve()
+        output_root = inputs["inventory_output"].parent
+    elif args.command == "run":
+        inputs["inventory"] = args.inventory.expanduser().resolve()
+        inputs["campaign_output"] = args.output.expanduser().resolve()
+        output_root = inputs["campaign_output"]
+    else:
+        inputs["labels"] = args.labels.expanduser().resolve()
+        output_root = PROJECT_ROOT
+    paths = PATH_BOUNDARY.validate(
+        inputs,
+        resolver=PathResolver(
+            RuntimePathRoots(
+                project_root=PROJECT_ROOT,
+                data_root=root,
+                checkpoint_root=PROJECT_ROOT,
+                artifact_root=store_root,
+                output_root=output_root,
+                cache_root=PROJECT_ROOT,
+                external_asset_root=PROJECT_ROOT,
+            )
+        ),
+        independent_artifact_inputs=True,
+    )
+    root = paths.declared("source_root").path
+    store_root = paths.declared("ball_store").path
+    for name in ("inventory_output", "campaign_output"):
+        if name in paths and any(
+            paths.declared(name).path.is_relative_to(path)
+            for path in (root, store_root)
+        ):
             raise ValueError("output must be outside the read-only source roots")
     store = BallFrameStore(store_root)
     clips = read_inventory(root, store)
     by_id = {clip.clip_id: clip for clip in clips}
     if args.command == "validate":
-        labels = read_json(args.labels)
+        labels = read_json(paths.declared("labels").path)
         clip_id = labels["clip_id"]
         validated = read_labels(labels, by_id[clip_id])
         return {"clip_id": validated.clip_id, "events": len(validated.events)}
     document = inventory_document(root, store, clips)
     if args.command == "inventory":
+        output = paths.declared("inventory_output").path
         write_json_atomic(output, document)
         return {"inventory": str(output), "clips": len(clips)}
     if args.command != "run":
         raise ValueError(f"unknown command {args.command}")
-    if read_json(args.inventory) != json_value(document):
+    inventory = paths.declared("inventory").path
+    output = paths.declared("campaign_output").path
+    if read_json(inventory) != json_value(document):
         raise ValueError("input inventory differs from the current source")
     if len(args.clip_id) != len(set(args.clip_id)):
         raise ValueError("requested clip IDs must be unique")
@@ -70,9 +169,8 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("dataset version must be nonblank")
     if args.retry_reason is not None and not args.retry_reason.strip():
         raise ValueError("retry reason must be nonblank")
-    repo = Path(__file__).resolve().parents[4]
     campaign = Campaign(
-        repo,
+        PROJECT_ROOT,
         output,
         args.version,
         args.workers,
@@ -80,7 +178,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         args.retry_reason,
     )
     report = campaign.run(
-        [by_id[clip_id] for clip_id in args.clip_id], store, args.inventory
+        [by_id[clip_id] for clip_id in args.clip_id], store, inventory
     )
     return {
         "manifest": str(output / "manifest.json"),
@@ -90,8 +188,6 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main() -> int:
-    import json
-
     try:
         result = _execute(_parser().parse_args())
     except (ValueError, OSError, KeyError) as exc:

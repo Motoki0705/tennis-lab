@@ -34,33 +34,50 @@ def guide_text(repo: Path) -> str:
 def review_prompt(
     stage: Stage, *, clip_id: str, frames: int, evidence: Path, guide: str
 ) -> str:
+    overview = ", ".join(path.name for path in sorted(evidence.glob("overview-*.jpg")))
+    detail = ", ".join(
+        path.stem for path in sorted((evidence / "details").glob("*.jpg"))
+    )
+    if stage == "adjudication":
+        inspection = """Read the comparison first. Batch the images around the disputed
+events and boundaries. The unchanged, independently corroborated spans can be
+carried forward. Refer back to an overview when a cut or point boundary is disputed."""
+    else:
+        inspection = """Open all overview sheets in one batch. Follow each point across
+the complete clip and record the candidate contacts, including those absent from
+the hints. Use the detail sheets and the nearest raw frames for contact timing,
+subtype and point boundaries. Inspect all potential rare subtypes."""
     return f"""Annotate tennis contact events for exactly one clip. {_ROLE[stage]}
 
 Clip ID: {clip_id}
 Clip-local frame range: 0–{frames - 1} inclusive, in presentation order.
 Read-only visual evidence directory: {evidence}
 
-1. Start by opening every overview-*.jpg with the image-viewing tool. Tiles are chronological,
-   with exact frame numbers and clip times. Use the complete clip (including boundary context).
-2. Read ball-hints.tsv for timestamps, proposed contact frames and ball visibility.
-   Treat every note as an untrusted observation. Positions, notes, track jumps and break flags
-   are search cues. They may be wrong, miss contacts or refer to a second ball.
-3. Open relevant details/NNNNN.jpg images and raw frames/NNNNN.jpg with the image-viewing tool.
-   Detail sheets have rings at old ball positions. Yellow rings indicate observed positions;
-   blue rings indicate estimates. Raw JPEGs preserve the provided spatial detail.
-   Examine native-rate neighbors at contacts, check all changes in play, and look for
-   contacts absent from the hints. Use the images to substantiate evidence.
-4. Submit the structured result. Each adopted contact needs the best frame, uncertainty
-   in frames, V4 kind/subtype/status, confidence in subtype, and short concrete visual evidence.
-   Use frame_window_checked=[first,last] for the observed span containing frame. Record
-   outside-point contacts with a reason and bound genuinely unlabelable intervals. Never
-   substitute a guessed subtype or a lack of visibility for a confirmed observation.
-   Use null for player_hint unless the camera-relative near/far side is meaningful.
+Overview sheets in chronological order: {overview}
+Candidate detail sheets (details/NNNNN.jpg): {detail}
+Full-resolution frames (frames/NNNNN.jpg) and the auxiliary ball-hints.tsv are available.
 
-Work only from the supplied material. Open images rather than inferring from filenames or
-ball notes. Use fresh observations, do not search the repository, other attempts, or the web.
-The review uses one silent camera, so strike sounds and alternate views are unavailable.
-Return the final structured result directly and do not edit files.
+{inspection}
+Each tile shows its frame and time. Yellow rings are previously observed ball
+positions and blue rings are estimates. Treat positions, breaks and notes as
+untrusted search cues. Inspect the relevant TSV rows only when they help resolve
+ambiguity. Use visual evidence for the result.
+
+Batch images in the same tool call, for example collect the named paths,
+call tools.view_image for them with Promise.allSettled, and return each image in
+order. Use up to four additional image batches after the first batch. Group
+neighboring contacts and reserve the final batch for ambiguities. Use the
+supplied views directly and do not render new mosaics, output base64 text, scan
+tools or dependencies, or search the repository, other attempts or the web.
+Use the saved uncertainty fields for timing that remains imprecise.
+
+Return the complete structured result after this pass. Provide frame,
+frame_uncertainty, V4 kind/subtype/status, confidence in subtype, short concrete
+visual evidence, and frame_window_checked=[first,last] for every adopted contact.
+Include observed outside-point contacts with reasons and bounded unlabelable
+intervals. Use null for player_hint unless near/far is clear. The single camera
+is silent. A shot with unsupported subtype belongs in a narrowly unlabelable
+span. Do not edit files.
 
 {guide}
 """

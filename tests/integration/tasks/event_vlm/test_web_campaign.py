@@ -15,9 +15,11 @@ from src.tasks.annotation.migration.legacy_format.layout import video_path
 from src.tasks.ball_detection.data.store import BallFrameStore
 from src.tasks.ball_detection.generate_dataset.frame_store.builder import build_dataset
 from src.tasks.base.annotation.media import probe_video
+from src.tasks.event_vlm.web_events import campaign as campaign_module
 from src.tasks.event_vlm.web_events.campaign import Campaign
 from src.tasks.event_vlm.web_events.inventory import inventory_document, read_inventory
 from src.tasks.event_vlm.web_events.labels import read_labels
+from src.tasks.event_vlm.web_events.prompts import Stage
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tasks.ball_detection.frame_sources import (
@@ -54,6 +56,7 @@ def _install_fake_runner(repo: Path) -> None:
             assert (evidence / "overview-01.jpg").is_file()
             assert "CUE_ONLY_PRIMARY" not in prompt
             run.mkdir()
+            (run / "prompt.md").write_text(prompt)
             failed = stage == "audit" and run.name == "attempt-0001"
             result = {
                 "result": "failed" if failed else "completed",
@@ -99,7 +102,9 @@ def _install_fake_runner(repo: Path) -> None:
     runner.chmod(0o700)
 
 
-def test_blind_review_is_retryable_and_publishes_with_pts(tmp_path: Path) -> None:
+def test_blind_review_is_retryable_and_publishes_with_pts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     roots = SourceRoots(tmp_path)
     root = roots.outputs / "chat_annotation"
     prepared = write_chat(root)
@@ -147,13 +152,33 @@ def test_blind_review_is_retryable_and_publishes_with_pts(tmp_path: Path) -> Non
     assert not (output / "manifest.json").exists()
     assert read_json(output / "report.json")["attempt_count"] == 2
 
-    report = replace(campaign, retry_reason="fixture recovered").run(
-        clips, store, inventory
-    )
+    original_plan = sha256_file(output / "plan.json")
+    original_prompt = campaign_module.review_prompt
+
+    def revised_prompt(
+        stage: Stage, *, clip_id: str, frames: int, evidence: Path, guide: str
+    ) -> str:
+        return (
+            original_prompt(
+                stage, clip_id=clip_id, frames=frames, evidence=evidence, guide=guide
+            )
+            + "\nUse one batch for overviews.\n"
+        )
+
+    monkeypatch.setattr(campaign_module, "review_prompt", revised_prompt)
+    recovered = replace(campaign, timeout=45, retry_reason="fixture recovered")
+    report = recovered.run(clips, store, inventory)
     assert report["attempt_count"] == 4
     assert report["event_disagreement_rate"] == 1.0
     assert report["tokens"] == {"input_tokens": 80, "output_tokens": 20}
-    entry = read_json(output / "manifest.json")["clips"][0]
+    manifest = read_json(output / "manifest.json")
+    entry = manifest["clips"][0]
+    revision = read_json(output / manifest["execution_revision"]["path"])
+    assert revision["initial_plan"]["sha256"] == original_plan
+    assert sha256_file(output / "plan.json") == original_plan
+    assert revision["plan"]["timeout_seconds"] == 45
+    assert "/primary/attempt-0001/" in entry["primary"]["path"]
+    assert "/audit/attempt-0002/" in entry["audit"]["path"]
     assert entry["adjudication_rationale"] == "Ball is lowest at frame 1."
     labels = read_labels(read_json(output / entry["labels"]["path"]), clip)
     assert [(row.frame, row.sport) for row in labels.events] == [(1, "tennis")]
@@ -163,4 +188,9 @@ def test_blind_review_is_retryable_and_publishes_with_pts(tmp_path: Path) -> Non
     ]
     assert sha256_file(output / entry["overlay"]["path"]) == entry["overlay"]["sha256"]
     assert {path: sha256_file(path) for path in inputs} == inputs
-    assert campaign.run(clips, store, inventory)["attempt_count"] == 4
+    assert (
+        replace(recovered, retry_reason=None).run(clips, store, inventory)[
+            "attempt_count"
+        ]
+        == 4
+    )

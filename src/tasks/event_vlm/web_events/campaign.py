@@ -121,13 +121,26 @@ class Campaign:
             evidence=evidence.path,
             guide=guide,
         )
-        prompt += f"Evidence receipt SHA-256: {sha256_file(evidence.path / 'receipt.json')}.\n"
+        evidence_receipt = (
+            f"Evidence receipt SHA-256: {sha256_file(evidence.path / 'receipt.json')}."
+        )
+        prompt += f"{evidence_receipt}\n"
+        context: tuple[str, ...] = (
+            prompt.splitlines()[0],
+            f"Clip ID: {clip.clip_id}",
+            f"Read-only visual evidence directory: {evidence.path}",
+            evidence_receipt,
+        )
         if comparison is not None:
-            prompt += f"Read the adjudication comparison at {comparison}.\n"
+            comparison_input = f"Read the adjudication comparison at {comparison}."
+            prompt += f"{comparison_input}\n"
+            context += (comparison_input,)
         attempts = sorted(path for path in directory.glob("attempt-*") if path.is_dir())
         try:
             if attempts:
-                return _read_attempt(attempts[-1], stage, clip, prompt, schema_path)
+                return _read_attempt(
+                    attempts[-1], stage, clip, schema_path, context=context
+                )
         except (ValueError, OSError, KeyError) as exc:
             if not self.retry_reason:
                 raise ValueError(
@@ -183,7 +196,9 @@ class Campaign:
                     "error": completed.stderr.strip()[-2000:],
                 },
             )
-        return _read_attempt(run, stage, clip, prompt, schema_path)
+        return _read_attempt(
+            run, stage, clip, schema_path, context=context, prompt=prompt
+        )
 
     def _clip(
         self, clip: InputClip, store: BallFrameStore, guide: str
@@ -266,6 +281,38 @@ class Campaign:
             flock(lock, LOCK_EX | LOCK_NB)
             return self._run_locked(clips, store, inventory)
 
+    def _execution_revision(self, proposed: dict[str, object]) -> Path | None:
+        path = self.output / "plan.json"
+        if not path.exists():
+            _freeze(path, proposed)
+            return None
+        initial = read_json(path)
+        if initial == proposed:
+            return None
+        mutable = {"code_sha256", "timeout_seconds", "workers"}
+        if {key: initial[key] for key in initial.keys() - mutable} != {
+            key: proposed[key] for key in proposed.keys() - mutable
+        }:
+            raise ValueError(
+                "recovery changed fixed clip, inventory, guide, label schema or runner settings"
+            )
+        digest = sha256(json.dumps(proposed, sort_keys=True).encode()).hexdigest()
+        revision = self.output / "plan-revisions" / f"{digest}.json"
+        receipt = {"initial_plan": _reference(self.output, path), "plan": proposed}
+        if revision.exists():
+            saved = read_json(revision)
+            if not saved["reason"] or saved != {**receipt, "reason": saved["reason"]}:
+                raise ValueError(
+                    "saved execution revision differs from the proposed plan"
+                )
+        else:
+            if not self.retry_reason or (self.output / "manifest.json").exists():
+                raise ValueError(
+                    "changing an incomplete campaign plan requires --retry-reason"
+                )
+            _freeze(revision, {**receipt, "reason": self.retry_reason})
+        return revision
+
     def _run_locked(
         self,
         clips: list[InputClip],
@@ -274,8 +321,7 @@ class Campaign:
     ) -> dict[str, object]:
         guide = guide_text(self.repo)
         started = time.monotonic()
-        _freeze(
-            self.output / "plan.json",
+        revision = self._execution_revision(
             {
                 "schema": "web_event_campaign.v1",
                 "version": self.version,
@@ -349,6 +395,9 @@ class Campaign:
                     self.output, self.output / "web_event_labels.v1.schema.json"
                 ),
                 "plan": _reference(self.output, self.output / "plan.json"),
+                "execution_revision": (
+                    _reference(self.output, revision) if revision is not None else None
+                ),
                 "report": _reference(self.output, report_path),
                 "guide_version": GUIDE_VERSION,
                 "clips": results,
@@ -366,8 +415,10 @@ def _read_attempt(
     path: Path,
     stage: Stage,
     clip: InputClip,
-    prompt: str,
     schema_path: Path,
+    *,
+    context: tuple[str, ...],
+    prompt: str | None = None,
 ) -> Attempt:
     run = read_json(path / "result.json")
     if run["result"] != "completed":
@@ -375,9 +426,13 @@ def _read_attempt(
             f"{stage} {path.name}: {run.get('turn_end_reason') or run['result']}"
             f" {run.get('error') or ''}"
         )
-    if run["prompt_sha256"] != sha256(prompt.encode()).hexdigest() or run["contract"][
-        "json_schema_sha256"
-    ] != sha256_file(schema_path):
+    saved_prompt = (path / "prompt.md").read_bytes()
+    if (
+        run["prompt_sha256"] != sha256(saved_prompt).hexdigest()
+        or run["contract"]["json_schema_sha256"] != sha256_file(schema_path)
+        or not set(context).issubset(saved_prompt.decode().splitlines())
+        or (prompt is not None and saved_prompt != prompt.encode())
+    ):
         raise ValueError(f"{stage} {path.name}: review inputs differ")
     runtime = run["runtime"]
     session = runtime["session_id"]
