@@ -243,6 +243,7 @@ def session_schema(connection: sqlite3.Connection) -> bool:
 
 
 def _validate(connection: sqlite3.Connection) -> None:
+    sessions = schema_version(connection) == SESSION_SCHEMA_VERSION
     if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         raise BoardError("board database integrity check failed")
     connection.execute(
@@ -251,7 +252,6 @@ def _validate(connection: sqlite3.Connection) -> None:
     indexes = {
         row[1] for row in connection.execute("PRAGMA index_list(name_assignments)")
     }
-    sessions = schema_version(connection) == SESSION_SCHEMA_VERSION
     assignment_index = "live_session" if sessions else "live_parent"
     if not {"live_name", assignment_index} <= indexes or (
         sessions and "live_parent" in indexes
