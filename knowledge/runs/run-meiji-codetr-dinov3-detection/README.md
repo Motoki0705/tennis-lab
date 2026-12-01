@@ -2,9 +2,11 @@
 
 [#2702](https://github.com/Motoki0705/tennis-lab/issues/2702) extends the [Meiji player model comparison](../run-meiji-player-model-comparison/README.md) with two Co-DINO weights and the DINOv3 detection head. It uses the [6,844-image SMPL-derived reference](../run-meiji-multiview-player-evaluation/README.md) and the [96-image timing bundle](../run-person-model-speed-baseline/README.md).
 
+[Accuracy, latency, Pareto frontier and temporal diagnostics](COMPARISON.md) includes the extended comparison, raw prediction hashes and paired overlays.
+
 ## Co-DINO
 
-Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. TRT16 builds for both weights failed during tactic selection at 1 and 2 GiB of workspace. TRT16 parity, accuracy and speed are unmeasured. [Results and reproduction commands](CODINO.md) · [Stage 1 evidence](stage1-evidence.json) · [TRT retry receipt hashes and queue IDs](trt-ws2-evidence.json)
+Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. TRT16 builds for both weights failed during tactic selection at 1 and 2 GiB of workspace. TRT16 parity, accuracy and speed are unmeasured. [Results and reproduction commands](CODINO.md) · [Stage 1 evidence](stage1-evidence.json) · [TensorRT diagnostic logs and receipt hashes](trt-diagnostic-evidence.json)
 
 ## DINOv3
 

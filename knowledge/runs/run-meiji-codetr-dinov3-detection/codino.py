@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import resource
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
@@ -61,6 +62,7 @@ from src.utils.models.tensorrt_artifacts import (
     ExportManifest,
     InputProfile,
     TensorSpec,
+    require_digests,
 )
 from src.utils.models.tensorrt_build import build_bundle, export_bundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
@@ -92,6 +94,18 @@ NATIVE_HW = (1080, 1920)
 ENGINE_CHW = (3, 1152, 2048)
 INPUT_NAME = "pixels"
 OUTPUT_NAMES = ("pred_logits", "pred_boxes")
+SWIN_QUERY_HEAD_INPUTS = {
+    f"/query/neck/{name}/gn/Add_output_0": TensorSpec(
+        dtype="float16", shape=(1, 256, height, width)
+    )
+    for name, height, width in (
+        ("convs.0", 288, 512),
+        ("convs.1", 144, 256),
+        ("convs.2", 72, 128),
+        ("convs.3", 36, 64),
+        ("extra_convs.0", 18, 32),
+    )
+}
 ONNX_OPSET = 19
 GIB = 1024**3
 # Leave capacity for the CUDA context, libraries and WSL/display usage.
@@ -421,6 +435,8 @@ def _settings(batch: int) -> dict[str, Any]:
 
 def _bundle(assets: Assets, directory: Path) -> tuple[EngineBundle, int]:
     bundle = EngineBundle.read(directory)
+    if bundle.export.model != assets.model_id:
+        raise ValueError("A full Co-DINO detector engine is required for evaluation")
     batch = bundle.export.settings["input_shape"][0]
     if type(batch) is not int or batch not in (1, 2):
         raise ValueError("Co-DINO TensorRT requires a fixed B=1 or B=2 export")
@@ -558,6 +574,63 @@ def _export(assets: Assets, directory: Path, batch: int) -> None:
     )
 
 
+def _require_full_export(export: ExportManifest, assets: Assets, batch: int) -> None:
+    if (
+        export.model != assets.model_id
+        or export.sources != {"checkpoint": assets.weight_sha256}
+        or export.settings != _settings(batch)
+    ):
+        raise ValueError("TensorRT export does not match the pinned Co-DINO condition")
+
+
+def _query_head_settings(assets: Assets, batch: int) -> dict[str, Any]:
+    if assets.model_id != "codino-swin-l" or batch != 1:
+        raise ValueError("The query-head diagnostic requires Swin-L B=1")
+    return {
+        "diagnostic_partition": "query_head",
+        "checkpoint_sha256": assets.weight_sha256,
+        "source_detector_settings": _settings(batch),
+    }
+
+
+def _export_query_head(
+    assets: Assets, directory: Path, source: Path, batch: int
+) -> None:
+    settings = _query_head_settings(assets, batch)
+    manifest_path = source / EXPORT_MANIFEST
+    full = ExportManifest.model_validate_json(manifest_path.read_bytes())
+    _require_full_export(full, assets, batch)
+    require_digests(source, full.onnx_files, dual_sha256)
+    onnx = import_module("onnx")
+
+    def write_onnx(path: Path) -> None:
+        graph = onnx.load(source / ONNX_FILE, load_external_data=False)
+        graph = onnx.shape_inference.infer_shapes(graph, data_prop=True)
+        head = onnx.utils.Extractor(graph).extract_model(
+            list(SWIN_QUERY_HEAD_INPUTS), list(OUTPUT_NAMES)
+        )
+        if any(
+            node.name.startswith(("/query/backbone/", "/query/neck/"))
+            and node.op_type != "Constant"
+            for node in head.graph.node
+        ):
+            raise ValueError(
+                "The extracted query head still computes backbone or neck features"
+            )
+        # Keep initializer offsets and tensor types from the verified full export.
+        data = f"{ONNX_FILE}.data"
+        shutil.copyfile(source / data, path.with_name(data))
+        path.write_bytes(head.SerializeToString())
+
+    export_bundle(
+        directory,
+        model=f"{assets.model_id}-query-head",
+        settings=settings,
+        sources={"full_export": manifest_path},
+        export=write_onnx,
+    )
+
+
 class _BuilderOverrides:
     def __init__(self, native: Any, **methods: Callable[..., Any]) -> None:
         self._native = native
@@ -598,20 +671,32 @@ def _build(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
     export = ExportManifest.model_validate_json(
         (args.engine_dir / EXPORT_MANIFEST).read_bytes()
     )
-    if (
-        export.model != assets.model_id
-        or export.sources != {"checkpoint": assets.weight_sha256}
-        or export.settings != _settings(args.batch_size)
-    ):
-        raise ValueError("TensorRT export does not match the pinned Co-DINO condition")
-    shape = (args.batch_size, *ENGINE_CHW)
     if not 0 < args.workspace_gib <= 2:
         raise ValueError("Co-DINO build allows up to 2 GiB of tactic workspace")
     level = args.diagnostic_optimization_level
+    if args.diagnostic_query_head:
+        settings = _query_head_settings(assets, args.batch_size)
+        if (
+            level is None
+            or export.model != f"{assets.model_id}-query-head"
+            or export.sources.keys() != {"full_export"}
+            or export.settings != settings
+            or export.inputs != SWIN_QUERY_HEAD_INPUTS
+        ):
+            raise ValueError(
+                "TensorRT build requires the guarded Swin-L query-head export"
+            )
+        shapes = {name: spec.shape for name, spec in SWIN_QUERY_HEAD_INPUTS.items()}
+    else:
+        _require_full_export(export, assets, args.batch_size)
+        shapes = {INPUT_NAME: (args.batch_size, *ENGINE_CHW)}
     with nullcontext() if level is None else _verbose_trt_builder(level):
         build_bundle(
             args.engine_dir,
-            {INPUT_NAME: InputProfile(minimum=shape, optimum=shape, maximum=shape)},
+            {
+                name: InputProfile(minimum=shape, optimum=shape, maximum=shape)
+                for name, shape in shapes.items()
+            },
             device=device,
             workspace_bytes=int(args.workspace_gib * GIB),
         )
@@ -707,6 +792,8 @@ def _build_with_resource_guard(
             ]
             if level is not None:
                 command.extend(["--diagnostic-optimization-level", str(level)])
+            if args.diagnostic_query_head:
+                command.append("--diagnostic-query-head")
             with _nvml_memory(device) as used:
                 sample(used)
                 with subprocess.Popen(command) as process:
@@ -760,6 +847,9 @@ def _build_with_resource_guard(
             "job_id": os.getenv("TENNIS_RUN_ID"),
             "batch_size": args.batch_size,
             "workspace_gib": args.workspace_gib,
+            "diagnostic_partition": "query_head"
+            if args.diagnostic_query_head
+            else None,
             "diagnostic_optimization_level": level,
             "diagnostic_timeout_seconds": DIAGNOSTIC_BUILD_SECONDS
             if level is not None
@@ -1372,6 +1462,9 @@ def _parser() -> argparse.ArgumentParser:
         modes[mode].add_argument("--engine-dir", type=Path, required=True)
     for mode in ("export", "build"):
         modes[mode].add_argument("--receipt", type=Path, required=True)
+    modes["export"].add_argument(
+        "--query-head-source", type=Path, help="Extract the Swin-L B=1 diagnostic graph"
+    )
     for mode in ("parity", "precision-parity"):
         modes[mode].add_argument("--output", type=Path, required=True)
     modes["smoke"].add_argument("--frames", type=int, nargs="+", default=[120])
@@ -1385,6 +1478,11 @@ def _parser() -> argparse.ArgumentParser:
         help="Enable verbose TensorRT logging and a 14-minute limit for this build",
     )
     modes["build"].add_argument(
+        "--diagnostic-query-head",
+        action="store_true",
+        help="Build the extracted query-head graph with a diagnostic optimization level",
+    )
+    modes["build"].add_argument(
         "--build-worker", action="store_true", help=argparse.SUPPRESS
     )
     return parser
@@ -1393,7 +1491,8 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = _parser().parse_args()
     assets = Assets(args.model_id, args.upstream, args.weights)
-    assets.verify()
+    if args.mode != "export" or args.query_head_source is None:
+        assets.verify()
     torch.set_num_threads(4)
     cv2.setNumThreads(1)
     if args.mode == "assets":
@@ -1401,9 +1500,18 @@ def main() -> None:
         return
     if args.mode == "export":
         _require_new(args.receipt)
+
+        def export() -> None:
+            if args.query_head_source is None:
+                _export(assets, args.engine_dir, args.batch_size)
+            else:
+                _export_query_head(
+                    assets, args.engine_dir, args.query_head_source, args.batch_size
+                )
+
         result = measure_conversion(
             Conversion.ONNX_EXPORT,
-            lambda: _export(assets, args.engine_dir, args.batch_size),
+            export,
         )
     else:
         device = args.device

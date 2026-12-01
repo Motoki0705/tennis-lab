@@ -337,6 +337,70 @@ def test_verbose_build_options_are_scoped_to_diagnostic_builder(adapter, monkeyp
     assert tensorrt_build.tensorrt_module() is trt
 
 
+def test_query_head_build_requires_explicit_diagnostic_mode(
+    adapter, tmp_path, monkeypatch
+):
+    assets = adapter.Assets("codino-swin-l", tmp_path, tmp_path / "weights.pth")
+    model = adapter.ExportManifest(
+        model="codino-swin-l-query-head",
+        settings=adapter._query_head_settings(assets, 1),
+        sources={"full_export": "a" * 64},
+        onnx_files={adapter.ONNX_FILE: "b" * 64},
+        inputs=adapter.SWIN_QUERY_HEAD_INPUTS,
+        outputs={"pred_boxes": adapter.TensorSpec(dtype="float32", shape=(1, 900, 4))},
+    )
+    (tmp_path / adapter.EXPORT_MANIFEST).write_text(model.model_dump_json())
+    args = SimpleNamespace(
+        engine_dir=tmp_path,
+        batch_size=1,
+        workspace_gib=1.0,
+        diagnostic_query_head=False,
+        diagnostic_optimization_level=3,
+    )
+    device = torch.device("cuda:0")
+    monkeypatch.setitem(
+        adapter._bundle.__globals__,
+        "EngineBundle",
+        SimpleNamespace(read=lambda _path: SimpleNamespace(export=model)),
+    )
+    with pytest.raises(ValueError, match="full Co-DINO detector"):
+        adapter._bundle(assets, tmp_path)
+    with pytest.raises(ValueError, match="pinned Co-DINO condition"):
+        adapter._build(args, assets, device)
+
+    args.diagnostic_query_head = True
+    args.diagnostic_optimization_level = None
+    with pytest.raises(ValueError, match="guarded Swin-L query-head export"):
+        adapter._build(args, assets, device)
+
+    @contextmanager
+    def verbose(level):
+        assert level == 3
+        yield
+
+    calls = []
+
+    def build(directory, profiles, **options):
+        assert directory == tmp_path
+        assert options == {"device": device, "workspace_bytes": 1024**3}
+        calls.append(tuple(spec.optimum for spec in profiles.values()))
+
+    globals_ = adapter._build.__globals__
+    monkeypatch.setitem(globals_, "_verbose_trt_builder", verbose)
+    monkeypatch.setitem(globals_, "build_bundle", build)
+    args.diagnostic_optimization_level = 3
+    adapter._build(args, assets, device)
+    assert calls == [
+        (
+            (1, 256, 288, 512),
+            (1, 256, 144, 256),
+            (1, 256, 72, 128),
+            (1, 256, 36, 64),
+            (1, 256, 18, 32),
+        )
+    ]
+
+
 @pytest.mark.parametrize("breach", [None, "memory", "time"])
 def test_trt_build_publishes_only_with_resource_headroom(
     adapter, tmp_path, monkeypatch, breach
@@ -354,6 +418,7 @@ def test_trt_build_publishes_only_with_resource_headroom(
         engine_dir=engine,
         batch_size=1,
         workspace_gib=1.0,
+        diagnostic_query_head=breach == "time",
         diagnostic_optimization_level=0 if breach == "time" else None,
         receipt=tmp_path / "build.json",
     )
@@ -380,6 +445,7 @@ def test_trt_build_publishes_only_with_resource_headroom(
                 )
             else:
                 assert "--diagnostic-optimization-level" not in command
+            assert ("--diagnostic-query-head" in command) == (breach == "time")
             stage = Path(command[command.index("--engine-dir") + 1])
             assert stage != engine
             for name in graph_names:

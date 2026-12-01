@@ -247,13 +247,20 @@ TensorRT `10.14.1.48.post1` returned Error Code 10 for `ForeignNode[graph_input_
 | ViT-L | 1 | 1,770,403,184 | 137.68 | 4.849 | 28.131 / 6.692 | `not_run` |
 | ViT-L | 2 | 2,844,145,008 | 166.31 | 4.947 | 28.564 / 6.567 | `not_run` |
 
-Each retry's logged request rose by exactly 1 GiB with the cap. Both retries stayed below the sampled 14 GiB device guard and above the host RAM guard thresholds. The required workspace and failing graph operation remain unresolved. All four builds failed before plan publication, and the parity invocations stopped at the missing-plan check. Both TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted an FP16 layer normalization warning during both builds.
+Each retry's logged request rose by exactly 1 GiB with the cap. Both retries stayed below the sampled 14 GiB device guard and above the host RAM guard thresholds. All four builds failed before plan publication, and the parity invocations stopped at the missing-plan check. Both TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted an FP16 layer normalization warning during both builds.
 
 #### Builder diagnostics
 
 The archived RT-DETRv4, EdgeCrafter and RF-DETR builds use 1 GiB, 1.5 GiB and 2 GiB of workspace respectively. They share the strongly typed builder, disabled TF32 and the default optimization level 3. Co-DINO retains its fixed B=1 ONNX shape and uses the RT-DETRv4 workspace for the first diagnostic builds. RT-DETRv4 and EdgeCrafter tested FP32 score and softmax regions in separate attention experiments. Co-DINO's ONNX already keeps GridSample, Softmax and explicit LayerNormalization in FP32. Changing layer precision would define a separate condition. [RT-DETRv4](../run-meiji-player-model-comparison/rtdetrv4.md) · [EdgeCrafter](../run-meiji-player-model-comparison/EDGECRAFTER.md) · [RF-DETR builder](../run-meiji-player-model-comparison/rfdetr.py) · [Builder optimization levels](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/performance/builder-performance.html)
 
-The four earlier build logs were captured at warning severity. The diagnostic first compares verbose level 3 with verbose level 0 on the same qualified Swin-L export. Level 0 changes tactic search while retaining the graph and tensor types. Both builds use the 14 GiB device and host RAM guards and a 14-minute limit per build. The low-level build log, receipt and generated plan hash if present are retained separately for each run.
+Verbose Swin-L builds at 1 GiB both reached Myelin tactic profiling. At levels 3 and 0, TensorRT fused the detector to one `ForeignNode[graph_input_cast0...graph_output_cast0]`. Its metadata spans the backbone, neck, encoder and decoder. In `pass.cpp:2006: run_passes` the planner exceeded its internal budget, skipped the only timed tactic and returned Error Code 10. The compiler's budget and reported need are separate from the configured workspace and sampled NVML peak. Both builds used the 14 GiB device and host RAM guards and a 14-minute limit. [Verbose logs, build receipts and graph hashes](trt-diagnostic-evidence.json)
+
+| Scope | Workspace (GiB) | Optimization level | Myelin budget / need (bytes) | Build wall (s) | Sampled NVML peak (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Swin-L full detector | 1 | 3 | 1,540,067,216 / 2,950,310,912 | 206.84 | 4.917 |
+| Swin-L full detector | 1 | 0 | 1,540,067,216 / 2,871,855,104 | 99.65 | 0.906 |
+
+Level 0 changed tactic search while retaining the graph and tensor types. It reduced the reported need by 78,455,808 bytes. Both full-detector builds failed and parity remained unmeasured.
 
 ```bash
 for level in 3 0; do
@@ -265,6 +272,29 @@ for level in 3 0; do
     --diagnostic-optimization-level "$level" --engine-dir "$diagnosis/engine-b1" \
     --receipt "$diagnosis/build-b1.json"
 done
+```
+
+The next two builds use the verified ViT-L full export at 2 GiB and the Swin-L query head at 1 GiB, both at level 3. The query head is extracted on CPU from the original typed ONNX at its five B=1 FP16 neck outputs. It retains 7,041 byte-identical nodes, including all 60 GridSample nodes and three shared scalar constants named under the backbone. ONNX checker passed in the CPU extraction run, which took 11.79 s including verification. A query-head plan accepts the five feature maps and only qualifies that partition. [CPU receipt and tensor bindings](trt-diagnostic-evidence.json)
+
+```bash
+full="$PWD/outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1"
+model=codino-vit-l
+diag="$full/$model/trt-verbose-level3-ws2"
+mkdir -p "$diag"
+mkdir "$diag/engine-b1"
+cp --reflink=auto -- "$full/$model/trt-workspace-2gib/engine-b1/"{export.json,model.onnx,model.onnx.data} \
+  "$diag/engine-b1/"
+enqueue trt-verbose-level3-ws2 build --workspace-gib 2 --diagnostic-optimization-level 3 \
+  --engine-dir "$diag/engine-b1" --receipt "$diag/build-b1.json"
+
+model=codino-swin-l
+diag="$full/$model/trt-query-head-b1"
+mkdir -p "$diag"
+bash "$run/codino_run.sh" "$model" export \
+  --query-head-source "$full/$model/trt-verbose-level3/engine-b1" \
+  --engine-dir "$diag/engine-b1" --receipt "$diag/export-query-head-b1.json"
+enqueue trt-query-head-level3 build --workspace-gib 1 --diagnostic-optimization-level 3 \
+  --diagnostic-query-head --engine-dir "$diag/engine-b1" --receipt "$diag/build-b1.json"
 ```
 
 ### Limited CUDA FP32/PT16 comparison
