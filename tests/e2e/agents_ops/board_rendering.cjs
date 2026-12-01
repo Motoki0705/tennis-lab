@@ -36,7 +36,7 @@ class Element {
     this.listeners.set(event, handler);
   }
   dispatch(event) {
-    this.listeners.get(event)?.({ target: this });
+    return this.listeners.get(event)?.({ target: this, preventDefault() {} });
   }
   setAttribute(name, value) {
     this[name] = value;
@@ -70,14 +70,20 @@ const document = {
     if (!elements.has(id)) elements.set(id, new Element("div"));
     return elements.get(id);
   },
+  querySelector: (selector) => {
+    assert.equal(selector, 'meta[name="board-csrf-token"]');
+    return { content: "test-token" };
+  },
   querySelectorAll: (selector) =>
     selector === "[data-view]" ? Object.values(tabs) : [],
   addEventListener() {},
 };
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const changes = input.initial ? [input.initial, input.partial, input.resolved] : [];
+const changes = input.changes ?? (input.initial ? [input.initial, input.partial, input.resolved] : []);
+const response = (data) => ({ ok: true, json: async () => data });
 let cursor = null;
+let deliverReaction;
 const context = vm.createContext({
   document,
   window: { addEventListener() {} },
@@ -90,22 +96,38 @@ const context = vm.createContext({
     observe() {}
   },
   post: input,
-  fetch: async (url) => {
+  fetch: async (url, options) => {
     const request = new URL(url, "http://127.0.0.1");
     if (request.pathname === "/api/changes") {
       assert.equal(request.searchParams.get("cursor"), cursor);
-      assert.equal(request.searchParams.get("include_questions"), cursor ? "true" : null);
+      assert.equal(request.searchParams.get("include_questions"), input.initial && cursor ? "true" : null);
       const data = changes.shift();
       assert.ok(data, "unexpected poll");
       cursor = data.cursor;
-      return { ok: true, json: async () => data };
+      return response(data);
+    }
+    if (input.writes) {
+      if (url === `/api/posts/${input.root}/reactions/%2B1`) {
+        assert.equal(options.method, "PUT");
+        return new Promise((resolve) => {
+          deliverReaction = () => resolve(response(input.writes.reaction));
+        });
+      }
+      if (url === "/api/posts" || url === `/api/posts/${input.root}/replies`) {
+        assert.equal(options.method, "POST");
+        return response(url === "/api/posts" ? input.writes.created : input.writes.reply);
+      }
+      assert.equal(url, `/api/thread/${input.root}`);
+      const thread = input.threads.shift();
+      assert.ok(thread, "unexpected thread request");
+      return response(thread);
     }
     if (input.thread) {
       assert.equal(url, `/api/thread/${input.ids.multiple}`);
-      return { ok: true, json: async () => input.thread };
+      return response(input.thread);
     }
     assert.equal(url, `/api/thread/${input.id}`);
-    return { ok: true, json: async () => ({ thread_id: input.thread_id, posts: [input] }) };
+    return response({ thread_id: input.thread_id, posts: [input] });
   },
 });
 vm.runInContext(
@@ -121,6 +143,34 @@ vm.runInContext(
 vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), context);
 
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
+const postIds = (id) => descendants(document.getElementById(id))
+  .filter((node) => node.tagName === "ARTICLE")
+  .map((node) => node.dataset.postId);
+const checkBadges = (waiting, issues) => {
+  assert.equal(elements.get("waiting-count").textContent, String(waiting));
+  assert.equal(elements.get("issues-count").textContent, String(issues));
+};
+const checkAttentionList = (view, open, archived = []) => {
+  const history = document.getElementById("feed-history");
+  assert.deepEqual(postIds("feed"), open);
+  assert.equal(elements.get(`${view}-count`).textContent, String(open.length));
+  assert.equal(history.hidden, archived.length === 0);
+  if (archived.length) {
+    assert.equal(elements.get("feed-history-summary").textContent, `履歴（${archived.length}件）`);
+    assert.deepEqual(postIds("feed-history-posts"), archived);
+  }
+};
+const checkView = (view, open, archived) => {
+  tabs[view].dispatch("click");
+  checkAttentionList(view, open, archived);
+};
+const poll = async () => {
+  document.visibilityState = "visible";
+  await context.poll();
+  document.visibilityState = "hidden";
+  assert.equal(elements.get("error").hidden, true, elements.get("error").textContent);
+};
+
 function checkCard(card, post) {
   assert.equal(card.tagName, "ARTICLE");
   assert.equal(card.dataset.postId, post.id);
@@ -195,43 +245,19 @@ async function checkHumanPost() {
 
 async function checkAttention() {
   const { human, multiple, retry, held, uncertain } = input.ids;
-  const feed = document.getElementById("feed");
   const history = document.getElementById("feed-history");
   const direction = elements.get("direction");
   const search = elements.get("search");
   direction.value = "both";
-  const postIds = (container) => descendants(container)
-    .filter((node) => node.tagName === "ARTICLE")
-    .map((node) => node.dataset.postId);
-  const checkBadges = (waiting, issues) => {
-    assert.equal(elements.get("waiting-count").textContent, String(waiting));
-    assert.equal(elements.get("issues-count").textContent, String(issues));
-  };
-  const checkView = (view, open, archived = []) => {
-    tabs[view].dispatch("click");
-    assert.deepEqual(postIds(feed), open);
-    assert.equal(elements.get(`${view}-count`).textContent, String(open.length));
-    assert.equal(history.hidden, archived.length === 0);
-    if (archived.length) {
-      assert.equal(elements.get("feed-history-summary").textContent, `履歴（${archived.length}件）`);
-      assert.deepEqual(postIds(elements.get("feed-history-posts")), archived);
-    }
-  };
-  const poll = async () => {
-    document.visibilityState = "visible";
-    await context.poll();
-    document.visibilityState = "hidden";
-    assert.equal(elements.get("error").hidden, true, elements.get("error").textContent);
-  };
 
   await poll();
-  checkBadges(3, 4);
-  checkView("waiting", [human, multiple, held]);
+  checkBadges(4, 4);
+  checkView("waiting", [human, multiple, retry, held]);
   checkView("issues", [multiple, retry, held, uncertain]);
 
   context.setChannel(input.participant);
-  checkBadges(1, 2);
-  checkView("waiting", [multiple]);
+  checkBadges(2, 2);
+  checkView("waiting", [multiple, retry]);
   checkView("issues", [multiple, retry]);
   direction.value = "sent";
   direction.dispatch("change");
@@ -251,15 +277,16 @@ async function checkAttention() {
   tabs.questions.dispatch("click");
   await poll();
   assert.equal(tabs.questions["aria-pressed"], "true");
-  assert.deepEqual(postIds(feed), [human]);
-  checkBadges(3, 4);
+  assert.deepEqual(postIds("feed"), [human]);
+  checkBadges(4, 4);
 
   await poll();
   assert.equal(tabs.questions["aria-pressed"], "true");
-  assert.deepEqual(postIds(feed), [human]);
+  assert.deepEqual(postIds("feed"), [human]);
   checkBadges(2, 2);
   assert.equal(changes.length, 0);
-  checkView("waiting", [human, held]);
+  checkView("waiting", [human, held], [multiple, retry]);
+  assert.match(elements.get("feed-history-posts").textContent, /応答済み/);
   checkView("issues", [held, uncertain], [multiple]);
   assert.equal(history.open, false);
   history.open = true;
@@ -271,7 +298,7 @@ async function checkAttention() {
   descendants(card).find((node) => node.className === "reply-action").dispatch("click");
   assert.equal(context.location.hash, `post=${multiple}`);
   await context.openThread(multiple);
-  assert.deepEqual(postIds(elements.get("thread")), input.thread.posts.map((post) => post.id));
+  assert.deepEqual(postIds("thread"), input.thread.posts.map((post) => post.id));
 
   context.setChannel(input.participant);
   search.value = "折り返し";
@@ -279,9 +306,55 @@ async function checkAttention() {
   checkBadges(0, 0);
   checkView("issues", [], [multiple]);
   assert.equal(history.open, true);
+  checkView("waiting", [], [multiple]);
 }
 
-(input.initial ? checkAttention() : checkHumanPost()).catch((error) => {
+async function checkWriteRace() {
+  const { root } = input;
+  await poll();
+  checkView("waiting", [root]);
+  checkBadges(1, 1);
+
+  const writingReaction = context.react(root, "+1", false);
+  assert.equal(typeof deliverReaction, "function");
+  await poll();
+  checkBadges(0, 0);
+  checkAttentionList("waiting", [], [root]);
+
+  deliverReaction();
+  await writingReaction;
+  checkBadges(0, 0);
+  checkAttentionList("waiting", [], [root]);
+  assert.equal(vm.runInContext("state.forcePoll", context), true);
+  await poll();
+  checkBadges(0, 0);
+  checkAttentionList("waiting", [], [root]);
+  checkView("issues", [], [root]);
+  assert.equal(changes.length, 1);
+
+  await context.openThread(root);
+  elements.get("reply-body").value = input.writes.reply.post.body;
+  await elements.get("reply").dispatch("submit");
+  const reply = input.writes.reply.post.id;
+  assert.deepEqual(postIds("thread"), [root, reply]);
+
+  elements.get("compose-body").value = input.writes.created.post.body;
+  document.getElementById("compose-kind").value = input.writes.created.post.kind;
+  await elements.get("compose").dispatch("submit");
+  const created = input.writes.created.post.id;
+  assert.deepEqual(postIds("feed"), [root, created]);
+  assert.equal(changes.length, 1, "compose and reply are visible before polling");
+  checkBadges(0, 0);
+
+  await poll();
+  assert.equal(changes.length, 0);
+  assert.deepEqual(postIds("feed"), [root, created]);
+  assert.deepEqual(postIds("thread"), [root, reply]);
+  checkBadges(1, 0);
+  checkView("waiting", [created], [root]);
+}
+
+(input.writes ? checkWriteRace() : input.initial ? checkAttention() : checkHumanPost()).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

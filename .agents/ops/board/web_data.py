@@ -66,8 +66,10 @@ def _waiting_attention(
     recipient_retired: bool,
     sender_retired: bool,
 ) -> str | None:
-    if kind not in {"question", "request"} or recipient["response_state"] is not None:
+    if kind not in {"question", "request"}:
         return None
+    if recipient["response_state"] is not None:
+        return "responded"
     if recipient_retired:
         return "recipient_retired"
     if recipient["assignment_id"] is None and sender_retired:

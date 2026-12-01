@@ -1486,8 +1486,14 @@ def test_cursor_reports_new_posts_and_old_recipient_changes(
         recipient["read_at"] is not None and recipient["response_state"] == "accepted"
     )
     assert recipient["delivery_state"] == "delivery_failed"
-    assert recipient["attention"] == {"waiting": None, "issues": "read_or_answered"}
-    assert updated["posts"][1]["attention"] == {"waiting": None, "issues": "history"}
+    assert recipient["attention"] == {
+        "waiting": "responded",
+        "issues": "read_or_answered",
+    }
+    assert updated["posts"][1]["attention"] == {
+        "waiting": "history",
+        "issues": "history",
+    }
     assert updated["agents"] is not None
     # A lagging client can still receive all changes, even after another poll.
     again = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
@@ -1750,7 +1756,8 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     w.fake.fail_once_for.update(w.assignments[parent].id for parent in (2, 3))
     multiple = w.post(to=recipients, kind="request", subject="折り返しの依頼")
     w.fake.fail_once_for.add(w.assignments[3].id)
-    retry = w.post(to=recipients, kind="info", subject="再試行する共有")
+    retry = w.post(to=recipients, kind="request", subject="再試行する依頼")
+    w.board.messages.ack(w.env(2), post_id=retry["id"], state="accepted")
     held = w.post(to=[w.assignments[4].name], subject="一時不在の宛先")
     uncertain = w.post(
         kind="info",
@@ -1764,6 +1771,7 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     initial_posts = {post["id"]: post for post in initial["posts"]}
     assert initial_posts[held["id"]]["attention"]["issues"] == "open"
     assert initial_posts[uncertain["id"]]["recipients"][0]["retryable"] is False
+    assert initial_posts[uncertain["id"]]["attention"]["waiting"] is None
     assert initial_posts[uncertain["id"]]["attention"]["issues"] == "open"
     original = initial_posts[multiple["id"]]
     assert [row["attention"]["issues"] for row in original["recipients"]] == [
@@ -1775,6 +1783,13 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     cli_post = w.board.messages.read(w.env(2), multiple["id"])["post"]
     assert "attention" not in cli_post
     assert all("attention" not in row for row in cli_post["recipients"])
+    calls = list(w.fake.calls)
+    skip = w.board.redelivery.dispatch_post(
+        w.env(), w.routes, post_id=multiple["id"], to=recipients[0]
+    )["recipients"][0]
+    assert skip["skip_reason"] == "already_read" and not skip["attempted"]
+    assert w.fake.calls == calls
+    w.board.messages.ack(w.env(2), post_id=multiple["id"], state="declined")
     first = client.get(
         "/api/changes",
         params={"cursor": initial["cursor"], "include_questions": "true"},
@@ -1782,18 +1797,14 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     (partial,) = first["posts"]
     assert not first["reset"] and partial["id"] == multiple["id"]
     assert partial["attention"] == {"waiting": "open", "issues": "open"}
+    assert [row["attention"]["waiting"] for row in partial["recipients"]] == [
+        "responded",
+        "open",
+    ]
     assert [row["attention"]["issues"] for row in partial["recipients"]] == [
         "read_or_answered",
         "open",
     ]
-    calls = list(w.fake.calls)
-    skip = w.board.redelivery.dispatch_post(
-        w.env(), w.routes, post_id=multiple["id"], to=recipients[0]
-    )["recipients"][0]
-    assert skip["skip_reason"] == "already_read" and not skip["attempted"]
-    assert w.fake.calls == calls
-
-    w.board.messages.ack(w.env(2), post_id=multiple["id"], state="declined")
     reply = w.board.messages.reply(
         w.env(3),
         post_id=multiple["id"],
@@ -1813,6 +1824,7 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
         == "no_targets"
     )
     assert [call.parent for call in w.fake.calls[before_retry:]] == [3]
+    w.board.messages.ack(w.env(3), post_id=retry["id"], state="done")
     second = client.get(
         "/api/changes", params={"cursor": first["cursor"], "include_questions": "true"}
     ).json()
@@ -1822,10 +1834,13 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
         retry["id"],
         multiple["id"],
     ]
-    _, sent, archived = second["posts"]
-    assert sent["attention"]["issues"] is None
+    reply_view, sent, archived = second["posts"]
+    assert reply_view["attention"]["waiting"] is None
+    assert sent["attention"] == {"waiting": "history", "issues": None}
+    assert sent["recipients"][1]["response_state"] == "done"
+    assert sent["recipients"][1]["attention"]["waiting"] == "responded"
     assert [row["attempts"] for row in sent["recipients"]] == [1, 2]
-    assert archived["attention"] == {"waiting": None, "issues": "history"}
+    assert archived["attention"] == {"waiting": "history", "issues": "history"}
     assert [row["response_state"] for row in archived["recipients"]] == [
         "declined",
         "answered",
@@ -1833,6 +1848,7 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     for old, current in zip(
         original["recipients"], archived["recipients"], strict=True
     ):
+        assert current["attention"]["waiting"] == "responded"
         assert current["attention"]["issues"] == "read_or_answered"
         for field in ("delivery_state", "delivery_reason", "attempts", "attempted_at"):
             assert current[field] == old[field]
@@ -1854,6 +1870,80 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
                 "held": held["id"],
                 "uncertain": uncertain["id"],
             },
+        },
+    )
+
+
+def test_board_rendering_keeps_cursor_state_after_late_reaction_response(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        importlib.import_module("board.display"), "update", lambda _env, _ids: []
+    )
+    world.fake.fail_once_for.add(world.assignments[2].id)
+    root = world.post(kind="request")["id"]
+    headers = write_headers(client)
+    initial = client.get("/api/changes").raise_for_status().json()
+    reaction = (
+        client.put(f"/api/posts/{root}/reactions/+1", headers=headers)
+        .raise_for_status()
+        .json()
+    )
+    assert reaction["post"]["attention"] == {"waiting": "open", "issues": "open"}
+    world.change(2, status="ended")
+    assert (
+        world.board.service.sync_parent(world.env(2), "o/r", 2)["status"] == "retired"
+    )
+
+    def changes_since(previous: dict[str, Any]) -> dict[str, Any]:
+        payload: dict[str, Any] = (
+            client.get("/api/changes", params={"cursor": previous["cursor"]})
+            .raise_for_status()
+            .json()
+        )
+        return payload
+
+    retired = changes_since(initial)
+    (archived,) = retired["posts"]
+    assert archived["attention"] == {"waiting": "history", "issues": "history"}
+    assert archived["reactions"] == reaction["post"]["reactions"]
+    empty = changes_since(retired)
+    assert not empty["reset"] and empty["posts"] == []
+    thread_url = f"/api/thread/{root}"
+    before_reply = client.get(thread_url).raise_for_status().json()
+
+    created = (
+        client.post(
+            "/api/posts",
+            headers=headers,
+            json={
+                "kind": "request",
+                "subject": "新しい依頼",
+                "body": "次の作業を確認してください。",
+                "to": [world.assignments[3].name],
+            },
+        )
+        .raise_for_status()
+        .json()
+    )
+    reply = (
+        client.post(
+            f"/api/posts/{root}/replies",
+            headers=headers,
+            json={"body": "人間から返信しました。"},
+        )
+        .raise_for_status()
+        .json()
+    )
+    confirmed = changes_since(empty)
+    after_reply = client.get(thread_url).raise_for_status().json()
+    run_board_rendering(
+        world,
+        {
+            "changes": [initial, retired, empty, confirmed],
+            "root": root,
+            "writes": {"reaction": reaction, "created": created, "reply": reply},
+            "threads": [before_reply, after_reply],
         },
     )
 

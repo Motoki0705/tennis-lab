@@ -3,6 +3,7 @@
 const state = {
   cursor: null,
   posts: new Map(),
+  submittedPosts: new Map(),
   roster: [],
   human: null,
   questions: null,
@@ -41,6 +42,7 @@ const labels = {
   unknown: "状態不明",
 };
 const historyReasons = {
+  responded: "応答済み",
   recipient_retired: "宛先の担当終了",
   sender_retired: "送信者の担当終了",
   read_or_answered: "既読・応答済み",
@@ -82,8 +84,9 @@ function elapsedTime(seconds) {
   return minutes ? `${minutes}分前` : `${seconds}秒前`;
 }
 const needsAttention = (post, view) => post.attention[view] === "open";
-const sortedPosts = () =>
-  [...state.posts.values()].sort((a, b) => a.id.localeCompare(b.id));
+const comparePostIds = (a, b) => a.id.localeCompare(b.id);
+const conversationPosts = () =>
+  [...state.posts.values(), ...state.submittedPosts.values()];
 const nearBottom = (node) =>
   node.scrollHeight - node.scrollTop - node.clientHeight < 100;
 const scrollBottom = (node) => {
@@ -292,7 +295,10 @@ function postCard(post, full = false, attentionView = null) {
   meta.append(party(post.sender), time);
   content.append(meta);
   if (full && post.in_reply_to) {
-    const parent = state.threadPosts.find((p) => p.id === post.in_reply_to);
+    const parent =
+      state.threadPosts.find((p) => p.id === post.in_reply_to) ??
+      state.posts.get(post.in_reply_to) ??
+      state.submittedPosts.get(post.in_reply_to);
     content.append(
       button(
         `↳ ${parent ? parent.sender.name : "元の投稿"} への返信`,
@@ -327,9 +333,9 @@ function postCard(post, full = false, attentionView = null) {
   if (attentionView) content.append(attentionDetails(post, attentionView));
   const reactions = reactionControls(post);
   if (reactions.children.length) content.append(reactions);
-  const replies = sortedPosts().filter(
-    (p) => p.thread_id === post.thread_id && p.id !== post.thread_id,
-  );
+  const replies = conversationPosts()
+    .filter((p) => p.thread_id === post.thread_id && p.id !== post.thread_id)
+    .sort(comparePostIds);
   if (!full && replies.length) {
     const open = button(
       `${replies.length}件の返信 · ${replies[replies.length - 1].sender.name}`,
@@ -434,7 +440,11 @@ function replaceMessages(container, children) {
 }
 
 function renderQuestions() {
-  const rows = (state.questions || []).map((question) => {
+  const resolved = new Set(conversationPosts().map((post) => post.resolves));
+  const questions = (state.questions || []).filter(
+    (question) => !resolved.has(question.id),
+  );
+  const rows = questions.map((question) => {
     const row = element("article", "", "post");
     row.dataset.postId = question.id;
     row.tabIndex = -1;
@@ -463,7 +473,7 @@ function renderQuestions() {
 
 function renderBadges(matching = [...state.posts.values()].filter(matches)) {
   byId("timeline-count").textContent = String(
-    [...state.posts.values()].filter((p) => !p.in_reply_to).length,
+    conversationPosts().filter((p) => !p.in_reply_to).length,
   );
   for (const view of ["waiting", "issues"]) {
     byId(`${view}-count`).textContent = String(
@@ -495,8 +505,7 @@ function renderFeed() {
   document.querySelectorAll("[data-view]").forEach((node) =>
     node.setAttribute("aria-pressed", String(node.dataset.view === state.view)),
   );
-  const posts = sortedPosts();
-  const matching = posts.filter(matches);
+  const matching = [...state.posts.values()].filter(matches).sort(comparePostIds);
   renderBadges(matching);
   const view = state.view;
   const history = byId("feed-history");
@@ -524,7 +533,8 @@ function renderFeed() {
     replaceMessages(byId("feed-history-posts"), postNodes(archived, view));
     return;
   }
-  const threads = new Set(matching.map((post) => post.thread_id));
+  const posts = conversationPosts().sort(comparePostIds);
+  const threads = new Set(posts.filter(matches).map((post) => post.thread_id));
   const nodes = postNodes(posts.filter((post) => !post.in_reply_to && threads.has(post.id)));
   if (!nodes.length) {
     const empty = element("div", "", "empty");
@@ -669,13 +679,23 @@ function selectThread(postId) {
   else location.hash = `post=${postId}`;
 }
 
-function updateReplyForm() {
-  const target = state.threadPosts.find((post) => post.id === state.selected);
+function visibleThreadPosts() {
+  const posts = new Map(state.threadPosts.map((post) => [post.id, post]));
+  // Keep posts that were submitted or received while the thread was loading.
+  for (const post of conversationPosts()) {
+    if (post.thread_id === state.threadId && !posts.has(post.id))
+      posts.set(post.id, post);
+  }
+  return [...posts.values()].sort(comparePostIds);
+}
+
+function updateReplyForm(posts = visibleThreadPosts()) {
+  const target = posts.find((post) => post.id === state.selected);
   const questionRecipient = target?.kind === "question"
     ? target.recipients.find((row) => row.name === "human")
     : null;
   const answered = Boolean(questionRecipient && (
-    questionRecipient.response_state || state.threadPosts.some((post) => post.resolves === target.id)
+    questionRecipient.response_state || posts.some((post) => post.resolves === target.id)
   ));
   if (questionRecipient) {
     byId("reply-target").textContent = answered ? "回答済み" : `${target.sender.name} の質問に回答`;
@@ -690,13 +710,14 @@ function updateReplyForm() {
 }
 
 function renderThread() {
+  const posts = visibleThreadPosts();
   const nodes = [];
-  state.threadPosts.forEach((post, index) => {
+  posts.forEach((post, index) => {
     if (index === 1)
       nodes.push(
         element(
           "div",
-          `${state.threadPosts.length - 1}件の返信`,
+          `${posts.length - 1}件の返信`,
           "thread-divider",
         ),
       );
@@ -704,8 +725,8 @@ function renderThread() {
   });
   replaceMessages(byId("thread"), nodes);
   byId("thread-count").textContent =
-    `${Math.max(0, state.threadPosts.length - 1)}件の返信`;
-  updateReplyForm();
+    `${Math.max(0, posts.length - 1)}件の返信`;
+  updateReplyForm(posts);
 }
 
 async function openThread(postId) {
@@ -756,21 +777,12 @@ async function openThread(postId) {
   }
 }
 
-function applyPost(post) {
-  state.posts.set(post.id, post);
-  if (post.resolves && state.questions) {
-    state.questions = state.questions.filter(
-      (question) => question.id !== post.resolves,
-    );
-  }
+function showSubmittedPost(post) {
+  // Only a new submission is displayed before polling. The cursor owns the
+  // feed's saved post state and decides which posts need attention.
+  if (!state.posts.has(post.id)) state.submittedPosts.set(post.id, post);
   renderFeed();
-  if (state.threadId === post.thread_id) {
-    const index = state.threadPosts.findIndex((p) => p.id === post.id);
-    if (index < 0) state.threadPosts.push(post);
-    else state.threadPosts[index] = post;
-    state.threadPosts.sort((a, b) => a.id.localeCompare(b.id));
-    renderThread();
-  }
+  if (state.threadId === post.thread_id) renderThread();
 }
 
 async function react(postId, code, remove) {
@@ -778,12 +790,12 @@ async function react(postId, code, remove) {
   if (state.reactionBusy.has(key)) return;
   state.reactionBusy.add(key);
   try {
-    const data = await writeJSON(
+    await writeJSON(
       `/api/posts/${postId}/reactions/${encodeURIComponent(code)}`,
       remove ? "DELETE" : "PUT",
     );
-    applyPost(data.post);
     state.actionError = null;
+    requestPoll();
   } catch (error) {
     state.actionError = error;
     showError(error);
@@ -795,7 +807,8 @@ async function react(postId, code, remove) {
 }
 async function markRead(postId) {
   try {
-    applyPost((await writeJSON(`/api/posts/${postId}/read`, "POST")).post);
+    await writeJSON(`/api/posts/${postId}/read`, "POST");
+    state.actionError = null;
     requestPoll();
   } catch (error) {
     state.actionError = error;
@@ -952,7 +965,7 @@ function setupComposer(prefix) {
         "POST",
         payload,
       );
-      applyPost(data.post);
+      showSubmittedPost(data.post);
       composer.drafts.delete(reply ? target : channel);
       if (reply ? target === state.selected : channel === state.name) {
         input.value = "";
@@ -1053,7 +1066,10 @@ async function poll() {
     const data = await getJSON(`/api/changes?${query}`);
     const bottom = !state.cursor || nearBottom(byId("feed-scroll"));
     if (data.reset) state.posts.clear();
-    data.posts.forEach((post) => state.posts.set(post.id, post));
+    for (const post of data.posts) {
+      state.posts.set(post.id, post);
+      state.submittedPosts.delete(post.id);
+    }
     state.cursor = data.cursor;
     state.human = data.human;
     if (data.questions) state.questions = data.questions;
