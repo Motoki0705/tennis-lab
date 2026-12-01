@@ -609,6 +609,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.meiji_event_benchmark",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.scripts.build_meiji_tracking_identity": (
+        "tennis_scene.meiji_tracking_identity",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.player_motion_refinement.__main__": (
         "tennis_scene.player_motion_refinement",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -974,6 +978,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="tennis_scene",
         executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_meiji_tracking_identity",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="input paths are required by subcommand; release manifest is required outside staging",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.player_motion_refinement.__main__",
