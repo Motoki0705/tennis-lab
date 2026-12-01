@@ -9,13 +9,16 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import urlparse
 
 MANIFEST = Path(__file__).with_name("system-deps.json")
@@ -79,13 +82,69 @@ def verify_rclone_signature(data: dict[str, Any], root: Path, temporary: Path) -
     print(f"Verified rclone SHA256SUMS signature: {data['rclone_signer']}", flush=True)
 
 
-def _verify(archive: Path, expected: str) -> None:
-    with archive.open("rb") as stream:
+@contextmanager
+def _open_verified(archive: Path, expected: str) -> Iterator[BinaryIO]:
+    fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"cache archive is not a regular file: {archive.name}")
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if digest != expected:
-        raise ValueError(
-            f"SHA-256 mismatch: {archive.name}: expected {expected}, got {digest}"
+        if digest != expected:
+            raise ValueError(
+                f"SHA-256 mismatch: {archive.name}: expected {expected}, got {digest}"
+            )
+        stream.seek(0)
+        yield stream
+
+
+@contextmanager
+def _cached_archive(archive: Path, url: str, expected: str) -> Iterator[BinaryIO]:
+    if archive.is_symlink():
+        raise ValueError(f"cache archive is a symlink: {archive.name}")
+    if archive.exists():
+        print(f"Revalidating cached archive: {archive.name}", flush=True)
+        with _open_verified(archive, expected) as stream:
+            yield stream
+        return
+
+    fd, temporary = tempfile.mkstemp(
+        prefix=f".{archive.name}.", suffix=".part", dir=archive.parent
+    )
+    os.close(fd)
+    downloaded = Path(temporary)
+    try:
+        _command(
+            [
+                "curl",
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--retry",
+                "0",
+                "--connect-timeout",
+                "15",
+                "--max-time",
+                "180",
+                "--output",
+                str(downloaded),
+                url,
+            ],
+            timeout=190,
         )
+        with _open_verified(downloaded, expected) as stream:
+            if archive.is_symlink():
+                raise ValueError(f"cache archive is a symlink: {archive.name}")
+            # A same-directory rename publishes the completed archive without
+            # opening the destination. Extract through the verified descriptor.
+            downloaded.replace(archive)
+            yield stream
+    finally:
+        downloaded.unlink(missing_ok=True)
 
 
 def install(manifest: Path, cache: Path, output: Path) -> None:
@@ -102,50 +161,21 @@ def install(manifest: Path, cache: Path, output: Path) -> None:
             name = Path(urlparse(row["url"]).path).name
             archive = cache / name
             print(f"Pinned {row['name']} {row['version']}: {row['url']}", flush=True)
-            if archive.exists():
-                print(f"Revalidating cached archive: {name}", flush=True)
-                _verify(archive, row["sha256"])
-            else:
-                downloaded = temporary / name
-                _command(
-                    [
-                        "curl",
-                        "--fail",
-                        "--location",
-                        "--silent",
-                        "--show-error",
-                        "--proto",
-                        "=https",
-                        "--proto-redir",
-                        "=https",
-                        "--retry",
-                        "0",
-                        "--connect-timeout",
-                        "15",
-                        "--max-time",
-                        "180",
-                        "--output",
-                        str(downloaded),
-                        row["url"],
-                    ],
-                    timeout=190,
-                )
-                _verify(downloaded, row["sha256"])
-                shutil.copyfile(downloaded, archive)
             binary = staged / row["name"]
             # Extract only the named regular file, never paths, links or archive metadata.
-            if row["format"] == "tar.xz":
-                with tarfile.open(archive, "r:xz") as tar:
-                    member = tar.getmember(row["member"])
-                    if not member.isfile():
-                        raise ValueError("ffmpeg archive member is not a regular file")
-                    source = tar.extractfile(member)
-                    assert source is not None
-                    with source, binary.open("wb") as destination:
-                        shutil.copyfileobj(source, destination)
-            else:
-                with zipfile.ZipFile(archive) as zipped:
-                    binary.write_bytes(zipped.read(row["member"]))
+            with _cached_archive(archive, row["url"], row["sha256"]) as stream:
+                if row["format"] == "tar.xz":
+                    with tarfile.open(fileobj=stream, mode="r:xz") as tar:
+                        member = tar.getmember(row["member"])
+                        if not member.isfile():
+                            raise ValueError("ffmpeg archive member is not a regular file")
+                        source = tar.extractfile(member)
+                        assert source is not None
+                        with source, binary.open("wb") as destination:
+                            shutil.copyfileobj(source, destination)
+                else:
+                    with zipfile.ZipFile(stream) as zipped:
+                        binary.write_bytes(zipped.read(row["member"]))
             binary.chmod(0o755)
             version = _command(
                 [str(binary), "-version" if row["name"] == "ffmpeg" else "version"]
