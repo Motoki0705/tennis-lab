@@ -28,6 +28,9 @@ tasks:
   court_side:
     status: active
     module: src/tasks/court_side
+  event_vlm:
+    status: active
+    module: src/tasks/event_vlm
   parent_cli:
     status: active
     module: .agents/ops/parent
