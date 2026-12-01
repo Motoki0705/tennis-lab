@@ -1,6 +1,7 @@
 # 研究の現在地
 
-- 研究issue・合意の版
+- 研究issue・合意の版・研究ループの子
+- 取り込み中の成果（取り込みの子・実装PR・記録PR）
 - 記録branch・draft PR
 - 現在のbest（baseline、実験ID、評価条件、主指標と副指標）
 - 実行中（実験ID・worker名・branch・job ID・状態）

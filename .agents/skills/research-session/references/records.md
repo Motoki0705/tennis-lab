@@ -17,7 +17,7 @@
 
 | ファイル | 書く内容・更新する時機 |
 |---|---|
-| [`state.md`](../templates/state.md) | 現在のbest、実行中の実験・worker名・job ID、次の一手、合意した上限と予算消費、記録PR。起動・結果回収・判断・中断など現在地が変わるたびに上書き |
+| [`state.md`](../templates/state.md) | 現在のbest、実行中の実験・worker名・job ID、次の一手、合意した上限と予算消費、研究ループの子と記録PR。起動・結果回収・判断・中断など現在地が変わるたびに上書き |
 | [`ledger.md`](../templates/ledger.md) | 実験ID、仮説ID、変更、主指標、判定を1実験1行。失敗や中断も実験を回収するたびに1行追記。詳細は実験記録にリンク |
 | [`hypotheses.md`](../templates/hypotheses.md) | 仮説ID、未検証・検証中・支持・棄却の状態、判断理由、実験IDと出典。判定不能のときは根拠を残し、次の検証が必要な候補として扱う |
 | [`experiments/E###.md`](../templates/experiment.md) | 仮説、変更、commit・config・データ版・評価コマンド、定量・定性の観測、親の解釈、判定、次の方向と費用。失敗理由と不足した証拠も残す |
@@ -53,20 +53,32 @@ awk '
 
 ## Draft PRを更新する
 
-1. `main` から記録専用branchを用意し、`state.md` などの初版をcommitしてdraft PRを開く。本文に研究issueを参照し、`state.md` にそのPRを記録する。
-2. 実験結果を回収するたびに実験記録、ledger、仮説、現在地を更新してpushする。jobの開始・中断や交代時も再開に必要な状態をpushする。同じ研究のコード実装は専用worktree・branchで進める。
-3. 成果確定時と終了時に、確定した知見と実行証拠を揃えて記録専用PRとしてマージする。照合項目は
-   [記録PRの作り方](../../parent-session/references/workers.md#ナレッジ記録prの作成) と
-   [記録専用マージ](../../parent-session/references/review.md#記録専用prをマージする) を参照する。
-   研究issueに参照だけを付けたPRは [現行CLIの条件](loop.md#研究を続けながらprを取り込む場合) を確認する。
-   マージ後に研究を続けるときは取り込み済みの `main` から次の記録branchとdraft PRを作る。
+1. `main` と各実験の開始commitに共通する祖先から、`codex/` 配下の記録専用branchと
+   [専用worktree](../../../ops/storage_tier/README.md#worktrees-and-service) を用意する。
+   この起点で研究ループの子の `primary` に予約する。親が日々の記録を更新し、`primary` は終了時の記録PRを担当する。
+
+   ```bash
+   tl parent --parent "$research_issue" delegate --child "$loop_issue" \
+     --worker primary --agent codex --branch "$record_branch" --worktree "$record_tree"
+   ```
+
+2. 記録worktreeで `origin/main` を取得し、`git merge --ff-only origin/main` で記録branchを進める。
+   初版をcommitしてdraft PRを開き、本文で研究issueを参照し、`state.md` にPR番号を記録する。
+   実験結果の回収、jobの開始・中断、交代のたびに再開に必要な記録を更新してpushする。
+3. 採用成果は [実装PRに付随する記録PR](loop.md#研究を続けながらprを取り込む場合) として、
+   研究終了時は [研究ループの子を閉じる記録PR](loop.md#終了と再開) として現在のdraftを確定する。
+   実行証拠は [記録PRの作り方](../../parent-session/references/workers.md#ナレッジ記録prの作成) に従う。
+4. 付随する記録PRをマージしたら、記録worktreeのHEADがそのPRでマージしたHEADと一致し、
+   作業ツリーがcleanであることを確認する。`origin/main` を取得し、同じbranchを
+   `git merge --ff-only origin/main` で進める。次の記録更新をcommitして同じbranchをpushし、
+   新しいdraft PRを開いて番号を `state.md` に記録する。終了時も予約済みのbranchとworktreeを使う。
 
 ## 確定した知見を昇格する
 
 採用する成果、条件を明示して棄却できた結果、終了時のまとめを
 [knowledge-control](../../knowledge-control/SKILL.md#record-or-correct-evidence) に従ってrun/groupノードにする。
 基準値、評価条件、実験ID、根拠を記し、groupノードの本文から研究ディレクトリへ相対リンクを張る。
-途中結果は研究記録で参照できるようにする。
+明確な棄却は次の付随する記録PRか、終了時の記録PRで昇格する。公開の節目までは記録branchのdraft PRで保全する。
 各ノードの `summary_impact` をタスクの現状判断と照合し、更新が必要なら同じ記録PRで
 [`summary.md`](../../../../knowledge/summary.md) を更新する。
 手順と宣言の意味は [knowledge変更の完了手順](../../knowledge-control/SKILL.md#complete-a-knowledge-change) を参照する。
