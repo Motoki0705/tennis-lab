@@ -36,7 +36,13 @@ from src.tennis_scene.meiji_v6.reconstruction import (
     verify_body_lineage,
 )
 from src.tennis_scene.meiji_v6.release import ParityError, verify_ball_events
+from src.tennis_scene.multiview_scene import recipe
+from src.tennis_scene.multiview_scene.inputs import RECIPE
+from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
+from src.tennis_scene.pipeline.runtime.execution_plan import ExecutionPlan
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
@@ -198,6 +204,106 @@ def test_v6_rejects_old_tracking_lineage_even_with_intact_array_hashes(
             PRECOMPUTE_NODES,
             checks=FileChecks(),
         )
+
+
+def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path = Path(
+        "tests/integration/tennis_scene/fixtures/multiview_saved_batch.yaml"
+    )
+    config = configure_body(
+        config_path.read_text().replace("TEST_PROJECT_ROOT", str(tmp_path)),
+        placement_overrides("s1-b0", publish=True),
+    )
+    source = ClipSource(
+        CLIP, (SourceVideo("cam0", tmp_path / "cam0.mp4", "a" * 64, 1, 30, 640, 360),)
+    )
+    store = ClipStore(tmp_path, json_value(source))
+    implementation = "1" * 64
+    pins = {"players_per_side": 2, "ball": {}, "alignment": {}}
+    imported = _publish(
+        store,
+        INPUT_NODE,
+        {
+            "recipe": RECIPE,
+            "pins": pins,
+            "adapter_settings": recipe.adapter_settings(config, implementation),
+        },
+        {"pins": pins},
+        origin="import",
+    )
+    prepared = recipe.PreparedClip(
+        source, store, imported, pins, (0, 1), store.index_path
+    )
+
+    def compiled_model(component: object) -> dict[str, ModelSpec[object]]:
+        return {
+            "test": ModelSpec(
+                "body",
+                {},
+                type(component).__name__,
+                "cuda:0",
+                "float16",
+                {"backend": "tensorrt"},
+                object,
+            ),
+        }
+
+    def file_identity(path: Path) -> dict[str, str]:
+        return {"path": str(path), "sha256": "a" * 64}
+
+    monkeypatch.setattr(HMR2FeaturesModule, "model_specs", compiled_model)
+    monkeypatch.setattr(GVHMRModule, "model_specs", compiled_model)
+    monkeypatch.setattr(recipe, "file_identity", file_identity)
+    monkeypatch.setattr(reconstruction, "file_identity", file_identity)
+
+    # Publish reference identities through the original GPU execution recipe.
+    gpu = reconstruction._execution(prepared, config, implementation, "run")
+    gpu_plan = ExecutionPlan([gpu])
+    gpu_plan.references[(CLIP, INPUT_NODE)] = imported
+    caches = {}
+    for node in gpu.nodes[1:4]:
+        key = (CLIP, node.name)
+        decision = gpu_plan.decide(key)
+        ref = store.publish(
+            node.name,
+            {},
+            ArtifactCodec(dict),
+            schema=node.io.output_schema,
+            version=node.io.version,
+            identity=decision.identity,
+            dependencies=decision.dependencies,
+            provenance={"origin": "component"},
+        )
+        gpu_plan.references[key] = ref
+        caches[node.name] = PinnedArtifact.read(
+            tmp_path,
+            json_value(ref),
+            store.source_key,
+            nodes=(node.name,),
+        )
+    assert set(caches) == set(PRECOMPUTE_NODES[1:])
+
+    def reject_gpu_setup(_component: object) -> None:
+        pytest.fail("The CPU placement plan tried to bind a GPU model")
+
+    monkeypatch.setattr(HMR2FeaturesModule, "model_specs", reject_gpu_setup)
+    monkeypatch.setattr(GVHMRModule, "model_specs", reject_gpu_setup)
+    placement = reconstruction._placement_execution(
+        prepared, config, implementation, caches
+    )
+    plan = ExecutionPlan([placement])
+    for node in placement.nodes[:4]:
+        key = (CLIP, node.name)
+        decision = plan.decide(key)
+        assert decision.action == "load"
+        assert decision.reference == gpu_plan.references[key]
+        assert decision.reference is not None
+        plan.references[key] = decision.reference
+    assert placement.nodes[-2].settings == gpu.nodes[-2].settings
+    assert placement.nodes[-2].settings["models"]["body"]["device"] == "cpu"
+    assert placement.scene_node == gpu.scene_node == "scene_assembly"
 
 
 @pytest.mark.parametrize(

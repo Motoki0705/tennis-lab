@@ -400,7 +400,8 @@ pilot=(
 
 `check-inputs` は全69クリップを照合します。`prepare` は CPU で T2 と代表視点を作成します。
 共有 training queue に同じ引数で `run` を登録すると HMR2、GVHMR、身体配置、SceneResult 組立まで進みます。
-GPU 段の先行計算には `precompute` を使い、キャッシュのある状態から CPU で配置と組立を実行するには `place` を使います。
+GPU 段の先行計算には `precompute` を使います。`place` は `precompute.json` または `run.json` に記録された
+GPU 成果物を照合して読み込み、CPU で配置と組立を実行します。
 段階ごとの記録に処理時間・メモリと、対象クリップ、設定、成果物の SHA-256 を保存します。
 
 ```bash
