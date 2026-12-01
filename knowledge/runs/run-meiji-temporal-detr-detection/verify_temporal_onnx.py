@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from importlib import import_module
 from pathlib import Path
@@ -18,7 +18,16 @@ import numpy as np
 import torch
 from export_temporal_onnx import EXPORT_RECEIPT, MODELS, load_pinned, model_paths
 from sequence_contract import SeriesKey
-from temporal_onnx import MEMORY, PLUGIN, PLUGIN_VERSION, Detector, Execute, bind_host
+from temporal_conditions import set_ieee_fp32
+from temporal_onnx import (
+    MEMORY,
+    PLUGIN,
+    PLUGIN_VERSION,
+    Bindings,
+    Detector,
+    Execute,
+    bind_host,
+)
 
 from src.utils.checksum import dual_sha256
 from src.utils.inference_parity import DetectionOutput, compare_detections
@@ -92,12 +101,30 @@ def _init_trt_plugins(variant: str) -> None:
         raise RuntimeError(f"TensorRT has no registered {PLUGIN} v{PLUGIN_VERSION}")
 
 
-def _trt_executor(directory: Path) -> Execute:
-    runner = TensorRTRunner(EngineBundle.read(directory), torch.device("cuda"))
+def read_engines(
+    directory: Path, evidence: Mapping[str, Any]
+) -> dict[str, EngineBundle]:
+    engines = {name: EngineBundle.read(directory / name) for name in evidence["graphs"]}
+    for name, bundle in engines.items():
+        if bundle.export.onnx_files != evidence["graphs"][name]["files"]:
+            raise ValueError(f"TensorRT engine uses different ONNX files at {name}")
+    return engines
+
+
+def engine_plan_pins(engines: Mapping[str, EngineBundle]) -> dict[str, str]:
+    return {name: bundle.engine.plan_sha256 for name, bundle in engines.items()}
+
+
+def trt_executor(
+    bundle: EngineBundle,
+    measure: Callable[[Callable[[], Bindings]], Bindings] | None = None,
+) -> Execute:
+    runner = TensorRTRunner(bundle, torch.device("cuda"))
 
     def run(inputs: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        values = runner(inputs) if measure is None else measure(lambda: runner(inputs))
         # The official host consumes these tensors on CPU.
-        return {name: value.cpu() for name, value in runner(inputs).items()}
+        return {name: value.cpu() for name, value in values.items()}
 
     return run
 
@@ -184,6 +211,22 @@ def _capture(
     return result
 
 
+def capture_source_pins() -> dict[str, str]:
+    return {
+        name: dual_sha256(Path(__file__).with_name(name))
+        for name in (
+            "sequence_contract.py",
+            "msda.py",
+            "taq_motr.py",
+            "memotr.py",
+            "temporal_onnx.py",
+            "temporal_conditions.py",
+            "export_temporal_onnx.py",
+            Path(__file__).name,
+        )
+    }
+
+
 def _run_capture(args: argparse.Namespace) -> None:
     media_hash = dual_sha256(args.media)
     if media_hash != args.media_sha256:
@@ -191,9 +234,11 @@ def _run_capture(args: argparse.Namespace) -> None:
     fps, frames = _frames(args.media, args.start, args.count)
     uses_gpu = args.backend in {"pt16", "trt16"}
     if uses_gpu:
+        set_ieee_fp32()
         torch.cuda.reset_peak_memory_stats()
     detector = load_pinned(args.assets, args.model, fps, gpu=args.backend == "pt16")
     graph_evidence = None
+    plans = None
     if args.backend in {"ort32", "trt16"}:
         if args.graphs is None:
             raise ValueError("The selected backend requires --graphs")
@@ -203,10 +248,9 @@ def _run_capture(args: argparse.Namespace) -> None:
         graph_evidence = _artifacts(args.graphs, args.model, variants)
         if args.backend == "trt16":
             _init_trt_plugins(graph_evidence["variant"])
-            run = {
-                name: _trt_executor(args.graphs / name)
-                for name in graph_evidence["graphs"]
-            }
+            engines = read_engines(args.graphs, graph_evidence)
+            plans = engine_plan_pins(engines)
+            run = {name: trt_executor(bundle) for name, bundle in engines.items()}
         else:
             run = {
                 name: _ort_executor(
@@ -263,21 +307,11 @@ def _run_capture(args: argparse.Namespace) -> None:
         "execution_head": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True
         ).strip(),
-        "source_sha256": {
-            name: dual_sha256(Path(__file__).with_name(name))
-            for name in (
-                "sequence_contract.py",
-                "msda.py",
-                "taq_motr.py",
-                "memotr.py",
-                "temporal_onnx.py",
-                "export_temporal_onnx.py",
-                Path(__file__).name,
-            )
-        },
+        "source_sha256": capture_source_pins(),
         "trace_sha256": dual_sha256(args.out),
         "model_settings": model_settings,
         "export": graph_evidence,
+        "engine_plan_sha256": plans,
         "ort_version": import_module("onnxruntime").__version__
         if args.backend == "ort32"
         else None,
@@ -407,6 +441,8 @@ def compare(reference: Path, candidate: Path, receipt_path: Path) -> None:
         raise ValueError(f"Unsupported parity pair: {pair}")
     cpu = pair[0] == "pt32"
     stats, errors = _delta_report(first, second, cpu=cpu)
+    if not cpu and not cand.get("engine_plan_sha256"):
+        errors.append("TensorRT candidate has no engine plan pins")
     common = {
         role: asdict(
             compare_detections(

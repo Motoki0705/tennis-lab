@@ -13,6 +13,7 @@ import numpy as np
 from media_plan import MediaSeries, media_plan
 from numpy.typing import NDArray
 from protocol import EVALUATION_ID, EVALUATION_SHA256, prediction_rows
+from sequence_contract import RawRows, StepOutput, TrackRows, validate_step_output
 
 from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
 from src.utils.checksum import dual_sha256
@@ -328,3 +329,147 @@ def write_condition(
             },
         )
         staging.rename(destination)
+
+
+@dataclass(frozen=True)
+class ScoringArchive:
+    receipt: dict[str, Any]
+    frames: Mapping[FrameKey, StepOutput]
+
+
+def _checked_path(destination: Path, name: str, pin: Mapping[str, Any]) -> Path:
+    path = destination / name
+    if pin["path"] != name or dual_sha256(path) != pin["sha256"]:
+        raise ValueError(f"Sequence output SHA-256 or name mismatch: {path}")
+    return path
+
+
+def _boxes(rows: Mapping[str, Any]) -> NDArray[np.float32]:
+    return (
+        np.empty((0, 4), dtype=np.float32)
+        if rows["boxes_xyxy"] == []
+        else np.asarray(rows["boxes_xyxy"], dtype=np.float32)
+    )
+
+
+def _integers(values: list[int], dtype: type[np.uint8] | type[np.int64]) -> Any:
+    limit = np.iinfo(dtype)
+    if any(
+        type(value) is not int or not limit.min <= value <= limit.max
+        for value in values
+    ):
+        raise ValueError("Sequence row attributes must be in-range JSON integers")
+    return np.asarray(values, dtype=dtype)
+
+
+def _read_step(record: dict[str, Any], size_wh: Sequence[int]) -> StepOutput:
+    raw, tracks = record["raw"], record["tracks"]
+    if raw is None or tracks is None or record["unavailable_reason"] is not None:
+        raise ValueError("The approved detectors require both streams at every input")
+    result = StepOutput(
+        record["source_frame"],
+        record["last_consumed_frame"],
+        RawRows(
+            _boxes(raw),
+            np.asarray(raw["scores"], dtype=np.float32),
+            _integers(raw["query_kind"], np.uint8),
+        ),
+        TrackRows(
+            _boxes(tracks),
+            np.asarray(tracks["scores"], dtype=np.float32),
+            _integers(tracks["track_ids"], np.int64),
+            _integers(tracks["origin"], np.uint8),
+            _integers(tracks["raw_index"], np.int64),
+        ),
+    )
+    width, height = size_wh
+    validate_step_output(result, (height, width))
+    return result
+
+
+def read_condition(
+    destination: Path, *, expected_frames: set[FrameKey]
+) -> ScoringArchive:
+    """Verify both v1 projections and recover aligned raw and track scoring rows."""
+    receipt = json.loads((destination / "receipt.json").read_bytes())
+    if receipt["schema"] != "meiji_temporal_detection_receipt_v1":
+        raise ValueError(f"Unrecognized sequence receipt: {destination}")
+    if receipt["input"]["evaluation"] != {
+        "id": EVALUATION_ID,
+        "manifest_sha256": EVALUATION_SHA256,
+    }:
+        raise ValueError("Sequence receipt uses a different evaluation manifest")
+    canonical = {}
+    for kind, suffix in (("raw", ""), ("tracks", "/native-track")):
+        pin = receipt["outputs"][kind]
+        header = prediction_rows.PredictionHeader(
+            EVALUATION_ID,
+            EVALUATION_SHA256,
+            receipt["model_id"] + suffix,
+            receipt["backend"],
+            False,
+        )
+        if pin["header"] != header.as_json():
+            raise ValueError(f"Sequence receipt header mismatch for {kind}")
+        canonical[kind] = prediction_rows.read_predictions(
+            _checked_path(destination, f"{kind}-predictions.jsonl", pin),
+            header,
+            expected_frames=expected_frames,
+        )
+
+    path = _checked_path(destination, "sequence-rows.jsonl", receipt["rows"])
+    planned = {
+        (row["clip_id"], row["camera_id"]): row for row in receipt["input"]["series"]
+    }
+    boundaries = {(row["clip_id"], row["camera_id"]): row for row in receipt["series"]}
+    if boundaries.keys() != planned.keys():
+        raise ValueError("Sequence receipts and the input plan disagree on series")
+    frames: dict[FrameKey, StepOutput] = {}
+    with path.open(encoding="utf-8") as handle:
+        for series in sorted(planned):
+            entry = planned[series]
+            boundary = boundaries[series]
+            input_frames = entry["requested_source_frames"]
+            if (
+                boundary["reset"] is not True
+                or boundary["emitted_frames"] != len(input_frames)
+                or boundary["unavailable_frames"]
+            ):
+                raise ValueError(f"Incomplete series receipt for {series}")
+            consumed = set(input_frames)
+            scoring = set(entry["scoring_source_frames"])
+            for frame in input_frames:
+                key = FrameKey(*series, frame)
+                line = handle.readline()
+                if not line:
+                    raise ValueError(f"Missing sequence row at {key}")
+                row = json.loads(line)
+                if (
+                    row["clip_id"],
+                    row["camera_id"],
+                    row["source_frame"],
+                ) != key or row["scoring_frame"] is not (frame in scoring):
+                    raise ValueError(
+                        f"Sequence row differs from the fixed input at {key}"
+                    )
+                step = _read_step(row, entry["size_wh"])
+                if (
+                    step.last_consumed_frame not in consumed
+                    or step.last_consumed_frame - frame
+                    > boundary["lookahead_source_frames"]
+                ):
+                    raise ValueError(f"Sequence row violates its lookahead at {key}")
+                if frame not in scoring:
+                    continue
+                for kind in ("raw", "tracks"):
+                    expected = canonical[kind][key]
+                    saved = getattr(step, kind)
+                    if not (
+                        np.array_equal(expected.boxes_xyxy, saved.boxes_xyxy)
+                        and np.array_equal(expected.scores, saved.scores)
+                    ):
+                        raise ValueError(f"{kind} row order or values differ at {key}")
+                frames[key] = step
+        if handle.readline() or frames.keys() != expected_frames:
+            raise ValueError("Sequence sidecar differs from the scoring cohort")
+    return ScoringArchive(receipt, frames)

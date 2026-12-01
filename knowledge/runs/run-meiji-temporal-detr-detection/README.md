@@ -42,4 +42,70 @@ export OMP_NUM_THREADS=4 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 HF_HUB_OFFLINE
   --source "$bench/multiview-v1" --artifacts "$artifacts" --output "$out/speed" suite
 ```
 
-The speed manifest uses `003/cam0 0–129`, `004/cam3 200–329` and `028/cam1 550–679`, in that order. Each block has 30 prefix frames and 100 steady samples. The harness also performs its cold call and 30 initial warm-up calls. `short.json` holds the full synchronized measurements and `steady.json` aggregates the 300 steady samples. `long.json` records load, first output, processing time, total wall time with streaming decode, and NVML and allocator memory through all 1,288 frames of `028/cam3`. The sequential model integration will use the same media manifest and step receipt, with reset before every series. [Original benchmark harness](../../../src/utils/inference_benchmark.md)
+The speed manifest uses `003/cam0 0–129`, `004/cam3 200–329` and `028/cam1 550–679`, in that order. Each block has 30 prefix frames and 100 steady samples. The single-frame harness also performs its cold call and 30 initial warm-up calls. `short.json` holds the full synchronized measurements and `steady.json` aggregates the 300 steady samples. `long.json` records load, first output, processing time, total wall time with streaming decode, and NVML and allocator memory through all 1,288 frames of `028/cam3`. [Original benchmark harness](../../../src/utils/inference_benchmark.md) · [Continuous-input baseline results](baseline-speed-results.json) · [Timing investigation](BASELINE_TIMING.md)
+
+## Sequential conditions
+
+Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 conditions use pinned model settings, with only the listed overrides. TRT16 requires a successful PT16/TRT16 comparison for the exact engine plan, graph and parity source hashes. ARUDet and MotionDETR have no available official person-detection assets in the assets investigation. [Model assets and terms](ASSETS.md) · [TRT16 build and parity](TRT16.md)
+
+| Condition | Source stride | History setting |
+| --- | ---: | --- |
+| `taq-pt16-stride1`, `taq-trt16-stride1` | 1 | Official `qpn_interact_max_state=1` |
+| `taq-pt16-stride2` | 2 | Official `qpn_interact_max_state=1` |
+| `taq-pt16-qpn-minus1` | 1 | `qpn_interact_max_state=-1` |
+| `memotr-pt16-stride1`, `memotr-trt16-stride1` | 1 | Official `long_memory_lambda=0.01` |
+| `memotr-pt16-stride2` | 2 | Official `long_memory_lambda=0.01` |
+| `memotr-pt16-memory-0` | 1 | `long_memory_lambda=0` |
+| `memotr-pt16-memory-0.04` | 1 | `long_memory_lambda=0.04` |
+
+`run_sequence.py accuracy` resets once per clip and camera, checks the display order and flushes outputs before resetting. It publishes `sequence/` atomically. The two canonical prediction files contain the 6,844 scoring images and the sidecar preserves both row streams throughout the input sequence. The score command checks the hashes and replays the sidecar against the ordered canonical rows before matching.
+
+`accuracy.json` includes the existing spatial scorer and temporal diagnostics for all valid decoder queries, current-decoder native tracks and the detection-query diagnostic. The official decoder score uses the inclusive native birth cutoff for both types of query, 0.80 for TAQ-MOTR and 0.50 for MeMOTR. Official tracks retain the native lifecycle, active state and result filters recorded by each adapter. The common condition applies inclusive score ≥0.50 to the archived rows of each stream. Only `origin=0` track rows enter BBox matching and ID diagnostics. The report counts held, predicted and unknown rows separately and the sidecar retains every native track. ID switch, fragmentation and consistency use the observed matches and their corresponding intervals. [Scoring definitions](../../../src/tennis_scene/evaluation/player_pose/README.md)
+
+### Queue payloads
+
+After weight use is authorized, use the corresponding asset environment from [ASSETS.md](ASSETS.md) and the verified `TENNIS_LAB_DINO_EXTENSION` for PT16. Run the payloads from the worktree with absolute paths. Each array runs one condition and can be submitted with the shared queue's `add` and issue 2707. Set `assets` to the absolute directory holding the pinned checkouts and checkpoints and `condition` to a name in the table. Each invocation uses its own output directory.
+
+```bash
+run="$PWD/knowledge/runs/run-meiji-temporal-detr-detection"
+python="$assets/temporal-adapter-venv/bin/python"
+runtime=(env "PYTHONPATH=$PWD:$run" OMP_NUM_THREADS=4 MKL_NUM_THREADS=2
+  OPENBLAS_NUM_THREADS=2 HF_HUB_OFFLINE=1)
+if [[ "$condition" == *-pt16-* ]]; then
+  runtime+=("TENNIS_LAB_DINO_EXTENSION=${TENNIS_LAB_DINO_EXTENSION:?}")
+fi
+gpu_inputs=(--source "$bench/multiview-v1" --assets "$assets")
+
+backend_inputs=()
+# For TRT16, use the exact graph directory and successful parity receipt from the smoke test.
+# backend_inputs=(--graphs "$graphs" --parity "$parity")
+accuracy_job=("${runtime[@]}" "$python" -B -u "$run/run_sequence.py"
+  --cohort "$bench/multiview-player-evaluation-v1" --output "$out/accuracy/$condition"
+  accuracy --condition "$condition" "${gpu_inputs[@]}" "${backend_inputs[@]}")
+speed_job=("${runtime[@]}" "$python" -B -u "$run/temporal_speed.py"
+  --cohort "$bench/multiview-player-evaluation-v1" --output "$out/speed/$condition"
+  --condition "$condition" --manifest "$out/speed-inputs.json"
+  "${gpu_inputs[@]}" "${backend_inputs[@]}")
+# Render the selected array as one shell command for the shared queue.
+printf -v accuracy_payload '%q ' "${accuracy_job[@]}"
+printf -v speed_payload '%q ' "${speed_job[@]}"
+```
+
+For the full cohort, retry from a fresh output directory if inference failed before the archive was published. If scoring alone needs to be repeated, use `run_sequence.py --cohort "$bench/multiview-player-evaluation-v1" --output "$out/accuracy/$condition" score` with the CPU environment. The speed command accepts stride 1, including the history perturbations. The stride 2 sensitivity conditions reuse the same source windows for accuracy and consume the planned scoring grid. The 300-sample speed comparison uses the common stride 1 inputs.
+
+Reuse `speed-manifest.json` from the single-frame suite as `$out/speed-inputs.json`, or reproduce it with the CPU `speed.py manifest` command. Stateful speed times end with a device synchronization and include host tracking and lifecycle, transfers, and validation of adapter outputs. The first step of each block follows a reset. Report total wall time for each short window with predecoded input and the long window with streaming decode. The three prefix periods account for 90 of the 390 short steps. The long series records sampled NVML usage and Torch allocator peaks, including memory change from frame count 30 to count 1,288. The CUDA intervals time the PT frame and memory entry points or the TRT engines. TensorRT input transfers inside the engine wrapper are part of its event intervals. Use synchronized step wall for the primary speed comparison.
+
+### Resource estimates
+
+The PT estimates extrapolate the planning ranges in [TRT16.md](TRT16.md) and exclude initialization, video decoding and CPU scoring. Stride 2 skips model calls and still decodes intervening display frames. Output sizes extrapolate the archived CPU FP32 six-frame smoke JSON representation for the three prediction files. State size and the number of active track rows can change across clips and history settings.
+
+| Condition(s) | Accuracy GPU time | Speed GPU time | PT16 planning VRAM | Prediction output |
+| --- | ---: | ---: | ---: | ---: |
+| TAQ-MOTR PT16 stride 1, standard or HQG perturbation | 10.2–21.6 min each | 1.3–2.7 min each | 1–3 GiB | ~410 MiB each |
+| TAQ-MOTR PT16 stride 2 | 5.1–10.8 min | — | 1–3 GiB | ~272 MiB |
+| MeMOTR PT16 stride 1, standard or either memory perturbation | 17.1–34.1 min each | 2.1–4.2 min each | 1.5–4.5 GiB | ~575 MiB each |
+| MeMOTR PT16 stride 2 | 8.6–17.1 min | — | 1.5–4.5 GiB | ~383 MiB |
+| TAQ-MOTR TRT16 stride 1 | 13,656 steps plus 2–8 min estimated one-time build | 1,678 steps | Measure device peak in smoke | ~410 MiB plus plans |
+| MeMOTR TRT16 stride 1 | 13,656 steps plus 3–12 min estimated one-time build | 1,678 steps | Measure device peak in smoke | ~575 MiB plus plans |
+
+Scale the TRT16 inference time by the smoke latencies after parity, allowing 2.28 minutes for every 10 ms per input for accuracy and 0.28 minutes for speed. Each prepared FP16 ONNX variant occupies ~106–107 MiB. Plan storage is estimated at 0.1–0.25 GiB per model. PT16 checkpoint storage is 188 MiB for TAQ-MOTR and 576 MiB for MeMOTR, shared across conditions. A speed receipt needs under 1 MiB of local output and short predecoding uses ~2.26 GiB of host image storage.
