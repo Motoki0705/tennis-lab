@@ -47,7 +47,14 @@ fi
     fail "checkout is at a different commit; use a separate root for $commit"
 [[ "$(git -C "$checkout" remote get-url origin)" == "$repo_url" ]] ||
     fail "checkout origin differs from the requested repository"
-[[ -z "$(git --no-optional-locks -C "$checkout" status --porcelain --ignore-submodules=none)" ]] ||
+venv_link="$checkout/.venv"
+if [[ -e "$venv_link" || -L "$venv_link" ]]; then
+    [[ -L "$venv_link" && "$(readlink "$venv_link")" == ../venv ]] ||
+        fail "checkout/.venv must link to ../venv"
+fi
+# The repository's /.venv/ ignore rule covers directories. Git reports our symlink.
+checkout_status="$(git --no-optional-locks -C "$checkout" status --porcelain --ignore-submodules=none)"
+[[ -z "$checkout_status" || ( "$checkout_status" == '?? .venv' && -L "$venv_link" ) ]] ||
     fail "checkout has local changes"
 
 export TENNIS_MEIJI_IA_ROOT="$root"
@@ -90,10 +97,8 @@ stage_log "sync locked GPU environment (Python $python_version)"
 uv_args=(--no-config --no-progress)
 "$uv" "${uv_args[@]}" python install --no-bin "$python_version"
 "$uv" "${uv_args[@]}" sync --locked --managed-python --python "$python_version" --no-default-groups --group dev --group gpu
-if [[ -e .venv || -L .venv ]]; then
-    [[ -L .venv && "$(readlink .venv)" == ../venv ]] || fail "checkout/.venv must link to ../venv"
-else
-    ln -s ../venv .venv
+if [[ ! -L "$venv_link" ]]; then
+    ln -s ../venv "$venv_link"
 fi
 python="$root/venv/bin/python"
 
