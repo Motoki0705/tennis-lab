@@ -45,6 +45,10 @@ def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
             ],
         )
     p.save(state)
+    return numbers, *fake_reviewer(p)
+
+
+def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
     fake = p.root / "reviewer"
     fake.write_text(f"#!{sys.executable}\n" + FAKE_PARENT_REVIEWER)
     fake.chmod(0o755)
@@ -59,7 +63,7 @@ def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
         REVIEW_AGENT_CALLS=str(calls),
         REVIEW_AGENT_OUTPUT=str(output),
     )
-    return numbers, fake, calls
+    return fake, calls
 
 
 def request(

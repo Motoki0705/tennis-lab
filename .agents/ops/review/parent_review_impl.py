@@ -17,6 +17,7 @@ from lib.ops_review.progression import (
     read,
     review_attempt,
     review_launch_directory,
+    review_targets,
     save,
 )
 from lib.ops_review.review_policy import neutralize_markers
@@ -27,8 +28,9 @@ from lib.ops_review.review_workspace import (
     workspace_path,
 )
 from lib.review_settings import runtime_view
+from parent.execution import requirement_body
 from parent.github import GitHub
-from parent.policy import closing_issues, object_value
+from parent.policy import closing_issues, digest, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
 from parent.state import Store
@@ -129,22 +131,22 @@ def ended_runtime(runner: Runtime, runtime: Path) -> dict[str, Any]:
 def require_prior_failures(
     state: dict[str, Any], directory: Path, review_dir: Path
 ) -> None:
+    first = state.get("review_basis_round", 1)
+    archived = {f"review-{n}" for n in range(1, first)}
     previous = {
         p.name
         for p in directory.glob("review-*")
         if p != review_dir
+        and p.name not in archived
         and ((p / "execution.json").exists() or (p / "result.json").exists())
     }
-    failed = {
-        f"review-{entry['round']}"
-        for entry in state.get("review_history", [])
-        if "failure" in entry
-    }
-    expected = {f"review-{n}" for n in range(1, state["review"]["round"])}
+    history = [e for e in state.get("review_history", []) if e["round"] >= first]
+    failed = {f"review-{entry['round']}" for entry in history if "failure" in entry}
+    expected = {f"review-{n}" for n in range(first, state["review"]["round"])}
     if (
         previous != failed
         or failed != expected
-        or any("result" in entry for entry in state.get("review_history", []))
+        or any("result" in entry for entry in history)
         or any((directory / name / "result.json").exists() for name in previous)
     ):
         raise ValueError("a previous review round already ran; recover its result")
@@ -172,6 +174,17 @@ def target_pr(
             f"PR #{number}: retry requires the previous review target and HEAD"
         )
     return pr
+
+
+def comparison_snapshot(
+    pr: dict[str, Any], target: dict[str, Any], *, rebound: bool
+) -> tuple[dict[str, Any], bytes]:
+    entry, diff = snapshot(pr)
+    if rebound and entry["merge_base_sha"] != target["merge_base_sha"]:
+        raise ValueError(
+            f"PR #{entry['number']}: reviewed comparison changed; use merge-rebind"
+        )
+    return entry, diff
 
 
 def lock_released(path: Path) -> bool:
@@ -279,24 +292,28 @@ def reserve_retry(
     state: dict[str, Any], directory: Path, gh: GitHub, failed_round: int
 ) -> None:
     review = state["review"]
+    first = state.get("review_basis_round", 1)
     if failed_round != review["round"]:
         raise ValueError("--retry-review must identify the current failed round")
     if (
         review["stage"] not in {"running", "parent_wait"}
         or "result" in review
-        or any((p / "result.json").exists() for p in directory.glob("review-*"))
+        or any(
+            (directory / f"review-{n}/result.json").exists()
+            for n in range(first, failed_round + 1)
+        )
     ):
         raise ValueError(
             "review retry requires an attempted round without a saved result"
         )
-    if failed_round >= MAX_REVIEW_ATTEMPTS:
+    if failed_round - first + 1 >= MAX_REVIEW_ATTEMPTS:
         raise ValueError(f"review attempt limit reached ({MAX_REVIEW_ATTEMPTS})")
     review_dir = directory / f"review-{failed_round}"
     execution_path = review_dir / "execution.json"
     if not execution_path.is_file():
         raise ValueError("review retry requires a saved launch intent for this round")
     require_prior_failures(state, directory, review_dir)
-    request = state["request"]
+    request = {**state["request"], "prs": review_targets(state)}
     launch = review_launch_directory(review_dir, review_attempt(execution_path))
     materials = saved_request(launch, request)
     failure = retry_failure(
@@ -315,6 +332,9 @@ def reserve_retry(
         "round": failed_round + 1,
         "retry_heads": heads,
         "selection": materials["review_selection"],
+        **(
+            {"rebind_heads": review["rebind_heads"]} if "rebind_heads" in review else {}
+        ),
         **({"config_file": review["config_file"]} if "config_file" in review else {}),
     }
 
@@ -353,7 +373,7 @@ def run_review(
 ) -> dict[str, Any]:
     from lib.opsproc import CommandError, run_process_group
 
-    request = state["request"]
+    request = {**state["request"], "prs": review_targets(state)}
     review_dir = directory / f"review-{state['review']['round']}"
     review_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     result_path = review_dir / "result.json"
@@ -391,14 +411,17 @@ def run_review(
     require_prior_failures(state, directory, review_dir)
     launch = review_launch_directory(review_dir, attempt)
     launch.mkdir(parents=True, exist_ok=True, mode=0o700)
-    retry_heads = state["review"].get("retry_heads")
+    rebound = "rebind_heads" in state["review"]
+    retry_heads = state["review"].get(
+        "retry_heads", state["review"].get("rebind_heads")
+    )
     materials = dict(request)
     materials["review_selection"] = state["review"].get(
         "selection", request["review_selection"]
     )
     upgrading = materials["review_selection"]["policy"] != policy
     if upgrading:
-        if retry_heads is not None:
+        if "retry_heads" in state["review"]:
             raise ValueError(
                 "review selection policy changed since the previous attempt"
             )
@@ -411,7 +434,7 @@ def run_review(
     dependency_prs: set[int] = set()
     for target in request["prs"]:
         pr = target_pr(gh, target, retry_heads)
-        entry, diff = snapshot(pr)
+        entry, diff = comparison_snapshot(pr, target, rebound=rebound)
         materials["prs"].append(entry)
         diffs[pr["number"]] = diff
         prs.append(
@@ -533,7 +556,27 @@ def run_review(
 
     def verify_heads() -> None:
         for target in request["prs"]:
-            target_pr(gh, target, retry_heads)
+            pr = target_pr(gh, target, retry_heads)
+            if rebound:
+                comparison_snapshot(pr, target, rebound=True)
+        if rebound:
+            expected = {
+                n: sha
+                for target in request["prs"]
+                for n, sha in target["requirements_sha256"].items()
+            }
+            bodies = {
+                str(r["issue"]["number"]): r["issue"].get("body") or ""
+                for r in context["issues"]
+            }
+            if any(
+                digest(requirement_body(bodies[n])) != sha
+                or digest(requirement_body(gh.issue(int(n)).get("body") or "")) != sha
+                for n, sha in expected.items()
+            ):
+                raise ValueError(
+                    "work requirements changed after rebind; use merge-rebind"
+                )
 
     @contextmanager
     def launch_retry() -> Iterator[None]:

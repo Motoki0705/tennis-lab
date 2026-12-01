@@ -583,6 +583,7 @@ def test_knowledge_transfer_preserves_an_unsafe_reservation(
     with lock.open("a") as controller:
         if guard == "active":
             fcntl.flock(controller, fcntl.LOCK_EX)
+        preflight = p.cli("review-preflight", "--prs", "101", ok=False)
         result = p.cli(
             "review-request",
             "--prs",
@@ -602,6 +603,12 @@ def test_knowledge_transfer_preserves_an_unsafe_reservation(
         "merged": "review requires related open PRs",
     }
     assert expected[guard] in result.stderr
+    diagnostics = json.loads(preflight.stdout)
+    assert diagnostics["ready"] is False
+    assert any(
+        expected[guard] in message
+        for message in diagnostics["errors"] + diagnostics["prs"][0]["errors"]
+    )
     current = json.loads(
         p.cli("merge-status", "--run-id", initial["review_run_id"]).stdout
     )

@@ -161,10 +161,14 @@ def test_closing_issue_pages_must_describe_the_same_pr(
     gh = SimpleNamespace(repo="o/r", graphql=graphql)
     monkeypatch.setattr(records, "git", Mock(return_value=b""))
     if second_head == HEAD:
-        assert records.closing_targets(gh, tmp_path, pr, comparison) == {10, 11}
+        assert records.closing_targets(
+            gh, tmp_path, pr, head=comparison.head, base=comparison.base
+        ) == {10, 11}
     else:
         with pytest.raises(ValueError, match="different PR snapshot"):
-            records.closing_targets(gh, tmp_path, pr, comparison)
+            records.closing_targets(
+                gh, tmp_path, pr, head=comparison.head, base=comparison.base
+            )
     assert [call.args[1]["after"] for call in graphql.call_args_list] == [None, "next"]
 
 

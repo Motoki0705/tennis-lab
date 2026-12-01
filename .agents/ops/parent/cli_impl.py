@@ -321,6 +321,9 @@ def parser() -> argparse.ArgumentParser:
     run_record = commands.add_parser("record-worker-run")
     run_record.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     run_record.add_argument("--run-dir", type=Path, required=True)
+    run_record.add_argument(
+        "--existing-pr", type=int, help="未登録の作成workerを既存PRと照合する"
+    )
     wait = commands.add_parser(
         "wait-worker", help="指定ワーカーの終了・回収と手動委任の後続処理を待つ"
     )
@@ -375,6 +378,17 @@ def parser() -> argparse.ArgumentParser:
 
     inspection = commands.add_parser("review-inspect")
     inspection.add_argument("--prs", type=int, nargs="+", required=True)
+    preflight = commands.add_parser("review-preflight")
+    preflight.add_argument(
+        "--operation",
+        choices=("review-request", "merge-knowledge"),
+        default="review-request",
+    )
+    preflight.add_argument("--prs", type=int, nargs="+", default=[])
+    preflight.add_argument("--issues", type=int, nargs="+", default=[])
+    preflight_evidence = preflight.add_mutually_exclusive_group()
+    preflight_evidence.add_argument("--evidence-file")
+    preflight_evidence.add_argument("--evidence-ref")
     request = commands.add_parser("review-request")
     request.add_argument("--prs", type=int, nargs="+", required=True)
     evidence = request.add_mutually_exclusive_group(required=True)
@@ -412,6 +426,7 @@ def parser() -> argparse.ArgumentParser:
     knowledge.add_argument("--wait", action="store_true")
     status = commands.add_parser("merge-status")
     status.add_argument("--run-id")
+    commands.add_parser("merge-parked")
     confirmation = commands.add_parser("merge-confirm")
     confirmation.add_argument("--prs", nargs="+", type=int, required=True)
     confirmation.add_argument("--wait", action="store_true")
@@ -431,6 +446,11 @@ def parser() -> argparse.ArgumentParser:
         help="失敗した正式レビューのラウンドを指定して再試行（--run-id 必須）",
     )
     resume.add_argument("--wait", action="store_true")
+    rebind = commands.add_parser("merge-rebind")
+    rebind.add_argument("--run-id", required=True)
+    rebind.add_argument(
+        "--spec", required=True, help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
+    )
     waiting = commands.add_parser("wait-merge")
     waiting.add_argument("--run-id")
     waiting.add_argument("--after", type=int, default=0)
@@ -602,8 +622,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "wait-worker",
                 "wait-merge",
                 "merge-status",
+                "merge-parked",
                 "worker-log-status",
                 "review-inspect",
+                "review-preflight",
                 "decision-log-status",
                 "evidence",
                 "improvement-expire",
@@ -666,6 +688,16 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
             emit(outcome)
             return 2 if outcome["errors"] else 0
+        if args.command == "merge-parked":
+            from lib.ops_review.merge_gate_impl import parked
+
+            value = parked(
+                store,
+                gh.repo,
+                issue_number(args.parent, gh.repo) if args.parent is not None else None,
+            )
+            emit(value, indent=2)
+            return 2 if value["errors"] else 0
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
@@ -833,6 +865,28 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
                 else 0
             )
+        if args.command == "review-preflight":
+            from .review_handoff import preflight
+
+            with store.snapshot(), gh.history_read_scope():
+                session = ParentSession(gh, store, parent, None)
+                evidence = None
+                evidence_error = None
+                try:
+                    if args.evidence_ref is not None:
+                        evidence = saved_note(session, args.evidence_ref)
+                    elif args.evidence_file is not None:
+                        evidence = read_text(args.evidence_file)
+                except (OSError, ValueError) as exc:
+                    evidence_error = str(exc)
+                outcome = preflight(
+                    session, args.operation, args.prs, args.issues, evidence
+                )
+                if evidence_error is not None:
+                    outcome["errors"].append(evidence_error)
+                    outcome["ready"] = False
+            emit(outcome, indent=2)
+            return 0 if outcome["ready"] else 2
         if args.command in {"decision-log-status", "retry-decision-capture"}:
             from decision_logs.capture import status as capture_status
             from worker_logs.reconciliation import decision_resume_command
@@ -878,6 +932,19 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 if capture_source
                 else None
             )
+        if args.command == "merge-rebind":
+            from lib.ops_review.merge_gate_impl import latest, view
+            from lib.ops_review.progression_rebind import apply
+
+            path = latest(store, gh.repo, parent, args.run_id)
+            apply(
+                path,
+                store,
+                nonempty(identity, "parent identity"),
+                read_object(args.spec),
+            )
+            emit(continuation.complete(args, view(path)), indent=2)
+            return 0
         if args.command == "merge-continue":
             from lib.ops_review.merge_gate_impl import (
                 continue_progression,
@@ -1217,9 +1284,16 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     read_text(args.evidence_file),
                 )
             elif command == "record-worker-run":
-                from .manual_workers import record_worker_run
+                from .manual_workers import record_existing_pr_worker, record_worker_run
 
-                result = record_worker_run(session, number(args.child), args.run_dir)
+                child = number(args.child)
+                result = (
+                    record_worker_run(session, child, args.run_dir)
+                    if args.existing_pr is None
+                    else record_existing_pr_worker(
+                        session, child, number(args.existing_pr), args.run_dir
+                    )
+                )
             elif command == "cancel-worker-launch":
                 from .manual_workers import cancel_worker_launch
 

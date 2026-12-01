@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import math
-import os
 import subprocess
 import sys
 import time
@@ -16,6 +14,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from issues import Issue
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     Engine,
@@ -27,9 +26,8 @@ from lib.ops_review.progression import (
     save,
 )
 from lib.review_settings import run_id
-from parent import metrics
-from parent.execution import authorization
-from parent.policy import closing_issues, dependencies, nonempty, object_value
+from parent.execution import authorization, requirement_body
+from parent.policy import closing_issues, dependencies, digest, nonempty, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
 from parent.state import Store
@@ -45,20 +43,21 @@ def state_path(store: Store, identifier: str) -> Path:
 
 
 @contextmanager
-def controller_lock(path: Path) -> Iterator[None]:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a") as lock:
-        os.chmod(lock.name, 0o600)
+def controller_lock(path: Path, *, read_only: bool = False) -> Iterator[None]:
+    from lib.ops_review.review_locks import exclusive_lock
+
+    with ExitStack() as locks:
         try:
-            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="controller")
+            locks.enter_context(
+                exclusive_lock(
+                    path.with_suffix(".lock"), kind="controller", read_only=read_only
+                )
+            )
         except BlockingIOError as exc:
             raise ControllerRunning(
                 "automatic progression controller is already running"
             ) from exc
-        try:
-            yield
-        finally:
-            metrics.closed(lock)
+        yield
 
 
 def knowledge_states(store: Store, row: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -116,6 +115,35 @@ def registered(
     return None
 
 
+def requirement_digests(parent: Issue, issues: list[Issue]) -> dict[str, str]:
+    return {
+        str(item.number): digest(requirement_body(item.body))
+        for item in [parent, *issues]
+    }
+
+
+def dependency_numbers(session: ParentSession, issues: list[Issue]) -> list[int]:
+    tasks = session.row["tasks"]
+    numbers = {item.number for item in issues}
+    deps = {
+        dep
+        for item in issues
+        for dep in tasks.get(str(item.number), {}).get(
+            "dependencies", dependencies(item.body)
+        )
+    } - numbers
+    return sorted(deps)
+
+
+def formal_dependencies(
+    session: ParentSession, issues: list[Issue]
+) -> list[dict[str, Any]]:
+    return [
+        {"issue": n, "prs": [p["number"] for p in session.gh.pulls({n})]}
+        for n in dependency_numbers(session, issues)
+    ]
+
+
 def register(
     session: ParentSession,
     prs: list[int],
@@ -126,7 +154,7 @@ def register(
 ) -> dict[str, Any]:
     from lib.ops_review import knowledge_records
     from lib.ops_review.knowledge_progression import transfer_parked
-    from parent.review_handoff import require_ready_pr
+    from parent.review_handoff import creating_workers, require_ready_pr
 
     timeout = options.get("agent_timeout", 1800)
     if type(timeout) not in {int, float} or not math.isfinite(timeout) or timeout <= 0:
@@ -160,36 +188,13 @@ def register(
                 )
             entry, _ = snapshot(pr)
         entry["issues"] = issues
-        deps = sorted(
-            {
-                d
-                for child in issues
-                for d in row["tasks"]
-                .get(str(child), {})
-                .get("dependencies", dependencies(children[child].body))
-            }
-            - set(issues)
+        entry["dependencies"] = formal_dependencies(
+            session, [children[n] for n in issues]
         )
-        entry["dependencies"] = [
-            {"issue": d, "prs": [p["number"] for p in session.gh.pulls({d})]}
-            for d in deps
-        ]
-        workers = [
-            (child, row["tasks"].get(str(child), {}))
-            for child in issues
-            if row["tasks"].get(str(child), {}).get("delegated")
-        ]
-        if len(workers) > 1:
-            raise ValueError(
-                "PR has multiple creating workers; identify one before requesting review"
-            )
+        workers = creating_workers(row, set(issues), n, entry["branch"])
         entry["worker"] = None
         if workers:
             child, task = workers[0]
-            if task.get("agent") != "codex" or task["branch"] != entry["branch"]:
-                raise ValueError(
-                    "PR does not belong to the registered creating Codex worker"
-                )
             from lib.ops_review.progression_workers import source as worker_source
 
             entry["worker"] = {
@@ -234,6 +239,7 @@ def register(
                 worker["progression_id"],
                 child=worker["child"],
                 pr=entry["number"],
+                review_run_id=identifier,
             )
     transfer_parked(session, entries)
     # Network reads released the registry lock. Recheck all owners immediately
@@ -256,13 +262,7 @@ def register(
 def latest(store: Store, repo: str, parent: int, identifier: str | None = None) -> Path:
     with store.consistent_snapshot():
         row = store.parents.get(f"{repo.casefold()}#{parent}", {})
-        found = [
-            r["request"]["review_run_id"]
-            for r in row.get("reviews", [])
-            if r["request"].get("schema_version") == 4
-        ]
-        found.extend(row.get("post_merge_confirmations", []))
-        found.extend(row.get("knowledge_merges", []))
+        found = progression_ids(row)
     if identifier is None:
         if not found:
             raise ValueError("no automatic progression is registered")
@@ -270,6 +270,111 @@ def latest(store: Store, repo: str, parent: int, identifier: str | None = None) 
     if identifier not in found:
         raise ValueError("progression is not registered with this parent")
     return state_path(store, identifier)
+
+
+def progression_ids(row: dict[str, Any]) -> list[str]:
+    return (
+        [
+            r["request"]["review_run_id"]
+            for r in row.get("reviews", [])
+            if r["request"].get("schema_version") == 4
+        ]
+        + row.get("post_merge_confirmations", [])
+        + row.get("knowledge_merges", [])
+    )
+
+
+def parked_operations(state: dict[str, Any], reason: str) -> list[str]:
+    review = state["review"]
+    operations = ["merge-status"]
+    if reason.startswith("target_stopped:"):
+        operations.append("resume")
+    if "creating" in reason and "worker" in reason:
+        operations.append("inspect-worker")
+    if reason.startswith("needs-human:"):
+        return operations
+    if reason == "PR merged outside this progression":
+        return [*operations, "merge-confirm"]
+    if reason.startswith("review_failed:") and "result" not in review:
+        operations.append(f"merge-continue --retry-review {review['round']}")
+    if reason != "progression rebound; use merge-continue":
+        operations.append("merge-rebind")
+    operations.append("merge-continue")
+    return operations
+
+
+def parked(store: Store, repo: str, parent: int | None) -> dict[str, Any]:
+    """List parked runs using registry membership and saved state only."""
+    runs, errors = [], []
+    prefix = f"{repo.casefold()}#"
+    with store.snapshot():
+        registered_ids = [
+            (int(key.removeprefix(prefix)), identifier)
+            for key in store.parents
+            if key.startswith(prefix) and (parent is None or key == f"{prefix}{parent}")
+            for identifier in progression_ids(store.parents[key])
+        ]
+    for issue, identifier in sorted(set(registered_ids)):
+        try:
+            state = read(state_path(store, identifier))
+            request = state["request"]
+            if (
+                state["id"] != identifier
+                or request["repo"].casefold() != repo.casefold()
+                or request["parent_issue"] != issue
+            ):
+                raise ValueError("progression subject differs from registry")
+            if state["status"] != "parent_wait":
+                continue
+            event = next(
+                (
+                    e
+                    for e in reversed(state["events"])
+                    if e["kind"] in {"major", "parent_wait"}
+                ),
+                {},
+            )
+            rows = []
+            for target in state["targets"].values():
+                if target["stage"] in {"completed", "transferred"}:
+                    continue
+                if not target.get("reason") and event.get("pr") not in (
+                    None,
+                    target["number"],
+                ):
+                    continue
+                reason = (
+                    target.get("reason")
+                    or event.get("reason")
+                    or "saved reason unavailable"
+                )
+                rows.append(
+                    {
+                        "number": target["number"],
+                        "reason": reason,
+                        "operations": parked_operations(state, reason),
+                        **({"detail": target["error"]} if target.get("error") else {}),
+                    }
+                )
+            if rows:
+                runs.append(
+                    {
+                        "parent_issue": issue,
+                        "review_run_id": identifier,
+                        "kind": request.get("kind", "review_and_merge"),
+                        "status": state["status"],
+                        "prs": sorted(rows, key=lambda row: row["number"]),
+                    }
+                )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            errors.append(
+                {
+                    "parent_issue": issue,
+                    "review_run_id": identifier,
+                    "reason": f"progression state unavailable ({type(exc).__name__})",
+                }
+            )
+    return {"runs": runs, "errors": errors}
 
 
 def review_usage(path: Path, state: dict[str, Any]) -> dict[str, Any]:
@@ -374,6 +479,8 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
         "review_usage": review_usage(path, state),
         "decisions": state["decisions"],
     }
+    if "rebindings" in state:
+        result["rebindings"] = state["rebindings"]
     if store is not None:
         from lib.ops_review.progression_notify import notifications
 
@@ -415,6 +522,31 @@ def start(path: Path) -> None:
         raise ValueError(f"could not start merge controller: {exc}") from exc
 
 
+def bind_owner(
+    session: ParentSession, state: dict[str, Any], *, rebind: bool = False
+) -> dict[str, Any]:
+    current = authorization(session)
+    saved = state["request"]["authorization"]
+    if not rebind and current != {**saved, "generation": current["generation"]}:
+        raise ValueError("progression execution authority changed; use merge-rebind")
+    if (
+        state["owner"] != session.session
+        or state["generation"] != current["generation"]
+    ):
+        if current["generation"] <= state["generation"] or not any(
+            event.get("event") == "handoff"
+            and event.get("generation") == current["generation"]
+            for event in session.history()
+        ):
+            raise ValueError("review progression requires a recorded owner handoff")
+        state.setdefault("owner_history", []).append(
+            {"owner": state["owner"], "generation": state["generation"]}
+        )
+        state.update(owner=session.session, generation=current["generation"])
+    state["request"]["authorization"] = current
+    return current
+
+
 def continue_progression(
     path: Path,
     store: Store,
@@ -427,6 +559,7 @@ def continue_progression(
     from lib.ops_review.knowledge_progression import refresh_evidence
     from lib.ops_review.parent_review_impl import reserve_retry
     from lib.ops_review.progression_backend import LiveBackend
+    from lib.ops_review.progression_rebind import verify_continuation
     from lib.ops_review.progression_workers import refresh
     from lib.ops_review.review_locks import lease_targets
     from parent.review_handoff import require_followup_ended
@@ -438,38 +571,19 @@ def continue_progression(
         backend = LiveBackend(state, store)
         with store.consistent_snapshot():
             session = ParentSession(backend.gh, store, backend.parent, identity)
-            current = authorization(session)
+            bind_owner(session, state)
             # A partial continuation still starts the controller for the
             # entire progression, whose leases cover every registered PR.
             for target in lease_targets(state):
                 for child in target["issues"]:
                     require_followup_ended(session.row, child)
-            saved = state["request"]["authorization"]
-            if current != {**saved, "generation": current["generation"]}:
-                raise ValueError("progression execution authority changed")
-            if (
-                state["owner"] != identity
-                or state["generation"] != current["generation"]
-            ):
-                if current["generation"] <= state["generation"] or not any(
-                    event.get("event") == "handoff"
-                    and event.get("generation") == current["generation"]
-                    for event in session.history()
-                ):
-                    raise ValueError(
-                        "review progression requires a recorded owner handoff"
-                    )
-                state.setdefault("owner_history", []).append(
-                    {"owner": state["owner"], "generation": state["generation"]}
-                )
-                state.update(owner=identity, generation=current["generation"])
-                state["request"]["authorization"] = current
         backend.authorize()
         engine = Engine(path, backend, state=state)
         if engine.knowledge and retry_review is not None:
             raise ValueError("--retry-review requires a formal review run")
 
         def prepare(value: dict[str, Any]) -> None:
+            verify_continuation(backend, value, prs)
             if engine.knowledge:
                 refresh_evidence(backend, value, prs, instruction)
             else:

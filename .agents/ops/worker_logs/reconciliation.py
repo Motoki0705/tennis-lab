@@ -103,8 +103,14 @@ def _journal_paths(
         yield path, journal.unavailable_reason(exc)
 
 
-def _worker_paths(root: Path, parent: int | None) -> Iterator[tuple[Path, str | None]]:
-    require(parent is None or schema.integer(parent), "invalid_log_reference")
+def _worker_paths(
+    root: Path, parent: int | None, issue: int | None = None
+) -> Iterator[tuple[Path, str | None]]:
+    require(
+        (parent is None or schema.integer(parent))
+        and (issue is None or (parent is not None and schema.integer(issue))),
+        "invalid_log_reference",
+    )
     try:
         if any(p.is_symlink() for p in (root, *root.parents)):
             yield root, "private_storage_symlink"
@@ -114,13 +120,21 @@ def _worker_paths(root: Path, parent: int | None) -> Iterator[tuple[Path, str | 
         return
     if parent is None:
         yield from _journal_paths(root, 4, namespace=True)
+    elif issue is not None:
+        parent_dir = root / str(parent)
+        if parent_dir.is_symlink():
+            yield parent_dir, "private_storage_symlink"
+            return
+        yield from _journal_paths(parent_dir / str(issue), 2, namespace=True)
     else:
         yield from _journal_paths(root / str(parent), 3, namespace=True)
 
 
-def worker_paths(repo: str, parent: int | None, *, state_dir: Path) -> list[Path]:
+def worker_paths(
+    repo: str, parent: int | None, *, state_dir: Path, issue: int | None = None
+) -> list[Path]:
     paths = []
-    for path, reason in _worker_paths(worker_root(repo, state_dir), parent):
+    for path, reason in _worker_paths(worker_root(repo, state_dir), parent, issue):
         require(reason is None, "journal_unavailable")
         paths.append(path)
     return paths
