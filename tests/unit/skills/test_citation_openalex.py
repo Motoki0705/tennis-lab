@@ -6,9 +6,11 @@ import json
 from email.message import Message
 from email.utils import formatdate
 from http.client import IncompleteRead
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.request import Request
 
 import pytest
 
@@ -33,20 +35,23 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.mark.parametrize("retry_after", ["4", formatdate(1004, usegmt=True)])
-def test_retry_after_pacing_backoff_and_success_cache(api: Any, retry_after: str) -> None:
+def test_retry_after_pacing_backoff_and_success_cache(
+    api: Any, retry_after: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clock = Clock()
     starts: list[float] = []
 
-    def fetch(url: str, headers: dict[str, str], timeout: float) -> bytes:
+    def urlopen(request: Request, *, timeout: float) -> BytesIO:
         starts.append(clock.now)
         if len(starts) <= 2:
             response = Message()
             if len(starts) == 1:
                 response["Retry-After"] = retry_after
-            raise HTTPError(url, 429 if len(starts) == 1 else 503, "temporary", response, None)
-        return b'{"id":"https://openalex.org/W1","display_name":"Paper"}'
+            raise HTTPError(request.full_url, 429 if len(starts) == 1 else 503, "temporary", response, None)
+        return BytesIO(b'{"id":"https://openalex.org/W1","display_name":"Paper"}')
 
-    client = api.OpenAlexClient(fetch, clock=clock.time, wall_clock=lambda: 1000 + clock.now, sleep=clock.sleep)
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    client = api.OpenAlexClient(clock=clock.time, wall_clock=lambda: 1000 + clock.now, sleep=clock.sleep)
     assert client.work("W1")["display_name"] == "Paper"
     client.work("W1")
     client.work("W2")

@@ -30,6 +30,7 @@ RECORD_DIRECTORIES = (
     "knowledge/Papers/",
     "knowledge/citation_map/",
     "knowledge/reports/",
+    "knowledge/research/",
 )
 _RECORD_SCOPE = "records-only"
 _FILE_MODES = {b"000000", b"100644", b"100755"}

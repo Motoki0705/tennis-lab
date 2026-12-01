@@ -12,7 +12,7 @@ Python 3.11+, standard library only. Network failures exit non-zero.
 
 Examples::
 
-    PY=.venv/bin/python; S=.agents/skills/research-loop/scripts/lit_search.py
+    PY=.venv/bin/python; S=.agents/skills/research-session/scripts/lit_search.py
     $PY $S search "structure from motion broadcast video" --source arxiv --max 5
     $PY $S search "ball trajectory 3D" --source s2 --source openalex --year 2020- --format markdown
     $PY $S arxiv-pdf 2008.04524 --out /tmp/paper.pdf
@@ -35,7 +35,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "tennis-lab-research-loop/1.0 (+https://github.com/Motoki0705/tennis-lab)"
+USER_AGENT = "tennis-lab-research-session/1.0 (+https://github.com/Motoki0705/tennis-lab)"
 ARXIV_API = "https://export.arxiv.org/api/query"
 S2_API = "https://api.semanticscholar.org/graph/v1/paper/search"
 OPENALEX_API = "https://api.openalex.org/works"
