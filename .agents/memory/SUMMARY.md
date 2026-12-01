@@ -41,6 +41,7 @@
 - 記録専用PRを開き直しても同じbaseのtest merge SHAがずれる場合がある。比較の修復が必要ならmainを取り込み、新HEADで実行証拠を更新する。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
 - pre-commitのmypyは対象のstagedファイルをfollow-imports=skipで検査する。全体検査と違う型エラーは同じ対象で再現する。
+- record-result の後に同じ子のworkerを再開すると、release --ended が子の検証不足で拒否される。最新turnの結果で record-result をやり直す。
 - kg_repro_paths は行頭の PYTHONPATH="$PWD..." \ をrepo rootと解釈せずERRORにする。export PYTHONPATH=... の独立した行にする。
 - run-workerはワーカーのターン終了まで戻らない。timeoutで切るとワーカーがSIGTERMで止まり、再開が follow-up is active で拒否される。手動親はstop-workerで閉じてから再開する。
 - spin setup-nhtは実行したcheckoutのNHTに共通コマンドを結び付ける。作業用worktreeでは専用の実行パスで試す。
