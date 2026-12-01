@@ -42,6 +42,8 @@ filesystem ID・inode・birth time、管理ディレクトリのUUID、
 atomicに作り、birth timeが取れずinodeが再利用されてもUUIDの不一致で再作成を識別する。
 UUIDは個体の識別だけに使い、作成日時の根拠にはしない。管理ディレクトリと実体のFDを保持し、
 gitdirの対応とパスの個体も再照合する。symlink・不正なUUIDは推測で置き換えず失敗とする。
+削除の全phaseで記録IDと管理ディレクトリのidentityは保存済みの値を維持する。
+読込時と同じ検査を保存前にも行い、保存keyと記録IDの不一致などは既存stateの置き換え前に失敗とする。
 
 filesystem IDは、開いたFDへの `fstatfs` が返すext4のUUID由来 `f_fsid` を使う。
 WSLの再起動でblock deviceの並びと `st_dev` が変わっても同じIDで追跡する。
