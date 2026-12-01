@@ -780,7 +780,12 @@ class ParentSession:
         fields = {"purpose", "scope", "behavior", "acceptance", "human_confirmation"}
         if set(agreement) != fields:
             raise ValueError(f"agreement requires exactly {sorted(fields)}")
+        from .board_sources import verify_confirmation
+
+        confirmation = agreement["human_confirmation"]
         agreement = {k: nonempty(v, k) for k, v in agreement.items()}
+        if verify_confirmation(self, confirmation):
+            agreement["human_confirmation"] = confirmation
         history = self.history()
         self.require_assignment_record(history)
         sha = digest(agreement)
@@ -854,7 +859,7 @@ class ParentSession:
         text = "## 要件合意\n\n" + "\n\n".join(
             f"{title}: {agreement[k]}" for k, title in titles.items()
         )
-        text += "\n\n人間の確認（会話からの引用）:\n" + "\n".join(
+        text += "\n\n人間の確認（原文と出典）\n" + "\n".join(
             "> " + line for line in agreement["human_confirmation"].splitlines()
         )
         if report is not None:

@@ -173,6 +173,28 @@ def _reactions_schema(connection: sqlite3.Connection) -> None:
     )
 
 
+def _question_details_schema(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """CREATE TABLE question_details (
+            post_id TEXT PRIMARY KEY NOT NULL REFERENCES posts(id),
+            operation TEXT NOT NULL CHECK (length(trim(operation)) > 0),
+            options TEXT NOT NULL CHECK (length(trim(options)) > 0),
+            while_waiting TEXT NOT NULL CHECK (length(trim(while_waiting)) > 0)
+        )"""
+    )
+    connection.execute(
+        """CREATE TRIGGER question_details_insert BEFORE INSERT ON question_details
+           WHEN EXISTS (SELECT 1 FROM question_details WHERE post_id=NEW.post_id)
+             OR NOT EXISTS (SELECT 1 FROM posts WHERE id=NEW.post_id AND kind='question')
+           BEGIN SELECT RAISE(ABORT, 'question details require a new question record'); END"""
+    )
+    for operation in ("UPDATE", "DELETE"):
+        connection.execute(
+            f"CREATE TRIGGER question_details_no_{operation.lower()} BEFORE {operation} ON question_details "
+            "BEGIN SELECT RAISE(ABORT, 'question details are immutable'); END"
+        )
+
+
 # Entry N upgrades user_version N to N+1. Append migrations; never edit a
 # released migration.
 MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
@@ -182,6 +204,7 @@ MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _reactions_schema,
     _human_schema,
     _agy_schema,
+    _question_details_schema,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -228,6 +251,9 @@ def _validate(connection: sqlite3.Connection) -> None:
     )
     connection.execute(
         "SELECT post_id, reactor_type, assignment_id, emoji, created_at FROM reactions LIMIT 0"
+    )
+    connection.execute(
+        "SELECT post_id, operation, options, while_waiting FROM question_details LIMIT 0"
     )
     reaction_indexes = {
         row[1] for row in connection.execute("PRAGMA index_list(reactions)")

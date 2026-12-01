@@ -503,6 +503,6 @@ def context(env: Mapping[str, str]) -> str:
         f"[board] {state['name']}（#{state['parent']}）宛て未読:{state['unread_count']}、"
         f"配送保留:{state['held_count']}、配送失敗:{state['delivery_failed_count']}。"
         "tl parent board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
-        "投稿は人間の合意・承認・レビュー指示・merge許可を代行しない。"
+        "親の投稿は親間の連絡として扱う。humanの投稿・返信は人間の判断として投稿IDと原文を記録する。"
     )
     return "\n".join(filter(None, (board, progression)))

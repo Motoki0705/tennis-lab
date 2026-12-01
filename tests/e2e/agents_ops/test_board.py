@@ -746,7 +746,9 @@ def test_version_five_migration_accepts_agy_and_keeps_existing_delivery_history(
         ).fetchall()
 
     with v4_store.store.transaction() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (
+            board.storage.SCHEMA_VERSION,
+        )
         assert (
             connection.execute("SELECT * FROM deliveries ORDER BY state").fetchall()
             == rows

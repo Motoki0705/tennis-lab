@@ -6,6 +6,7 @@ import re
 from html import escape
 from typing import TYPE_CHECKING, Any
 
+from .board_sources import board_question_ref, verify_notification
 from .policy import MAX_NOTE_CHARS, digest, marker, nonempty, object_value
 
 if TYPE_CHECKING:
@@ -151,6 +152,11 @@ def render(spec: dict[str, Any]) -> str:
                     quote=False,
                 )
             )
+    board_refs = [ref for ref in spec["resolves"] if board_question_ref(ref)]
+    if board_refs:
+        parts.append(
+            "回答済みの掲示板の質問\n" + "\n".join(f"- `{ref}`" for ref in board_refs)
+        )
     parts.append("証拠:\n" + "\n".join(f"- {v}" for v in spec["evidence"]))
     return notice_text("\n\n".join(parts))
 
@@ -188,7 +194,13 @@ def publication_status(history: History) -> list[dict[str, Any]]:
         {
             "key": key,
             "kind": r.payload["notification"]["kind"],
-            "state": "published" if key in notices else "pending",
+            "state": "published"
+            if key in notices
+            else (
+                "archived"
+                if r.payload["notification"]["kind"] == "question"
+                else "pending"
+            ),
             "record_url": r.url,
             "url": notices.get(key),
         }
@@ -209,17 +221,38 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             "notification key conflict; publish a distinct decision/difference"
         )
+    if spec["kind"] == "question":
+        published = next(
+            (
+                entry
+                for entry in publication_status(history)
+                if entry["state"] == "published" and entry["key"] == spec["key"]
+            ),
+            None,
+        )
+        if previous is None or published is None:
+            raise ValueError("register human questions with tl parent board question")
+        return {
+            "parent": session.parent,
+            "key": spec["key"],
+            "url": published["url"],
+            "record_url": previous.url,
+        }
     sources = {r.url for r in history.records}
     if any(ref not in sources for ref in spec["evidence"]):
         raise ValueError(
             "notification evidence missing from the verified parent history"
         )
     if any(
-        key not in existing
-        or existing[key].payload["notification"]["kind"] != "question"
+        not board_question_ref(key)
+        and (
+            key not in existing
+            or existing[key].payload["notification"]["kind"] != "question"
+        )
         for key in spec["resolves"]
     ):
         raise ValueError("notification resolves an unknown question")
+    verify_notification(session, spec)
     sha = digest(spec)
     record = session.post(
         {
@@ -330,16 +363,14 @@ def progress_lines(session: ParentSession, history: History) -> list[str]:
             acceptance["acceptance"]
         ],
     ]
-    lines.append(
-        "判断待ち: "
-        + (
-            " / ".join(
+    if questions:
+        lines.append(
+            "旧通知の判断待ち: "
+            + " / ".join(
                 f"{r.payload['notification']['details']['question']}（[質問]({notices.get(r.payload['key'], r.url)})）"
                 for r in questions
             )
-            or "なし"
         )
-    )
     achieved = next(
         (
             r
@@ -403,7 +434,9 @@ def progress_lines(session: ParentSession, history: History) -> list[str]:
     if issue:
         lines.append(f"機械証拠・判断の詳細: {issue.url}")
     pending = [
-        f"[{key}]({r.url})" for key, r in decisions.items() if key not in notices
+        f"[{key}]({r.url})"
+        for key, r in decisions.items()
+        if key not in notices and r.payload["notification"]["kind"] != "question"
     ]
     if pending:
         lines.append("親通知の公開待ち: " + " / ".join(pending))
