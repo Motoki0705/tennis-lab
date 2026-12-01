@@ -34,7 +34,7 @@ from worker_logs.ownership import publication_owner
 from worker_logs.sources import original as original_text
 from worker_logs.sources import read_original
 
-from . import worker_followup, worker_preflight, worker_slots
+from . import worker_followup, worker_notifications, worker_preflight, worker_slots
 from .execution import authorization
 from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
@@ -948,7 +948,6 @@ def rollback_launch(
                 + (": " + stderr.decode(errors="replace") if automatic else ""),
                 run_dir=str(previous) if previous is not None else None,
             )
-    store.save()
 
 
 def directory_absent(directory: Path) -> bool:
@@ -1057,6 +1056,7 @@ def cancel_worker_launch(
         reason="cancelled_unstarted",
         evidence=evidence,
     )
+    session.store.save()
     return {
         "child": child,
         "worker": session.worker,
@@ -1398,6 +1398,13 @@ def run_worker(
                 previous_ended=previous_ended,
                 capacity_reason=capacity_reason,
             )
+            notice = worker_followup.terminal_notice(
+                row, worker_followup.current(current), child, worker
+            )
+            store.save()
+        worker_notifications.publish(
+            os.environ, store, gh.repo, parent, identity, notice
+        )
         log_result = worker_logs.reject_unstarted(log_path, directory)
         return code, {
             "child": child,
@@ -1464,7 +1471,7 @@ def run_worker(
             ) from None
     elif code == 0:
         raise ValueError("common runner returned no summary; inspect private records")
-    followup = None
+    followup = notice = None
     if summary is not None:
         from .review_handoff import runner_ended
 
@@ -1495,7 +1502,11 @@ def run_worker(
                     raise ValueError("worker follow-up reservation missing")
                 if followup["reason"] != "worker_stopped":
                     code = worker_followup.finish(followup, directory, code)
+                    notice = worker_followup.terminal_notice(
+                        session.row, followup, child, worker
+                    )
             store.save()
+    worker_notifications.publish(os.environ, store, gh.repo, parent, identity, notice)
     log_result = worker_logs.finish_manual(
         log_path,
         Path(command[command.index("--run-dir") + 1]),

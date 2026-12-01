@@ -8,7 +8,7 @@ from typing import Any, cast
 
 from dispatcher.runtime import alive, process_identity
 
-from . import worker_result
+from . import worker_notifications, worker_result
 from .policy import digest
 
 ACTIVE = ("running", "waiting", "resuming")
@@ -156,6 +156,20 @@ def finish(record: dict[str, Any], directory: Path, exit_code: int) -> int:
         return 2
     record.update(state=result["state"], wait=result["wait"], reason=None)
     return 0
+
+
+def terminal_notice(
+    row: dict[str, Any], record: dict[str, Any] | None, child: int, worker: str
+) -> dict[str, Any] | None:
+    if (
+        record is not None
+        and record["monitor_started"]
+        and record["state"] in worker_result.TERMINAL_STATES
+        and same_owner(row, record)
+        and not row.get("dispatch")
+    ):
+        return worker_notifications.record(row, record, child, worker)
+    return None
 
 
 def defer_capacity(

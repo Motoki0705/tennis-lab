@@ -53,6 +53,14 @@ tl parent evidence-close --apply
 registry lock と読み書きは同じディレクトリに固定し、名前が別の実体を指したら処理を中止する。
 読み書き、再検証、v1/v2、移行の契約は [tl-registry](../native/tl-registry/README.md) にある。
 
+## ワーカー終端通知
+
+手動親が起動した自動再開の系列が `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。人間への確認が必要なワーカーは `needs_parent` で返す。系列とその最後のrunから作ったIDを使い、終端への遷移が通知を一度だけ作る。
+
+呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴の受理は `delivery.state: notified`、経路不明・受信拒否・結果不明はそれぞれ理由付きで残す。配信を確定できない通知も、受信先の次の親CLI応答に載る。agyでは受信hookにも載る。
+
+担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。`ack-worker-result --id` で指定した結果を対応済みにし、表示から外す。`status`、`inspect-worker`、`wait-worker` の取得だけでは対応済みにならない。実際の確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+
 ## 計測（PARENT_METRICS_FILE）
 
 `PARENT_METRICS_FILE=<path>` を指定した場合に限り、コマンド1回ごとに1行のJSONを追記する（`0600`、`O_NOFOLLOW`）。

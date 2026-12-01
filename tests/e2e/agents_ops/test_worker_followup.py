@@ -17,17 +17,22 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from tests.e2e.agents_ops.test_board_doorbell import inbox_socket, wait_received
 from tests.e2e.agents_ops.test_human_agreement import delegation_args
 from tests.e2e.agents_ops.test_manual_worker_runs import (
     latest,
     manual,
     run,
     state_dir,
+    store,
     task,
 )
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
@@ -40,6 +45,10 @@ from tests.support.agents_ops.runtime_dev import dev_command, dev_source
 
 HEAD = "a" * 40
 DONE = 'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
+NEEDS_PARENT = (
+    "次の基準は人間の回答を待つ。\n\n"
+    'PARENT_RESULT {"schema_version":1,"state":"needs_parent","wait":null}'
+)
 SOURCE = Path(__file__).resolve().parents[3]
 FAKE_SERVICE = r"""
 import json, os, shlex, socket, subprocess, sys, tempfile
@@ -117,6 +126,28 @@ from parent import manual_workers, worker_monitor
 
 manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"
 worker_monitor.POLL_SECONDS = 0.01
+if code := os.environ.get("FAKE_AUTO_RUNNER_EXIT"):
+    os.environ["MANUAL_RUNNER_EXIT"] = code
+if reason := os.environ.get("FAKE_WORKER_NOTIFIER_REASON"):
+    from board import notifiers
+    from board.delivery import NotificationResult
+    from board.receivers import ReceiverBell
+    def refuse_worker_result(env, bell):
+        assert isinstance(bell, ReceiverBell) and bell.source == "tennis-worker-result"
+        with (Path(os.environ["FAKE_SERVICE_ROOT"]) / "notifier-calls").open("a") as calls:
+            calls.write(bell.idempotency_key + "\n")
+        return NotificationResult(False, reason, reason != "notification_uncertain")
+    notifiers.claude = refuse_worker_result
+if address := os.environ.get("FAKE_WORKER_BELL_PENDING"):
+    from board import parent_bells
+    original_deliver = parent_bells.deliver
+    def gated_delivery(*args, **kwargs):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+            channel.connect(address)
+            channel.sendall(b"committed")
+            assert channel.recv(1) == b"C"
+        return original_deliver(*args, **kwargs)
+    parent_bells.deliver = gated_delivery
 def download_log(self, url):
     assert url == "https://ci.invalid/fake-log"
     return HTTPResponse(200, {}, "compile start\nERROR: regression in fixture step")
@@ -372,6 +403,7 @@ def test_ci_resumes_only_for_failure_or_follow_on_work(
     resumed = follow_on or conclusion == "failure"
     assert result["wait_state"] == "ended"
     assert result["followup"]["state"] == "done"
+    assert result["worker_results"]["pending"][0]["result"] == "done"
     assert result["followup"]["auto_resumes"] == int(resumed)
     assert result["followup"]["observation"]["head"] == HEAD
     assert_same_worker(p, 1 + int(resumed))
@@ -737,11 +769,17 @@ def test_auto_resume_records_admission_refusal_for_parent(
                 p.save(remote)
                 set_job(p, job, "done")
                 gate.sendall(b"C")
-    result = joined(p)["followup"]
-    assert result["state"] == "needs_parent"
-    assert "continuation requires a unique open or merged PR" in result["reason"]
-    assert result["auto_resumes"] == 0
-    assert result["observation"]["jobs"][0]["job_id"] == job
+    result = joined(p)
+    followup = result["followup"]
+    assert followup["state"] == "needs_parent"
+    assert "continuation requires a unique open or merged PR" in followup["reason"]
+    assert followup["auto_resumes"] == 0
+    assert followup["observation"]["jobs"][0]["job_id"] == job
+    (notice,) = result["worker_results"]["pending"]
+    assert (notice["result"], notice["reason"]) == (
+        "needs_parent",
+        "automatic_resume_refused",
+    )
     assert_same_worker(p, 1)
 
 
@@ -915,6 +953,185 @@ def _start_local(
     return cast(dict[str, Any], json.loads(proc.stdout))
 
 
+@contextmanager
+def monitor_exit(p: ParentEnv) -> Iterator[Path]:
+    with tempfile.TemporaryDirectory(prefix="worker-result-") as short:
+        root = Path(short)
+        address = root / "exited.sock"
+        p.env["FAKE_SERVICE_STOPPED"] = str(address)
+        with listening(address) as server:
+            yield root
+            with connected(server) as exited:
+                assert exited.recv(1024) == b"removed"
+
+
+def bind_receiver(p: ParentEnv, path: Path) -> None:
+    receivers = importlib.import_module("board.receivers")
+    config = p.root / "claude-settings"
+    config.mkdir(exist_ok=True)
+    (config / "settings.json").write_text('{"crossSessionInbound":"accept"}')
+    receivers.capture_claude(
+        {
+            **p.env,
+            "CLAUDE_CONFIG_DIR": str(config),
+            "CLAUDE_CODE_MESSAGING_SOCKET": str(path),
+            "CLAUDE_CODE_MESSAGING_TOKEN": "fixture-receiver-secret",
+        },
+        "startup",
+        receivers.process(os.getpid()),
+    )
+
+
+def saved_worker_results(p: ParentEnv) -> list[dict[str, Any]]:
+    row = store(p).read_record("o/r#1")
+    return list(row.get("worker_result_notifications", {}).values())
+
+
+def change_assignment(p: ParentEnv, *, same_session: bool = False) -> None:
+    registry = store(p)
+    with registry.operation("o/r#1"), registry.ownership(), registry.locked():
+        row = registry.parents["o/r#1"]
+        row["generation"] += 1
+        if not same_session:
+            p.env["CLAUDE_CODE_SESSION_ID"] = "fixture-successor"
+            row["session"] = "claude:fixture-successor"
+        registry.save()
+
+
+def test_local_auto_result_notifies_without_wait_and_stays_visible_until_ack(
+    service: ParentEnv,
+) -> None:
+    p = service
+    p.cli("state-migrate")
+    with inbox_socket() as (path, messages, condition):
+        bind_receiver(p, path)
+        with monitor_exit(p):
+            job = _start_local(p, "fast-result", sys.executable, "-c", "pass")["job_id"]
+            launch(p, waiting("local", job_ids=[job]), NEEDS_PARENT)
+        wait_received(messages, condition)
+        assert_same_worker(p, 2)
+
+        before = time.time()
+        status = json.loads(p.cli("status").stdout)["worker_results"]
+        assert status["count"] == 1
+        (notice,) = status["pending"]
+        assert (notice["child"], notice["worker"], notice["result"]) == (
+            10,
+            "primary",
+            "needs_parent",
+        )
+        assert (
+            int(before - notice["finished_at"])
+            <= notice["age_seconds"]
+            <= int(time.time() - notice["finished_at"])
+        )
+        assert notice["delivery"]["state"] == "notified"
+        identifier = notice["id"]
+        ((_, message),) = messages
+        assert message["from"] == "tennis-worker-result"
+        assert message["msg_id"] == identifier
+        content = message["message"]["content"]
+        assert f"[worker-result:{identifier}]" in content
+        assert "inspect-worker --child 10 --worker primary" in content
+
+        started = service_start(p)
+        subprocess.run(
+            started["command"],
+            cwd=started["cwd"],
+            env={**p.env, "NOTIFY_SOCKET": str(path)},
+            check=True,
+            timeout=5,
+        )
+        inspected = json.loads(manual(p, "inspect-worker", "--child", "10").stdout)
+        assert Path(inspected["final_file"]).read_text().strip() == NEEDS_PARENT
+        assert inspected["worker_results"]["pending"][0]["id"] == identifier
+        assert joined(p)["worker_results"]["pending"][0]["id"] == identifier
+        for _ in range(2):
+            ack = json.loads(p.cli("ack-worker-result", "--id", identifier).stdout)
+            assert ack["acknowledged"] is True
+        assert json.loads(p.cli("status").stdout)["worker_results"] == {
+            "count": 0,
+            "pending": [],
+        }
+    assert len(messages) == len(saved_worker_results(p)) == 1
+
+
+@pytest.mark.parametrize(
+    "same_session", [False, True], ids=["handoff", "new-generation"]
+)
+def test_worker_result_routing_rechecks_assignment_after_commit(
+    service: ParentEnv, same_session: bool
+) -> None:
+    p = service
+    job = "100_1_assignment.job"
+    set_job(p, job, "done")
+    with inbox_socket() as (path, messages, _):
+        bind_receiver(p, path)
+        with monitor_exit(p) as root:
+            gate_address = root / "bell.sock"
+            p.env["FAKE_WORKER_BELL_PENDING"] = str(gate_address)
+            with listening(gate_address) as server:
+                launch(p, waiting("queue", job_ids=[job]), NEEDS_PARENT)
+                with connected(server) as gate:
+                    assert gate.recv(1024) == b"committed"
+                    (notice,) = saved_worker_results(p)
+                    assert notice["delivery"]["state"] == "notification_uncertain"
+                    change_assignment(p, same_session=same_session)
+                    bind_receiver(p, path)
+                    gate.sendall(b"C")
+        assert saved_worker_results(p)[0]["delivery"]["state"] == "owner_changed"
+        status = json.loads(p.cli("status").stdout)["worker_results"]
+        assert status == {"count": 0, "pending": []}
+        refused = p.cli("ack-worker-result", "--id", notice["id"], ok=False)
+        assert "does not belong to the current assignment" in refused.stderr
+    assert messages == []
+
+
+@pytest.mark.parametrize(
+    "reason", ["route_unavailable", "receiver_not_accepting", "notification_uncertain"]
+)
+def test_worker_result_failed_delivery_reappears_in_next_cli_response(
+    service: ParentEnv, reason: str
+) -> None:
+    p = service
+    p.env["FAKE_WORKER_NOTIFIER_REASON"] = reason
+    job = "100_1_recoverable.job"
+    set_job(p, job, "done")
+    with monitor_exit(p):
+        launch(p, waiting("queue", job_ids=[job]), NEEDS_PARENT)
+    (notice,) = saved_worker_results(p)
+    assert notice["delivery"]["state"] == notice["delivery"]["reason"] == reason
+    next_response = manual(p, "inspect-worker", "--child", "10")
+    pending = json.loads(next_response.stdout)["worker_results"]["pending"]
+    assert [n["id"] for n in pending] == [notice["id"]]
+    assert pending[0]["delivery"]["reason"] == reason
+    assert "fixture-receiver-secret" not in next_response.stdout
+    assert "private-session-a-unique" not in json.dumps(pending)
+    assert str(p.root) not in json.dumps(pending)
+
+    change_assignment(p)
+    assert json.loads(p.cli("status").stdout)["worker_results"]["count"] == 0
+    assert saved_worker_results(p) == [notice]
+    assert (p.root / "notifier-calls").read_text().splitlines() == [notice["id"]]
+
+
+def test_resumed_worker_failure_records_a_terminal_notice(service: ParentEnv) -> None:
+    p = service
+    p.env["FAKE_AUTO_RUNNER_EXIT"] = "7"
+    job = "100_1_runtime_failure.job"
+    set_job(p, job, "done")
+    with monitor_exit(p):
+        launch(p, waiting("queue", job_ids=[job]), DONE)
+    result = joined(p)
+    assert result["runner_summary"]["exit_code"] == 7
+    (notice,) = result["worker_results"]["pending"]
+    assert (notice["result"], notice["reason"]) == (
+        "runtime_failed",
+        "worker_runtime_failed",
+    )
+    assert_same_worker(p, 2)
+
+
 def test_local_jobs_survive_worker_exit_and_resume_same_worker_once(
     service: ParentEnv,
 ) -> None:
@@ -992,10 +1209,16 @@ def test_local_rejects_unknown_job_instead_of_waiting_forever(
 ) -> None:
     p = service
     launch(p, waiting("local", job_ids=["20261124T010203Z_0123456789ab_unknown"]))
-    result = joined(p, ok=False)["followup"]
-    assert result["state"] == "error"
-    assert "unknown local job_id" in result["reason"]
-    assert result["auto_resumes"] == 0
+    result = joined(p, ok=False)
+    followup = result["followup"]
+    assert followup["state"] == "error"
+    assert "unknown local job_id" in followup["reason"]
+    assert followup["auto_resumes"] == 0
+    (notice,) = result["worker_results"]["pending"]
+    assert (notice["result"], notice["reason"]) == (
+        "error",
+        "details_in_inspect_worker",
+    )
     assert_same_worker(p, 1)
 
 

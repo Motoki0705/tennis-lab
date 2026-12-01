@@ -17,6 +17,7 @@ from parent.state import Store
 from .client import Herdr, HerdrError
 from .coordination import Guard, owner_token, process_stamp, state_root
 
+WORKER_RESULT_LABEL = "tl_worker_result_label"
 TOKEN_KEYS = (
     "tl_name",
     "tl_parent",
@@ -24,6 +25,7 @@ TOKEN_KEYS = (
     "tl_topic",
     "tl_engine",
     "tl_owner",
+    WORKER_RESULT_LABEL,
 )
 INBOX_KEYS = ("tl_inbox", "tl_inbox_label")
 
@@ -101,18 +103,22 @@ def validate_summary(text: str) -> str:
     return text
 
 
-def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -> str:
-    """Read the summary saved with the parent record matching the ownership index."""
+def _parent_record(
+    env: Mapping[str, str], key: str, owner: Mapping[str, Any]
+) -> Mapping[str, Any]:
     if "tasks" in owner:  # version 1 keeps the full record in the index
-        record: Mapping[str, Any] = owner
-    else:
-        path = state_root(env) / "parent-sessions/parents" / (digest(key) + ".json")
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(record, dict) or any(
-            record.get(field) != owner.get(field)
-            for field in ("session", "status", "generation")
-        ):
-            raise ValueError("parent record disagrees with its index; retry sync")
+        return owner
+    path = state_root(env) / "parent-sessions/parents" / (digest(key) + ".json")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or any(
+        record.get(field) != owner.get(field)
+        for field in ("session", "status", "generation")
+    ):
+        raise ValueError("parent record disagrees with its index; retry sync")
+    return record
+
+
+def _display_summary(key: str, record: Mapping[str, Any]) -> str:
     value = record.get("display_summary")
     if value is None:
         number = key.rpartition("#")[2]
@@ -121,6 +127,11 @@ def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -
             f"`tl parent --parent {number} summary --text <summary>`"
         )
     return validate_summary(value)
+
+
+def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -> str:
+    """Read the summary saved with the parent record matching the ownership index."""
+    return _display_summary(key, _parent_record(env, key, owner))
 
 
 def registry(env: Mapping[str, str]) -> dict[str, Any]:
@@ -395,7 +406,11 @@ def _sync(
         allow_create=confirm_parent,
         allow_move=session_start and identity.partition(":")[0] in {"claude", "agy"},
     )
-    summary = parent_summary(env, key, row)
+    from parent import worker_notifications
+
+    record = _parent_record(env, key, row)
+    summary = _display_summary(key, record)
+    pending = worker_notifications.pending(record, identity)
     name = board_name(env, repo, int(number))
     # Do not project an assignment that changed while reading its record.
     if registry(env) != snapshot:
@@ -413,6 +428,7 @@ def _sync(
             "tl_topic": summary,
             "tl_engine": identity.split(":", 1)[0],
             "tl_owner": token,
+            WORKER_RESULT_LABEL: worker_notifications.label(pending),
         },
         validate=guard.check,
     )
@@ -422,4 +438,7 @@ def _sync(
         "summary": summary,
         "name": name,
         "name_status": "assigned" if name else "unassigned",
+        **(
+            {"worker_results": worker_notifications.summary(pending)} if pending else {}
+        ),
     }

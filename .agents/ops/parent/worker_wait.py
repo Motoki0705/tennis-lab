@@ -7,13 +7,13 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from dispatcher.runtime import INSPECT_TIMEOUT, Runtime, alive
 
-from . import manual_workers, worker_followup, worker_slots
+from . import manual_workers, worker_followup, worker_notifications, worker_slots
 from .state import Store
 
 RECOVERY = ".agents/skills/parent-session/references/recovery.md"
@@ -29,6 +29,7 @@ class Target:
     parent_binding: tuple[Any, ...] | None = None
     first_run: Path | None = None
     followup: dict[str, Any] | None = None
+    parent_row: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def delegation(self) -> tuple[Any, ...] | None:
@@ -84,7 +85,9 @@ def target(
     if after_run == "none" and not worker_slots.record(row, child, name).get(
         "delegated"
     ):
-        return Target({}, None, worker=name, parent_binding=parent_binding)
+        return Target(
+            {}, None, worker=name, parent_binding=parent_binding, parent_row=row
+        )
     task = manual_workers.reserved_task(row, child, name)
     runs = [
         run
@@ -96,7 +99,10 @@ def target(
             raise ValueError("no recorded run for the current manual worker delegation")
         directory = manual_workers.run_directory(store, runs[-1])
         return Target(
-            task, directory, followup=worker_followup.for_run(task, [directory], 0)
+            task,
+            directory,
+            followup=worker_followup.for_run(task, [directory], 0),
+            parent_row=row,
         )
 
     directories = [manual_workers.run_directory(store, run) for run in runs]
@@ -119,6 +125,7 @@ def target(
         parent_binding=parent_binding,
         first_run=first,
         followup=followup,
+        parent_row=row,
     )
 
 
@@ -177,6 +184,7 @@ def wait_worker(
     worker: str | None = None,
     timeout: float | None = None,
     after_run: str | None = None,
+    recipient: str | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[int, dict[str, Any]]:
@@ -246,6 +254,9 @@ def wait_worker(
             value.update(error=error, recovery=RECOVERY)
         if current.followup:
             value["followup"] = worker_followup.public_view(current.followup)
+        value.update(
+            worker_notifications.response_fields(current.parent_row, recipient)
+        )
         return value
 
     while True:

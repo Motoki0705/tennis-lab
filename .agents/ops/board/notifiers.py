@@ -50,7 +50,7 @@ def claude(
                 "message": {"role": "user", "content": notification.bell},
                 "from": "tennis-board"
                 if isinstance(notification, Notification)
-                else "tennis-merge-progression",
+                else notification.source,
                 "uuid": str(uuid.UUID(notification.idempotency_key[:32])),
                 "msg_id": notification.idempotency_key,
             },
@@ -93,6 +93,7 @@ def codex(
             record = receivers.resolve(env, notification)
             if not Path(record["codex"]).is_file():
                 raise BoardError("Codex CLI unavailable")
+            # Keep the persisted receiver-bell queue used by merge progression.
             queue = "queue" if board_post else "progression-queue"
             task_dir = receivers.root(env) / queue / notification.idempotency_key
             task_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

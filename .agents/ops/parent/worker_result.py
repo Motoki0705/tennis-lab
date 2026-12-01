@@ -13,6 +13,27 @@ HEAD = re.compile(r"[0-9a-f]{40}")
 JOB = re.compile(r"(?:0-[0-9]{19}_[0-9TZ-]+_[0-9]+|[0-9]+_[0-9]+)_[A-Za-z0-9._-]+\.job")
 LOCAL_JOB = re.compile(r"[0-9]{8}T[0-9]{6}Z_[0-9a-f]{12}_[A-Za-z0-9._-]+")
 MAX_LOCAL_JOB_LEN = 200
+REPORTED_TERMINALS = frozenset({"done", "needs_parent"})
+TERMINAL_STATES = REPORTED_TERMINALS | {"error", "runtime_failed"}
+PUBLIC_REASONS = frozenset(
+    {
+        "automatic_resume_limit",
+        "automatic_resume_refused",
+        "capacity_blocked",
+        "event_already_consumed",
+        "rejected_before_start",
+        "runtime_unconfirmed",
+        "worker_runtime_failed",
+        "worker_stopped",
+    }
+)
+
+
+def notice_reason(reason: str | None) -> str | None:
+    if reason is None:
+        return None
+    code = reason.partition(":")[0]
+    return code if code in PUBLIC_REASONS else "details_in_inspect_worker"
 
 
 def is_valid_local_job_id(job: Any) -> bool:
@@ -43,7 +64,7 @@ def parse_report(text: str) -> dict[str, Any]:
     ):
         raise ValueError(f"{PREFIX}: invalid fields or schema_version")
     state, wait = report["state"], report["wait"]
-    if state in ("done", "needs_parent") and wait is None:
+    if isinstance(state, str) and state in REPORTED_TERMINALS and wait is None:
         return report
     if state != "waiting" or not isinstance(wait, dict):
         raise ValueError(f"{PREFIX}: invalid state or wait")

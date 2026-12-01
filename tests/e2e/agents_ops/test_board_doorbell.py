@@ -719,6 +719,53 @@ def confirm_parent_display(bells: Bells) -> dict[str, Any]:
     return cast(dict[str, Any], pane)
 
 
+def test_worker_result_label_updates_the_confirmed_parent_and_clears_on_ack(
+    bells: Bells,
+) -> None:
+    b = bells
+    confirm_parent_display(b)
+    herdr = b.w.labels.read()
+    pane = herdr["panes"]["w1:p1"]
+    pane["tokens"].update(tl_parent="o/r#1", tl_inbox="3", tl_inbox_label="未読:3")
+    b.w.labels.write(herdr)
+    env = b.w.env()
+    notifications = importlib.import_module("parent.worker_notifications")
+    Store = importlib.import_module("parent.state").Store
+    store = Store(b.w.labels.registry.parent)
+    with store.locked():
+        row = store.parents["o/r#1"]
+        owner, generation = row["session"], row["generation"]
+        notice = notifications.record(
+            row,
+            {
+                "id": "a" * 32,
+                "run_dir": "b" * 32,
+                "owner": owner,
+                "generation": generation,
+                "state": "done",
+                "reason": None,
+            },
+            17,
+            "quality",
+        )
+        store.save()
+    notifications.publish(env, store, "o/r", 1, owner, notice)
+    label_key = "tl_worker_result_label"
+    after = b.w.labels.read()["panes"]["w1:p1"]
+    assert after["tokens"].pop(label_key).startswith("未対応:1件 #17 ")
+    assert after["tokens"] == pane["tokens"]
+    assert after["display_agent"] == pane["display_agent"]
+    assert "[worker-result] 未対応:1件 #17 " in b.modules.display.context(env)
+
+    notifications.acknowledge(store, "o/r#1", owner, notice["id"])
+    assert (
+        notifications.refresh_display(env, store, "o/r", 1, owner, generation)["status"]
+        == "updated"
+    )
+    assert b.w.labels.read()["panes"]["w1:p1"]["tokens"] == pane["tokens"]
+    assert "[worker-result]" not in b.modules.display.context(env)
+
+
 @pytest.mark.parametrize("reading", ["read", "thread", "ack", "reply"])
 def test_herdr_unread_events_preserve_parent_tokens_and_do_not_poll(
     bells: Bells, reading: str

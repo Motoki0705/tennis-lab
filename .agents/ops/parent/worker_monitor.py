@@ -42,7 +42,7 @@ from runtime.context import (  # noqa: E402
     detached_environment,
 )
 
-from . import worker_followup, worker_slots  # noqa: E402
+from . import worker_followup, worker_notifications, worker_slots  # noqa: E402
 from .github import GitHub  # noqa: E402
 from .local_jobs import LOCAL_JOB_ENV_VAR, notify_ready  # noqa: E402
 from .snapshot import git  # noqa: E402
@@ -307,8 +307,12 @@ class Monitor:
                     record.update(state="needs_parent", reason="automatic_resume_limit")
                 else:
                     record["state"] = "resuming"
+            notice = worker_followup.terminal_notice(
+                self.store.parents[self.key], record, self.child, self.worker
+            )
             self.store.save()
-            return record if record["state"] == "resuming" else None
+        self.publish(record, notice)
+        return record if record["state"] == "resuming" else None
 
     def fail(
         self,
@@ -325,8 +329,17 @@ class Monitor:
             if unclaimed_only and record["monitor_started"]:
                 return False
             record.update(state=state, reason=reason)
+            notice = worker_followup.terminal_notice(
+                self.store.parents[self.key], record, self.child, self.worker
+            )
             self.store.save()
-            return True
+        self.publish(record, notice)
+        return True
+
+    def publish(self, record: dict[str, Any], notice: dict[str, Any] | None) -> None:
+        worker_notifications.publish(
+            os.environ, self.store, self.repo, self.parent, record["owner"], notice
+        )
 
     def resume(self, record: dict[str, Any], result: dict[str, Any]) -> bool:
         from .manual_workers import WorkerCapacityUnavailable, run_worker

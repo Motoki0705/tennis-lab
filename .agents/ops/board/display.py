@@ -1,4 +1,4 @@
-"""Event-only unread and renamed-name projections onto confirmed parent terminals."""
+"""Event-only projections onto confirmed parent terminals."""
 
 from __future__ import annotations
 
@@ -18,9 +18,15 @@ from herdr_labels.coordination import (
     read_record,
     state_root,
 )
-from herdr_labels.service import issue_label, parent_summary, registry
+from herdr_labels.service import (
+    WORKER_RESULT_LABEL,
+    issue_label,
+    parent_summary,
+    registry,
+)
 from lib.agy_session import AgyTui
 from lib.identity import session_identity
+from parent import worker_notifications
 from parent.state import Store as ParentStore
 
 from . import receivers
@@ -92,8 +98,15 @@ def _capture(env: Mapping[str, str], assignment_id: int) -> Projection:
         )
 
 
-def _verify(env: Mapping[str, str], expected: Projection) -> None:
-    if _capture(env, expected.assignment_id).inputs() != expected.inputs():
+def _verify(
+    env: Mapping[str, str], expected: Projection, *, worker_results: bool = False
+) -> None:
+    actual = _capture(env, expected.assignment_id)
+    if actual.inputs() != expected.inputs() or (
+        worker_results
+        and (actual.owner or {}).get(worker_notifications.FIELD)
+        != (expected.owner or {}).get(worker_notifications.FIELD)
+    ):
         raise BoardError("display assignment or projection inputs changed")
 
 
@@ -215,6 +228,42 @@ def _publish(
     return "updated"
 
 
+def _publish_worker_results(
+    env: Mapping[str, str], owner: dict[str, Any], expected: Projection
+) -> str:
+    identity = owner["session"]
+    with _confirmed_target(env, identity, expected.destination) as destination:
+        if destination is None:
+            return "not_configured"
+        client, guard = destination
+
+        def check() -> None:
+            _verify(env, expected, worker_results=True)
+            guard.check()
+
+        row = guard.pane
+        if (
+            row.get("tokens", {}).get("tl_owner") != owner_token(identity)
+            or row.get("tokens", {}).get("tl_parent")
+            != f"{expected.repo}#{expected.parent}"
+        ):
+            raise BoardError(
+                "confirmed parent label changed; run tl parent display sync"
+            )
+        label = worker_notifications.label(
+            worker_notifications.pending(owner, identity)
+        )
+        result = client.publish(
+            row,
+            agent=row["agent"],
+            display=row.get("display_agent"),
+            tokens={WORKER_RESULT_LABEL: label},
+            validate=check,
+            tokens_only=True,
+        )
+        return str(result["status"])
+
+
 def _publish_name(
     env: Mapping[str, str],
     owner: Mapping[str, Any],
@@ -274,7 +323,11 @@ def _publish_name(
 
 
 def update(
-    env: Mapping[str, str], assignments: Sequence[int], *, renamed: bool = False
+    env: Mapping[str, str],
+    assignments: Sequence[int],
+    *,
+    renamed: bool = False,
+    worker_result_owner: tuple[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     results = []
     for assignment_id in sorted(set(assignments)):
@@ -289,6 +342,12 @@ def update(
                 owner = expected.owner
                 if expected.retired or not owner or owner["status"] != "active":
                     result["status"] = "recipient_unavailable"
+                elif worker_result_owner is not None:
+                    result["status"] = (
+                        _publish_worker_results(env, owner, expected)
+                        if worker_result_owner == (owner["session"], owner["generation"])
+                        else "owner_changed"
+                    )
                 elif renamed:
                     result["status"] = _publish_name(
                         env, owner, repo, parent, name, expected=expected
@@ -297,7 +356,7 @@ def update(
                     result["status"] = _publish(
                         env, owner["session"], expected.count, expected=expected
                     )
-                _verify(env, expected)
+                _verify(env, expected, worker_results=worker_result_owner is not None)
         except (
             BoardError,
             OSError,
@@ -388,8 +447,9 @@ def _contexts(
     key, row = owned
     notices = notifications(store, row)
     pending = [notice for notice in notices if not notice["acknowledged"]]
-    snapshot = _snapshot(env, identity, allow_unassigned=bool(notices))
-    if not pending:
+    workers = worker_notifications.pending(row, identity)
+    snapshot = _snapshot(env, identity, allow_unassigned=bool(notices or workers))
+    if not pending and not workers:
         return snapshot, ""
     current = registry(env).get(key, {})
     if any(
@@ -397,13 +457,24 @@ def _contexts(
         for field in ("session", "generation", "status")
     ):
         return snapshot, ""
-    latest = max(pending, key=lambda notice: (notice["created_at"], notice["event_id"]))
-    pr = "" if latest["pr"] is None else f"PR #{latest['pr']} "
-    identifier = latest["progression_id"]
-    return snapshot, (
-        f"[merge-progression] 未確認通知:{len(pending)}件（{pr}{latest['kind']} / run={identifier}）。"
-        f"parent --parent {latest['parent_issue']} merge-status --run-id {identifier} で確認。"
-    )
+    lines = []
+    if pending:
+        latest = max(
+            pending, key=lambda notice: (notice["created_at"], notice["event_id"])
+        )
+        pr = "" if latest["pr"] is None else f"PR #{latest['pr']} "
+        identifier = latest["progression_id"]
+        lines.append(
+            f"[merge-progression] 未確認通知:{len(pending)}件（{pr}{latest['kind']} / run={identifier}）。"
+            f"parent --parent {latest['parent_issue']} merge-status --run-id {identifier} で確認。"
+        )
+    if workers:
+        parent = key.rpartition("#")[2]
+        lines.append(
+            f"[worker-result] {worker_notifications.label(workers)}。"
+            f"tl parent --parent {parent} status で確認。"
+        )
+    return snapshot, "\n".join(lines)
 
 
 def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:

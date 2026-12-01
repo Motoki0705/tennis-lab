@@ -39,6 +39,7 @@ class ReceiverBell:
     owner_generation: int
     idempotency_key: str
     bell: str
+    source: str = "tennis-merge-progression"
 
 
 def root(env: Mapping[str, str]) -> Path:
