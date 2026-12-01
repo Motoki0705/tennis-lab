@@ -122,6 +122,15 @@ def parent_runtime_directory(
     if dispatch is None:
         raise ValueError("no saved dispatcher parent reservation")
     reservation = f"dispatcher-reservation:{dispatch['assignment_id']}"
+    unaccepted = row["session"].startswith("dispatcher-reservation:")
+    generation = number(job["authorization"]["generation"])
+    # A job resuming the accepted root keeps its original authorization.
+    # verify_parent_runner still binds its runtime to the current root.
+    continuing = (
+        not unaccepted
+        and job.get("resume_from") is not None
+        and job["authorization"] == dispatch["authorization"]
+    )
     root = Path(
         nonempty(job.get("dispatcher_state_dir"), "saved dispatcher state directory")
     )
@@ -138,8 +147,8 @@ def parent_runtime_directory(
         or job["role"] != "parent"
         or job["child"] is not None
         or job["assignment_id"] != dispatch["assignment_id"]
-        or job["authorization"]["generation"] != row["generation"]
-        or job["task_id"] != parent_task_id(key, row["generation"])
+        or (generation != row["generation"] and not continuing)
+        or job["task_id"] != parent_task_id(key, generation)
         or Path(job["directory"]) / "runtime" != directory
         or (
             env is not None
@@ -149,10 +158,7 @@ def parent_runtime_directory(
                 or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
             )
         )
-        or (
-            row["session"].startswith("dispatcher-reservation:")
-            and row["session"] != reservation
-        )
+        or (unaccepted and row["session"] != reservation)
     ):
         raise ValueError(
             "dispatcher parent runtime does not match its saved reservation"
