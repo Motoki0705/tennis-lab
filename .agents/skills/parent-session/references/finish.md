@@ -13,6 +13,7 @@
 2. `status.completion.requirements` の `available`、`basis_ref`、`criteria` を読む。**全IDを一度ずつ**finishの `acceptance` に入れ、項目ごとに根拠を付ける。`available: false` のときは `reason` を読み、本文の受入条件と合意の差を解消してから再取得する。未確認は `unverified`、未達は `unmet` として残す。
 3. 全項目が `met`、`remaining_required` が空になったら、version 2の受入JSONに根拠コメントURLの配列 `evidence` を添える。マージ済みPRは自動で成果物に入る。追加の成果物は `artifacts`、回答済みの質問keyは `resolves`。
 4. 手動親は `release --ended --spec -`、自律親は `workflow-report --spec -` に同じ形式のJSONを渡す。CLIが通知を生成し、親Issueへの公開を確認してから受入と終了を記録する。途中失敗は同じ入力で再開できる。入力例は `release --help`。担当を渡す段階なら、残件と再開先を [引継ぎ](ownership.md#引継ぎ) に残す。
+5. 手動親の `release --ended` が返す `publication_exit.remaining` を確認する。残っているログは `resume_command`（workerログ）または `decision_resume_command`（判断記録）から明示的に公開する。別の担当中の親が判断記録を回収するときは `RECOVERY_PARENT` を自分の親番号に置き換える。再開結果のcheckpointで残件を確認する。[終了checkpointと回収](../../../ops/worker_logs/README.md#続行一括回収終了checkpoint)
 
 ## 次回改善
 

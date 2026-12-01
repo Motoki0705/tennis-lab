@@ -281,7 +281,7 @@ def remaining_publications(
         document = publication_read(decision_path, log.repo, parent)
         decision_path = log.path
         require_batch_captures(log, document)
-        capture = capture_status(state_dir, log.repo, parent)
+        capture = capture_status(state_dir, log.repo, parent, include_records=False)
         require(capture.get("error") != "journal_unavailable", "journal_unavailable")
     except (ValueError, OSError, KeyError, TypeError) as exc:
         if isinstance(exc, PublicationError) and str(exc) == "input_capture_failed":

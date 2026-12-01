@@ -688,8 +688,18 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         ):
             from worker_logs.reconciliation import bulk_command
 
+            root = repo_root()
+            sources = set(args.source_parent or [])
+            source = (
+                next(iter(sources)) if len(sources) == 1 and not args.dry_run else None
+            )
+            source_owner = (
+                store.read_record(f"{gh.repo.casefold()}#{source}") or {}
+                if source is not None
+                else {}
+            )
             value = bulk_command(
-                gh.repo, parent, identity, store=store, args=args, root=repo_root()
+                gh.repo, parent, identity, store=store, args=args, root=root
             )
             code = (
                 2
@@ -698,11 +708,18 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             continuation.recovery_visits(value)
             value = continuation.complete(args, value, exit_code=code)
+            if source is not None:
+                value = continuation.refresh_worker_resume(
+                    value, root=root, source=source, source_owner=source_owner
+                )
             emit(value)
-            return code
+            return 2 if value.get("error") else code
         if args.command == "publish-decision-log":
             from decision_logs.publication import Publisher
+            from worker_logs.ownership import publication_owner
             from worker_logs.reconciliation import decision_journal
+
+            from .log_publication import publish_decision_boundary, refresh_ended_exit
 
             # Publication bookkeeping never enters the capture adapter: an
             # otherwise successful publication must not create another batch.
@@ -716,16 +733,39 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 emit(value)
                 return code
             owner = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
-            if owner.get("session") != identity and not args.dry_run:
+            root = repo_root()
+            if args.dry_run:
+                value = Publisher(
+                    root, decision_journal(gh.repo, parent, state_dir=store.directory)
+                ).publish(dry_run=True, retry=args.retry)
+                emit(value)
+                return 2 if value["error"] or value["blocked"] else 0
+            if identity is None or owner.get("session") != identity:
                 raise ValueError("decision publication requires the assigned parent")
-            value = Publisher(
-                repo_root(),
-                decision_journal(gh.repo, parent, state_dir=store.directory),
-            ).publish(dry_run=args.dry_run, retry=args.retry)
+            current = publication_owner(
+                store, gh.repo, parent, identity, continuation.generation
+            )
+            value = publish_decision_boundary(
+                gh.repo,
+                parent,
+                state_dir=store.directory,
+                root=root,
+                retry=args.retry,
+                owner_check=current,
+            )
             code = 2 if value["error"] or value["blocked"] else 0
             value = continuation.complete(args, value, exit_code=code)
+            value = refresh_ended_exit(
+                value,
+                repo=gh.repo,
+                parent=parent,
+                owner=owner,
+                state_dir=store.directory,
+                root=root,
+                owner_check=current,
+            )
             emit(value)
-            return code
+            return 2 if value.get("error") else code
         if args.command == "review-inspect":
             import importlib
 

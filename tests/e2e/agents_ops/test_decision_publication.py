@@ -433,27 +433,24 @@ def test_unassigned_publication_resumes_frozen_actor_after_partial_confirmation(
     cli = importlib.import_module("parent.cli_impl")
     log = env.capture(parent=2)
     args = unassigned_cli(env, monkeypatch)
-    record_publication = type(log).publication
+    record_publication = type(log).publication_many
     note = publication.Publisher.note
 
-    def interrupted_record(self: Any, record_id: str, **kw: Any) -> Any:
-        value = record_publication(self, record_id, **kw)
+    def interrupted_record(self: Any, facts: Any, **kw: Any) -> Any:
         actor = kw.get("publication_actor")
-        if (
-            point == "request_published"
-            and kw["status"] == "published"
-            and actor
-            and record_id == actor["request_id"]
-        ):
+        if point == "request_published" and kw["status"] == "published" and actor:
+            # Recreate the durable prefix an earlier per-record writer left.
+            key = actor["request_id"]
+            record_publication(self, {key: facts[key]}, **kw)
             raise Crash()
-        return value
+        return record_publication(self, facts, **kw)
 
     def interrupted_note(self: Any, batch: Any, state: str, **kw: Any) -> Any:
         if point == "merge_recorded" and state == "published":
             raise Crash()
         return note(self, batch, state, **kw)
 
-    monkeypatch.setattr(type(log), "publication", interrupted_record)
+    monkeypatch.setattr(type(log), "publication_many", interrupted_record)
     monkeypatch.setattr(publication.Publisher, "note", interrupted_note)
     with pytest.raises(Crash):
         cli.main(args)
@@ -474,7 +471,7 @@ def test_unassigned_publication_resumes_frozen_actor_after_partial_confirmation(
         document["batches"][0].pop("publication_actor", None)
         worker_journal.atomic(path, document)
     saved_files = env.upstream_files()
-    monkeypatch.setattr(type(log), "publication", record_publication)
+    monkeypatch.setattr(type(log), "publication_many", record_publication)
     monkeypatch.setattr(publication.Publisher, "note", note)
     assert cli.main(args + ["--retry"]) == 0
     value = json.loads(capsys.readouterr().out)
@@ -1087,6 +1084,69 @@ def test_main_advance_regenerates_other_parents_and_reuses_open_pr(
     assert len(document["batches"][0]["revisions"]) == 2
 
 
+def test_unrelated_main_advances_keep_open_revision_and_full_generation_bytes(
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = env.capture(parent=1)
+    assert env.decision_publisher(first).publish()["saved_to_main"]
+    second = env.capture(parent=2)
+    env.github.pause_reads = True
+    publisher = env.decision_publisher(second)
+    assert publisher.publish()["state"] == "pending"
+    env.github.pause_reads = False
+    frozen = json.loads(publisher.path.read_bytes())["batches"][0]["revisions"]
+    env.advance({"code.py": b"value = 2\n"})
+    main = publisher.main
+    reads = 0
+
+    def advance_at_check() -> str:
+        nonlocal reads
+        reads += 1
+        if reads in {2, 3}:
+            env.advance({"code.py": f"value = {reads + 1}\n".encode()})
+        return str(main())
+
+    monkeypatch.setattr(publisher, "main", advance_at_check)
+    response = publisher.publish()
+    assert response["saved_to_main"] and response["head"] == frozen[0]["head"]
+    batch = json.loads(publisher.path.read_bytes())["batches"][0]
+    assert batch["revisions"] == frozen and env.github.calls == ["create", "merge"] * 2
+    assert git(env.upstream, "show", "main:code.py") == "value = 4"
+    saved = env.upstream_files()
+    assert len(navigation.records(saved)) == 12
+    assert {name: raw for name, raw in saved.items() if name.endswith("README.md")} == (
+        navigation.generate(saved)
+    )
+
+
+def test_snapshot_matches_individual_blobs_with_binary_and_duplicate_contents(
+    env: DecisionEnv,
+) -> None:
+    publisher = env.decision_publisher(env.capture([]))
+    blob = bytes(range(256)) * 400
+    root = navigation.ROOT
+    revision = env.advance(
+        {f"{root}/large": blob, f"{root}/copy": blob, f"{root}/empty": b""}
+    )
+    names = publisher.git("ls-tree", "-r", "--name-only", "-z", revision, "--", root)
+    expected = {
+        name: publisher.git("cat-file", "blob", f"{revision}:{name}")
+        for name in names.decode().strip("\0").split("\0")
+    }
+    assert publisher.snapshot(revision) == expected
+    assert expected[f"{root}/large"] == blob and expected[f"{root}/empty"] == b""
+
+
+def advance_other_parent(env: DecisionEnv, note: bytes) -> str:
+    log = env.capture([result()], parent=2)
+    events = {
+        navigation.event_path(p["record"]): schema.json_bytes(p)
+        for p in log.preview_publication()["payloads"]
+    }
+    return str(env.advance({"upstream-note.txt": note, **events}))
+
+
 @pytest.mark.parametrize("recovered", [True, False])
 def test_pr_head_lag_during_reconciliation_and_after_revision_push(
     env: DecisionEnv, monkeypatch: pytest.MonkeyPatch, recovered: bool
@@ -1099,7 +1159,7 @@ def test_pr_head_lag_during_reconciliation_and_after_revision_push(
     env.github.pause_reads = False
     original = json.loads(publisher.path.read_text())["batches"][0]
     old_head = original["revisions"][-1]["head"]
-    main = env.advance({"upstream-note.txt": b"Independent main advance\n"})
+    main = advance_other_parent(env, b"Independent main advance\n")
     delays: list[float] = []
     snapshots: list[bytes] = []
     get = env.github.get
@@ -1159,7 +1219,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
     env.github.pause_reads = False
     original = json.loads(publisher.path.read_text())["batches"][0]
     records = copy.deepcopy(log.public_payloads())
-    base = env.advance({"upstream-note.txt": b"Independent main advance\n"})
+    base = advance_other_parent(env, b"Independent main advance\n")
     real_git = publisher.git
     fired = False
 
@@ -1204,7 +1264,7 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
         committed if point == "after_push" else first["head"]
     )
     if point == "after_commit_main_advanced_again":
-        env.advance({"upstream-note.txt": b"Another independent main advance\n"})
+        advance_other_parent(env, b"Another independent main advance\n")
     env.github.rows[original["pr_number"]]["mergeable"] = True
     recovered = env.decision_publisher(log).publish(retry=True)
     assert recovered["saved_to_main"] and recovered["state"] == "merged", json.dumps(
@@ -1222,7 +1282,9 @@ def test_open_pr_recovers_interrupted_regeneration_without_losing_revisions(
         assert final["revisions"][1]["head"] == committed
     assert log.public_payloads() == records
     saved = env.upstream_files()
-    assert len(navigation.records(saved)) == 6
+    assert len(navigation.records(saved)) == (
+        8 if point == "after_commit_main_advanced_again" else 7
+    )
     assert all(saved[n] == raw for n, raw in navigation.generate(saved).items())
     assert git(env.upstream, "show", "main:upstream-note.txt") == (
         "Another independent main advance"
@@ -1476,7 +1538,9 @@ def test_parent_cli_checks_owner_and_never_captures_its_own_publication(
             "version": 1,
             "parents": {
                 "o/r#1": recovery_owner(
-                    session="codex:current-owner" if authorized else "codex:another-owner"
+                    session="codex:current-owner"
+                    if authorized
+                    else "codex:another-owner"
                 ),
             },
         },

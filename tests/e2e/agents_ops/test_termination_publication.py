@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,6 +17,7 @@ from tests.support.agents_ops.decision_publication import (
 )
 from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_logs import journal
+from tests.support.agents_ops.worker_logs import schema as worker_schema
 
 capture: Any = importlib.import_module("decision_logs.capture")
 sources: Any = importlib.import_module("decision_logs.parent_sources")
@@ -100,9 +102,36 @@ def end(
     return cast(dict[str, Any], result["publication_exit"])
 
 
+def resume(
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *command: str,
+    code: int = 0,
+) -> dict[str, Any]:
+    cli = importlib.import_module("parent.cli_impl")
+    monkeypatch.setattr(cli, "GitHub", lambda *a, **kw: SimpleNamespace(repo="o/r"))
+    monkeypatch.setattr(cli, "session_identity", lambda _: "codex:fixture")
+    assert (
+        cli.main(
+            ["--repo", "o/r", "--parent", "1", "--state-dir", str(env.state), *command]
+        )
+        == code
+    )
+    response = json.loads(capsys.readouterr().out)
+    path = (
+        env.state / "publication-exits" / worker_schema.sha(b"o/r") / "1/1-ended.json"
+    )
+    assert json.loads(path.read_bytes()) == response["publication_exit"]
+    return cast(dict[str, Any], response)
+
+
 @pytest.mark.parametrize("event", ["ended", "handoff_pending", "handoff_accepted"])
 def test_exit_after_publication_links_acceptance_and_end_without_publication_loop(
-    env: DecisionEnv, monkeypatch: pytest.MonkeyPatch, event: str
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
 ) -> None:
     canonical_comment(env, "completion", state="completed", number=901)
     assert lifecycle.publish_decisions("o/r", 1, state_dir=env.state, root=env.root)[
@@ -135,13 +164,23 @@ def test_exit_after_publication_links_acceptance_and_end_without_publication_loo
 
         monkeypatch.setattr(continuation, name, wrapped)
     checkpoint = end(env, event=event, generation=generation)
-    assert order == ["workers", "capture", "decisions", "checkpoint"]
-    assert checkpoint["remaining"] == [] and checkpoint["remaining_complete"] is True
+    assert order == (
+        ["capture", "checkpoint"]
+        if event == "ended"
+        else ["workers", "capture", "decisions", "checkpoint"]
+    )
+    assert checkpoint["remaining_complete"] is True
     assert checkpoint["decision_resume_command"] == (
         "parent --repo o/r --parent RECOVERY_PARENT publish-decision-log --unassigned-parent 1"
         if event == "ended"
         else "parent --repo o/r --parent 1 publish-decision-log"
     )
+    if event == "ended":
+        assert checkpoint["remaining"] and env.upstream_files() == before
+        resumed = resume(env, monkeypatch, capsys, "publish-decision-log")
+        assert resumed["unpublished"] == 0 and resumed["saved_to_main"]
+        checkpoint = resumed["publication_exit"]
+    assert checkpoint["remaining"] == []
     saved = env.upstream_files()
     assert all(saved[name] == raw for name, raw in before.items() if "/event-" in name)
     page = saved[".agents/logs/parents/parent-1/README.md"].decode()
@@ -168,19 +207,62 @@ def test_exit_after_publication_links_acceptance_and_end_without_publication_loo
 
 def test_interrupted_exit_reconciliation_keeps_remaining_actor_and_resume(
     env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     canonical_comment(env, "ended", number=903)
+    # Existing pending and newly captured records must both finish in one retry.
+    log = lifecycle.decision_journal("o/r", 1, state_dir=env.state)
     env.github.pause_reads = True
+    assert env.decision_publisher(log).publish()["state"] == "pending"
     pending = end(env)
-    assert pending["remaining"] and pending["error"]
+    assert pending["remaining"] and pending["error"] is None
+    failed = resume(env, monkeypatch, capsys, "publish-decision-log", code=2)
+    assert (
+        failed["publication_exit"]["remaining"] and failed["publication_exit"]["error"]
+    )
     env.github.pause_reads = False
-    final = end(env)
+    resumed = resume(env, monkeypatch, capsys, "publish-decision-log")
+    final = resumed["publication_exit"]
     assert final["remaining"] == [] and final["error"] is None
+    assert resumed["unpublished"] == 0
+    assert env.github.calls == ["create", "merge"] * 2
     page = env.upstream_files()[".agents/logs/parents/parent-1/README.md"].decode()
     assert "公開の担当: unassigned" in page
     assert "publish-worker-log" in page and "publish-decision-log" in page
     assert "https://github.com/o/r/pull/" in page
     assert "issuecomment-903" in page
+
+
+def test_scoped_worker_resume_refreshes_ended_checkpoint(
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = env.ready(legacy=True)
+    service = importlib.import_module("worker_logs.service")
+    monkeypatch.setattr(
+        service, "Publisher", lambda root, target: env.publisher(target)
+    )
+    pending = end(env)
+    assert {r["kind"] for r in pending["remaining"]} == {"worker_log", "decision_log"}
+    assert env.github.calls == []
+    value = resume(
+        env,
+        monkeypatch,
+        capsys,
+        "publish-worker-log",
+        "--all-parents",
+        "--source-parent",
+        "1",
+    )
+    assert [r["kind"] for r in value["publication_exit"]["remaining"]] == [
+        "decision_log"
+    ]
+    assert journal.read(path)["state"] == "merged" and env.github.calls == [
+        "create",
+        "merge",
+    ]
 
 
 def test_supervisor_exit_publishes_typed_checkpoint_and_explicit_acceptance(
@@ -208,7 +290,10 @@ def test_supervisor_exit_publishes_typed_checkpoint_and_explicit_acceptance(
 
 @pytest.mark.parametrize("fault", ["unknown_count", "capture_failed"])
 def test_exit_keeps_unknown_inventory_or_capture_failure_without_veto(
-    env: DecisionEnv, monkeypatch: pytest.MonkeyPatch, fault: str
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fault: str,
 ) -> None:
     if fault == "unknown_count":
         missing = capture.Operation.begin(env.state, "o/r", 1, "parent.note", "record")
@@ -221,11 +306,17 @@ def test_exit_keeps_unknown_inventory_or_capture_failure_without_veto(
 
         monkeypatch.setattr(bridge, "capture_termination", unavailable)
     value = end(env)
-    assert value["event"] == "ended" and value["error"] == "input_capture_failed"
+    assert value["event"] == "ended"
     assert (
         store_module.Store(env.state).read_data()["parents"]["o/r#1"]["status"]
         == "ended"
     )
     if fault == "unknown_count":
+        assert value["remaining"][0]["unpublished_count"] is None
+        assert value["remaining"][0]["error"] == "input_capture_failed"
+        resumed = resume(env, monkeypatch, capsys, "publish-decision-log", code=2)
+        assert resumed["publication_exit"]["remaining"][0]["unpublished_count"] is None
         page = env.upstream_files()[".agents/logs/parents/parent-1/README.md"].decode()
         assert "未公開記録数: 未確認" in page
+    else:
+        assert value["error"] == "input_capture_failed"
