@@ -14,6 +14,8 @@ from src.tennis_scene.analytics.statistics_confirmation import (
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     OUTCOME_GT_ATTEMPT_SOURCE,
     SERVE_GT_CONFLICT,
+    GtRef,
+    attempt_gt_ref,
 )
 
 OUTCOME_GT_NUMBERING = "outcome_gt_reviewed_sequence"
@@ -49,6 +51,19 @@ def gt_released_context_hold(attempt: Row) -> str | None:
         return None
     observed = attempt["evidence_json"]["s3_observation"]["source_kind"]
     return serve_context_hold({**attempt, "source_kind": observed})
+
+
+def legal_serve_gt_ref(attempt: Row | None) -> GtRef | None:
+    """Return the label that supplied a legal serve unavailable from S3 alone."""
+    if attempt is None or attempt["result"] != "in":
+        return None
+    ref = attempt_gt_ref(attempt)
+    if ref is not None and (
+        attempt["evidence_json"]["s3_observation"]["result"] != "in"
+        or gt_released_context_hold(attempt) is not None
+    ):
+        return ref
+    return None
 
 
 def serve_outcome_route(attempt: Row) -> ConfirmationRoute:

@@ -146,3 +146,65 @@ availability across conditions. Group the predicted original frame indices
 by clip and kind and pass them to `score_rule_events` with the scoring-only
 event references. It reuses the existing one-to-one event matcher at ±2 frames
 and reports P/R/F1, timing error and support. The `net` class represents contact.
+
+## Compare two 3D timelines
+
+Use [coverage.py](coverage.py) to align a detector trajectory to another frame
+grid. A donor supplies a half-open time interval, its FPS and separate masks
+for detector-supported and available XYZ. Reference times must be a finite,
+strictly increasing `float64` vector. The nearest sample within the
+owning donor must be within half a frame. For an equal distance, use the earlier
+frame in that donor, allowing for roundoff of `1e-9` of a frame.
+
+Adjacent endpoints that differ by at most `1e-9` times the shorter frame period
+share a single split on the reference grid. The later donor's start defines
+that split with the same roundoff allowance. A reference frame on the shared
+boundary belongs to the later donor even if its sample is missing. Gaps and
+times outside donor intervals remain missing. Overlaps with any earlier
+interval beyond the roundoff allowance are rejected. After applying the
+allowance, each interval must retain positive width and the intervals must
+remain ordered and disjoint.
+
+`compare_ball` measures recall against all valid reference frames and computes
+errors in meters on their intersection. `summarize_ball_coverage` pools frames
+before reporting recall and error quantiles. Use `span_coverage` on the detector
+mask to count observed frames and the longest gap in a reference interval.
+
+## Diagnose observation losses
+
+`match_donor_frames` uses the same clock alignment for 2D evidence and 3D
+tracks. It returns the source index in input order and its local frame index.
+Both indices are `-1` when there is no aligned sample.
+
+[stages.py](stages.py) keeps the source of each view's reference. It prefers
+in-image 2D labels and projects valid 3D through the fixed camera for missing
+labels. `match_view` checks whether a valid saved peak is near the reference
+and whether its selected cell and its coordinates before and after LOESS remain
+near. `measure_stages` attributes each absent observed 3D point to the first
+stage without two supporting views. This attribution requires valid 3D truth
+and at least two usable 2D references. It reports position errors in meters for
+the intersection of observed 3D and valid 3D truth.
+
+[acceptance.py](acceptance.py) attributes each near candidate view to the first
+failed 2D acceptance stage among top score, score threshold, linear gate,
+consensus and LOESS. It also identifies the first stage where a frame loses
+two-view support. The caller supplies the stage masks on the same camera and
+time axes.
+
+[degradation.py](degradation.py) prepares annotated ball inputs for sensitivity
+evaluations. Intersect a detector's observed mask with the annotated samples using
+`retain_annotations`. Combine the mask with `event_windows` to restore annotation
+around selected reference events. `eligible_gap_anchors` and `event_gap` define
+gaps of equal length before and after an event and retain the event frame.
+`uniform_missing` samples a rounded fraction of observed frames without
+replacement. `gaussian_error` and `outlier_error` change the observed XYZ
+coordinates in meters and preserve the validity masks. Pass a seeded NumPy
+generator for repeatable comparisons.
+
+To evaluate fixed-camera candidate selection, use
+[selection/multiview.py](../../pipeline/components/ball/selection/multiview.py).
+It ranks two-camera DLT hypotheses by their view support, reprojection residual
+and detector scores, with optional support from nearby timestamps. It returns
+saved candidate slot indices and can gather those observations for the existing
+3D reconstructor. Inputs are the synchronized pre-threshold peaks, calibration
+and timestamps for a continuous range.

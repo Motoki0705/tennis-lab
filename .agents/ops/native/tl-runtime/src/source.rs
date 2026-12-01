@@ -13,7 +13,7 @@ use tl_core::contract::{
     Config, EntryTable, LAUNCH_PROTOCOL, Manifest, NativeArtifact, PREPARATION, SCHEMA,
     Verification, VerificationStatus, git_id, valid_name,
 };
-use tl_core::files::{GENERATION_SPEC, Layout, MANIFEST, exists, write_json};
+use tl_core::files::{GENERATION_SPEC, Layout, MANIFEST, exists, open_generation, write_json};
 use tl_core::process::now;
 
 const CANDIDATE: &str = "refs/tennis-lab/runtime/candidate";
@@ -334,6 +334,19 @@ pub fn new_manifest(
 
 pub fn building_path(layout: &Layout, id: &str) -> PathBuf {
     layout.generations().join(format!(".building-{id}"))
+}
+
+pub fn restore_verification(layout: &Layout, id: &str) -> Result<()> {
+    let staging = building_path(layout, id);
+    if exists(&staging)? {
+        let root = layout.generations().join(id);
+        ensure!(!exists(&root)?, "activation candidate has two directories");
+        open_generation(&staging)?;
+        Manifest::read(&staging, id)?;
+        freeze(&staging)?;
+        fs::rename(staging, root)?;
+    }
+    Ok(())
 }
 
 pub fn finish_verification(layout: &Layout, manifest: &Manifest) -> Result<()> {

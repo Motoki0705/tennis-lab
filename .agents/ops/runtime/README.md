@@ -20,8 +20,24 @@ Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が
 - 親CLIの `runtime` は実行モードを返す。世代起動では世代 ID、source SHA、操作開始時の `status.json` の `pending` も返す。初回更新前などでファイルが無いときの `pending` は `null`。読み取り不能や不正な JSON は `runtime_status_invalid` で報告する。
 - 世代起動の親CLIは、agent セッションの識別子がある応答に `skill_notice` も付ける（[skill_notice.py](skill_notice.py)）。セッションごとに最後に確認した世代と、`.agents/skills` の Markdown の節ごとの SHA-256 を親の state 配下 `skill-notices/` に保存する。state の無いセッション（C5 以前から動くセッション、または最初の応答）には一度だけ、`since_generation` が `null`・`changes` が空で、その世代の全 `SKILL.md` を `reread` に並べた通知を返し、その世代を基準にする。同じ世代、または manifest の `.agents/skills` の tree ID が同じ世代では state を1回読むだけで `null` を返す。tree が変わったときだけ節を比べ、`changes`（追加・変更・削除の節）、`reread`（読み直すファイル）、`summary` を返す。`reread` は通知した世代の tree 内の絶対パスで、古い checkout を cwd にしたセッションも新しい本文を読める。観測では保存せず、通知を載せた応答を stdout へ書き終えてから保存する（`acknowledge`）。書き出せずに終わった応答（中断・出力先の切断）の通知は次の応答に残る。保存は観測時の state からだけ進め、遅れて終わった応答がセッションを古い世代へ戻すことはない。通信はしない。セッションのない timer や人間の操作では `null`、開発起動の応答には付けない。state の破損は `skill_notice_state_invalid`。
 
-`python -P -m runtime.verify --json` は候補の起動環境で実行する。終了値は合格が 0、入口・コード・検査自体の異常が 1、運用 state の非互換が 3、共有 Python 環境と依存の不一致が 4。
+## 候補の検査
+
+`python -P -m runtime.verify --json` は候補の起動環境で実行する。
+
+| 終了値 | Supervisor の扱い |
+|---|---|
+| 0 | 合格 |
+| 1 | `rejected/verification_failed`（入口・コード・検査自体の異常） |
+| 3 | `held/state_incompatible`（運用 state の非互換） |
+| 4 | `held/dependency_mismatch`（共有 Python 環境と依存の不一致） |
+| 75 | `held/registry_lock_busy`（`registry.lock` を30秒以内に共有取得できなかった） |
+
+`registry_lock_busy` では準備済み候補を次回の通常 `update`（運用の timer は毎分）で再検査する。ほかの `held` は前回の検査から600秒後または `update --recheck` で再検査する。終了75に未対応の Supervisor は `update_failed` を記録し、次の周期に候補を準備し直す。
 
 依存検査は Python の版と、`dependencies.py` に列挙した運用依存および現在の環境で有効な推移依存の版を、候補の `uv.lock` と照合する。運用モジュールが依存を追加したときはこの列挙も見直す。
 
-State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。SQLite は一時コピーを使う。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。`tl-runtime` は verifier を `tl` を通さずに起動するので、verifier が各入口に `tl` と同じ起動を与える。起動 PID は渡さず、世代の directory を共有 lock 付きで開いて `TL_RUNTIME_GENERATION_FD` として渡す。
+State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。掲示板はDBとWALのsignatureを照合して一時コピーを作り、旧schemaなら同じ書き込み経路でコピーを移行して読み取る。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。`tl-runtime` は verifier を `tl` を通さずに起動するので、verifier が各入口に `tl` と同じ起動を与える。起動 PID は渡さず、世代の directory を共有 lock 付きで開いて `TL_RUNTIME_GENERATION_FD` として渡す。
+
+対応世代は入口表に `board_migration_protocol: 1` を宣言する。Supervisor はその世代の verifier に引数 `--board-migration-protocol 1` を渡す。終了0では `schema_version: 1`・`status: "passed"`・`reason: "passed"` と `checks` のオブジェクトを確認し、対応世代では `checks.board_migration_required` の真偽値も必須とする。
+
+検査に合格した対応世代では、Supervisor は同じプロトコル引数と `--migrate-board` で別プロセスを起動し、共有DBを確認する。検査後に作られたDBも対象になる。実行上限は120秒で、移行できないDBは `held/state_incompatible` になる。運用手順は [共有DBのschema更新](../board/README.md#共有dbのschemaを更新する)を参照。

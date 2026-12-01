@@ -18,6 +18,8 @@ OPS_DISTRIBUTIONS = (
     "packaging",
     "pillow",
     "pydantic",
+    "pytest",
+    "pytest-xdist",
     "pyyaml",
     "requests",
     "uvicorn",

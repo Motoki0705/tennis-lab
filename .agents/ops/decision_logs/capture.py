@@ -656,7 +656,12 @@ def replay(journal: Journal) -> None:
 
 
 def status(
-    directory: Path, repo: str, parent: int, *, retry: bool = False
+    directory: Path,
+    repo: str,
+    parent: int,
+    *,
+    retry: bool = False,
+    include_records: bool = True,
 ) -> dict[str, Any]:
     directory = Path(directory).absolute()
     journal = Journal(directory, repo, parent)
@@ -687,9 +692,6 @@ def status(
                 }
             )
     try:
-        records = journal.status()
-        from .projection import render
-
         raw = journal.read()
         by_id = journal._captures(raw)
         for receipt, entries in inputs:
@@ -706,16 +708,21 @@ def status(
                 for e in entries
             ):
                 receipt.update(status="incomplete", error="capture_source_changed")
-        for entry in records:
-            capture = by_id[entry["id"]]
-            try:
-                entry["record"] = render(
-                    capture["record"], journal._guard(raw, capture["private"])
-                )["record"]
-                entry["view_status"] = "ready"
-            except Exception:
-                entry["view_status"] = "blocked"
-                entry["view_error"] = "capture_view_unavailable"
+        records = journal._status(raw) if include_records else []
+        if include_records:
+            from .projection import render
+
+            private = journal._private_values(raw)
+            for entry in records:
+                capture = by_id[entry["id"]]
+                try:
+                    entry["record"] = render(
+                        capture["record"], journal._guard(private, capture["private"])
+                    )["record"]
+                    entry["view_status"] = "ready"
+                except Exception:
+                    entry["view_status"] = "blocked"
+                    entry["view_error"] = "capture_view_unavailable"
     except Exception:
         return {
             "status": "incomplete",
@@ -723,7 +730,7 @@ def status(
             "receipts": receipts,
             "records": [],
         }
-    captured_ids = {r["id"] for r in records}
+    captured_ids = by_id.keys()
     failures = []
     for path in sorted(failure_directory(directory, repo, parent).glob("*.json")):
         try:

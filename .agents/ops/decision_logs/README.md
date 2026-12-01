@@ -295,19 +295,16 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 There is no timer, polling or implicit publication on each capture. The command
 uses the configured parent state and checks the original assigned session, which
 can also continue publication after assignment end. It grants no implementation authority.
-It prepares unprepared captures through `Journal.prepare()`, then freezes all
-ready unpublished `Journal.public_payloads()` in one parent batch. Blocked captures
+It prepares a fixed set of captured records through `Journal.prepare_many()`, then
+freezes ready unpublished `Journal.public_payloads()` in one parent batch. Blocked captures
 stay visible in status; independently safe records can still be published.
-An unfinished batch is reconciled before creating another. New captures arriving
-during a batch wait for the next explicit invocation after that batch merges.
+One invocation reconciles an unfinished batch before publishing the rest of the
+fixed set. Captures arriving during this invocation are eligible on the next one.
 
-Release, handoff and supervised completion also invoke publication after worker
-logs and the terminal command capture. They fix the capture boundary and process
-at most the existing batch and one remaining batch. Failed publication never
-undoes ownership changes; the [exit checkpoint](../worker_logs/README.md#続行一括回収終了checkpoint)
-retains outstanding work, its owner and a resume command. Null mergeability does
-not delay a verified, SHA-pinned merge request. False and HTTP rejections remain
-failures. Status and dry-run create neither captures nor locks.
+For publication at release, handoff and supervised completion, see the
+[exit checkpoint and resume rules](../worker_logs/README.md#続行一括回収終了checkpoint).
+Verified, SHA-pinned merge requests proceed with null mergeability. False and HTTP
+rejections remain failures. Status and dry-run create neither captures nor locks.
 
 An active parent can explicitly publish another, unassigned parent's records:
 
@@ -338,7 +335,6 @@ and generation; per-record publication facts reference that request through
 first, followed by at most one batch containing the request and remaining records;
 its payloads and PR are not replaced. No new captures are added by publication
 bookkeeping, and worker logs are not swept by this entry. Dry-run records no request.
-Normal own-parent and release/handoff/supervisor publication retain their behavior.
 
 Merged batches finish their per-record publication facts before a new request is
 derived. The private batch freezes `publication_actor`; legacy batches reuse the
@@ -448,12 +444,9 @@ known rows and never turns an empty list into evidence of zero remaining work.
 `publication_actor` accepts the active parent number or a public string such as
 `unassigned`. Both worker and decision resume commands and reconciliation errors
 remain visible. Checkpoints live under `publication-exits/` in private state;
-release, handoff pending/accepted and supervisor exit call
-[lifecycle.capture_checkpoint()](lifecycle.py) before decision publication.
-The order is saved assignment → worker publication → exit capture → decision
-publication → final checkpoint. `record_exit(persist=False)` supplies the
-pre-publication snapshot; its remaining work can be resolved by the following
-publication. The final private checkpoint reflects that later outcome.
+exit paths call [lifecycle.capture_checkpoint()](lifecycle.py) with the
+pre-publication observation from `record_exit(persist=False)`. The private
+[exit checkpoint](../worker_logs/README.md#続行一括回収終了checkpoint) tracks later progress.
 Publication bookkeeping is never captured again, so it cannot create a new batch.
 Capture/publication failure does not veto assignment end or handoff.
 Acceptance comes from the fixed structured completion-comment receipt for the
@@ -536,9 +529,10 @@ without Codex review, `Python` or `AGENT_AUTO_MERGE` only after checking:
 - Origin/repository, branch, fixed marker, exact HEAD, main base ref, changed-file
   count and every paginated GitHub PR file/status, followed by a fresh PR check.
 
-Before merging, fetch current main and regenerate from its full union of records.
-If main advances, create a fresh verified revision and update the same PR branch
-with an exact lease. Three observed advances yield `pending / main_advanced` for
+Before merging, fetch current main and compare its log tree with the pinned base.
+When a descendant has the same log tree, reuse the verified revision. A changed
+log tree requires full regeneration and an exact lease to update the same PR branch.
+Three observed log tree advances yield `pending / main_advanced` for
 an explicit later retry, without waiting or polling. Other parents' and children's
 events and links are retained. A stale GitHub `base.sha` is a snapshot, not a reason
 to erase main updates. The merge is HEAD-bound. Confirm the actual merge tree's
@@ -562,15 +556,17 @@ by a renderer change.
 
 The private `publication.json` beside the capture journal keeps all batches,
 revisions, attempted mutations and diagnostics under flock and durable atomic
-writes. `Journal.publication()` appends per-record pending/blocked/published facts;
-no publication command is sent through capture, so it cannot produce another
+writes. Preparation and pending/blocked/published stages write their per-record
+entries together, with validation and an owner-generation check before each save.
+The publication command skips capture, so it cannot produce another
 publication record. Commit loss reuses an exactly verified commit. Push, PR creation
 and merge loss reconcile the same branch/marker/HEAD; ambiguous POST/merge is never
 blindly repeated. When an open PR still shows an older known revision, recover the
 latest local commit and lease-protected push before requiring its latest HEAD,
 even if main has advanced again. Every revision remains in private history,
-including revisions never applied to the PR. An observed merge whose per-record
-journal append was interrupted is reconciled before choosing another batch.
+including revisions never applied to the PR. An observed merge without all its
+publication facts is reconciled before choosing another batch, including older
+journals with a partially recorded stage.
 Dirty worktrees and corrupt journals
 are not automatically reset; inspect and repair only the affected publication.
 Clean publication worktrees are removed after confirmation; dirty or unrecognized

@@ -7,8 +7,9 @@ import json
 import os
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -19,6 +20,8 @@ schema = importlib.import_module("shared_memory.schema")
 render = importlib.import_module("shared_memory.render")
 checks = importlib.import_module("shared_memory.validate")
 cli = importlib.import_module("shared_memory.cli_impl")
+operations = importlib.import_module("shared_memory.operations")
+tree = importlib.import_module("shared_memory.tree")
 
 TODAY = date(2026, 11, 20)
 MEMORY = ".agents/memory"
@@ -74,6 +77,108 @@ def _write_tree(root: Path, files: dict[str, str | bytes]) -> None:
         path.write_bytes(
             content.encode("utf-8") if isinstance(content, str) else content
         )
+
+
+class _OffsetlessTimezone(tzinfo):
+    def utcoffset(self, dt: datetime | None) -> None:
+        return None
+
+    def dst(self, dt: datetime | None) -> None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    "zone", [None, _OffsetlessTimezone()], ids=["naive", "missing-offset"]
+)
+def test_jst_today_rejects_datetime_without_utc_offset(zone: tzinfo | None) -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        schema.jst_today(datetime(2026, 11, 29, 15, 0, tzinfo=zone))
+
+
+@pytest.mark.parametrize("host_timezone", ["UTC", "Asia/Tokyo"])
+def test_jst_today_is_independent_of_host_timezone(host_timezone: str) -> None:
+    program = (
+        "from datetime import UTC, datetime\n"
+        "from shared_memory.schema import jst_today\n"
+        "print(jst_today(datetime(2026, 11, 29, 15, 0, tzinfo=UTC)))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        env={**os.environ, "TZ": host_timezone, "PYTHONPATH": str(OPS)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert result.stdout.strip() == "2026-11-30"
+
+
+@pytest.mark.parametrize(
+    ("instant", "jst_date"),
+    [
+        pytest.param(
+            datetime(2026, 11, 29, 14, 59, tzinfo=UTC), date(2026, 11, 29), id="14-59"
+        ),
+        pytest.param(
+            datetime(2026, 11, 29, 15, 0, tzinfo=UTC), date(2026, 11, 30), id="15-00"
+        ),
+        pytest.param(
+            datetime(2026, 11, 29, 15, 1, tzinfo=UTC), date(2026, 11, 30), id="15-01"
+        ),
+    ],
+)
+def test_shared_memory_uses_jst_date_at_utc_boundary(
+    monkeypatch: pytest.MonkeyPatch, instant: datetime, jst_date: date
+) -> None:
+    def frozen_now(tz: tzinfo | None = None) -> datetime:
+        if tz is None:
+            return instant.replace(tzinfo=None)
+        return instant.astimezone(tz)
+
+    monkeypatch.setattr(schema, "datetime", SimpleNamespace(now=frozen_now))
+    # Model the CI runner's calendar if either path falls back to date.today().
+    utc_calendar = SimpleNamespace(today=instant.date)
+    monkeypatch.setattr(checks, "date", utc_calendar)
+    monkeypatch.setattr(operations, "date", utc_calendar)
+
+    base = _tree({})
+    current = {**base, ENTRY: _document(_entry(last_verified=jst_date))}
+    generated, problems = checks.plan_sync(current)
+    assert problems == []
+    assert "- 作業結果を確認する。\n".encode() in generated[SUMMARY]
+    assert "- [作業の確認](example.md)\n".encode() in generated[INDEX]
+    assert checks.validate({**current, **generated}) == []
+    assert checks.audit({**current, **generated}).today == jst_date.isoformat()
+
+    metadata = _entry()
+    del metadata["created"], metadata["last_verified"]
+    edits = operations.apply_operations(
+        tree.MappedTree(base),
+        [
+            {
+                "op": "add",
+                "layer": "workflow",
+                "slug": "example",
+                "body": "観察の本文。",
+                **metadata,
+            }
+        ],
+    )
+    entry = edits[ENTRY]
+    assert isinstance(entry, bytes)
+    added, _ = schema.read_frontmatter(entry.decode())
+    assert added["created"] == added["last_verified"] == jst_date
+
+    tomorrow = jst_date + timedelta(days=1)
+    future = {**base, ENTRY: _document(_entry(last_verified=tomorrow))}
+    expected = [
+        checks.Problem(ENTRY, "entry_schema", "need created <= last_verified <= today")
+    ]
+    assert checks.validate(future) == expected
+    assert checks.plan_sync(future) == ({}, expected)
 
 
 def test_schema_accepts_gemini_iso_strings_and_full_summary_length() -> None:

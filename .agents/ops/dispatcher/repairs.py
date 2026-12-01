@@ -55,7 +55,12 @@ def source(
 
 
 def register_progression(
-    session: ParentSession, progression_id: str, *, child: int, pr: int
+    session: ParentSession,
+    progression_id: str,
+    *,
+    child: int,
+    pr: int,
+    review_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Called by the actual owner while registering automatic progression."""
     request(progression_id, pr)
@@ -105,12 +110,60 @@ def register_progression(
             record.get("runtime", {}).get("session_id"), "creating worker session"
         ),
     }
+    if review_run_id is not None:
+        from lib.review_settings import run_id
+
+        value["review_run_id"] = run_id(review_run_id)
     registrations = row.setdefault("repair_progressions", {})
     if progression_id in registrations and registrations[progression_id] != value:
         raise ValueError("progression ID is already registered to another target/owner")
     registrations[progression_id] = copy.deepcopy(value)
     session.store.save()
     return copy.deepcopy(value)
+
+
+def require_committed_progression(
+    control: Supervisor,
+    key: str,
+    row: dict[str, Any],
+    progression_id: str,
+    saved: dict[str, Any],
+) -> None:
+    """A prepared registry entry gains authority when the run saves its binding."""
+    from lib.ops_review.merge_gate_impl import progression_ids, state_path
+    from lib.ops_review.progression import progression_subject, read
+
+    if "review_run_id" not in saved:
+        return  # Existing registrations predate the durable run binding.
+    identifier = saved["review_run_id"]
+    reason = "repair registration requires a committed progression binding"
+    try:
+        if identifier not in progression_ids(row):
+            raise ValueError(reason)
+        state = read(state_path(control.store, identifier))
+        repo, parent = progression_subject(state)
+        target = state["targets"][str(saved["pr"])]
+        worker = target["worker"]
+        source = worker["source"]
+        if (
+            state["id"] != identifier
+            or f"{repo.casefold()}#{parent}" != key
+            or state["request"]["review_run_id"] != identifier
+            or state["request"]["authorization"] != saved["authorization"]
+            or state["owner"] != saved["owner"]
+            or state["generation"] != saved["generation"]
+            or target["number"] != saved["pr"]
+            or target["stage"] in {"completed", "transferred"}
+            or worker["kind"] != "dispatcher"
+            or worker["progression_id"] != progression_id
+            or worker["child"] != saved["child"]
+            or worker["delegation_id"] != saved["delegation_id"]
+            or source["session_id"] != saved["source_session"]
+            or source["contract"] != saved["source_contract"]
+        ):
+            raise ValueError(reason)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(reason) from exc
 
 
 def require_registration(
@@ -120,6 +173,7 @@ def require_registration(
     dispatch = row["dispatch"]
     if not isinstance(saved, dict) or dispatch["phase"] not in {"running", "waiting"}:
         raise ValueError("repair requires an owner-registered automatic progression")
+    require_committed_progression(control, key, row, progression_id, saved)
     control._authorized(key, row)
     task = row["tasks"].get(str(saved["child"]), {})
     if (

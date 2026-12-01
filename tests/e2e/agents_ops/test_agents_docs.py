@@ -26,6 +26,7 @@ memory_checks = importlib.import_module("shared_memory.validate")
 
 AGENTS_MD = ROOT / "AGENTS.md"
 AGENTS_README = ROOT / ".agents/README.md"
+WORKER_PROMPT = ROOT / ".agents/ops/parent/worker_prompt.md"
 MEMORY_DIR = ROOT / memory_schema.MEMORY_DIR
 MEMORY_SUMMARY = ROOT / memory_schema.SUMMARY_PATH
 MEMORY_SKILL = ROOT / ".agents/skills/memory/SKILL.md"
@@ -52,7 +53,7 @@ DOCS = [
     DSH_SKILL,
     DSH_SKILL.with_name("task-template.md"),
     ROOT / ".agents/ops/parent/README.md",
-    ROOT / ".agents/ops/parent/worker_prompt.md",
+    WORKER_PROMPT,
     ROOT / ".agents/ops/worker_logs/README.md",
     ROOT / ".agents/ops/shared_memory/README.md",
     ROOT / ".agents/ops/decision_logs/README.md",
@@ -69,6 +70,8 @@ DOCS = [
     ROOT / ".agents/ops/dispatcher/parent_bootstrap.md",
     *sorted((ROOT / ".agents/skills/parent-session/references").glob("*.md")),
     ROOT / ".agents/ops/board/README.md",
+    ROOT / ".agents/ops/native/README.md",
+    ROOT / ".agents/ops/ops_control/README.md",
     ROOT / ".agents/ops/herdr_labels/README.md",
     PARENT_SKILL,
     ROOT / ".agents/skills/explain-html/SKILL.md",
@@ -181,6 +184,21 @@ def test_relative_links_resolve(doc: Path) -> None:
     assert not broken, f"{doc.relative_to(ROOT)}: broken links: {broken}"
 
 
+def test_worker_prepush_guidance_handles_undeployed_worktrees() -> None:
+    module_path = "`scripts/ci_metrics/prepush.py`"
+    guidance = next(
+        (block for block in WORKER_PROMPT.read_text().split("\n\n") if module_path in block),
+        "",
+    )
+    assert re.search(
+        rf"{re.escape(module_path)}[^。]*(?:ない|なければ)[^。]*"
+        r"`git fetch origin main`[^。]*`origin/main`[^。]*取り込",
+        guidance,
+    )
+    assert re.search(r"未導入のため未実行[^。]*理由|理由[^。]*未導入のため未実行", guidance)
+    assert 'kind: "local"' in guidance
+
+
 def test_worker_wait_is_reachable_from_the_operational_entry_points() -> None:
     workers = ROOT / ".agents/skills/parent-session/references/workers.md"
     assert {"開発ルール", "学習の実行"} <= _anchors(AGENTS_MD)
@@ -209,6 +227,24 @@ def test_local_queue_policy_has_one_operational_source_and_preserves_colab() -> 
         in {target for _, target, _ in _links(AGENTS_MD)}
     )
     assert "../../tennis-colab/SKILL.md" in {target for _, target, _ in _links(workers)}
+
+
+def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
+    issue_format = importlib.import_module("issues.format")
+    evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
+    workers = PARENT_SKILL.parent / "references/workers.md"
+    guidance = issue_format.raw_section(
+        workers.read_text(encoding="utf-8"), "ナレッジ記録PRの作成"
+    )
+    assert "`## 実行証拠` の節に `json` のコードブロック1つだけ" in guidance
+    assert "補足は別の `##` 見出し" in guidance
+    example = re.search(r"^````markdown\n(.*?)^````$", guidance, re.M | re.S)
+    assert example is not None
+    assert "## 実行の補足\n" in example[1]
+    proof = evidence._execution_body(
+        example[1], "0123456789abcdef0123456789abcdef01234567"
+    )
+    assert proof["status"] == "passed"
 
 
 def test_agy_manual_worker_launch_is_reachable_from_parent_readme() -> None:
@@ -386,7 +422,7 @@ def test_merged_skills_are_neither_published_nor_referenced() -> None:
         AGENTS_README,
         *sorted((ROOT / ".agents/skills").glob("*/**/*.md")),
         ROOT / ".agents/ops/parent/README.md",
-        ROOT / ".agents/ops/parent/worker_prompt.md",
+        WORKER_PROMPT,
         ROOT / ".agents/ops/board/README.md",
         ROOT / ".agents/ops/herdr_labels/README.md",
     ],

@@ -141,6 +141,58 @@ class ParentSession:
     def worker_task(self, child: int) -> dict[str, Any]:
         return worker_slots.record(self.row, child, self.worker)
 
+    def creating_worker_task(self, child: int, entry: dict[str, Any]) -> dict[str, Any]:
+        from .snapshot import git, validate_worktree
+
+        task = self.row["tasks"].get(str(child), {})
+        if (
+            child not in entry["issues"]
+            or not task.get("delegated")
+            or task.get("agent") != "codex"
+            or task.get("branch") != entry["branch"]
+            or task.get("stopped")
+            or task.get("adopted_pr", entry["number"]) != entry["number"]
+        ):
+            raise ValueError(
+                f"PR #{entry['number']}: no matching creating Codex worker for Issue #{child}"
+            )
+        worktree = Path(task["worktree"])
+        with self.gh.io_scope():
+            validate_worktree(worktree, entry["branch"])
+            if (
+                git("rev-parse", "HEAD", cwd=worktree).decode().strip()
+                != entry["head_sha"]
+            ):
+                raise ValueError(
+                    f"PR #{entry['number']}: creating worker worktree HEAD differs from PR HEAD"
+                )
+        return task
+
+    def require_unclaimed_worker_location(
+        self, child: int, branch: str, worktree: Path, *, delegation: str | None = None
+    ) -> None:
+        active = (
+            key
+            for key, owner in self.store.ownership_index().items()
+            if key == self.key or owner["status"] in {"active", "handoff_pending"}
+        )
+        for owner_key, tasks in self.store.worker_tasks(active):
+            for n, name, assigned in worker_slots.workers(tasks):
+                if (owner_key, n, name) == (self.key, child, self.worker):
+                    continue
+                if (
+                    owner_key.rpartition("#")[0] == self.key.rpartition("#")[0]
+                    and assigned.get("branch") == branch
+                ) or assigned.get("worktree") == str(worktree.resolve()):
+                    raise ValueError("each worker requires a dedicated branch/worktree")
+                if (
+                    delegation is not None
+                    and assigned.get("delegation_id") == delegation
+                ):
+                    raise ValueError(
+                        "runner task ID is already registered to another worker"
+                    )
+
     def __init__(
         self,
         gh: GitHub,
@@ -204,8 +256,8 @@ class ParentSession:
     def run_paths(self) -> set[str]:
         return {
             path
-            for row in self.store.parents.values()
-            for _, _, task in worker_slots.workers(row["tasks"])
+            for _, tasks in self.store.worker_tasks()
+            for _, _, task in worker_slots.workers(tasks)
             for path in private_run_paths(task, self.store.directory)
         }
 
@@ -213,13 +265,14 @@ class ParentSession:
         serialized = json.dumps(value, ensure_ascii=False)
         secrets = {self.session.partition(":")[2]} if self.session else set()
         secrets.add(str(self.store.directory))
-        for row in self.store.parents.values():
-            secrets.add(row["session"].partition(":")[2])
-            secrets.update(
-                task.get("worktree", "")
-                for _, _, task in worker_slots.workers(row["tasks"])
-            )
-        secrets.update(self.run_paths())
+        secrets.update(
+            row["session"].partition(":")[2]
+            for row in self.store.ownership_index().values()
+        )
+        for _, tasks in self.store.worker_tasks():
+            for _, _, task in worker_slots.workers(tasks):
+                secrets.add(task.get("worktree", ""))
+                secrets.update(private_run_paths(task, self.store.directory))
         if any(secret and secret in serialized for secret in secrets):
             raise ValueError(
                 "public payload contains private session/worktree information"
@@ -266,7 +319,7 @@ class ParentSession:
         if self.session is None:
             raise ValueError("session identity missing")
         summary = self._assignment_summary(summary)
-        registration(self.store.parents, self.key, self.session)
+        registration(self.store.ownership_index(), self.key, self.session)
         if self.gh.issue(self.parent)["state"] != "open":
             raise ValueError("cannot assign a closed parent issue")
         row = self.row
@@ -588,7 +641,7 @@ class ParentSession:
             raise ValueError(
                 "handoff --accept requires a released/ended/pending assignment; unexpected interruption requires explicit --recover and inspected handoff evidence"
             )
-        for key, other in self.store.parents.items():
+        for key, other in self.store.ownership_index().items():
             if (
                 key != self.key
                 and other["session"] == self.session
@@ -727,7 +780,12 @@ class ParentSession:
         fields = {"purpose", "scope", "behavior", "acceptance", "human_confirmation"}
         if set(agreement) != fields:
             raise ValueError(f"agreement requires exactly {sorted(fields)}")
+        from .board_sources import verify_confirmation
+
+        confirmation = agreement["human_confirmation"]
         agreement = {k: nonempty(v, k) for k, v in agreement.items()}
+        if verify_confirmation(self, confirmation):
+            agreement["human_confirmation"] = confirmation
         history = self.history()
         self.require_assignment_record(history)
         sha = digest(agreement)
@@ -801,7 +859,7 @@ class ParentSession:
         text = "## 要件合意\n\n" + "\n\n".join(
             f"{title}: {agreement[k]}" for k, title in titles.items()
         )
-        text += "\n\n人間の確認（会話からの引用）:\n" + "\n".join(
+        text += "\n\n人間の確認（原文と出典）\n" + "\n".join(
             "> " + line for line in agreement["human_confirmation"].splitlines()
         )
         if report is not None:
@@ -1605,21 +1663,7 @@ class ParentSession:
             raise ValueError(
                 "child launch inputs changed before delegation; reconcile before retry"
             )
-        for owner_key, owner in self.store.parents.items():
-            if owner_key != self.key and owner.get("status") not in {
-                "active",
-                "handoff_pending",
-            }:
-                continue
-            for n, name, assigned in worker_slots.workers(owner["tasks"]):
-                if (owner_key, n, name) != (self.key, child, self.worker) and (
-                    (
-                        owner_key.rpartition("#")[0] == self.key.rpartition("#")[0]
-                        and assigned.get("branch") == branch
-                    )
-                    or assigned.get("worktree") == str(worktree.resolve())
-                ):
-                    raise ValueError("each worker requires a dedicated branch/worktree")
+        self.require_unclaimed_worker_location(child, branch, worktree)
         # Claim durably before returning permission to launch; crash never causes automatic relaunch.
         if helper:
             self.row["tasks"][str(child)].setdefault("helpers", {})[self.worker] = task
@@ -1771,12 +1815,43 @@ class ParentSession:
     def record_result(self, child: int, evidence: str) -> dict[str, Any]:
         return self.record_results([child], evidence)[0]
 
+    def result_prs(
+        self, parent: Issue, selected: list[int]
+    ) -> dict[int, list[dict[str, Any]]]:
+        """Read and validate the PR inputs shared by result recording and preflight."""
+        pulls = self.gh.pulls()
+        work_targets.require_separate_self_prs(parent, pulls, self.gh.repo)
+        tasks = self.row.get("tasks", {})
+        by_issue = {}
+        errors = []
+        for child in selected:
+            prs = [
+                pr
+                for pr in pulls
+                if child in closing_issues(pr.get("body") or "", self.gh.repo)
+            ]
+            if not prs:
+                errors.append("no related PR; record a PR closing this child first")
+            branch = tasks.get(str(child), {}).get("branch")
+            if branch and any(
+                p["head"]["ref"] != branch for p in prs if p["state"] == "open"
+            ):
+                errors.append("result PR branch differs from delegated branch")
+            by_issue[child] = prs
+        if errors:
+            raise ValueError("\n".join(dict.fromkeys(errors)))
+        return by_issue
+
     def record_results(
         self, selected: list[int], evidence: str
     ) -> list[dict[str, Any]]:
         """Accept a group with one family/PR observation and one progress update."""
         self.owner()
         nonempty(evidence, "verification evidence")
+        parent, children = self.work_items()
+        if not selected or not set(selected) <= set(children):
+            raise ValueError("result requires a direct child or the standalone issue")
+        by_issue = self.result_prs(parent, selected)
         accepted_turns = {
             child: worker_preflight.require_implementation(self, child)
             for child in selected
@@ -1788,13 +1863,6 @@ class ParentSession:
             if phase(self.history()) in {"agreed", "autonomous"}
             else None
         )
-        parent, children = self.work_items()
-        if not selected or not set(selected) <= set(children):
-            raise ValueError("result requires a direct child or the standalone issue")
-        from .policy import closing_issues
-
-        pulls = self.gh.pulls()
-        work_targets.require_separate_self_prs(parent, pulls, self.gh.repo)
         with self.gh.fresh_reads():
             if set(self.work_items()[1]) != set(children):
                 raise work_targets.WorkTargetsChanged(
@@ -1802,18 +1870,7 @@ class ParentSession:
                 )
         results = []
         for child in selected:
-            prs = [
-                p
-                for p in pulls
-                if child in closing_issues(p.get("body") or "", self.gh.repo)
-            ]
-            if not prs:
-                raise ValueError("no related PR; record a PR closing this child first")
-            task = self.row["tasks"].get(str(child), {})
-            if task.get("branch") and any(
-                p["head"]["ref"] != task["branch"] for p in prs if p["state"] == "open"
-            ):
-                raise ValueError("result PR branch differs from delegated branch")
+            prs = by_issue[child]
             refs = ", ".join(
                 f"#{p['number']} ({p['state']})"
                 for p in sorted(prs, key=lambda p: p["number"])

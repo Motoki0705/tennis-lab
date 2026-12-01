@@ -80,7 +80,7 @@ class _Stored:
         ]
 
     def policy_args(
-        self, sources: str = "ai_draft,human_reviewed,human_corrected"
+        self, sources: str = "ai_draft,human_reviewed,human_corrected", *, minimum: str = "high"
     ) -> list[str]:
         return [
             "--terminal-gt-sha256",
@@ -88,7 +88,7 @@ class _Stored:
             "--terminal-gt-sources",
             sources,
             "--terminal-gt-min-confidence",
-            "high",
+            minimum,
         ]
 
     def generate_args(self) -> list[str]:
@@ -279,6 +279,48 @@ def _gt_snapshot(report: dict[str, Any]) -> dict[str, Any]:
         and "outcome_gt_terminal_cause"
         in row["filters"]["confirmation_evidence"]["by_route"]
     )
+
+
+def test_medium_gt_reference_policy_persists_and_retraces_the_label(
+    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stored.document["points"][0]["confidence"] = "medium"
+    write_json(stored.gt, stored.document)
+    receipt = _cli(capsys, *stored.store_args())
+    assert receipt["confidence"]["medium"] == 1
+    assert "medium-confidence outcome GT labels (1)" in _fails(capsys, "db", "downgrade", "0007")
+    assert "requires an outcome GT selection" in _fails(
+        capsys, *stored.generate_args(), "--terminal-gt-reference-below-high"
+    )
+
+    high_args = [*stored.generate_args(), *stored.policy_args()]
+    high = _cli(capsys, *high_args)
+    assert "reference_below_high" not in high["outcome_gt_policy"]
+    assert all(
+        ref["confidence"] == "high"
+        for snapshot in high["metric_snapshots"]
+        for ref in snapshot["filters"]["confirmation_evidence"].get("outcome_gt_labels", ())
+    )
+    medium = _cli(
+        capsys, *stored.generate_args(), *stored.policy_args(minimum="medium"),
+        "--terminal-gt-reference-below-high",
+    )
+    snapshot = _gt_snapshot(medium)
+    assert (snapshot["value"], snapshot["estimate_kind"]) == (1.0, "reference")
+    assert snapshot["filters"]["input_policy"]["outcome_gt"] == medium["outcome_gt_policy"]
+    assert medium["outcome_gt_policy"]["reference_below_high"] is True
+    assert medium["generation"] != high["generation"]
+
+    evidence = _cli(
+        capsys, "metrics", "evidence", "--id", str(snapshot["id"]), "--owner-team", str(stored.owner)
+    )
+    adopted = next(
+        item for item in evidence["evidence"]
+        if item["group"] == "denominator_support_outcome_gt_label_ids"
+    )
+    assert (adopted["record"]["label"]["confidence"], adopted["record"]["label"]["label_source_kind"]) == ("medium", "ai_draft")
+    assert adopted["record"]["release"]["gt_sha256"] == digest(stored.gt)
+    assert _cli(capsys, *high_args)["metric_snapshots"] == high["metric_snapshots"]
 
 
 def test_statistics_record_the_run_policy_and_trace_gt_labels(

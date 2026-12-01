@@ -131,7 +131,7 @@ class TestJob:
 
     @property
     def env(self) -> dict[str, str]:
-        return clean_environment()
+        return {**clean_environment(), "TL_REVIEW_ISOLATED_PYTEST": "1"}
 
 
 class TestRunner(Protocol):

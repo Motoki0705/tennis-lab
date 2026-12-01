@@ -265,7 +265,7 @@ def test_claimed_dispatch_job_rechecks_new_proposal_before_popen(
     runtime = importlib.import_module("dispatcher.runtime").Runtime(Path(job["runner"]))
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job["id"])
     calls = []
-    monkeypatch.setattr("subprocess.Popen", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", lambda *a, **kw: calls.append(a))
     with pytest.raises(ValueError, match="I-2-next"):
         runtime.execute(job, 0)
     assert calls == [] and d.job()["cancelled_before_start"]

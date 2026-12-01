@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from lib.git_environment import git_environment
 
-from .journal import PublicationError, atomic, locked
+from .journal import PublicationError, atomic, decode, locked, require
+from .ownership import require_owner
 from .reconciliation import (
     continue_workers,
     decision_journal,
@@ -114,6 +116,7 @@ def record_exit(
     publication_actor: int | str = "unassigned",
     publication_error: str | None = None,
     persist: bool = True,
+    owner_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Return an exit snapshot; persist the final checkpoint after publication.
 
@@ -122,6 +125,53 @@ def record_exit(
     """
     if event not in {"ended", "handoff_pending", "handoff_accepted"}:
         raise ValueError("invalid publication exit event")
+    path = (
+        state_dir
+        / "publication-exits"
+        / sha(repo.casefold().encode())
+        / str(parent)
+        / f"{generation}-{event}.json"
+    )
+    # Serialize the observation and save so separate worker and decision
+    # resumes cannot replace a newer inventory with one read before them.
+    with locked(path) if persist else nullcontext():
+        checkpoint = _exit_snapshot(
+            repo,
+            parent,
+            generation,
+            event,
+            state_dir,
+            root,
+            publication_actor,
+            publication_error,
+        )
+        if persist:
+            require_owner(owner_check)
+            require(not path.is_symlink(), "private_storage_symlink")
+            try:
+                previous = decode(path.read_bytes())
+            except FileNotFoundError:
+                previous = None
+            if (
+                isinstance(previous, dict)
+                and isinstance(previous.get("observed_at"), str)
+                and previous == {**checkpoint, "observed_at": previous["observed_at"]}
+            ):
+                return previous
+            atomic(path, checkpoint)
+        return checkpoint
+
+
+def _exit_snapshot(
+    repo: str,
+    parent: int,
+    generation: int,
+    event: str,
+    state_dir: Path,
+    root: Path,
+    publication_actor: int | str,
+    publication_error: str | None,
+) -> dict[str, Any]:
     observed = datetime.now(UTC).isoformat()
     try:
         revision = (
@@ -152,6 +202,11 @@ def record_exit(
         remaining_complete = not unavailable
         if not remaining_complete:
             publication_error = "journal_unavailable"
+        elif publication_error is None and any(
+            item["kind"] == "decision_log" and item["unpublished_count"] is None
+            for item in remaining
+        ):
+            publication_error = "input_capture_failed"
     except (ValueError, OSError, KeyError, TypeError):
         remaining = []
         remaining_complete = False
@@ -170,16 +225,6 @@ def record_exit(
     }
     if unavailable:
         checkpoint["unavailable_namespaces"] = unavailable
-    path = (
-        state_dir
-        / "publication-exits"
-        / sha(repo.casefold().encode())
-        / str(parent)
-        / f"{generation}-{event}.json"
-    )
-    if persist:
-        with locked(path):
-            atomic(path, checkpoint)
     return checkpoint
 
 

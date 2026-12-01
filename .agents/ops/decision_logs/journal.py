@@ -151,15 +151,17 @@ class Journal:
     def _preparations(row: dict[str, Any]) -> dict[str, dict[str, Any]]:
         return {e["record_id"]: e for e in row["entries"] if e["event"] == "prepare"}
 
-    def _guard(
-        self, row: dict[str, Any], context: dict[str, Any] | None = None
-    ) -> Guard:
-        private = {
+    @staticmethod
+    def _private_values(row: dict[str, Any]) -> set[str]:
+        return {
             v
-            for e in self._captures(row).values()
+            for e in row["entries"]
+            if e["event"] == "capture"
             for k in ("sessions", "runs", "identifiers")
             for v in e["private"][k]
         }
+
+    def _guard(self, private: set[str], context: dict[str, Any] | None = None) -> Guard:
         return Guard(
             private,
             (context or {}).get("roots", []),
@@ -360,14 +362,18 @@ class Journal:
         require(isinstance(key, str) and bool(key.strip()), "journal_key")
         return next((e for e in row["entries"] if e["key"] == key), None)
 
-    def _append(
+    @staticmethod
+    def _stage(row: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+        entry = {"sequence": len(row["entries"]) + 1, **entry}
+        row["entries"].append(entry)
+        return entry
+
+    def _commit(
         self,
         row: dict[str, Any],
-        entry: dict[str, Any],
         *,
         owner_check: Callable[[], bool] | None = None,
     ) -> None:
-        row["entries"].append({"sequence": len(row["entries"]) + 1, **entry})
         self._validate(row)
         require_owner(owner_check)
         atomic(self.path, row)
@@ -411,7 +417,7 @@ class Journal:
                 )
                 # Exact record replay is idempotent even with a new delivery key.
                 return copy.deepcopy(candidate)
-            self._append(
+            self._stage(
                 row,
                 {
                     "event": "capture",
@@ -420,6 +426,7 @@ class Journal:
                     "private": context,
                 },
             )
+            self._commit(row)
             return copy.deepcopy(candidate)
 
     def prepare(
@@ -431,61 +438,100 @@ class Journal:
         retry: bool = False,
         owner_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
-        """Fix a safe projection, or append blocked while retaining raw input.
-
-        Prepare dependencies first. A blocked dependency blocks this record too.
-        A blocked projection is retried explicitly, using the same captured input.
-        """
+        """Prepare one captured record, keeping idempotency by key."""
         public_id(record_id)
+        return self.prepare_many(
+            {record_id: key}, at=at, retry=retry, owner_check=owner_check
+        )[record_id]
+
+    def prepare_many(
+        self,
+        requests: dict[str, str],
+        *,
+        at: str,
+        retry: bool = False,
+        owner_check: Callable[[], bool] | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """Prepare a fixed mapping of record IDs to keys in dependency order.
+
+        Freeze the projections and blocked reasons together. A blocked
+        dependency blocks its dependents until explicitly retried.
+        """
         timestamp(at)
         require(type(retry) is bool, "record_schema")
+        if not requests:
+            return {}
         with self._locked():
             row = self.read()
-            existing = self._key(row, key)
-            if existing is not None:
-                require(
-                    existing["event"] == "prepare"
-                    and existing["record_id"] == record_id
-                    and existing["at"] == at,
-                    "source_changed",
+            count = len(row["entries"])
+            keys = {e["key"]: e for e in row["entries"]}
+            captures = self._captures(row)
+            prepared = self._preparations(row)
+            private = self._private_values(row)
+            result = {}
+            for record_id, key in requests.items():
+                public_id(record_id)
+                require(isinstance(key, str) and bool(key.strip()), "journal_key")
+                existing = keys.get(key)
+                if existing is not None:
+                    require(
+                        existing["event"] == "prepare"
+                        and existing["record_id"] == record_id
+                        and existing["at"] == at,
+                        "source_changed",
+                    )
+                    result[record_id] = existing
+                    continue
+                require(record_id in captures, "invalid_log_reference")
+                previous = prepared.get(record_id)
+                if previous is not None and (
+                    previous["status"] == "ready" or not retry
+                ):
+                    result[record_id] = previous
+                    continue
+                capture = captures[record_id]
+                checker = self._guard(private, capture["private"])
+                entry: dict[str, Any] = {
+                    "event": "prepare",
+                    "key": key,
+                    "record_id": record_id,
+                    "status": "ready",
+                    "payload": None,
+                    "error": None,
+                    "at": at,
+                    "transform": {
+                        "version": 1,
+                        "private": sorted(checker.private, key=len, reverse=True),
+                        "roots": list(checker.roots),
+                        "repo": checker.repo,
+                        "commit": checker.commit,
+                    },
+                }
+                try:
+                    payload = render(capture["record"], checker)
+                    require(
+                        all(
+                            ref in prepared and prepared[ref]["status"] == "ready"
+                            for ref in references(capture["record"])
+                        ),
+                        "invalid_log_reference",
+                    )
+                    entry["payload"] = payload
+                except PublicationError as error:
+                    entry.update(status="blocked", error=str(error))
+                entry["snapshot_sha256"] = preparation_sha(entry)
+                staged = self._stage(row, entry)
+                keys[key] = prepared[record_id] = result[record_id] = staged
+            if len(row["entries"]) != count:
+                validate_graph(
+                    [
+                        e["payload"]["record"]
+                        for e in prepared.values()
+                        if e["status"] == "ready"
+                    ]
                 )
-                return copy.deepcopy(existing)
-            capture = self._captures(row).get(record_id)
-            if capture is None:
-                raise PublicationError("invalid_log_reference")
-            previous = self._preparations(row).get(record_id)
-            if previous is not None and (previous["status"] == "ready" or not retry):
-                return copy.deepcopy(previous)
-            checker = self._guard(row, capture["private"])
-            entry: dict[str, Any] = {
-                "event": "prepare",
-                "key": key,
-                "record_id": record_id,
-                "status": "ready",
-                "payload": None,
-                "error": None,
-                "at": at,
-                "transform": {
-                    "version": 1,
-                    "private": sorted(checker.private, key=len, reverse=True),
-                    "roots": list(checker.roots),
-                    "repo": checker.repo,
-                    "commit": checker.commit,
-                },
-            }
-            try:
-                entry["payload"] = render(capture["record"], checker)
-                ready_records = [
-                    e["payload"]["record"]
-                    for e in self._preparations(row).values()
-                    if e["status"] == "ready"
-                ]
-                validate_graph([*ready_records, entry["payload"]["record"]])
-            except PublicationError as error:
-                entry.update(status="blocked", payload=None, error=str(error))
-            entry["snapshot_sha256"] = preparation_sha(entry)
-            self._append(row, entry, owner_check=owner_check)
-            return copy.deepcopy(row["entries"][-1])
+                self._commit(row, owner_check=owner_check)
+            return copy.deepcopy(result)
 
     def publication(
         self,
@@ -499,43 +545,73 @@ class Journal:
         publication_actor: dict[str, Any] | None = None,
         owner_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
-        """Record only publication facts; callers perform Git/HTTP separately."""
+        """Record one publication fact, keeping idempotency by key."""
         public_id(record_id)
-        entry = {
-            "event": "publication",
-            "key": key,
-            "record_id": record_id,
-            "status": status,
-            "evidence": copy.deepcopy(evidence),
-            "error": error,
-            "at": at,
-            **(
-                {"publication_actor": copy.deepcopy(publication_actor)}
-                if publication_actor is not None
-                else {}
-            ),
-        }
+        return self.publication_many(
+            {record_id: (key, evidence)},
+            status=status,
+            at=at,
+            error=error,
+            publication_actor=publication_actor,
+            owner_check=owner_check,
+        )[record_id]
+
+    def publication_many(
+        self,
+        facts: dict[str, tuple[str, list[dict[str, Any]]]],
+        *,
+        status: str,
+        at: str,
+        error: str | None = None,
+        publication_actor: dict[str, Any] | None = None,
+        owner_check: Callable[[], bool] | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """Validate and append one stage's record IDs, keys and evidence together."""
+        if not facts:
+            return {}
+        actor_fields = (
+            {"publication_actor": copy.deepcopy(publication_actor)}
+            if publication_actor is not None
+            else {}
+        )
         with self._locked():
             row = self.read()
-            existing = self._key(row, key)
-            if existing is not None:
-                require(
-                    {k: v for k, v in existing.items() if k != "sequence"} == entry,
-                    "source_changed",
-                )
-                return copy.deepcopy(existing)
-            checker = self._guard(row)
-            checker.check(entry["evidence"])
-            if status in ("pending", "published"):
-                prepared = self._preparations(row).get(record_id)
-                require(
-                    prepared is not None and prepared["status"] == "ready",
-                    "final_not_ready",
-                )
-                if prepared is not None:
+            count = len(row["entries"])
+            keys = {e["key"]: e for e in row["entries"]}
+            preparations = self._preparations(row)
+            checker = self._guard(self._private_values(row))
+            result = {}
+            for record_id, (key, evidence) in facts.items():
+                public_id(record_id)
+                require(isinstance(key, str) and bool(key.strip()), "journal_key")
+                entry = {
+                    "event": "publication",
+                    "key": key,
+                    "record_id": record_id,
+                    "status": status,
+                    "evidence": copy.deepcopy(evidence),
+                    "error": error,
+                    "at": at,
+                    **actor_fields,
+                }
+                existing = keys.get(key)
+                if existing is not None:
+                    require(
+                        {k: v for k, v in existing.items() if k != "sequence"} == entry,
+                        "source_changed",
+                    )
+                    result[record_id] = existing
+                    continue
+                checker.check(entry["evidence"])
+                if status in ("pending", "published"):
+                    prepared = preparations.get(record_id)
+                    if prepared is None or prepared["status"] != "ready":
+                        raise PublicationError("final_not_ready")
                     validate_public(prepared["payload"], checker)
-            self._append(row, entry, owner_check=owner_check)
-            return copy.deepcopy(row["entries"][-1])
+                keys[key] = result[record_id] = self._stage(row, entry)
+            if len(row["entries"]) != count:
+                self._commit(row, owner_check=owner_check)
+            return copy.deepcopy(result)
 
     def publication_request(
         self,
@@ -632,13 +708,14 @@ class Journal:
                             "publication_actor": copy.deepcopy(actor),
                         },
                     }
-                    self._append(row, request, owner_check=owner_check)
+                    self._stage(row, request)
+                    self._commit(row, owner_check=owner_check)
             return {"parent": actor["parent"], "request_id": request["record"]["id"]}
 
     def public_payloads(self) -> list[dict[str, Any]]:
         """Publication units in dependency order, including sanitization counts."""
         row = self.read()
-        checker = self._guard(row)
+        checker = self._guard(self._private_values(row))
         payloads = {
             e["record_id"]: validate_public(e["payload"], checker)
             for e in self._preparations(row).values()
@@ -661,7 +738,8 @@ class Journal:
         """
         row = self.read()
         preparations = self._preparations(row)
-        checker = self._guard(row)
+        private = self._private_values(row)
+        checker = self._guard(private)
         payloads = {}
         blocked = []
         for record_id, capture in self._captures(row).items():
@@ -676,7 +754,9 @@ class Journal:
                 payload = (
                     validate_public(previous["payload"], checker)
                     if previous and previous["status"] == "ready"
-                    else render(capture["record"], self._guard(row, capture["private"]))
+                    else render(
+                        capture["record"], self._guard(private, capture["private"])
+                    )
                 )
                 payloads[record_id] = payload
             except PublicationError as error:
@@ -691,7 +771,9 @@ class Journal:
         }
 
     def status(self) -> list[dict[str, Any]]:
-        row = self.read()
+        return self._status(self.read())
+
+    def _status(self, row: dict[str, Any]) -> list[dict[str, Any]]:
         captures = self._captures(row)
         result_states = states([e["record"] for e in captures.values()])
         latest = {e["record_id"]: e for e in row["entries"] if e["event"] != "capture"}
@@ -715,5 +797,5 @@ class Journal:
                     ),
                 }
             )
-        self._guard(row).check(result)
+        self._guard(self._private_values(row)).check(result)
         return result

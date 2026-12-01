@@ -821,7 +821,9 @@ def test_real_pss_counts_controller_once_and_rejects_recycled_observer() -> None
 
 
 @pytest.mark.parametrize("denied_file", ["smaps_rollup", "io"])
-@pytest.mark.parametrize("after", ["missing", "Z", "X", "recycled", "live"])
+@pytest.mark.parametrize(
+    "after", ["missing", "Z", "X", "recycled", "exiting", "exiting_with_threads", "live"]
+)
 def test_procfs_denial_rechecks_liveness_without_assuming_zero(
     monkeypatch: pytest.MonkeyPatch,
     denied_file: str,
@@ -831,9 +833,13 @@ def test_procfs_denial_rechecks_liveness_without_assuming_zero(
     assert snapshot is not None
     identity, initial_state = snapshot
     original_read = Path.read_text
+    proc_entry = Path("/proc") / str(identity.pid)
     calls = 0
+    denied = False
 
-    def current(pid: int) -> tuple[ProcessIdentity, str] | None:
+    def current(
+        pid: int, *, omit_exiting: bool = False
+    ) -> tuple[ProcessIdentity, str] | None:
         nonlocal calls
         if pid != identity.pid:
             other: tuple[ProcessIdentity, str] | None = process_snapshot(pid)
@@ -841,6 +847,8 @@ def test_procfs_denial_rechecks_liveness_without_assuming_zero(
         calls += 1
         if calls == 1 or after == "live":
             return identity, initial_state
+        if after in {"exiting", "exiting_with_threads"}:
+            return process_snapshot(pid, omit_exiting=omit_exiting)
         if after == "missing":
             return None
         if after == "recycled":
@@ -848,15 +856,24 @@ def test_procfs_denial_rechecks_liveness_without_assuming_zero(
         return identity, after
 
     def read(path: Path, *args: Any, **kwargs: Any) -> str:
-        if path == Path("/proc") / str(identity.pid) / denied_file:
+        nonlocal denied
+        if path == proc_entry / denied_file:
+            denied = True
             raise PermissionError("injected procfs access refusal")
-        return original_read(path, *args, **kwargs)
+        content = original_read(path, *args, **kwargs)
+        if path == proc_entry / "stat" and denied and after.startswith("exiting"):
+            comm, stat = content.rsplit(")", 1)
+            fields = stat.split()
+            fields[6] = str(int(fields[6]) | 0x00000004)  # PF_EXITING
+            fields[17] = "2" if after == "exiting_with_threads" else "1"
+            return f"{comm}) {' '.join(fields)}\n"
+        return content
 
     monkeypatch.setattr(
         "src.tasks.base.annotation.resources.measurements.process_snapshot", current
     )
     monkeypatch.setattr(Path, "read_text", read)
-    if after == "live":
+    if after in {"exiting_with_threads", "live"}:
         with pytest.raises(PermissionError, match="injected procfs"):
             process_usage((), (identity,))
     else:

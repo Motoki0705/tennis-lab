@@ -16,6 +16,7 @@ from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, progression_path
 from tests.e2e.agents_ops.test_wait_worker import connected, listening
+from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import dev_command, dev_source
 
 ROOT = OPS.parents[1]
@@ -26,6 +27,7 @@ OPS_PATHS = [
     "src/utils/training_queue.py",
 ]
 POLL_PROBES = """
+import os
 import socket
 from types import SimpleNamespace
 
@@ -112,7 +114,7 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
         OPS,
         p.repo / ".agents/ops",
         symlinks=True,
-        ignore=shutil.ignore_patterns("__pycache__"),
+        ignore=shutil.ignore_patterns("__pycache__", "target"),
     )
     for source in OPS_PATHS[1:]:
         target = p.repo / source
@@ -135,6 +137,7 @@ def primary(parent_env: ParentEnv) -> ParentEnv:
             )
         else:
             shutil.copyfile(p.repo / source, target)
+    place_registry(frozen)
     p.env["PYTHONPATH"] = str(frozen / ".agents/ops")
     p.env.update(dev_source(frozen, repo=p.repo))
     executable(

@@ -46,6 +46,7 @@ class ConfirmationRoute(StrEnum):
     GT_SERVE_NET_FAULT = "outcome_gt_serve_net_fault"
     GT_SERVE_VISUAL = "outcome_gt_visual_serve_result"
     GEOMETRY_LINE_CALL = "geometry_line_call_candidate"
+    GEOMETRY_LANDING_MISSING = "geometry_landing_missing"
     RULE_SEGMENT = "point_rule_segment"
     RULE_WINNER = "point_rule_winner"
     RULE_TERMINAL = "point_rule_terminal_cause"
@@ -133,6 +134,17 @@ _RALLY = _fixed(
 _SERVE_RESULT = {
     R.REVIEWED_SERVE: "The same attempt review can call either in or fault.",
 }
+_GEOMETRY_SERVE_RESULT = (
+    "S4 applies the diagonal service box to either landing result on a serve "
+    "numbered independently of its own outcome."
+)
+_GEOMETRY_SHOT_RESULT = (
+    "S4 applies the same line test to both legal and out observed landings, "
+    "including earlier contacts as well as deciding contacts."
+)
+_MISSING_S4_LANDING = {
+    R.GEOMETRY_LANDING_MISSING: "An otherwise eligible contact can fail before it lands. Missing landing coverage can also hide that failure, so either outcome remains possible.",
+}
 GT_SERVE_ROUTE_REASONS: Mapping[ConfirmationRoute, str] = MappingProxyType(
     {
         R.GT_SERVE_RETURN: "The v1 GT assigns in when an opponent returns the serve after a bounce.",
@@ -183,13 +195,13 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         ),
         "serve.first_in_rate": ConfirmationPolicy(
             "subject_points_with_independently_numbered_first_serves",
-            _SERVE_RESULT,
-            _ONE_SIDED_SERVES,
+            {**_SERVE_RESULT, R.GEOMETRY_LINE_CALL: _GEOMETRY_SERVE_RESULT},
+            {**_ONE_SIDED_SERVES, **_MISSING_S4_LANDING},
         ),
         "serve.first_point_win_rate": ConfirmationPolicy(
             "subject_points_started_by_an_independently_numbered_legal_first_serve",
-            _SERVE_RESULT,
-            _DEPENDENT_SERVE_WINS,
+            {**_SERVE_RESULT, R.GEOMETRY_LINE_CALL: _GEOMETRY_SERVE_RESULT},
+            {**_DEPENDENT_SERVE_WINS, **_MISSING_S4_LANDING},
         ),
         "serve.second_point_win_rate": ConfirmationPolicy(
             "subject_points_with_a_confirmed_second_serve_opportunity",
@@ -261,8 +273,8 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         ),
         "shot.terminal_error_rate": ConfirmationPolicy(
             "subject_nonserve_contacts_with_adjudicated_outcomes",
-            _REVIEWED_TERMINATION,
-            {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT},
+            {**_REVIEWED_TERMINATION, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
+            {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
         ),
         "shot.unreturned_point_count": _fixed(
             "points_with_confirmed_unreturned_shot_evidence",
@@ -295,13 +307,17 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
         "point.unforced_error_count": _ASSESSMENT,
         "conditional.shot_error_rate": ConfirmationPolicy(
             "subject_contacts_in_the_selected_role_and_bin_with_adjudicated_outcomes",
-            {**_REVIEWED_TERMINATION, **_SERVE_RESULT},
-            {**_ONE_SIDED_SHOTS, **_ONE_SIDED_SERVES, **_RULE_TERMINAL_SHOT},
+            {
+                **_REVIEWED_TERMINATION, **_SERVE_RESULT,
+                R.GEOMETRY_LINE_CALL: f"{_GEOMETRY_SHOT_RESULT} {_GEOMETRY_SERVE_RESULT}",
+            },
+            {**_ONE_SIDED_SHOTS, **_ONE_SIDED_SERVES, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
         ),
         "conditional.landing_out_rate": ConfirmationPolicy(
             "subject_observed_landings_in_the_selected_bin_with_adjudicated_line_calls",
             {
                 R.REVIEWED_LINE: "A reviewed line decision can record in or any out subtype.",
+                R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT,
             },
             {
                 R.CONTINUED_PLAY: "The next contact can confirm in only.",
@@ -326,10 +342,11 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
 )
 
 OUTCOME_DEPENDENT_CONFIRMATION = "outcome_dependent_confirmation"
+GEOMETRY_LANDING_MISSING = "geometry_landing_outcome_dependent_missing"
 NUMBER_DEPENDS_ON_RESULT = "serve_number_depends_on_own_result"
 SCORE_CANDIDATE_OUTCOMES = "score_candidate_outcomes"
 OUTCOME_DEPENDENT_EXCLUSIONS = frozenset(
-    (OUTCOME_DEPENDENT_CONFIRMATION, NUMBER_DEPENDS_ON_RESULT)
+    (OUTCOME_DEPENDENT_CONFIRMATION, NUMBER_DEPENDS_ON_RESULT, GEOMETRY_LANDING_MISSING)
 )
 
 PREDICTED_CONTACT_POLICIES = MappingProxyType(

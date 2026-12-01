@@ -1,0 +1,274 @@
+{
+  "validated_code_commit": "5dcb50347c6dbe54a0feaffd83f1ce0b0648c1d5",
+  "protocol_amendment_commit": "6d09a90f8fa2db9315bbc8c5e4e5ef5ab37d812a",
+  "protocol_sha256": "69714894ecab3fd24ec907dc64accb595c656f87d2d92cdc71af2f9f9238ba04",
+  "validation_heading_sha256": "454ecd33a5e8e2d2a4293a25427aa5b36bd9114ac6a1e846c48692dcd34c6158",
+  "validation_clips": [
+    "clip_002",
+    "clip_012",
+    "clip_022",
+    "clip_023"
+  ],
+  "test_clips": [
+    "clip_028",
+    "clip_040",
+    "clip_048",
+    "clip_056"
+  ],
+  "test_cases_in_order": [
+    "S0_B0",
+    "S0_B1",
+    "S0_B2",
+    "S0_R1",
+    "S0_R2",
+    "S1_B0",
+    "S1_R1",
+    "S1_R2"
+  ],
+  "solver_rank_first": "S1",
+  "solver_validation_pass": true,
+  "phase1_validation_gates": {
+    "B0": {
+      "minimum_coverage_delta_percentage_points": 0.0,
+      "minimum_single_clip_coverage_delta_percentage_points": 0.0,
+      "maximum_paired_reprojection_increase_px": 0.0,
+      "maximum_motion_error_increase": {
+        "turn_chest": 0.0,
+        "swing_chest": 0.0,
+        "swing_wrist": 0.0
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": true,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": false,
+      "heading_p95_delta_deg": 0.0,
+      "heading_pass": true
+    },
+    "B1": {
+      "minimum_coverage_delta_percentage_points": -19.028797289666855,
+      "minimum_single_clip_coverage_delta_percentage_points": -99.41002949852508,
+      "maximum_paired_reprojection_increase_px": 10.517758132435745,
+      "maximum_motion_error_increase": {
+        "turn_chest": 1.7838666505497827,
+        "swing_chest": 9.29200888046617,
+        "swing_wrist": 0.4455222777661305
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": false,
+      "reprojection_pass": false,
+      "motion_pass": true,
+      "unsupported_acute_pass": true,
+      "heading_p95_delta_deg": -0.319292176708057,
+      "heading_pass": true
+    },
+    "B2": {
+      "minimum_coverage_delta_percentage_points": -0.1505740636175419,
+      "minimum_single_clip_coverage_delta_percentage_points": -1.27826941986234,
+      "maximum_paired_reprojection_increase_px": 4.960533021602558,
+      "maximum_motion_error_increase": {
+        "turn_chest": 2.626044158237221,
+        "swing_chest": 1.4276553389577344,
+        "swing_wrist": 0.00015967058094901176
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": false,
+      "reprojection_pass": false,
+      "motion_pass": true,
+      "unsupported_acute_pass": false,
+      "heading_p95_delta_deg": -9.162513519456184e-05,
+      "heading_pass": true
+    },
+    "R1": {
+      "minimum_coverage_delta_percentage_points": -0.8658008658008658,
+      "minimum_single_clip_coverage_delta_percentage_points": -4.523107177974435,
+      "maximum_paired_reprojection_increase_px": 0.6152428455797292,
+      "maximum_motion_error_increase": {
+        "turn_chest": 4.675801118521292,
+        "swing_chest": -0.14771409122658952,
+        "swing_wrist": 0.08256356097434292
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": false,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": true,
+      "heading_p95_delta_deg": -0.09411799197970794,
+      "heading_pass": true
+    },
+    "R2": {
+      "minimum_coverage_delta_percentage_points": -31.11236589497459,
+      "minimum_single_clip_coverage_delta_percentage_points": -95.21889400921658,
+      "maximum_paired_reprojection_increase_px": 1.5401025395714072,
+      "maximum_motion_error_increase": {
+        "turn_chest": 9.502962952007536,
+        "swing_chest": 1.730059759362149,
+        "swing_wrist": 0.08249076304826097
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": false,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": true,
+      "heading_p95_delta_deg": 0.2285839802214511,
+      "heading_pass": true
+    },
+    "S1": {
+      "minimum_coverage_delta_percentage_points": 0.0,
+      "minimum_single_clip_coverage_delta_percentage_points": 0.0,
+      "maximum_paired_reprojection_increase_px": 0.0,
+      "maximum_motion_error_increase": {
+        "turn_chest": 0.0,
+        "swing_chest": 0.0,
+        "swing_wrist": 0.0
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": true,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": false,
+      "heading_p95_delta_deg": 0.0,
+      "heading_pass": true
+    },
+    "S2": {
+      "minimum_coverage_delta_percentage_points": 0.0,
+      "minimum_single_clip_coverage_delta_percentage_points": 0.0,
+      "maximum_paired_reprojection_increase_px": 0.058666351025713936,
+      "maximum_motion_error_increase": {
+        "turn_chest": 0.007208540405464703,
+        "swing_chest": 0.024325357659833458,
+        "swing_wrist": 0.001224236865905226
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": true,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": false,
+      "heading_p95_delta_deg": -0.024300292691709302,
+      "heading_pass": true
+    },
+    "S3": {
+      "minimum_coverage_delta_percentage_points": 0.0,
+      "minimum_single_clip_coverage_delta_percentage_points": 0.0,
+      "maximum_paired_reprojection_increase_px": 0.0,
+      "maximum_motion_error_increase": {
+        "turn_chest": 0.0,
+        "swing_chest": 0.0,
+        "swing_wrist": 0.0
+      },
+      "lost_motion_measurements": 0,
+      "coverage_and_speed_pass": true,
+      "reprojection_pass": true,
+      "motion_pass": true,
+      "unsupported_acute_pass": false,
+      "heading_p95_delta_deg": 0.0,
+      "heading_pass": true
+    }
+  },
+  "orientation_65_clip_eligibility": {
+    "R1": {
+      "new_missing_player_frames": {
+        "root": 626,
+        "heading": 626,
+        "mesh": 690
+      },
+      "new_speed_rejected_player_frames": 0,
+      "lost_baseline_converged_intervals": [
+        {
+          "clip": "clip_008",
+          "player": 4,
+          "body_segment": 0,
+          "start_frame": 0,
+          "end_frame": 626,
+          "status": "rejected"
+        }
+      ],
+      "passed": false
+    },
+    "R2": {
+      "new_missing_player_frames": {
+        "root": 2541,
+        "heading": 2541,
+        "mesh": 2659
+      },
+      "new_speed_rejected_player_frames": 0,
+      "lost_baseline_converged_intervals": [
+        {
+          "clip": "clip_064",
+          "player": 4,
+          "body_segment": 0,
+          "start_frame": 0,
+          "end_frame": 1252,
+          "status": "rejected"
+        },
+        {
+          "clip": "clip_015",
+          "player": 2,
+          "body_segment": 0,
+          "start_frame": 0,
+          "end_frame": 828,
+          "status": "rejected"
+        },
+        {
+          "clip": "clip_068",
+          "player": 1,
+          "body_segment": 0,
+          "start_frame": 0,
+          "end_frame": 461,
+          "status": "rejected"
+        }
+      ],
+      "passed": false
+    }
+  },
+  "orientation_s1_validation": {
+    "R1": {
+      "validation": {
+        "minimum_coverage_delta_percentage_points": 0.0,
+        "minimum_single_clip_coverage_delta_percentage_points": -0.39331366764995085,
+        "maximum_paired_reprojection_increase_px": 0.6152428455797292,
+        "maximum_motion_error_increase": {
+          "turn_chest": 4.675801118521292,
+          "swing_chest": -0.14771409122658952,
+          "swing_wrist": 0.08256356097434292
+        },
+        "lost_motion_measurements": 0,
+        "coverage_and_speed_pass": true,
+        "reprojection_pass": true,
+        "motion_pass": true,
+        "unsupported_acute_pass": true,
+        "heading_p95_delta_deg": -0.09411799197970794,
+        "heading_pass": true
+      },
+      "eligible_without_65_clip_amendment": true,
+      "failed_validation_gates": []
+    },
+    "R2": {
+      "validation": {
+        "minimum_coverage_delta_percentage_points": -0.05646527385657821,
+        "minimum_single_clip_coverage_delta_percentage_points": -1.27826941986234,
+        "maximum_paired_reprojection_increase_px": 1.5401025395714072,
+        "maximum_motion_error_increase": {
+          "turn_chest": 9.502962952007536,
+          "swing_chest": 1.730059759362149,
+          "swing_wrist": 0.08249076304826097
+        },
+        "lost_motion_measurements": 0,
+        "coverage_and_speed_pass": false,
+        "reprojection_pass": true,
+        "motion_pass": true,
+        "unsupported_acute_pass": true,
+        "heading_p95_delta_deg": 0.2285839802214511,
+        "heading_pass": true
+      },
+      "eligible_without_65_clip_amendment": false,
+      "failed_validation_gates": [
+        "coverage_and_speed_pass"
+      ]
+    }
+  },
+  "selected": {
+    "solver": "S1",
+    "orientation": "B0"
+  }
+}

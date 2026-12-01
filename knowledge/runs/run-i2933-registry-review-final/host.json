@@ -1,0 +1,70 @@
+[
+  {
+    "cpu_psi": [
+      "some avg10=35.40 avg60=39.64 avg300=42.77 total=16591491008",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+    ],
+    "event": "baseline start",
+    "io_psi": [
+      "some avg10=0.04 avg60=3.96 avg300=5.26 total=7612093549",
+      "full avg10=0.02 avg60=1.21 avg300=1.22 total=5293804805"
+    ],
+    "loadavg": [
+      26.14,
+      26.54,
+      26.93
+    ],
+    "timestamp": "2026-11-30T21:52:36+09:00"
+  },
+  {
+    "cpu_psi": [
+      "some avg10=36.71 avg60=36.83 avg300=36.43 total=16921015062",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+    ],
+    "event": "baseline end",
+    "io_psi": [
+      "some avg10=0.12 avg60=0.07 avg300=0.24 total=7615416608",
+      "full avg10=0.00 avg60=0.00 avg300=0.02 total=5295079919"
+    ],
+    "loadavg": [
+      23.16,
+      22.44,
+      23.75
+    ],
+    "timestamp": "2026-11-30T22:08:36+09:00"
+  },
+  {
+    "cpu_psi": [
+      "some avg10=36.71 avg60=36.83 avg300=36.43 total=16921024798",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+    ],
+    "event": "candidate start",
+    "io_psi": [
+      "some avg10=0.12 avg60=0.07 avg300=0.24 total=7615417358",
+      "full avg10=0.00 avg60=0.00 avg300=0.02 total=5295079945"
+    ],
+    "loadavg": [
+      23.16,
+      22.44,
+      23.75
+    ],
+    "timestamp": "2026-11-30T22:08:36+09:00"
+  },
+  {
+    "cpu_psi": [
+      "some avg10=38.84 avg60=38.57 avg300=37.38 total=17000074220",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+    ],
+    "event": "candidate end",
+    "io_psi": [
+      "some avg10=0.18 avg60=0.21 avg300=0.23 total=7616870449",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=5295619519"
+    ],
+    "loadavg": [
+      24.88,
+      22.78,
+      23.55
+    ],
+    "timestamp": "2026-11-30T22:12:00+09:00"
+  }
+]

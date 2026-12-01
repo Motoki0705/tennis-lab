@@ -1,0 +1,38 @@
+{
+  "camera_count": 4,
+  "camera_frames": 466844,
+  "chunks": 33,
+  "common_export_range_sec": [
+    -0.3336694798910721,
+    1946.7948471867755
+  ],
+  "dataset": "meiji_4cam/video_000",
+  "detector": {
+    "approximate_slot_seconds": 5908.6,
+    "ball_receipt_sha256": "dc2f1a6c52cd2afe08e92147892b6e4e6bd2899eafbf0ee56b9297b5da8343e2",
+    "checkpoint_sha256": "37f4c59aead00062829280ad591b3874886978891104a290f704a2c33c3c1b36",
+    "completed_components": 264,
+    "component_wall_seconds": 5702.990814221994,
+    "gpu_slot": "half",
+    "max_saved_candidates": 8,
+    "status": "complete"
+  },
+  "fps": 59.94005994005994,
+  "frames": 116711,
+  "implementation_head": "d77c27dda1d9fc59a244a57e3792d6924fe8b59a",
+  "media": {
+    "cpu_job_wall_seconds": 12744.783,
+    "dataset_sha256": "0e16165aa8a9928a0c2ee393e95062b4af4815717e9bcea66fd413dfaebd71a2",
+    "export_report_sha256": "7d79961f46ba6c88a08b578142f764a255a561ede47bffc3fb4a3a8d135af0f4",
+    "media_binding_sha256": "5a1127710a4c779046b472c370e5fa74a09b477a5a906edb877dfbbd4facbb41",
+    "media_bytes": 7836662891,
+    "media_inputs_sha256": "6a4328cdac9619b0692575d703705b1c07086d69c0a431c05332118645f8c62c",
+    "offsets_sha256": "f5b32c7d3200094f582309508258ef5b532034ba5fbc09447d12bacd186e922b",
+    "source_cameras_sha256": {
+      "cam0": "c4df264f85d249c68250cb073cd8e2aa0e07cdf7e9e9bbde5b334a017ee6aa22",
+      "cam1": "cc038f75ab5d938ef99e69e78efcf0a65b4532f3385f0f6b38d6007535c9e2a5",
+      "cam2": "63f4ace62370aed78e3045a8838aaa3644e45efb2668efa0c0aef897fee7e463",
+      "cam3": "f6ad0465adf70d9d5a38639b1f4daff6114cae6f58fcdf18ede4e7850f4c9364"
+    }
+  }
+}

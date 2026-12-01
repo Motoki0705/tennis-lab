@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from lib.git_environment import git_environment
+from parent import metrics
 from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
 from worktree_cleanup.storage import CleanupError
 
@@ -262,11 +264,23 @@ class Publisher:
         self.path = path
         self.github = github
 
-    def git(self, *args: str, cwd: Path | None = None) -> bytes:
+    def git(
+        self,
+        *args: str,
+        cwd: Path | None = None,
+        stdin: bytes | None = None,
+        index: Path | None = None,
+    ) -> bytes:
+        env = git_environment()
+        options = []
+        if index is not None:
+            env["GIT_INDEX_FILE"] = str(index)
+            options = ["-c", "core.splitIndex=false", "-c", "core.sparseCheckout=false"]
         result = subprocess.run(
-            ["git", *args],
-            env=git_environment(),
+            ["git", *options, *args],
+            env=env,
             cwd=cwd or self.root,
+            input=stdin,
             capture_output=True,
             check=False,
             timeout=60,
@@ -459,7 +473,79 @@ class Publisher:
         row.pop("worktree_recovery")
         journal.atomic(self.path, row)
 
-    def commit(self, row: dict[str, Any], files: dict[str, bytes]) -> None:
+    @staticmethod
+    def commit_message(row: dict[str, Any]) -> str:
+        source = row["source"]
+        return (
+            f"Publish worker log for issue {source['issue']} turn {source['sequence']}"
+        )
+
+    def commit_from_index(self, row: dict[str, Any], files: dict[str, bytes]) -> str:
+        ref = f"refs/heads/{row['branch']}"
+        refs = (
+            self.git("for-each-ref", "--format=%(refname) %(objectname)", ref)
+            .decode()
+            .splitlines()
+        )
+        existing_head = None
+        for line in refs:
+            name, head = line.split()
+            if name == ref:
+                existing_head = head
+                break
+        if existing_head == row["base"] or "worktree_recovery" in row:
+            # An older generation can reserve the branch before its checkout
+            # completes. Keep the worktree recovery checks and the pinned base.
+            row["commit_method"] = "worktree"
+            journal.atomic(self.path, row)
+            return self.commit_from_worktree(row, files)
+        if existing_head is not None:
+            # The ref survives interruption before the journal is updated.
+            self.verify(row, files, existing_head)
+            return existing_head
+        targets = {f"{row['directory']}/{name}": raw for name, raw in files.items()}
+        directories = sorted({str(Path(name).parent) for name in targets})
+        require(
+            not self.git("ls-tree", row["base"], "--", *directories).strip(),
+            "record_already_exists",
+        )
+        with tempfile.TemporaryDirectory(prefix="worker-log-index-") as directory:
+            index = Path(directory) / "index"
+            self.git("read-tree", row["base"], index=index)
+            entries = []
+            for name, raw in sorted(targets.items()):
+                blob = self.git("hash-object", "-w", "--stdin", stdin=raw).strip()
+                entries.append(b"100644 " + blob + b"\t" + name.encode() + b"\0")
+            self.git(
+                "update-index",
+                "-z",
+                "--index-info",
+                stdin=b"".join(entries),
+                index=index,
+            )
+            tree = self.git("write-tree", index=index).decode().strip()
+        sign = self.git(
+            "config", "--type=bool", "--default=false", "--get", "commit.gpgSign"
+        ).strip()
+        signing = ("-S",) if sign == b"true" else ()
+        head = (
+            self.git(
+                "commit-tree",
+                *signing,
+                tree,
+                "-p",
+                row["base"],
+                "-m",
+                self.commit_message(row),
+            )
+            .decode()
+            .strip()
+        )
+        self.verify(row, files, head)
+        self.git("update-ref", ref, head, "0" * 40)
+        return head
+
+    def commit_from_worktree(self, row: dict[str, Any], files: dict[str, bytes]) -> str:
         tree = self.worktree(row)
         require(not tree.is_symlink(), "worktree_changed")
         current = None
@@ -501,14 +587,17 @@ class Publisher:
                 *[row["directory"] + "/" + n for n in sorted(files)],
                 cwd=tree,
             )
-            self.git(
-                "commit",
-                "-m",
-                f"Publish worker log for issue {row['source']['issue']} turn {row['source']['sequence']}",
-                cwd=tree,
-            )
+            self.git("commit", "-m", self.commit_message(row), cwd=tree)
             current = self.git("rev-parse", "HEAD", cwd=tree).decode().strip()
             self.verify(row, files, current)
+        return current
+
+    def commit(self, row: dict[str, Any], files: dict[str, bytes]) -> None:
+        current = (
+            self.commit_from_index(row, files)
+            if row.get("commit_method") == "index"
+            else self.commit_from_worktree(row, files)
+        )
         row.update(head=current, stage="committed")
         journal.atomic(self.path, row)
 
@@ -582,6 +671,8 @@ class Publisher:
             main_observed=main,
         )
         journal.atomic(self.path, row)
+        if row.get("commit_method") == "index":
+            return
         tree = self.worktree(row)
         if (
             tree.exists()
@@ -594,7 +685,10 @@ class Publisher:
             self.git("worktree", "remove", str(tree))
 
     def publish(self, *, dry_run: bool = False, retry: bool = False) -> dict[str, Any]:
-        with nullcontext() if dry_run else journal.locked(self.path):
+        with (
+            metrics.timed("publication.worker_log"),
+            nullcontext() if dry_run else journal.locked(self.path),
+        ):
             row = journal.read(self.path)
             if row["state"] == "blocked" and not retry:
                 return {**journal.view(row), **({"dry_run": True} if dry_run else {})}
@@ -668,12 +762,15 @@ class Publisher:
                         base=main,
                         directory=directory,
                         branch=branch,
+                        commit_method="index",
                         state="pending",
                         error=None,
                     )
                     journal.atomic(self.path, row)
                 require(
-                    row["directory"] == directory and row["branch"] == branch,
+                    row["directory"] == directory
+                    and row["branch"] == branch
+                    and row.get("commit_method", "worktree") in ("index", "worktree"),
                     "publication_identity_changed",
                 )
                 if "head" not in row:

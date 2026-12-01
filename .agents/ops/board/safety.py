@@ -12,6 +12,7 @@ from .errors import BoardError
 from .prose import single_backtick_openers
 
 MAX_SUBJECT_LENGTH = 200
+MAX_BODY_LENGTH = 60000
 
 # Only letters can precede a Japanese word separator. Punctuation, including
 # fullwidth punctuation, must still introduce Japanese-named absolute paths.
@@ -140,7 +141,7 @@ def text(
     if (
         not isinstance(value, str)
         or not value.strip()
-        or len(value) > (MAX_SUBJECT_LENGTH if subject else 60000)
+        or len(value) > (MAX_SUBJECT_LENGTH if subject else MAX_BODY_LENGTH)
     ):
         raise BoardError("board text is empty or too long")
     if subject and ("\n" in value or "\t" in value):

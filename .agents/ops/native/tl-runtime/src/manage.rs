@@ -1,4 +1,7 @@
-use crate::{gc, source, verify};
+use crate::{
+    activation::{self, Activation, Operation},
+    gc, source,
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -131,33 +134,36 @@ pub fn pointer_manifest(layout: &Layout, name: &str) -> Result<Option<Manifest>>
 
 pub fn pin(layout: &Layout, id: &str) -> Result<()> {
     let _guard = locked(layout)?;
+    Activation::ensure_idle(layout)?;
     ensure!(!disabled(layout)?, "runtime is disabled");
     let config = Config::read(layout)?;
     let path = index_path(layout)?;
     let mut index = Index::read(&path)?;
-    let manifest = passed_generation(layout, id)?;
-    let result = verify::run(layout, &config, &manifest)?;
+    let mut manifest = passed_generation(layout, id)?;
+    let result = Activation::new(&manifest, Operation::Pin).attempt(
+        layout,
+        &config,
+        &mut index,
+        &mut manifest,
+        false,
+    )?;
     ensure!(
         result.reason.is_none(),
         "pin verification failed: {}",
         json!(result)
     );
-    index.insert(&manifest);
-    index.write(&path)?;
-    switch_pointer(layout, PIN, id)?;
-    activate(layout, id)?;
-    index.reconcile_active(Some(&manifest));
-    index.write(&path)?;
     Ok(())
 }
 
 pub fn clear_pin(layout: &Layout) -> Result<()> {
     let _guard = locked(layout)?;
+    Activation::ensure_idle(layout)?;
     unlink(&layout.home.join(PIN))
 }
 
 pub fn disable(layout: &Layout) -> Result<()> {
     let _guard = locked(layout)?;
+    Activation::ensure_idle(layout)?;
     let index = layout.home.join(INDEX);
     let saved = layout.home.join(DISABLED_INDEX);
     let active = layout.home.join(ACTIVE);
@@ -185,6 +191,7 @@ pub fn disable(layout: &Layout) -> Result<()> {
 
 pub fn enable(layout: &Layout, generation: Option<&str>) -> Result<()> {
     let _guard = locked(layout)?;
+    Activation::ensure_idle(layout)?;
     if !disabled(layout)? {
         ensure!(
             generation.is_none(),
@@ -192,27 +199,17 @@ pub fn enable(layout: &Layout, generation: Option<&str>) -> Result<()> {
         );
         return Ok(());
     }
-    let parked = layout.home.join(PARKED);
     let active = layout.home.join(ACTIVE);
     ensure!(!exists(&active)?, "active exists while disabled");
     let manifest = match generation {
         Some(id) => Some(passed_generation(layout, id)?),
         None => pointer_manifest(layout, PARKED)?,
     };
-    let current_index = Index::read(&index_path(layout)?)?;
+    let mut current_index = Index::read(&index_path(layout)?)?;
     ensure!(
         manifest.is_some() || !remember_activation(layout, &current_index)?,
         "parked generation is missing; use enable --generation"
     );
-    if let Some(manifest) = &manifest {
-        EntryTable::read(&layout.generations().join(&manifest.id))?;
-        let result = verify::run(layout, &Config::read(layout)?, manifest)?;
-        ensure!(
-            result.reason.is_none(),
-            "enable verification failed: {}",
-            json!(result)
-        );
-    }
     let index = layout.home.join(INDEX);
     let saved = layout.home.join(DISABLED_INDEX);
     let restore_index = exists(&saved)?;
@@ -220,20 +217,24 @@ pub fn enable(layout: &Layout, generation: Option<&str>) -> Result<()> {
         !restore_index || !exists(&index)?,
         "both current and disabled index files exist"
     );
-    let gc_guard = layout.gc_lock()?;
-    gc_guard.lock()?;
-    if let Some(id) = generation {
-        switch_pointer(layout, PARKED, id)?;
-        unlink(&layout.home.join(PIN))?;
-    }
-    if manifest.is_some() {
-        record_activation(layout)?;
-    }
-    if restore_index {
-        fs::rename(saved, index)?;
-    }
-    if manifest.is_some() {
-        fs::rename(parked, active)?;
+    if let Some(mut manifest) = manifest {
+        let config = Config::read(layout)?;
+        let result = Activation::new(
+            &manifest,
+            Operation::Enable {
+                clear_pin: generation.is_some(),
+            },
+        )
+        .attempt(layout, &config, &mut current_index, &mut manifest, false)?;
+        ensure!(
+            result.reason.is_none(),
+            "enable verification failed: {}",
+            json!(result)
+        );
+    } else {
+        let gc_guard = layout.gc_lock()?;
+        gc_guard.lock()?;
+        activation::restore_index(layout)?;
     }
     Ok(())
 }
@@ -327,6 +328,11 @@ pub fn status(layout: &Layout, doctor: bool) -> Value {
         "activated",
         &mut errors,
     );
+    let pending_activation =
+        inspect(Activation::read(layout), "activation.json", &mut errors).flatten();
+    if pending_activation.is_some() {
+        errors.push("activation pending; run tl-runtime update --recheck".to_owned());
+    }
     if disabled == Some(false) && active.is_none() && (doctor || activation == Some(true)) {
         errors.push("no active generation".to_owned());
     }
@@ -366,6 +372,7 @@ pub fn status(layout: &Layout, doctor: bool) -> Value {
         "active": active,
         "parked": parked,
         "pin": pinned.map(|manifest| manifest.id),
+        "activation": pending_activation,
         "disabled": disabled,
         "index": index,
         "last_update": outcome,

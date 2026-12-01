@@ -11,8 +11,9 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime, timedelta
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -1605,7 +1606,7 @@ def test_human_posts_render_in_timeline_and_thread(
         )
         assert response.status_code == 200
     else:
-        world.post(to=["human"], body="@human Please check this post.")
+        world.question_for_human(body="@human Please check this post.")
     posts = client.get("/api/changes").json()["posts"]
     assert len(posts) == 1
     result = subprocess.run(
@@ -1967,8 +1968,160 @@ def saved_rows(world: World) -> dict[str, list[tuple[Any, ...]]]:
                 "deliveries",
                 "reactions",
                 "name_assignments",
+                "question_details",
             )
         }
+
+
+def test_all_parent_questions_and_web_answer_close_only_the_target(
+    world: World, client: TestClient
+) -> None:
+    w = world
+    oldest = w.question_for_human(
+        to=["human", w.assignments[3].name], subject="以前の質問"
+    )
+    w.board.messages.ack(w.env(3), post_id=oldest["id"], state="accepted")
+    inactive = w.board.messages.ask_human(
+        w.env(3),
+        subject="引継ぎ中",
+        operation="追加するか",
+        options="現状維持",
+        while_waiting="比較条件を確認する",
+    )["post"]
+    w.change(3, status="handoff_pending")
+    w.post(to=["human"], kind="request", subject="人間への依頼")
+
+    posts = []
+    for parent, subject in ((2, "受入条件の変更"), (1, "入力の削除")):
+        result = run_board(
+            w.env(parent),
+            "question",
+            "--subject",
+            subject,
+            "--operation",
+            "回答後に受入条件を確定する",
+            "--options",
+            f"A 現行を維持（推奨）。B は @{w.assignments[4].name} に相談",
+            "--while-waiting",
+            "合意済みテストを実行する",
+        )
+        assert result.returncode == 0, result.stderr
+        post = json.loads(result.stdout)["post"]
+        assert [(r["name"], r["delivery_state"]) for r in post["recipients"]] == [
+            ("human", "available")
+        ]
+        assert post.get("question_details") == {
+            "operation": "回答後に受入条件を確定する",
+            "options": f"A 現行を維持（推奨）。B は @{w.assignments[4].name} に相談",
+            "while_waiting": "合意済みテストを実行する",
+        }
+        assert post["body"] == ""
+        posts.append(post)
+    assert {bell.post_id for bell in w.fake.calls} == {oldest["id"]}
+
+    before = saved_rows(w)
+    listing = run_board(w.labels.env, "questions")
+    assert listing.returncode == 0, listing.stderr
+    questions = json.loads(listing.stdout)["questions"]
+    expected = [oldest, *posts]
+    assert [q["id"] for q in questions] == [post["id"] for post in expected]
+    assert [q["sender"]["parent"] for q in questions] == [1, 2, 1]
+    assert [q["subject"] for q in questions] == [post["subject"] for post in expected]
+    public_output = listing.stdout
+    for parent in (1, 2, 3):
+        private_output_absent(public_output, w.env(parent))
+    ages = [q["age_seconds"] for q in questions]
+    assert ages == sorted(ages, reverse=True) and ages[0] > ages[-1] >= 0
+    pending = importlib.import_module("board.questions").pending
+    observed = datetime.fromisoformat(posts[-1]["created_at"]) + timedelta(seconds=3671)
+    assert pending(w.labels.env, now=observed)["questions"][-1]["age_seconds"] == 3671
+    url = "/api/changes"
+    params = {
+        "include_questions": "true",
+        "name": w.assignments[1].name,
+        "direction": "sent",
+    }
+    selected = client.get(url, params=params).json()
+    assert [q["id"] for q in selected["questions"]] == [q["id"] for q in questions]
+    assert "questions" not in client.get(url).json()
+    assert saved_rows(w) == before
+
+    question_id = posts[0]["id"]
+    response = client.post(
+        f"/api/posts/{question_id}/replies",
+        headers=write_headers(client),
+        json={"body": "Aで進めてください。"},
+    )
+    assert response.status_code == 200, response.text
+    answer = response.json()["post"]
+    assert answer["resolves"] == question_id
+    w.assert_delivered(answer, [2])
+    bell = w.fake.calls[-1]
+    assert bell.sender_name == "human" and bell.owner_session == "codex:board-owner-2"
+    assert answer["id"] in bell.bell
+    with pytest.raises(w.board.errors.BoardError, match="sender or recipient"):
+        w.board.messages.read(w.env(1), answer["id"])
+    read = w.board.messages.read(w.env(2), answer["id"])
+    assert read["post"]["body"] == "Aで進めてください。"
+    root, saved_answer = client.get(f"/api/thread/{question_id}").json()["posts"]
+    assert root["recipients"][0]["response_state"] == "answered"
+    assert root["recipients"][0]["responded_at"] == saved_answer["created_at"]
+    remaining = client.get(url, params={**params, "cursor": selected["cursor"]}).json()
+    assert [q["id"] for q in remaining["questions"]] == [oldest["id"], posts[1]["id"]]
+    assert client.get(f"/api/thread/{inactive['id']}").status_code == 200
+
+
+def test_human_answer_survives_failed_bell_and_rejects_duplicate(
+    world: World, client: TestClient
+) -> None:
+    root = world.question_for_human()
+    world.fake.accepting = False
+    url = f"/api/posts/{root['id']}/replies"
+    headers = write_headers(client)
+    first = client.post(url, headers=headers, json={"body": "承認します。"}).json()[
+        "post"
+    ]
+    assert first["resolves"] == root["id"]
+    recipient = first["recipients"][0]
+    assert recipient["delivery_state"] == "delivery_failed"
+    assert recipient["delivery_reason"] == "receiver_not_accepting"
+    assert client.get("/api/changes?include_questions=true").json()["questions"] == []
+    assert (
+        world.board.messages.inbox(world.env(), unread=True)["posts"][0]["id"]
+        == first["id"]
+    )
+
+    before = saved_rows(world)
+    later = client.post(url, headers=headers, json={"body": "補足します。"})
+    assert later.status_code == 409
+    assert saved_rows(world) == before
+    assert len(world.fake.calls) == 1
+    thread = client.get(f"/api/thread/{root['id']}").json()["posts"]
+    assert thread[1]["resolves"] == root["id"]
+    assert thread[0]["recipients"][0]["responded_at"] == first["created_at"]
+
+
+def test_simultaneous_web_answers_save_and_deliver_one_reply(
+    world: World, client: TestClient
+) -> None:
+    question = world.question_for_human()
+    url = f"/api/posts/{question['id']}/replies"
+    headers = write_headers(client)
+    start = Barrier(2)
+
+    def answer(body: str) -> int:
+        start.wait(timeout=5)
+        return int(client.post(url, headers=headers, json={"body": body}).status_code)
+
+    with time_limit(10), ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(answer, ("Aで進めます。", "Bを選びます。"))) == [
+            200,
+            409,
+        ]
+    root, reply = client.get(f"/api/thread/{question['id']}").json()["posts"]
+    assert root["recipients"][0]["responded_at"] == reply["created_at"]
+    assert reply["resolves"] == question["id"]
+    assert [bell.post_id for bell in world.fake.calls] == [reply["id"]]
 
 
 def test_human_posts_and_replies_reach_parent_inbox_and_fake_bells(
@@ -2053,6 +2206,17 @@ def test_cli_human_recipient_unread_response_counts_and_read_api(
     ]
     for name in to:
         args.extend(["--to", name])
+    before = saved_rows(world)
+    missing = run_board(world.env(), *args)
+    assert missing.returncode == 2, "the new human question was saved without details"
+    assert saved_rows(world) == before
+    details = {
+        "operation": "追加比較を始めるか\n選択肢と推奨\n判断の前提を確認",
+        "options": "Aを推奨\n\nBの場合は翌日に開始",
+        "while_waiting": "進行中のテストを実行\n  結果の整理",
+    }
+    for name, value in details.items():
+        args.extend([f"--{name.replace('_', '-')}", value])
     result = run_board(world.env(), *args)
     assert result.returncode == 0, result.stderr
     post = json.loads(result.stdout)["post"]
@@ -2074,7 +2238,11 @@ def test_cli_human_recipient_unread_response_counts_and_read_api(
     )
     headers = write_headers(client)
     before = saved_rows(world)
-    assert client.get(f"/api/thread/{post['id']}").status_code == 200
+    thread = client.get(f"/api/thread/{post['id']}")
+    assert thread.status_code == 200
+    saved = thread.json()["posts"][0]
+    assert saved["question_details"] == details
+    assert saved["body"] == body
     assert saved_rows(world) == before  # Viewing a thread still never marks it read.
     read = client.post(f"/api/posts/{post['id']}/read", headers=headers)
     assert read.status_code == 200, read.text
@@ -2314,7 +2482,7 @@ def test_human_broadcast_uses_all_active_parents_without_a_sender_session(
 def test_human_receipts_reactions_and_counts_are_separate_from_parent_receipts(
     world: World, client: TestClient
 ) -> None:
-    post = world.post(
+    post = world.question_for_human(
         to=["human", world.assignments[2].name], body="@HuMaN 確認してください。"
     )
     assert [row["name"] for row in post["recipients"]] == [
@@ -2349,7 +2517,7 @@ def test_human_receipts_reactions_and_counts_are_separate_from_parent_receipts(
 def test_invalid_human_post_or_reply_cannot_save_or_mark_the_original_read(
     world: World, client: TestClient, body: str
 ) -> None:
-    root = world.post(to=["human"])
+    root = world.question_for_human()
     headers = write_headers(client)
     before = saved_rows(world)
     for url, payload in (
@@ -2411,17 +2579,21 @@ def test_web_writes_do_not_initialize_or_migrate_a_database(
     assert not world.store.path.exists() and world.fake.calls == []
 
 
-def test_shared_board_v5_web_requires_parent_register_before_v6_cutover(
-    parent_env: ParentEnv, board: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("old_version", [5, 6])
+def test_shared_board_web_requires_runtime_activation_and_keeps_legacy_questions(
+    parent_env: ParentEnv,
+    board: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    old_version: int,
 ) -> None:
     store = board.storage.Store(board.storage.directory(parent_env.env))
     store.directory.mkdir(parents=True)
     post_id = "1234" * 8
     with sqlite3.connect(store.path) as connection:
         connection.execute("PRAGMA foreign_keys=ON")
-        for migration in board.storage.MIGRATIONS[:5]:
+        for migration in board.storage.MIGRATIONS[:old_version]:
             migration(connection)
-        connection.execute("PRAGMA user_version=5")
+        connection.execute(f"PRAGMA user_version={old_version}")
         assignment = board.names.ensure_name(connection, "o/r", 1, "開発", now=NOW)
         connection.execute(
             "INSERT INTO posts VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -2432,7 +2604,7 @@ def test_shared_board_v5_web_requires_parent_register_before_v6_cutover(
                 assignment.name,
                 "o/r",
                 1,
-                "info",
+                "question",
                 0,
                 "切替前の投稿",
                 "共有DBの履歴。",
@@ -2440,27 +2612,43 @@ def test_shared_board_v5_web_requires_parent_register_before_v6_cutover(
                 post_id,
             ),
         )
+        connection.execute(
+            "INSERT INTO recipients(post_id,name) VALUES (?, 'human')", (post_id,)
+        )
+        connection.execute(
+            "INSERT INTO deliveries(post_id,idempotency_key,state) VALUES (?, 'legacy-delivery', 'available')",
+            (post_id,),
+        )
 
     create_app = importlib.import_module("board.web").create_app
     with pytest.raises(
-        board.errors.BoardError, match="requires migration through parent register"
+        board.errors.BoardError, match="requires migration during runtime activation"
     ):
         create_app(parent_env.env)
+    register = parent_env.cli("register", ok=None)
+    assert register.returncode == 1
+    assert json.loads(register.stdout)["board_sync"]["status"] == "error"
+    assert "requires migration during runtime activation" in register.stdout
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (5,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (old_version,)
 
+    store.migrate_existing()
     result = json.loads(parent_env.cli("register").stdout)
     assert result["board_sync"]["status"] == "retained"
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
     with TestClient(create_app(parent_env.env), base_url="http://127.0.0.1") as client:
-        current = client.get("/api/changes")
+        current = client.get("/api/changes?include_questions=true")
         assert current.status_code == 200
-        assert [post["id"] for post in current.json()["posts"]] == [post_id]
-        # A v5 process still using the same state rejects v6 at its version check.
+        payload = current.json()
+        assert [post["id"] for post in payload["posts"]] == [post_id]
+        assert [post["id"] for post in payload["questions"]] == [post_id]
+        assert payload["posts"][0]["body"] == "共有DBの履歴。"
+        assert "question_details" not in payload["posts"][0]
+        # An older process still using the same state rejects the newer schema.
         with monkeypatch.context() as old:
-            old.setattr(board.storage, "SCHEMA_VERSION", 5)
+            old.setattr(board.storage, "SCHEMA_VERSION", old_version)
             with (
                 pytest.raises(
                     board.errors.BoardError, match="unknown board schema version"
@@ -2501,7 +2689,7 @@ def test_browser_human_conversation_workflow(
     )
     runtime["panes"]["w1:p2"].update(agent="agy", agent_status="idle")
     world.labels.write(runtime)
-    root = world.post(
+    root = world.question_for_human(
         to=["human", world.assignments[2].name],
         body='@human <img src=x onerror="alert(1)"> を文字として表示',
     )
