@@ -200,12 +200,14 @@ def test_command_wall_breakdown_counts_nested_publication_work_once(
             with metrics.timed("lock.wait"):
                 seconds += 6
         seconds += 7
+        with metrics.timed("publication.decision_logs"), metrics.timed("registry.ipc"):
+            seconds += 4
     row = recorded(path)
-    assert row["elapsed_seconds"] == 28
+    assert row["elapsed_seconds"] == 32
     assert row["wall_breakdown_seconds"] == {
         "github": 2,
         "lock_wait": 6,
-        "publication": 12,
+        "publication": 16,
         "local": 8,
     }
     assert row["components"]["github.http"]["wall_seconds"] == 7

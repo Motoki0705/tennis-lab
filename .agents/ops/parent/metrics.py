@@ -167,7 +167,16 @@ _GITHUB_WALL_COMPONENTS = frozenset(
     }
 )
 _WALL_BREAKDOWN_COMMANDS = frozenset(
-    {"create-child", "review-preflight", "review-request"}
+    {
+        "create-child",
+        "handoff",
+        "merge-knowledge",
+        "publish-decision-log",
+        "publish-worker-log",
+        "release",
+        "review-preflight",
+        "review-request",
+    }
 )
 _GIT_WORDS = frozenset(
     [
@@ -205,6 +214,7 @@ _GIT_WORDS = frozenset(
         "status",
         "switch",
         "symbolic-ref",
+        "update-index",
         "update-ref",
         "worktree",
         "write-tree",

@@ -436,6 +436,10 @@ class Continuation:
         if command in EXPLICIT_PUBLICATION and self.generation is None:
             self.error = "log_owner_unavailable"
             return
+        with metrics.timed("publication.worker_logs"):
+            self._sweep(command, allow_batch=allow_batch)
+
+    def _sweep(self, command: str, *, allow_batch: bool) -> None:
         try:
             # No lock is held during Git/GitHub publication. Both this short
             # claim and the durable receipt below recheck the current generation.
@@ -483,17 +487,16 @@ class Continuation:
                 "workflow-report",
                 "publish-worker-log",
             }
-            with metrics.timed("publication.worker_logs"):
-                values = continue_workers(
-                    self.repo,
-                    self.parent,
-                    state_dir=self.store.directory,
-                    exclude=exclude,
-                    milestone=milestone,
-                    owner_check=publication_owner(
-                        self.store, self.repo, self.parent, self.identity, self.generation
-                    ),
-                )
+            values = continue_workers(
+                self.repo,
+                self.parent,
+                state_dir=self.store.directory,
+                exclude=exclude,
+                milestone=milestone,
+                owner_check=publication_owner(
+                    self.store, self.repo, self.parent, self.identity, self.generation
+                ),
+            )
             with self.store.operation(self.key), self.store.locked():
                 owner = self.store.parents.get(self.key, {})
                 if (

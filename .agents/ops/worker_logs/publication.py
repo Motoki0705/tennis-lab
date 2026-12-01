@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from lib.git_environment import git_environment
+from parent import metrics
 from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
 from worktree_cleanup.storage import CleanupError
 
@@ -597,7 +598,10 @@ class Publisher:
             self.git("worktree", "remove", str(tree))
 
     def publish(self, *, dry_run: bool = False, retry: bool = False) -> dict[str, Any]:
-        with nullcontext() if dry_run else journal.locked(self.path):
+        with (
+            metrics.timed("publication.worker_log"),
+            nullcontext() if dry_run else journal.locked(self.path),
+        ):
             row = journal.read(self.path)
             if row["state"] == "blocked" and not retry:
                 return {**journal.view(row), **({"dry_run": True} if dry_run else {})}
