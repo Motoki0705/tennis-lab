@@ -30,6 +30,11 @@ runtimeの終了は作業の成功ではない。失敗や不足を成功とし�
 ## CI・ローカルqueue・長時間コマンドの受け渡し
 
 ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、major修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、PR CIの完了前に `state: "done"` を返す。CI待機と失敗時の修正は親のレビュー進行CLIが扱う。
+
+通常PRとmajor修正では、コミット後の各push前に作業worktreeで `.venv/bin/python -m scripts.ci_metrics.prepush` を実行する。
+`scripts/ci_metrics/prepush.py` がない場合は、`git fetch origin main` で最新の `origin/main` を取得し、取り込んでから実行する。取り込めない場合や更新後も入口がない場合は、検証報告に「未導入のため未実行」と理由を明示する。
+長時間かかる規約テストは下記のローカルjobの手順で `kind: "local"` を宣言し、結果を確認してからpushする。選択理由をPRに残し、結果と所要を検証報告に含める。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
+
 このターンで実行できる短時間（目安数十秒以内）の検証を済ませる。外部の結果を受けてworkerが続ける作業は、投入・起動まで済ませて待機対象を宣言する。[CI待機を宣言する条件と具体例](../../skills/parent-session/references/workers.md#ciローカルqueueの待機)を参照する。
 手動委任ではparent CLIが監視と結果の受け渡しを担当する。自律親への委任では宣言を親へ返し、継続指示を受ける。
 CI・queue job・長時間ローカルコマンドの結果待ちに `clock.sleep`、シェルの `sleep`、状態の照会ループ、PTYの `write_stdin` 反復、`gh run watch`、`gh pr checks --watch` を使わない。短時間でも同じ。
