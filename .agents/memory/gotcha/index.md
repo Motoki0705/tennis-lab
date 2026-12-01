@@ -5,6 +5,7 @@
 - [親CLIのローカルE2Eは実セッションのAGY識別子を引き継ぐと登録に失敗する](agents-ops-local-failures-not-regressions.md)
 - [合意改訂後は既存の進行が止まり、同じPR集合では古い確認runが返ることがある](agreement-revision-strands-progression.md)
 - [実行中のbashスクリプトをその場で書き換えると、実行中のプロセスが新しい内容を途中から実行する](bash-script-edit-while-running.md)
+- [評価先を見せてはいけない目視判定は、結果を含まない別の子Issueで委任する](blind-review-needs-clean-child-issue.md)
 - [掲示板では日本語に英字の語をスラッシュで続けると私的パスとして拒否されることがある](board-japanese-slash-private-path.md)
 - [別PRで互換表の対象が変わると、キャッシュが無効になり実ソースの固定テストも落ちることがある](cache-compat-table-cross-pr-break.md)
 - [Claude Codeのbackgroundの監視は、会話のプロセスが終わると一緒に止まり、再開した会話へ通知は届かない](claude-background-monitor-dies-with-session.md) (claude)
