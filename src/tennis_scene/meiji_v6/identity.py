@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,8 +28,15 @@ from src.tennis_scene.player_identity.export import (
 )
 from src.tennis_scene.player_identity.gallery import load_identity_gallery
 from src.tennis_scene.player_identity.linking_config import CAUSAL, CLIP_CACHED, CLOSED
-from src.tennis_scene.player_identity.meiji_benchmark import IDENTITY_SCOPE
-from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
+from src.tennis_scene.player_identity.meiji_benchmark import (
+    IDENTITY_SCOPE,
+    LINKS_PATH,
+    REGISTRY_PATH,
+)
+from src.tennis_scene.player_identity.sidecars import (
+    PlayerIdentitySidecars,
+    load_player_identity_sidecars,
+)
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
     validate_identity_link_fields,
@@ -87,7 +94,9 @@ class GroundTruth:
                 raise ValueError(f"V6 GT tracking digest does not match T2: {clip}")
         return cls(document, sha256(raw).hexdigest())
 
-    def promote(self, scene: SceneResult) -> SceneResult:
+    def promote(
+        self, scene: SceneResult, sidecars: PlayerIdentitySidecars
+    ) -> SceneResult:
         clip = scene.metadata["dataset_clip_id"]
         registry = self.document["registry_ids"]
         rows = validate_player_identity_rows(
@@ -132,7 +141,7 @@ class GroundTruth:
                     "method": self.document["method"],
                     "margin_kind": "none",
                     "statuses": list(PLAYER_IDENTITY_STATUSES),
-                    "links_manifest_sha256": self.sha256,
+                    "links_manifest_sha256": sidecars.links_sha256,
                     "per_player": rows,
                 },
             },
@@ -146,7 +155,61 @@ class GroundTruth:
             player_identity_margin=np.zeros(len(rows), np.float32),
         )
         validate_scene_result_arrays(result)
+        sidecars.validate_scene(clip, result)
         return result
+
+
+@dataclass(frozen=True)
+class ReleaseAnnotations:
+    truth: GroundTruth
+    fields: dict[str, Any]
+    sidecars: PlayerIdentitySidecars
+
+    @classmethod
+    def read(
+        cls, root: Path, truth: GroundTruth, fields: dict[str, Any]
+    ) -> ReleaseAnnotations:
+        if (
+            fields.get("source") != "annotation"
+            or fields.get("annotation_sha256") != truth.sha256
+        ):
+            raise ValueError("Release identity references a different GT document")
+        registry, links = fields["identity_registry"], fields["player_identity_links"]
+        if (
+            registry["path"] != REGISTRY_PATH.as_posix()
+            or links["path"] != LINKS_PATH.as_posix()
+        ):
+            raise ValueError("V6 GT sidecars must use the standard release paths")
+        sidecars = load_player_identity_sidecars(
+            regular_file(root, REGISTRY_PATH),
+            regular_file(root, LINKS_PATH),
+            registry_sha256=registry["sha256"],
+            links_sha256=links["sha256"],
+        )
+        if (
+            sidecars.links["source"] != "annotation"
+            or sidecars.links["annotation_sha256"] != truth.sha256
+            or sidecars.links["base_manifest_sha256"] != V5_MANIFEST_SHA256
+            or set(sidecars.per_clip)
+            != {row["clip_id"] for row in truth.document["clips"].values()}
+        ):
+            raise ValueError("V6 GT sidecars do not match the reviewed annotations")
+        return cls(truth, fields, sidecars)
+
+    def promote(self, scene: SceneResult) -> SceneResult:
+        return self.truth.promote(scene, self.sidecars)
+
+
+class AutoLinkInputsValidator(Protocol):
+    def __call__(
+        self,
+        sidecars: PlayerIdentitySidecars,
+        inputs_path: Path,
+        manifest: Path,
+        /,
+        *,
+        manifest_sha256: str,
+    ) -> None: ...
 
 
 def publish_auto_sidecars(
@@ -154,7 +217,7 @@ def publish_auto_sidecars(
     supplied: Path,
     *,
     manifest_sha256: str,
-    tracking_sha256: Mapping[str, str],
+    validate_inputs: AutoLinkInputsValidator,
 ) -> dict[str, Any]:
     """Adopt precomputed match_default documents beside the release they describe."""
     release, supplied = release.resolve(), supplied.resolve()
@@ -165,16 +228,13 @@ def publish_auto_sidecars(
     ):
         raise ValueError("Automatic sidecars require a published V6 release")
     rows = {row["clip_id"]: row for row in manifest["clips"]}
-    if tracking_sha256 != {
-        clip: row["tracking"]["sha256"] for clip, row in rows.items()
-    }:
-        raise ValueError("Automatic sidecars must follow the V6 T2 tracking inventory")
     destination = (
         release.with_name("multiview-v6-identity") / manifest_sha256 / "match_default"
     )
     if supplied.is_relative_to(release) or destination.resolve() != destination:
         raise ValueError("Use a sidecar directory separate from the V6 release")
-    names = (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE)
+    inputs_file = "auto_link_inputs.json"
+    names = (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE, inputs_file)
     docs = {name: regular_file(supplied, name).read_bytes() for name in names}
     hashes = {name: sha256(contents).hexdigest() for name, contents in docs.items()}
     sidecars = load_player_identity_sidecars(
@@ -184,6 +244,14 @@ def publish_auto_sidecars(
         links_sha256=hashes[LINKS_FILE],
     )
     links: Mapping[str, Any] = sidecars.links
+    if hashes[inputs_file] != links.get("identity_inputs_sha256"):
+        raise ValueError("Automatic links do not pin the supplied input receipt bytes")
+    validate_inputs(
+        sidecars,
+        supplied / inputs_file,
+        release / MANIFEST,
+        manifest_sha256=manifest_sha256,
+    )
     settings = links.get("settings", {})
     if (
         links["source"] != "auto_link"
@@ -223,7 +291,9 @@ def publish_auto_sidecars(
             )
     binding = {
         "manifest_sha256": manifest_sha256,
-        "tracking_sha256": dict(tracking_sha256),
+        "tracking_sha256": {
+            clip: row["tracking"]["sha256"] for clip, row in rows.items()
+        },
         "files": hashes,
     }
     if destination.exists():

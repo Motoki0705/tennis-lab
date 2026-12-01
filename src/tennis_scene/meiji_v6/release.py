@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -26,7 +27,7 @@ from src.tennis_scene.ball_events.meiji_benchmark import (
     BenchmarkInputs,
     read_benchmark_sums,
 )
-from src.tennis_scene.meiji_v6.identity import GroundTruth
+from src.tennis_scene.meiji_v6.identity import GroundTruth, ReleaseAnnotations
 from src.tennis_scene.meiji_v6.inputs import (
     MANIFEST,
     SUMS,
@@ -70,6 +71,7 @@ from src.tennis_scene.pipeline.storage.scene_export import (
     write_scene_archive_extension,
 )
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
+from src.tennis_scene.player_identity.meiji_benchmark import LINKS_PATH, REGISTRY_PATH
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.inference_recording import InferenceRecorder, recording_context, span
@@ -259,13 +261,13 @@ def _event_base(root: Path, store: StoreReader) -> Path:
     return archive
 
 
-def _adopt_gt(store: StoreReader, archive: Path, gt: GroundTruth) -> None:
+def _adopt_gt(store: StoreReader, archive: Path, gt: ReleaseAnnotations) -> None:
     expected = gt.promote(load_scene_result(archive))
     export_id = document_digest(
         {
             "scene_schema_version": 5,
             "event_archive_sha256": sha256_file(archive),
-            "gt_sha256": gt.sha256,
+            "links_sha256": gt.sidecars.links_sha256,
         }
     )
     output = store.root / "exports" / export_id / "scene.npz"
@@ -297,7 +299,7 @@ def _verify_clip(
     inputs: FixedInputs,
     v4: BenchmarkInputs,
     record: ReleaseClip,
-    gt: GroundTruth | None,
+    gt: ReleaseAnnotations | None,
     digests: dict[Path, str],
 ) -> tuple[dict[str, Any], set[Path]]:
     clip = record.clip
@@ -446,7 +448,7 @@ def _manifest(
     inputs: FixedInputs,
     rows: list[dict[str, Any]],
     receipt: dict[str, Any],
-    gt: GroundTruth | None,
+    gt: ReleaseAnnotations | None,
     profile: str,
     digests: dict[Path, str],
     root: Path,
@@ -504,11 +506,7 @@ def _manifest(
         },
         "player_identities": {"status": "pending", "reason": "pilot_without_gt"}
         if gt is None
-        else {
-            "status": "joined",
-            "source": "annotation",
-            "annotation_sha256": gt.sha256,
-        },
+        else {**gt.fields, "status": "joined"},
         "clips": rows,
         "splits": splits,
         "ball_events": event_totals,
@@ -535,8 +533,11 @@ def build_release(
     profile: str,
     *,
     gt_path: Path | None,
+    write_gt_sidecars: Callable[[Path, Path, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     overrides = placement_overrides(profile, publish=gt_path is not None)
+    if gt_path is not None and write_gt_sidecars is None:
+        raise ValueError("V6 publication requires the reviewed GT sidecar writer")
     placement = json_value(
         configure_body(
             inputs.progress["pipeline_config_yaml"], overrides
@@ -577,7 +578,12 @@ def build_release(
     timing: dict[str, float] = {}
     failures: dict[str, dict[str, int]] = {}
 
-    def verify(root: Path, *, create: bool) -> dict[str, Any]:
+    def verify(
+        root: Path,
+        *,
+        create: bool,
+        annotations: ReleaseAnnotations | None = None,
+    ) -> dict[str, Any]:
         results = []
         found = _inventory(root)
         if create:
@@ -590,10 +596,10 @@ def build_release(
                 )
             for path, digest in digests.items():
                 inputs.checks.check(regular_file(root, path), digest)
-        expected = set()
+        expected = {REGISTRY_PATH, LINKS_PATH} if annotations is not None else set()
         for clip in clips:
             try:
-                row, paths = _verify_clip(root, inputs, v4, clip, gt, digests)
+                row, paths = _verify_clip(root, inputs, v4, clip, annotations, digests)
             except ParityError as error:
                 failures[clip.clip.key] = error.differences
                 continue
@@ -612,7 +618,9 @@ def build_release(
             )
         if set(digests) != (expected if create else expected | {MANIFEST}):
             raise ValueError("Release has missing or unexpected files")
-        manifest = _manifest(inputs, results, receipt, gt, profile, digests, root)
+        manifest = _manifest(
+            inputs, results, receipt, annotations, profile, digests, root
+        )
         if create:
             write_json_atomic(root / MANIFEST, manifest)
             digests[MANIFEST] = sha256_file(root / MANIFEST)
@@ -630,7 +638,13 @@ def build_release(
         return manifest
 
     if output.exists():
-        manifest = verify(output, create=False)
+        annotations = None
+        if gt is not None:
+            existing = json.loads(regular_file(output, MANIFEST).read_bytes())
+            annotations = ReleaseAnnotations.read(
+                output, gt, existing["player_identities"]
+            )
+        manifest = verify(output, create=False, annotations=annotations)
         status = "verified"
     else:
         config = EventDetectionConfig(
@@ -645,6 +659,11 @@ def build_release(
             prefix=f".{output.name}-", dir=output.parent
         ) as directory:
             staging = Path(directory)
+            annotations = None
+            if gt is not None:
+                assert gt_path is not None and write_gt_sidecars is not None
+                fields = write_gt_sidecars(staging, gt_path, gt.sha256)
+                annotations = ReleaseAnnotations.read(staging, gt, fields)
             with InferenceRecorder(
                 recording, metadata={"phase": "release", "commit": commit}
             ):
@@ -661,13 +680,15 @@ def build_release(
                             code_commit=commit,
                             code_identity=code_identity,
                         )
-                        if gt is not None:
+                        if annotations is not None:
                             _adopt_gt(
-                                StoreReader(destination / "scene.json"), archive, gt
+                                StoreReader(destination / "scene.json"),
+                                archive,
+                                annotations,
                             )
                         (destination / ".scene.lock").unlink()
                     timing[clip.clip.key] = perf_counter() - start
-                manifest = verify(staging, create=True)
+                manifest = verify(staging, create=True, annotations=annotations)
             measurements = json.loads(recording.read_bytes())
             if measurements["status"] != "complete":
                 raise ValueError(

@@ -414,7 +414,7 @@ GPU 段の先行計算には `precompute` を使い、キャッシュのある�
 
 公開先は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` です。公開時は `--publish`、
 `--identity-gt`、コードで登録した確定済みの配置プロファイル、および全69クリップが必要です。
-候補 `s1-b0` は保存済み設定の `max_nfev` を 800 に上書きします。確定済みプロファイルの一覧は現在空です。
+確定済みの `s1-b0` は保存済み設定に `max_nfev=800`、`orientation_mode=correction_yaw`、`solver_method=whole` を適用します。 [#2882 の採否記録](https://github.com/Motoki0705/tennis-lab/issues/2882#issuecomment-7316832767)
 GT は [T2 の追跡に結び付く版 2 の文書](meiji_v6/identity.py) で受け渡します。`clips.clip_NNN` に
 `clip_id`、追跡記述子の `tracking_sha256` と P 軸順の `per_player` を入れます。
 公開版は GT を `source=annotation` として SceneResult v5 に保持します。

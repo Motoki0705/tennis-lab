@@ -13,7 +13,12 @@ from src.tennis_scene.archive import save_scene_result
 from src.tennis_scene.ball_events.meiji_benchmark import CLIP_IDS, BenchmarkInputs
 from src.tennis_scene.evaluation.ball3d.loco_reference import load_meiji_benchmark
 from src.tennis_scene.meiji_v6 import __main__ as cli
-from src.tennis_scene.meiji_v6.identity import GroundTruth
+from src.tennis_scene.meiji_v6 import reconstruction
+from src.tennis_scene.meiji_v6.identity import (
+    GroundTruth,
+    ReleaseAnnotations,
+    publish_auto_sidecars,
+)
 from src.tennis_scene.meiji_v6.inputs import (
     V5_MANIFEST_SHA256,
     FileChecks,
@@ -34,6 +39,12 @@ from src.tennis_scene.meiji_v6.release import ParityError, verify_ball_events
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.player_identity.meiji_benchmark import LINKS_PATH, REGISTRY_PATH
+from src.tennis_scene.player_identity.sidecars import (
+    IDENTITY_REGISTRY_SCHEMA,
+    PLAYER_IDENTITY_LINKS_SCHEMA,
+)
+from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_STATUSES
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.io import json_value, write_json_atomic
@@ -182,7 +193,13 @@ def test_v6_rejects_old_tracking_lineage_even_with_intact_array_hashes(
         ([], "explicit --placement-profile"),
         (["--placement-profile", "unknown"], "Unknown placement profile"),
         (
-            ["--placement-profile", "s1-b0", "--publish", "--identity-gt", "gt.json"],
+            [
+                "--placement-profile",
+                "unconfirmed",
+                "--publish",
+                "--identity-gt",
+                "gt.json",
+            ],
             "confirmed placement profile",
         ),
     ],
@@ -190,9 +207,13 @@ def test_v6_rejects_old_tracking_lineage_even_with_intact_array_hashes(
 def test_v6_cli_rejects_invalid_or_unconfirmed_placement_before_opening_inputs(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     flags: list[str],
     message: str,
 ) -> None:
+    monkeypatch.setitem(
+        reconstruction.CANDIDATE_PROFILES, "unconfirmed", {"max_nfev": 200}
+    )
     work = tmp_path / "work"
     with pytest.raises(SystemExit):
         cli.main(
@@ -220,9 +241,10 @@ def test_v6_validates_placement_override_with_the_runtime_schema(
         "tests/integration/tennis_scene/fixtures/multiview_saved_batch.yaml"
     )
     payload = config_path.read_text().replace("TEST_PROJECT_ROOT", str(tmp_path))
-    config = configure_body(payload, placement_overrides("s1-b0", publish=False))
+    config = configure_body(payload, placement_overrides("s1-b0", publish=True))
     assert config.player_placement.max_nfev == 800
     assert config.player_placement.orientation_mode == "correction_yaw"
+    assert config.player_placement.solver_method == "whole"
     with pytest.raises(ValueError, match="max_nfev"):
         configure_body(payload, {"max_nfev": -1})
     with pytest.raises(ValueError, match="unrecognized_option"):
@@ -298,6 +320,56 @@ def _identity_document() -> dict[str, Any]:
     }
 
 
+def _standard_links(
+    root: Path,
+    document: dict[str, Any],
+    *,
+    source: str,
+    base_sha256: str,
+    **extra: Any,
+) -> dict[str, Any]:
+    common = {
+        name: document[name]
+        for name in ("identity_scope", "registry_version", "registry_ids")
+    }
+    write_json_atomic(
+        root / REGISTRY_PATH,
+        {"schema": IDENTITY_REGISTRY_SCHEMA, "schema_version": 1, **common},
+    )
+    registry_sha256 = sha256_file(root / REGISTRY_PATH)
+    write_json_atomic(
+        root / LINKS_PATH,
+        {
+            "schema": PLAYER_IDENTITY_LINKS_SCHEMA,
+            "schema_version": 1,
+            **common,
+            "source": source,
+            "method": document["method"],
+            "margin_kind": "none",
+            "statuses": list(PLAYER_IDENTITY_STATUSES),
+            "identity_registry_sha256": registry_sha256,
+            "base_manifest_sha256": base_sha256,
+            **extra,
+            "links": [
+                {"clip_id": CLIP, **row}
+                for row in document["clips"]["clip_062"]["per_player"]
+            ],
+        },
+    )
+    return {
+        "source": source,
+        **extra,
+        "identity_registry": {
+            "path": REGISTRY_PATH.as_posix(),
+            "sha256": registry_sha256,
+        },
+        "player_identity_links": {
+            "path": LINKS_PATH.as_posix(),
+            "sha256": sha256_file(root / LINKS_PATH),
+        },
+    }
+
+
 def test_v6_uses_gt_only_for_the_bound_t2_digest_and_player_axis(
     tmp_path: Path,
     four_player_v4: SceneResult,
@@ -311,10 +383,24 @@ def test_v6_uses_gt_only_for_the_bound_t2_digest_and_player_axis(
     with pytest.raises(ValueError, match="previous player_identity_links"):
         GroundTruth.read(old, {CLIP: "a" * 64})
     gt = GroundTruth.read(path, {CLIP: "a" * 64})
+    release = tmp_path / "release"
+    fields = _standard_links(
+        release,
+        gt.document,
+        source="annotation",
+        base_sha256=V5_MANIFEST_SHA256,
+        annotation_sha256=gt.sha256,
+    )
+    bound = ReleaseAnnotations.read(release, gt, fields)
     four_player_v4.metadata["dataset_clip_id"] = CLIP
-    scene = gt.promote(four_player_v4)
+    scene = bound.promote(four_player_v4)
     assert scene.schema_version == 5
     assert scene.metadata["player_identities"]["source"] == "annotation"
+    assert (
+        scene.metadata["player_identities"]["links_manifest_sha256"]
+        == fields["player_identity_links"]["sha256"]
+    )
+    assert scene.metadata["player_identities"]["links_manifest_sha256"] != gt.sha256
     np.testing.assert_array_equal(
         scene.player_frame_global_id_index,
         [[3, 1, -1], [1, 1, 1], [-1, -1, -1], [0, 0, 0]],
@@ -322,7 +408,54 @@ def test_v6_uses_gt_only_for_the_bound_t2_digest_and_player_axis(
     assert four_player_v4.player_track_ids is not None
     four_player_v4.player_track_ids[0] = 99
     with pytest.raises(ValueError, match="reconstructed P axis"):
-        gt.promote(four_player_v4)
+        bound.promote(four_player_v4)
+
+
+def test_automatic_sidecar_publication_calls_the_pinned_receipt_validator(
+    tmp_path: Path,
+) -> None:
+    release = tmp_path / "multiview-v6"
+    manifest = release / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "benchmark_id": "meiji_4cam/multiview-v6",
+            "pilot": False,
+            "clips": [{"clip_id": CLIP, "tracking": {"sha256": "a" * 64}}],
+        },
+    )
+    digest = sha256_file(manifest)
+    supplied = tmp_path / "input" / REGISTRY_PATH.parent
+    receipt = supplied / "auto_link_inputs.json"
+    write_json_atomic(receipt, {"clips": {CLIP: {"tracking_sha256": "b" * 64}}})
+    write_json_atomic(supplied / "identity_gallery.json", {})
+    fields = _standard_links(
+        tmp_path / "input",
+        _identity_document(),
+        source="auto_link",
+        base_sha256=digest,
+        identity_inputs_sha256=sha256_file(receipt),
+    )
+
+    def refuse_different_tracking(
+        sidecars: Any, inputs_path: Path, manifest_path: Path, *, manifest_sha256: str
+    ) -> None:
+        assert (inputs_path, manifest_path, manifest_sha256) == (
+            receipt,
+            manifest,
+            digest,
+        )
+        assert sidecars.links_sha256 == fields["player_identity_links"]["sha256"]
+        raise ValueError("Tracking input receipt differs from release")
+
+    with pytest.raises(ValueError, match="Tracking input receipt differs from release"):
+        publish_auto_sidecars(
+            release,
+            supplied,
+            manifest_sha256=digest,
+            validate_inputs=refuse_different_tracking,
+        )
+    assert not (tmp_path / "multiview-v6-identity").exists()
 
 
 def test_meiji_reader_accepts_released_v6_with_scene_schema_v5(tmp_path: Path) -> None:

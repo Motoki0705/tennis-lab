@@ -85,8 +85,14 @@ BODY_BINDINGS = {
     ASSEMBLY: {"tracked": INPUT_NODE, "placement": PLACEMENT},
 }
 
-CANDIDATE_PROFILES: dict[str, Mapping[str, object]] = {"s1-b0": {"max_nfev": 800}}
-CONFIRMED_PROFILES: dict[str, Mapping[str, object]] = {}
+CANDIDATE_PROFILES: dict[str, Mapping[str, object]] = {}
+CONFIRMED_PROFILES: dict[str, Mapping[str, object]] = {
+    "s1-b0": {
+        "max_nfev": 800,
+        "orientation_mode": "correction_yaw",
+        "solver_method": "whole",
+    },
+}
 
 
 def placement_overrides(profile: str, *, publish: bool) -> Mapping[str, object]:
@@ -119,11 +125,14 @@ def body_source_files(source: Path) -> dict[str, str]:
         "tennis_scene/analytics/",
         "tennis_scene/evaluation/",
     )
+    consumer_files = {
+        "tennis_scene/scripts/build_meiji_tracking_identity.py",
+        "utils/configuration/inventory.py",
+    }
     return {
         name: digest
         for name, digest in source_digests(source).items()
-        if not name.startswith(consumer_paths)
-        and name != "utils/configuration/inventory.py"
+        if not name.startswith(consumer_paths) and name not in consumer_files
     }
 
 
