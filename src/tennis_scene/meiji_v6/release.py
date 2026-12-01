@@ -26,7 +26,11 @@ from src.tennis_scene.ball_events.meiji_benchmark import (
     BenchmarkInputs,
     read_benchmark_sums,
 )
-from src.tennis_scene.meiji_v6.identity import GroundTruth, ReleaseAnnotations
+from src.tennis_scene.meiji_v6.identity import (
+    TRACKING_ANNOTATION_PATH,
+    GroundTruth,
+    ReleaseAnnotations,
+)
 from src.tennis_scene.meiji_v6.inputs import (
     MANIFEST,
     SUMS,
@@ -35,6 +39,7 @@ from src.tennis_scene.meiji_v6.inputs import (
     FixedClip,
     FixedInputs,
     PinnedArtifact,
+    read_published_tracking,
     regular_file,
     sha256_file,
 )
@@ -44,6 +49,7 @@ from src.tennis_scene.meiji_v6.reconstruction import (
     PLACEMENT,
     SCENE_NODES,
     _input_pins,
+    _recorded_reference,
     body_store,
     configure_body,
     placement_overrides,
@@ -69,11 +75,12 @@ from src.tennis_scene.pipeline.storage.scene_export import (
     verify_scene_archive_extension,
     write_scene_archive_extension,
 )
-from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
+from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.player_identity.meiji_benchmark import LINKS_PATH, REGISTRY_PATH
 from src.tennis_scene.player_identity.tracking_sidecars import tracking_pins
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.visualization.review.store import StoreReader
+from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.inference_recording import InferenceRecorder, recording_context, span
 from src.utils.io import json_value, write_json_atomic
 
@@ -187,19 +194,28 @@ def _body_clips(
     for row in rows:
         clip = inputs.read_clip(row, verify_upstream=False)
         evidence = receipt["clips"][clip.key]
-        tracking = verified_track(clip, track_store(work, clip), inputs.checks)
-        if evidence["track"]["sha256"] != tracking.reference["sha256"]:
-            raise ValueError(
-                f"{clip.key}: body build does not name the current T2 tracking"
-            )
-        store = StoreReader(body_store(work, clip) / "scene.json")
-        inputs.checks.check(store.index_path, evidence["scene_index"]["sha256"])
+        track_root = track_store(work, clip)
+        tracking = verified_track(
+            clip,
+            track_root,
+            inputs.checks,
+            expected=_recorded_reference(work, track_root, evidence["track"]),
+        )
+        body_root = body_store(work, clip)
+        index = regular_file(body_root, "scene.json")
+        store = StoreReader(
+            index, document=read_pinned_json(index, evidence["scene_index"]["sha256"])
+        )
         components = verify_body_lineage(
             store,
             _input_pins(clip, tracking),
             receipt["body_implementation_sha256"],
             SCENE_NODES,
             checks=inputs.checks,
+            expected={
+                node: _recorded_reference(work, body_root, evidence["components"][node])
+                for node in SCENE_NODES
+            },
         )
         if (
             components[PLACEMENT].descriptor["identity"]["settings"]["placement"]
@@ -208,8 +224,9 @@ def _body_clips(
             raise ValueError(
                 f"{clip.key}: body placement settings differ from the requested build"
             )
-        scene = indexed_scene_path(
-            store.index_path,
+        scene = resolve_indexed_scene(
+            store.document,
+            body_root,
             required_components={ASSEMBLY: components[ASSEMBLY].reference},
         )
         inputs.checks.check(scene, evidence["scene"]["sha256"])
@@ -237,11 +254,11 @@ def _stage_assembly(
     target_root: Path = staging / record.clip.index.relative_to(inputs.v5.root).parent
     target_root.mkdir()
     shutil.copyfile(record.store.index_path, target_root / "scene.json")
-    for artifact in record.components.values():
+    for artifact in (*record.components.values(), record.track):
         ref = artifact.reference
         target = target_root / ref["path"]
         target.parent.mkdir(parents=True)
-        shutil.copyfile(regular_file(record.store.root, ref["path"]), target)
+        shutil.copyfile(regular_file(artifact.directory, target.name), target)
         for name in artifact.descriptor["arrays"]:
             shutil.copyfile(
                 regular_file(artifact.directory, name), target.parent / name
@@ -315,7 +332,10 @@ def _verify_clip(
         if digests[rel] != ref["sha256"]:
             raise ValueError(f"Release media digest disagrees with v5: {rel}")
         expected.add(rel)
-    store = StoreReader(regular_file(root, index_rel))
+    index_path = regular_file(root, index_rel)
+    store = StoreReader(
+        index_path, document=read_pinned_json(index_path, digests[index_rel])
+    )
     if set(store.references) != set(SCENE_NODES) | {EVENT_DETECTION} or any(
         store.references[node] != artifact.reference
         for node, artifact in record.components.items()
@@ -324,8 +344,8 @@ def _verify_clip(
             f"{clip.key}: published scene has different T2 body components"
         )
     event_ref = store.references[EVENT_DETECTION]
-    archive = indexed_scene_path(
-        store.index_path, required_components={EVENT_DETECTION: event_ref}
+    archive = resolve_indexed_scene(
+        store.document, store.root, required_components={EVENT_DETECTION: event_ref}
     )
     event = PinnedArtifact.read(
         store.root,
@@ -375,8 +395,19 @@ def _verify_clip(
     verify_observed(clip.key, observed, scene)
     if scene.schema_version != (4 if gt is None else 5):
         raise ValueError(f"{clip.key}: unexpected published SceneResult schema")
-    for artifact in (*record.components.values(), event):
-        relative = index_rel.parent / artifact.reference["path"]
+    track_ref = {
+        **record.track.reference,
+        "path": (index_rel.parent / record.track.reference["path"]).as_posix(),
+    }
+    tracking = read_published_tracking(
+        root, {**clip.row, "tracking": track_ref}, inputs.checks
+    )
+    for artifact in (*record.components.values(), event, tracking):
+        relative = (
+            Path(track_ref["path"])
+            if artifact is tracking
+            else index_rel.parent / artifact.reference["path"]
+        )
         if digests[relative] != artifact.reference["sha256"]:
             raise ValueError(f"Component checksum differs from the index: {relative}")
         expected.add(relative)
@@ -425,7 +456,7 @@ def _verify_clip(
             "all_four_placed_frames": all_placed,
             "all_four_placed_ratio": all_placed / scene.num_frames,
         },
-        "tracking": record.track.reference,
+        "tracking": track_ref,
         "multiview_scene_inputs": record.components[INPUT_NODE].reference,
         "upstream": {
             **{
@@ -589,6 +620,7 @@ def build_release(
     ) -> dict[str, Any]:
         results = []
         found = _inventory(root)
+        existing = None
         if create:
             digests = {path: sha256_file(root / path) for path in found}
         else:
@@ -599,7 +631,16 @@ def build_release(
                 )
             for path, digest in digests.items():
                 inputs.checks.check(regular_file(root, path), digest)
-        expected = {REGISTRY_PATH, LINKS_PATH} if annotations is not None else set()
+            existing = read_pinned_json(regular_file(root, MANIFEST), digests[MANIFEST])
+            if gt is not None:
+                annotations = ReleaseAnnotations.read(
+                    root, gt, existing["player_identities"]
+                )
+        expected = (
+            {REGISTRY_PATH, LINKS_PATH, TRACKING_ANNOTATION_PATH}
+            if annotations is not None
+            else set()
+        )
         for clip in clips:
             try:
                 row, paths = _verify_clip(root, inputs, v4, clip, annotations, digests)
@@ -619,6 +660,17 @@ def build_release(
             raise ValueError(
                 f"V5 ball/event parity failed for {len(failures)} clips: {failures}"
             )
+        if annotations is not None:
+            annotations.truth.verify_tracking(
+                tracking_pins(
+                    (
+                        row["clip_id"],
+                        row["tracking"]["artifact_id"],
+                        row["tracking"]["sha256"],
+                    )
+                    for row in results
+                )
+            )
         if set(digests) != (expected if create else expected | {MANIFEST}):
             raise ValueError("Release has missing or unexpected files")
         manifest = _manifest(
@@ -633,7 +685,7 @@ def build_release(
                 ),
                 encoding="utf-8",
             )
-        elif json.loads((root / MANIFEST).read_bytes()) != manifest:
+        elif existing != manifest:
             raise ValueError(
                 "Existing manifest differs from the verified release inputs and scenes"
             )
@@ -641,13 +693,7 @@ def build_release(
         return manifest
 
     if output.exists():
-        annotations = None
-        if gt is not None:
-            existing = json.loads(regular_file(output, MANIFEST).read_bytes())
-            annotations = ReleaseAnnotations.read(
-                output, gt, existing["player_identities"]
-            )
-        manifest = verify(output, create=False, annotations=annotations)
+        manifest = verify(output, create=False)
         status = "verified"
     else:
         config = EventDetectionConfig(

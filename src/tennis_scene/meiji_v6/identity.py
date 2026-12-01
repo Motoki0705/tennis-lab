@@ -18,6 +18,8 @@ from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.meiji_v6.inputs import (
     MANIFEST,
     V5_MANIFEST_SHA256,
+    FileChecks,
+    read_published_tracking,
     regular_file,
     sha256_file,
 )
@@ -42,6 +44,7 @@ from src.tennis_scene.player_identity.tracking_sidecars import (
     TrackingPins,
     annotation_tracking_pins,
     read_reviewed_annotation,
+    tracking_pins,
     validate_published_auto_links,
     write_tracking_annotation_sidecars,
 )
@@ -52,6 +55,8 @@ from src.tennis_scene.player_identity_schema import (
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
+
+TRACKING_ANNOTATION_PATH = LINKS_PATH.with_name("gt_cross_clip.json")
 
 
 @dataclass(frozen=True)
@@ -83,6 +88,13 @@ class GroundTruth:
             raise ValueError(
                 f"V6 GT tracking references differ from T2: {', '.join(changed)}"
             )
+
+    def release_reference(self) -> dict[str, str]:
+        return {
+            "path": TRACKING_ANNOTATION_PATH.as_posix(),
+            "sha256": self.sha256,
+            "visual_review_sha256": self.visual_review_sha256,
+        }
 
     def promote(
         self, scene: SceneResult, sidecars: PlayerIdentitySidecars
@@ -162,13 +174,29 @@ class ReleaseAnnotations:
 
     @classmethod
     def write(cls, root: Path, truth: GroundTruth) -> ReleaseAnnotations:
+        raw = truth.path.read_bytes()
+        if sha256(raw).hexdigest() != truth.sha256:
+            raise ValueError("V6 GT changed before copying the reviewed annotation")
         fields, sidecars = write_tracking_annotation_sidecars(
             root,
             truth.path,
             annotation_sha256=truth.sha256,
             visual_review_sha256=truth.visual_review_sha256,
         )
+        with (root / TRACKING_ANNOTATION_PATH).open("xb") as stream:
+            stream.write(raw)
+        fields["tracking_annotation"] = truth.release_reference()
         return cls(truth, fields, sidecars)
+
+    @classmethod
+    def from_manifest(cls, root: Path, fields: dict[str, Any]) -> ReleaseAnnotations:
+        reference = fields["tracking_annotation"]
+        truth = GroundTruth.read(
+            regular_file(root, TRACKING_ANNOTATION_PATH),
+            reference["sha256"],
+            visual_review_sha256=reference["visual_review_sha256"],
+        )
+        return cls.read(root, truth, fields)
 
     @classmethod
     def read(
@@ -177,8 +205,10 @@ class ReleaseAnnotations:
         if (
             fields.get("source") != "annotation"
             or fields.get("annotation_sha256") != truth.sha256
+            or fields.get("tracking_annotation") != truth.release_reference()
         ):
             raise ValueError("Release identity references a different GT document")
+        FileChecks().check(regular_file(root, TRACKING_ANNOTATION_PATH), truth.sha256)
         registry, links = fields["identity_registry"], fields["player_identity_links"]
         if (
             registry["path"] != REGISTRY_PATH.as_posix()
@@ -270,11 +300,21 @@ def publish_auto_sidecars(
         or links.get("feature_identity") != gallery.feature_identity
     ):
         raise ValueError("Automatic sidecar gallery and registry disagree")
+    checks = FileChecks()
+    annotations = ReleaseAnnotations.from_manifest(
+        release, manifest["player_identities"]
+    )
+    checked_tracking = []
     for clip, row in rows.items():
-        export = row["exports"]["scene/scene"]
-        archive = regular_file(release, export["path"])
-        if sha256_file(archive) != export["sha256"]:
-            raise ValueError(f"V6 archive checksum changed: {clip}")
+        track = read_published_tracking(release, row, checks).reference
+        checked_tracking.append((clip, track["artifact_id"], track["sha256"]))
+        exports = row["exports"]
+        archive = regular_file(release, exports["scene/scene"]["path"])
+        metadata = regular_file(release, exports["scene/metadata"]["path"])
+        if archive.with_suffix(".metadata.json") != metadata:
+            raise ValueError(f"V6 scene metadata path changed: {clip}")
+        checks.check(archive, exports["scene/scene"]["sha256"])
+        checks.check(metadata, exports["scene/metadata"]["sha256"])
         scene = load_scene_result(archive)
         if scene.player_track_ids is None or scene.player_track_ids.tolist() != [
             link["player_track_id"] for link in sidecars.per_clip[clip]
@@ -282,6 +322,7 @@ def publish_auto_sidecars(
             raise ValueError(
                 f"Automatic links disagree with the V6 player axis: {clip}"
             )
+    annotations.truth.verify_tracking(tracking_pins(checked_tracking))
     binding = {
         "manifest_sha256": manifest_sha256,
         "tracking_sha256": {

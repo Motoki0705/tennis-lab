@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -182,9 +182,27 @@ def _build_tracking(clip: FixedClip, root: Path) -> None:
     )
 
 
-def verified_track(clip: FixedClip, root: Path, checks: FileChecks) -> PinnedArtifact:
+def _recorded_reference(
+    work: Path, root: Path, record: dict[str, Any]
+) -> dict[str, Any]:
+    reference = {field.name: record[field.name] for field in fields(ArtifactRef)}
+    reference["path"] = work_path(work, reference["path"]).relative_to(root).as_posix()
+    return reference
+
+
+def verified_track(
+    clip: FixedClip,
+    root: Path,
+    checks: FileChecks,
+    *,
+    expected: Mapping[str, Any] | None = None,
+) -> PinnedArtifact:
     store = StoreReader(root / "scene.json")
     ref = store.references[TRACK_NODE]
+    if expected is not None and ref != expected:
+        raise ValueError(
+            f"{clip.key}: tracking reference differs from the recorded body build"
+        )
     if ref["artifact_id"] == clip.pins["tracking"]["artifact_id"]:
         raise ValueError(f"{clip.key}: the old v5 tracking artifact cannot be adopted")
     if store.source_sha256 != clip.pins["source_sha256"]:
@@ -256,12 +274,19 @@ def verify_body_lineage(
     nodes: tuple[str, ...],
     *,
     checks: FileChecks,
+    expected: Mapping[str, Any] | None = None,
 ) -> dict[str, PinnedArtifact]:
     """Every adopted body artifact must follow the new tracking import."""
     artifacts: dict[str, PinnedArtifact] = {}
     for node in nodes:
         if node not in store.references:
             raise ValueError(f"Missing required body component: {node}")
+        if (
+            expected is not None
+            and node in expected
+            and store.references[node] != expected[node]
+        ):
+            raise ValueError(f"{node} reference differs from the recorded body cache")
         artifact = PinnedArtifact.read(
             store.root,
             store.references[node],
@@ -314,6 +339,7 @@ def _load_prepared(
     checks: FileChecks,
     *,
     require_views: bool,
+    expected: Mapping[str, Any] | None = None,
 ) -> tuple[PreparedClip, dict[str, PinnedArtifact]]:
     store = StoreReader(root / "scene.json")
     pins = _input_pins(clip, track)
@@ -326,7 +352,11 @@ def _load_prepared(
         raise ValueError(
             f"{clip.key}: body store contains an incomplete or foreign component lineage"
         )
-    artifacts = verify_body_lineage(store, pins, implementation, adopted, checks=checks)
+    if expected is not None and not expected.keys() <= store.references.keys():
+        raise ValueError(f"{clip.key}: missing recorded GPU body components")
+    artifacts = verify_body_lineage(
+        store, pins, implementation, adopted, checks=checks, expected=expected
+    )
     inputs = artifacts[INPUT_NODE].load(FrozenInputs)
     prepared = PreparedClip(
         clip.source,
@@ -522,7 +552,7 @@ def _recorded_body_cache(
         ):
             raise ValueError(f"Incompatible GPU body cache receipt: {path.name}")
         for key in keys.intersection(receipt["clips"]):
-            records.setdefault(key, receipt["clips"][key]["components"])
+            records.setdefault(key, receipt["clips"][key])
         if keys == records.keys():
             return records
     missing = ", ".join(sorted(keys - records.keys()))
@@ -584,7 +614,13 @@ def run_phase(
                 ):
                     _build_tracking(clip, root)
                 timing[key]["tracking_seconds"] = perf_counter() - start
-            track = verified_track(clip, root, inputs.checks)
+            recorded = None if precomputed is None else precomputed[key]
+            expected_track = (
+                None
+                if recorded is None
+                else _recorded_reference(work, root, recorded["track"])
+            )
+            track = verified_track(clip, root, inputs.checks, expected=expected_track)
             tracking[key] = track
             cached: dict[str, PinnedArtifact] = {}
             if phase == "prepare" and not _has_component(body, INPUT_NODE):
@@ -610,14 +646,23 @@ def run_phase(
                     implementation,
                     inputs.checks,
                     require_views=phase != "prepare",
+                    expected=None
+                    if recorded is None
+                    else {
+                        node: _recorded_reference(
+                            work, body, recorded["components"][node]
+                        )
+                        for node in PRECOMPUTE_NODES
+                    },
                 )
-            if precomputed is None:
+            if recorded is None:
                 execution = _execution(prepared, config, implementation, phase)
             else:
                 for node in PRECOMPUTE_NODES:
-                    if node not in cached or _inventory(
-                        body, cached[node], work
-                    ) != precomputed[key].get(node):
+                    if (
+                        _inventory(body, cached[node], work)
+                        != recorded["components"][node]
+                    ):
                         raise ValueError(
                             f"{key}: {node} differs from the recorded GPU body cache"
                         )

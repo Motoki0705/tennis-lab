@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import dataclass, field
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -22,15 +22,20 @@ from src.tennis_scene.ball_events.meiji_benchmark import (
     read_benchmark_sums,
 )
 from src.tennis_scene.multiview_pose.schema import FramePoseCandidates
-from src.tennis_scene.multiview_scene.inputs import INPUT_NODE
-from src.tennis_scene.multiview_scene.publication import open_legacy_store
+from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE
+from src.tennis_scene.multiview_scene.publication import PUBLICATION
+from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
+from src.tennis_scene.multiview_tracking.schema import SCHEMA as TRACK_SCHEMA
+from src.tennis_scene.multiview_tracking.schema import VERSION as TRACK_VERSION
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_RELATIVE_DIR,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.video_artifact import validate_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.scene_pointers import stable_scene_pointers
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
@@ -122,6 +127,48 @@ class PinnedArtifact:
             self.descriptor["arrays"],
         )
         return value
+
+
+def read_published_tracking(
+    root: Path, row: dict[str, Any], checks: FileChecks
+) -> PinnedArtifact:
+    """Read a V6 tracking revision using only the checksum-pinned release row."""
+    reference = row["tracking"]
+    if (reference["schema"], reference["version"]) != (TRACK_SCHEMA, TRACK_VERSION):
+        raise ValueError("Expected the published multiview pose tracks contract")
+    return PinnedArtifact.read(
+        root,
+        reference,
+        row["scene"]["source_sha256"],
+        nodes=(TRACK_NODE,),
+        checks=checks,
+    )
+
+
+def _legacy_observations(
+    root: Path, frozen_reference: dict[str, Any], legacy_sha256: str
+) -> StoreReader:
+    """Use the live pointers to locate the v5-pinned immutable generation."""
+    index = regular_file(root, "scene.json")
+    with stable_scene_pointers(root):
+        active_bytes = index.read_bytes()
+        active = json.loads(active_bytes)
+        if active["artifacts"].get(INPUT_NODE) != frozen_reference:
+            raise ValueError("The i2363 publication does not bind the frozen v5 inputs")
+        revision = validate_digest(active[PUBLICATION])
+        path = regular_file(root, f"updates/multiview_scene/{revision}.json")
+        receipt = json.loads(path.read_bytes())
+        if (
+            receipt["revision"] != revision
+            or receipt["after"]["scene.json"].encode("utf-8") != active_bytes
+        ):
+            raise ValueError(
+                "The i2363 publication receipt disagrees with its live index"
+            )
+        legacy = receipt["before"]["scene.json"].encode("utf-8")
+        if sha256(legacy).hexdigest() != legacy_sha256:
+            raise ValueError("The i2363 legacy index SHA-256 disagrees with v5")
+    return StoreReader(index, document=json.loads(legacy))
 
 
 def split_membership(manifest: dict[str, Any]) -> dict[str, str]:
@@ -323,6 +370,7 @@ class FixedInputs:
         if (
             pins != frozen.descriptor["payload"]["pins"]
             or pins["source_sha256"] != source_key
+            or pins["recipe"] != RECIPE
         ):
             raise ValueError(
                 "v5 multiview_scene_inputs pins disagree with its source or payload"
@@ -340,14 +388,14 @@ class FixedInputs:
             raise ValueError("v5 event component uses a different annotation")
 
         observation_root = clip_root / ANNOTATION_RELATIVE_DIR
-        active = StoreReader(observation_root / "scene.json")
-        if active.references.get(INPUT_NODE) != frozen.reference:
-            raise ValueError("The i2363 publication does not bind the frozen v5 inputs")
-        legacy = open_legacy_store(observation_root, "before-multiview")
-        active.assert_unchanged()
+        legacy = _legacy_observations(
+            observation_root, frozen.reference, pins["legacy_index_sha256"]
+        )
         if (
             legacy.source_sha256 != source_key
             or legacy.references["scene_assembly"] != pins["legacy_scene"]
+            or INPUT_NODE in legacy.references
+            or PUBLICATION in legacy.document
         ):
             raise ValueError(
                 "The original i2363 scene disagrees with v5's pinned legacy index"

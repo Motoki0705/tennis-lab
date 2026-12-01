@@ -15,6 +15,7 @@ from src.tennis_scene.evaluation.ball3d.loco_reference import load_meiji_benchma
 from src.tennis_scene.meiji_v6 import __main__ as cli
 from src.tennis_scene.meiji_v6 import reconstruction
 from src.tennis_scene.meiji_v6.identity import (
+    TRACKING_ANNOTATION_PATH,
     GroundTruth,
     ReleaseAnnotations,
     publish_auto_sidecars,
@@ -24,6 +25,7 @@ from src.tennis_scene.meiji_v6.inputs import (
     FileChecks,
     FixedInputs,
     PinnedArtifact,
+    _legacy_observations,
     sha256_file,
 )
 from src.tennis_scene.meiji_v6.reconstruction import (
@@ -38,6 +40,10 @@ from src.tennis_scene.meiji_v6.reconstruction import (
 from src.tennis_scene.meiji_v6.release import ParityError, verify_ball_events
 from src.tennis_scene.multiview_scene import recipe
 from src.tennis_scene.multiview_scene.inputs import RECIPE
+from src.tennis_scene.multiview_scene.publication import PUBLICATION
+from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
+from src.tennis_scene.multiview_tracking.schema import SCHEMA as TRACK_SCHEMA
+from src.tennis_scene.multiview_tracking.schema import VERSION as TRACK_VERSION
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
 from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
@@ -144,6 +150,45 @@ def test_v6_rechecks_video_bytes_even_after_a_successful_read(tmp_path: Path) ->
     path.write_bytes(b"forged video")
     with pytest.raises(ValueError, match="SHA-256 mismatch.*camera.mp4"):
         inputs.release_file(ref)
+
+
+def test_v6_checks_legacy_index_digest_before_decoding_journal_snapshot(
+    tmp_path: Path,
+) -> None:
+    ref = {"artifact_id": "frozen"}
+    revision = "a" * 64
+    active = tmp_path / "scene.json"
+    write_json_atomic(active, {PUBLICATION: revision, "artifacts": {INPUT_NODE: ref}})
+    write_json_atomic(
+        tmp_path / "updates" / "multiview_scene" / f"{revision}.json",
+        {
+            "revision": revision,
+            "after": {"scene.json": active.read_text()},
+            "before": {"scene.json": "broken index JSON"},
+        },
+    )
+    with pytest.raises(ValueError, match="legacy index SHA-256 disagrees with v5"):
+        _legacy_observations(tmp_path, ref, "0" * 64)
+
+
+def test_v6_checks_cached_reference_before_decoding_descriptor(tmp_path: Path) -> None:
+    source = ClipSource(
+        CLIP, (SourceVideo("cam0", tmp_path / "cam0.mp4", "a" * 64, 1, 30, 640, 360),)
+    )
+    store = ClipStore(tmp_path, json_value(source))
+    ref = _publish(store, INPUT_NODE, {"fixture": True}, {})
+    (tmp_path / ref.path).write_bytes(b"damaged and unpinned")
+    with pytest.raises(
+        ValueError, match="reference differs from the recorded body cache"
+    ):
+        verify_body_lineage(
+            StoreReader(store.index_path),
+            {},
+            "i" * 64,
+            (INPUT_NODE,),
+            checks=FileChecks(),
+            expected={INPUT_NODE: {**json_value(ref), "sha256": "0" * 64}},
+        )
 
 
 @pytest.mark.parametrize("foreign_node", (INPUT_NODE, HMR2, "gvhmr"))
@@ -516,23 +561,45 @@ def test_v6_writes_standard_gt_for_the_bound_t2_reference_and_player_axis(
         bound.promote(four_player_v4)
 
 
-@pytest.mark.parametrize("changed_tracking", [None, "artifact_id", "sha256"])
+@pytest.mark.parametrize(
+    "damage", [None, "artifact_id", "sha256", "tracking_array", "scene_metadata", "gt"]
+)
 def test_automatic_sidecar_publication_uses_the_release_tracking_references(
     tmp_path: Path,
     four_player_v4: SceneResult,
-    reviewed_truth: GroundTruth,
-    changed_tracking: str | None,
+    damage: str | None,
 ) -> None:
     release = tmp_path / "multiview-v6"
+    store = ClipStore(release, {"clip_id": CLIP})
+    track = store.publish(
+        TRACK_NODE,
+        {"rows": np.arange(4, dtype=np.int32)},
+        ArtifactCodec(dict),
+        schema=TRACK_SCHEMA,
+        version=TRACK_VERSION,
+        identity={"fixture": "T2"},
+        dependencies={},
+        provenance={"origin": "component"},
+    )
+    gt_document = _identity_document()
+    gt_document["clips"]["clip_062"].update(
+        tracking_artifact_id=track.artifact_id, tracking_sha256=track.sha256
+    )
+    gt_path = tmp_path / "reviewed.json"
+    write_json_atomic(gt_path, gt_document)
+    reviewed_truth = GroundTruth.read(
+        gt_path, sha256_file(gt_path), visual_review_sha256=REVIEW_SHA
+    )
     annotations = ReleaseAnnotations.write(release, reviewed_truth)
     four_player_v4.metadata["dataset_clip_id"] = CLIP
     archive = release / "scene.npz"
     save_scene_result(annotations.promote(four_player_v4), archive)
+    metadata = archive.with_suffix(".metadata.json")
     assert four_player_v4.player_track_ids is not None
     track_ids = four_player_v4.player_track_ids
-    tracking = {"artifact_id": TRACKING_ARTIFACT_SHA, "sha256": TRACKING_DESCRIPTOR_SHA}
-    if changed_tracking is not None:
-        tracking[changed_tracking] = "0" * 64
+    tracking = json_value(track)
+    if damage in ("artifact_id", "sha256"):
+        tracking[damage] = "0" * 64
     manifest = release / "manifest.json"
     write_json_atomic(
         manifest,
@@ -544,12 +611,17 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
             "clips": [
                 {
                     "clip_id": CLIP,
+                    "scene": {"path": "scene.json", "source_sha256": store.source_key},
                     "tracking": tracking,
                     "exports": {
                         "scene/scene": {
                             "path": archive.name,
                             "sha256": sha256_file(archive),
-                        }
+                        },
+                        "scene/metadata": {
+                            "path": metadata.name,
+                            "sha256": sha256_file(metadata),
+                        },
                     },
                 }
             ],
@@ -570,8 +642,8 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
             "review_bundle_sha256": BUNDLE_SHA,
             "clips": {
                 CLIP: {
-                    "tracking_artifact_id": TRACKING_ARTIFACT_SHA,
-                    "tracking_sha256": TRACKING_DESCRIPTOR_SHA,
+                    "tracking_artifact_id": track.artifact_id,
+                    "tracking_sha256": track.sha256,
                 }
             },
         },
@@ -602,10 +674,20 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
         row["player_track_id"] for row in sidecars.per_clip[CLIP]
     ] == track_ids.tolist()
     destination = tmp_path / "multiview-v6-identity" / digest / "match_default"
-    if changed_tracking is not None:
+    if damage in ("artifact_id", "sha256"):
         with pytest.raises(
             ValueError, match=f"Release tracking references differ.*{CLIP}"
         ):
+            publish_auto_sidecars(release, supplied, manifest_sha256=digest)
+        assert not destination.parent.exists()
+    elif damage is not None:
+        damaged = {
+            "tracking_array": (release / track.path).with_name("array_0000.npy"),
+            "scene_metadata": metadata,
+            "gt": release / TRACKING_ANNOTATION_PATH,
+        }[damage]
+        damaged.write_bytes(b"tampered")
+        with pytest.raises(ValueError, match=f"SHA-256 mismatch.*{damaged.name}"):
             publish_auto_sidecars(release, supplied, manifest_sha256=digest)
         assert not destination.parent.exists()
     else:

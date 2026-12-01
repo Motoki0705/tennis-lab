@@ -430,6 +430,15 @@ GPU 成果物を照合して読み込み、CPU で配置と組立を実行しま
 GT を `source=annotation` として保持し、manifest と各 scene が同じ標準リンク文書の SHA-256 を参照します。
 [GT 文書と標準サイドカーの仕様](player_identity/README.md)
 
+各クリップの `scene/components/multiview_tracking/` には T2 の記述子と全トラックの配列を含めます。
+manifest の `tracking.path` は公開ルートからの相対パスです。`SHA256SUMS` と標準リンクが参照する
+`player_identities.tracking_annotation` の GT 文書から、公開物の追跡と選手 ID の対応を照合できます。
+上流の観測、骨格候補、校正・時刻合わせは SHA-256 参照で記録します。
+
+公開物から CPU で place 段を再生するときは、manifest 内の `scene.path` と `scene.sha256` を
+[`open_placement_clip`](evaluation/body_placement/README.md) に渡します。保存済みの身体入力・代表視点・GVHMR を読み、
+ハッシュが一致する SMPL 幾何資産を `cpu_geometry` に渡すと `replay_placement` で再生できます。
+
 公開 manifest に結び付けた `match_default` には `meiji_v6.identity.publish_auto_sidecars` を使います。
 公開版のルート、生成済みの Auto 文書のディレクトリ、公開 manifest の SHA-256 を渡します。リンク文書が固定した
 `auto_link_inputs.json` にある追跡参照と GT の SHA-256 を公開 manifest に照合し、
