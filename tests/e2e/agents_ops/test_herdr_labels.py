@@ -133,6 +133,18 @@ class Labels:
             "display_summary": "表示の要約",
         }
 
+    def save_session_summary(self, identity: str, title: str) -> None:
+        state = importlib.import_module("parent.state")
+        records = importlib.import_module("parent.session_records")
+        store = state.Store(self.registry.parent)
+        with (
+            store.locked(),
+            records.save_session(store, identity, "manual", title) as saved,
+        ):
+            for key in records.session_assignments(store, identity):
+                records.project_summary(store.parents[key], saved)
+            store.save()
+
     def run(
         self, *args: str, env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
@@ -283,6 +295,7 @@ def resuming_labels(named_labels: Labels, monkeypatch: pytest.MonkeyPatch) -> La
         payload = {"hook_event_name": event, "session_id": identity, **fields}
         with monkeypatch.context() as patch, redirect_stdout(out), redirect_stderr(err):
             patch.setattr(sys, "stdin", StringIO(json.dumps(payload)))
+            patch.setattr(sys, "argv", ["herdr-claude-hook"])
             patch.setattr(os, "environ", labels.env)
             code = hook_module.main()
         return subprocess.CompletedProcess(
@@ -451,8 +464,8 @@ def test_session_start_does_not_notify_when_registry_is_unverifiable(
     result = labels.hook("SessionStart", source="resume")
     assert result.returncode == 1
     assert result.stdout == ""
-    assert "cannot determine the active parent" in result.stderr
-    assert "original failure: invalid parent registry version" in result.stderr
+    assert "cannot verify active assignments" in result.stderr
+    assert "registry_format" in result.stderr
     assert owner.read_bytes() == before
     assert labels.read()["panes"] == panes
     assert not labels.mutations()
@@ -467,7 +480,7 @@ def test_session_start_does_not_notify_before_native_verification(
     if failure == "env_file":
         # A directory forces the env-file write to fail before sync.
         labels.env["CLAUDE_ENV_FILE"] = str(labels.root)
-        reason = "Is a directory"
+        reason = "could not write Claude session environment"
     else:
         state["fail_call"] = failure
         labels.write(state)
@@ -479,6 +492,7 @@ def test_session_start_does_not_notify_before_native_verification(
     assert result.returncode == 1
     assert result.stdout == ""
     assert reason in result.stderr
+    assert str(labels.root) not in result.stderr
     assert owner.read_bytes() == before
     assert labels.read()["panes"] == state["panes"]
     assert not labels.mutations()
@@ -766,7 +780,11 @@ def test_hooks_integrate_name_and_unread_lifecycle(
     if event in {"resume", "compact"}:
         assert pane["display_agent"] == "Alice · 表示の要約"
         assert pane["tokens"]["tl_name"] == "Alice"
-        assert pane["tokens"]["tl_inbox_label"] == "未読:2"
+        if event == "resume":
+            assert pane["tokens"]["tl_inbox"] == "0"
+            assert "tl_inbox_label" not in pane["tokens"]
+        else:
+            assert pane["tokens"]["tl_inbox_label"] == "未読:2"
     else:
         assert "display_agent" not in pane
         assert pane["tokens"] == {"other": "keep"}
@@ -869,6 +887,127 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
     assert ended["board_sync"]["status"] == "retired"
     pane = labels.read()["panes"]["w1:p2"]
     assert "display_agent" not in pane and pane["tokens"] == {}
+
+
+@pytest.mark.parametrize("operation", ["release", "handoff", "recover"])
+def test_parent_display_retains_other_assignment_and_inbox(
+    parent_env: ParentEnv,
+    labels: Labels,
+    parent_display: dict[str, str],
+    parent_store: Any,
+    operation: str,
+) -> None:
+    p, store = parent_env, parent_store
+    owner = "claude:private-session-a-unique"
+    fake = labels.read()
+    fake["panes"]["w1:p2"]["agent"] = "claude"
+    labels.write(fake)
+    peer = {"CLAUDE_CODE_SESSION_ID": "private-board-peer"}
+    p.cli("register", parent="2", extra=peer)
+    assigned = json.loads(p.cli("register", extra=parent_display).stdout)
+    name = assigned["board_sync"]["name"]
+    storage = importlib.import_module("board.storage")
+    board = storage.Store(storage.directory(p.env))
+    access = importlib.import_module("board.access")
+    board.migrate_sessions(access.registry(p.env))
+    with board.transaction() as connection:
+        connection.execute(
+            "INSERT INTO parent_identifiers VALUES (?, ?, ?)", ("o/r", 22, "残る担当")
+        )
+    records = importlib.import_module("parent.session_records")
+    state = importlib.import_module("parent.state")
+    with store.locked():
+        second = {**labels.owner(identity=owner), "generation": 4}
+        state.confirm_owner_mode(second, "manual")
+        records.project_summary(second, records.read_session(store, owner))
+        store.parents["o/r#22"] = second
+        store.save()
+        store.migrate()
+    p.cli("summary", "--text", "二つの担当", parent=None, extra=parent_display)
+    messages = importlib.import_module("board.messages")
+    posted = messages.post(
+        {**p.env, **peer, "LABEL_FAKE_STATE": str(labels.state)},
+        to=[name],
+        kind="info",
+        subject="確認",
+        body="未読を保持。",
+    )
+    assert any(
+        item["name"] == name and item["status"] == "updated"
+        for item in posted["inbox_display"]
+    )
+    env = {**p.env, **parent_display}
+    matched = labels.run("sync", "--parent", "22", env=env)
+    assert matched.returncode == 0, matched.stderr
+    assert labels.run("sync", "--parent", "99", env=env).returncode == 2
+    old_tokens = labels.read()["panes"]["w1:p1"]["tokens"]
+    assert old_tokens["tl_parent"] == "o/r#1 o/r#22"
+    assert old_tokens["tl_issue"] == "#1 #22"
+    assert old_tokens["tl_name"] == name
+    assert old_tokens["tl_topic"] == "二つの担当"
+    assert old_tokens["tl_inbox_label"] == "未読:1"
+
+    note = p.note("親担当を引き継ぐ。")
+    if operation in {"release", "handoff"}:
+        p.cli(operation, "--note-file", note, extra=parent_display)
+        assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_issue"] == "#22"
+    if operation in {"handoff", "recover"}:
+        receiver = {
+            **parent_display,
+            "HERDR_PANE_ID": "w1:p2",
+            "CLAUDE_CODE_SESSION_ID": "private-next-owner",
+        }
+        options = ("--recover",) if operation == "recover" else ()
+        for _ in range(2):  # A retry must retain the original predecessor.
+            accepted = p.cli(
+                "handoff",
+                "--accept",
+                *options,
+                "--note-file",
+                note,
+                "--summary",
+                "受領側の要約",
+                extra=receiver,
+            )
+            data = json.loads(accepted.stdout)
+            assert data["previous_display_sync"]["parent"] == 22
+            assert (
+                owner not in accepted.stdout
+                and "private-next-owner" not in accepted.stdout
+            )
+        new = labels.read()["panes"]["w1:p2"]
+        assert new["tokens"]["tl_issue"] == "#1"
+        assert new["tokens"]["tl_topic"] == "受領側の要約"
+        assert new["tokens"]["tl_name"] != name
+        assert "tl_inbox_label" not in new["tokens"]
+
+    old = labels.read()["panes"]["w1:p1"]
+    assert old["display_agent"] == f"{name} · 二つの担当"
+    assert old["tokens"] == {**old_tokens, "tl_parent": "o/r#22", "tl_issue": "#22"}
+    with store.snapshot():
+        assert store.parents["o/r#22"]["status"] == "active"
+
+
+def test_multiple_assignments_require_a_verified_session_summary(
+    labels: Labels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(OPS))
+    state = importlib.import_module("parent.state")
+    rows = {"o/r#42": labels.owner(), "o/r#43": labels.owner()}
+    for row in rows.values():
+        state.confirm_owner_mode(row, "manual")
+    labels.set_registry(rows)
+    missing = labels.run("sync")
+    assert missing.returncode == 2
+    assert "session_summary_missing" in missing.stderr
+    labels.save_session_summary("claude:test-owner", "全担当の要約")
+    stored = json.loads(labels.registry.read_text())["parents"]
+    stored["o/r#43"]["display_summary"] = "衝突した旧要約"
+    labels.set_registry(stored)
+    conflict = labels.run("sync")
+    assert conflict.returncode == 2
+    assert "session_summaries_disagree" in conflict.stderr
+    assert not labels.mutations()
 
 
 @pytest.mark.parametrize(
@@ -1000,7 +1139,7 @@ def test_summary_is_read_from_the_matching_v2_parent_record(
     _write_v2_registry(labels, {**record, "generation": 2}, index)
     result = labels.run("sync")
     assert result.returncode == 2
-    assert "disagrees with its index" in result.stderr
+    assert "registry_mismatch" in result.stderr
 
 
 @pytest.fixture

@@ -1434,7 +1434,7 @@ index 1b07e9826d..a7911996aa 100644
      config_notification_test_generation: u64,
      config_notification_test_pending: Option<u64>,
 diff --git a/codex-rs/tui/src/app/session_lifecycle.rs b/codex-rs/tui/src/app/session_lifecycle.rs
-index a4fff209ab..75591dc972 100644
+index a4fff20..f6ac14e 100644
 --- a/codex-rs/tui/src/app/session_lifecycle.rs
 +++ b/codex-rs/tui/src/app/session_lifecycle.rs
 @@ -1085,8 +1085,17 @@ impl App {
@@ -1457,11 +1457,41 @@ index a4fff209ab..75591dc972 100644
                  }
              }
              Err(err) => {
+@@ -1383,6 +1392,7 @@ impl App {
+             }
+         };
+         let resumed_thread_id = resumed.session.thread_id;
++        let notify_terminal = !read_only && !resumed.blocks_direct_input;
+         let retained_input = (self.chat_widget.is_external_writer_view()
+             && self.chat_widget.thread_id() == Some(resumed_thread_id))
+         .then(|| self.chat_widget.capture_thread_input_state())
+@@ -1425,6 +1435,13 @@ impl App {
+                             .add_info_message(notice.to_string(), /*hint*/ None);
+                     }
+                 }
++                if notify_terminal
++                    && let Err(err) = self.terminal_session_clear.notify_resume(resumed_thread_id).await
++                {
++                    self.chat_widget.add_error_message(format!(
++                        "Terminal session display restore failed: {err}"
++                    ));
++                }
+                 self.backfill_loaded_subagent_threads(app_server).await;
+                 if matches!(
+                     self.runtime_approval_policy_override,
 diff --git a/codex-rs/tui/src/app/startup.rs b/codex-rs/tui/src/app/startup.rs
-index 4c329f3787..696140643f 100644
+index 4c329f3..98e1236 100644
 --- a/codex-rs/tui/src/app/startup.rs
 +++ b/codex-rs/tui/src/app/startup.rs
-@@ -884,6 +884,7 @@ See the Codex keymap documentation for supported actions and examples."
+@@ -519,6 +519,7 @@ impl App {
+         );
+         let mut start_in_agents_overview =
+             matches!(&session_selection, SessionSelection::AgentsOverview);
++        let resuming = matches!(&session_selection, SessionSelection::Resume(_));
+         let mut read_only_thread = false;
+         let mut history_notice = None;
+         let (mut chat_widget, initial_started_thread) = match session_selection {
+@@ -884,6 +885,7 @@ See the Codex keymap documentation for supported actions and examples."
          let agents_overview =
              agents_overview::AgentsOverviewState::new(local_settings.tui.agents_overview_grouping);
          let mut app = Self {
@@ -1469,6 +1499,28 @@ index 4c329f3787..696140643f 100644
              feature_write_lock: Arc::default(),
              config_notification_test_generation: 0,
              config_notification_test_pending: None,
+@@ -1036,6 +1038,7 @@ See the Codex keymap documentation for supported actions and examples."
+         let initial_session_started_at = Instant::now();
+         if let Some(started) = initial_started_thread {
+             let thread_id = started.session.thread_id;
++            let notify_terminal = resuming && !read_only_thread && !started.blocks_direct_input;
+             app.chat_widget
+                 .set_task_mentions_enabled(started.task_tools_available);
+             if started.blocks_direct_input {
+@@ -1062,6 +1065,13 @@ See the Codex keymap documentation for supported actions and examples."
+                         .add_info_message(notice.to_string(), /*hint*/ None);
+                 }
+             }
++            if notify_terminal
++                && let Err(err) = app.terminal_session_clear.notify_resume(thread_id).await
++            {
++                app.chat_widget.add_error_message(format!(
++                    "Terminal session display restore failed: {err}"
++                ));
++            }
+             if !read_only_thread
+                 && should_prompt_for_paused_goal_after_startup_resume
+                 && let Err(err) = startup_draft
 diff --git a/codex-rs/tui/src/app/test_support.rs b/codex-rs/tui/src/app/test_support.rs
 index 9394604dd2..7391d98e3e 100644
 --- a/codex-rs/tui/src/app/test_support.rs
@@ -1689,11 +1741,11 @@ index a3fb5447b0..45fcf9f623 100644
  mod key_hint;
 diff --git a/codex-rs/tui/src/terminal_session_clear.rs b/codex-rs/tui/src/terminal_session_clear.rs
 new file mode 100644
-index 0000000000..5748f8586e
+index 0000000..7b32f49
 --- /dev/null
 +++ b/codex-rs/tui/src/terminal_session_clear.rs
-@@ -0,0 +1,169 @@
-+//! Opt-in, local terminal notification after a successful explicit conversation reset.
+@@ -0,0 +1,182 @@
++//! Opt-in, local terminal notification after successful conversation reset or resume.
 +//!
 +//! The app server may be shared and has neither the client's terminal environment nor its
 +//! process ancestry. Run this callback in the TUI, before processing the next input. It is
@@ -1726,12 +1778,19 @@ index 0000000000..5748f8586e
 +    }
 +
 +    pub(crate) async fn notify(&self, thread_id: ThreadId) -> anyhow::Result<()> {
-+        self.notify_with_timeout(thread_id, CALLBACK_TIMEOUT).await
++        self.notify_with_timeout(thread_id, "clear", CALLBACK_TIMEOUT)
++            .await
++    }
++
++    pub(crate) async fn notify_resume(&self, thread_id: ThreadId) -> anyhow::Result<()> {
++        self.notify_with_timeout(thread_id, "resume", CALLBACK_TIMEOUT)
++            .await
 +    }
 +
 +    async fn notify_with_timeout(
 +        &self,
 +        thread_id: ThreadId,
++        event: &str,
 +        timeout: Duration,
 +    ) -> anyhow::Result<()> {
 +        let Some(command) = &self.command else {
@@ -1744,7 +1803,7 @@ index 0000000000..5748f8586e
 +        }
 +        let payload = serde_json::to_vec(&serde_json::json!({
 +            "version": 1,
-+            "event": "clear",
++            "event": event,
 +            "session_id": thread_id.to_string(),
 +        }))?;
 +        let mut process = Command::new(command);
@@ -1806,13 +1865,19 @@ index 0000000000..5748f8586e
 +            command: Some(command.clone()),
 +        };
 +        let thread_id = ThreadId::new();
-+        callback.notify(thread_id).await?;
-+        assert_eq!(
-+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(
-+                command.with_file_name("callback with spaces.payload")
-+            )?)?,
-+            serde_json::json!({"version": 1, "event": "clear", "session_id": thread_id.to_string()}),
-+        );
++        for event in ["clear", "resume"] {
++            if event == "clear" {
++                callback.notify(thread_id).await?;
++            } else {
++                callback.notify_resume(thread_id).await?;
++            }
++            assert_eq!(
++                serde_json::from_slice::<serde_json::Value>(&std::fs::read(
++                    command.with_file_name("callback with spaces.payload")
++                )?)?,
++                serde_json::json!({"version": 1, "event": event, "session_id": thread_id.to_string()}),
++            );
++        }
 +        Ok(())
 +    }
 +
@@ -1853,7 +1918,7 @@ index 0000000000..5748f8586e
 +        std::fs::write(&command, "#!/bin/sh\nexec sleep 30\n")?;
 +        assert_eq!(
 +            callback
-+                .notify_with_timeout(ThreadId::new(), Duration::from_millis(50))
++                .notify_with_timeout(ThreadId::new(), "clear", Duration::from_millis(50))
 +                .await
 +                .unwrap_err()
 +                .to_string(),
@@ -1864,10 +1929,10 @@ index 0000000000..5748f8586e
 +}
 diff --git a/docs/terminal-session-clear.md b/docs/terminal-session-clear.md
 new file mode 100644
-index 0000000000..a5a9c7bb34
+index 0000000..61421fd
 --- /dev/null
 +++ b/docs/terminal-session-clear.md
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +# Local terminal session reset callback
 +
 +This local patch adds an opt-in callback for terminal integrations that need to discard a
@@ -1880,9 +1945,10 @@ index 0000000000..a5a9c7bb34
 +
 +```json
 +{"version":1,"event":"clear","session_id":"<new thread UUID>"}
++{"version":1,"event":"resume","session_id":"<resumed thread UUID>"}
 +```
 +
-+The TUI waits for the callback after a successful explicit clear and attachment to the new
++The TUI waits for the callback after attaching to the resumed or freshly cleared
 +thread, before processing the next input. This also covers “clear and implement the plan.”
 +Failed thread replacement, `/compact`, automatic compaction, `/new`, and simple screen
 +redraws do not invoke it. The callback does not modify the parent assignment or the old thread.

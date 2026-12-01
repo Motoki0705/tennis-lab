@@ -13,9 +13,11 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
+from board.membership import reference
 from dispatcher.runtime import Runtime, alive, gate
 from dispatcher.supervisor import Supervisor, event, managed
 from parent.manual_workers import run_directory, worker_runs
+from parent.policy import ACTIVE
 from parent.state import set_assignment_status
 from runtime.context import code_root, ops_root
 
@@ -39,6 +41,7 @@ class Stopper:
         self.timeout = timeout
         self.diagnostics: list[dict[str, Any]] = []
         self.reference_checks: list[dict[str, Any]] = []
+        self.released_parents: dict[Path, list[dict[str, Any]]] = {}
         self.observed: dict[str, list[dict[str, Any]]] = {}
         self.recorded_pids: dict[str, set[int]] = {}
 
@@ -90,7 +93,9 @@ class Stopper:
                 "runner contract does not match the expired worktree/delegation"
             )
 
-    def registry(self, root: Path, native: list[dict[str, Any]], stamp: str) -> None:
+    def registry(
+        self, root: Path, native: list[dict[str, Any]], stamp: str, *, expiry_id: str
+    ) -> None:
         if not self.store.path.exists():
             return
         sessions = {session for agent in native for session in agent["sessions"]}
@@ -109,36 +114,55 @@ class Stopper:
             ):
                 owners.add(pane.get("owner"))
         plans = []
+        released = set()
         with self.store.locked():
-            for key, row in self.store.parents.items():
+            # One verified assignment can tie the entire conversation to the
+            # expiring worktree. Gather the evidence before changing any row.
+            for row in self.store.parents.values():
+                if row["status"] not in ACTIVE:
+                    continue
                 dispatch = managed(row)
                 saved_runtime = row.get("owner_runtime", {})
-                saved_owner = (
+                if (
                     saved_runtime.get("session") == row["session"]
                     and saved_runtime.get("generation") == row["generation"]
                     and processes.within(saved_runtime.get("cwd", ""), root)
-                )
-                if saved_owner and saved_runtime.get("process") is not None:
-                    native.append(
-                        {
-                            "identity": saved_runtime["process"],
-                            "sessions": [row["session"]],
-                        }
-                    )
-                owner = (
-                    saved_owner
-                    or row["session"] in sessions
-                    or hashlib.sha256(row["session"].encode()).hexdigest() in owners
-                    or bool(
-                        dispatch
-                        and any(
-                            job["role"] == "parent"
-                            and dispatch.get("session") == row["session"]
-                            and job.get("authorization", {}).get("generation")
-                            == row["generation"]
-                            and processes.within(job["cwd"], root)
-                            for job in dispatch["jobs"].values()
+                ):
+                    sessions.add(row["session"])
+                    process = saved_runtime.get("process")
+                    if process is not None and not any(
+                        agent["identity"] == process for agent in native
+                    ):
+                        native.append(
+                            {"identity": process, "sessions": [row["session"]]}
                         )
+                if (
+                    dispatch
+                    and dispatch.get("session") == row["session"]
+                    and any(
+                        job["role"] == "parent"
+                        and job.get("authorization", {}).get("generation")
+                        == row["generation"]
+                        and processes.within(job["cwd"], root)
+                        for job in dispatch["jobs"].values()
+                    )
+                ):
+                    sessions.add(row["session"])
+
+            for key, row in self.store.parents.items():
+                dispatch = managed(row)
+                expiry = row.get("worktree_expiry", {})
+                released_here = (
+                    row["status"] == "released"
+                    and expiry.get("path") == str(root)
+                    and expiry.get("intent_id") == expiry_id
+                    and expiry.get("released_generation") == row["generation"]
+                )
+                owner = released_here or (
+                    row["status"] in ACTIVE
+                    and (
+                        row["session"] in sessions
+                        or hashlib.sha256(row["session"].encode()).hexdigest() in owners
                     )
                 )
                 selected = [
@@ -148,10 +172,13 @@ class Stopper:
                 ]
                 if owner:
                     selected = list(row["tasks"])
+                    released.add(reference(key))
                     row["worktree_expiry"] = {
                         "path": str(root),
                         "decided_at": stamp,
+                        "intent_id": expiry_id,
                         "result": "stop_requested",
+                        "released_generation": row["generation"],
                     }
                     # This is forced release, never successful completion.
                     if row["status"] != "released":
@@ -175,6 +202,9 @@ class Stopper:
                 if selected or owner:
                     plans.append((key, copy.deepcopy(row), selected, owner))
             self.store.save()
+        self.released_parents[root] = [
+            {"repo": repo, "parent": parent} for repo, parent in sorted(released)
+        ]
         errors = []
         for key, row, selected, owner in plans:
             failed = False
@@ -249,6 +279,7 @@ class Stopper:
                 failed = True
                 errors.append(str(exc))
                 row["worktree_expiry"] = {
+                    **(row["worktree_expiry"] if owner else {}),
                     "path": str(root),
                     "decided_at": stamp,
                     "result": "stop_failed",
@@ -687,11 +718,12 @@ class Stopper:
                 return
         self.confirm_references(root, original=original)
 
-    def stop(self, root: Path, stamp: str) -> None:
+    def stop(self, root: Path, stamp: str, *, expiry_id: str) -> None:
+        self.released_parents.pop(root, None)
         view, native = self.prepare_native(root)
         errors = []
         for action in (
-            lambda: self.registry(root, native, stamp),
+            lambda: self.registry(root, native, stamp, expiry_id=expiry_id),
             lambda: self.queue(root),
             lambda: self.loose_runs(root),
         ):

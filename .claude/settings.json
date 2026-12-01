@@ -37,6 +37,11 @@
         "hooks": [
           {
             "type": "command",
+            "command": "\"$HOME/.local/bin/tl\" board-claude-hook",
+            "timeout": 30
+          },
+          {
+            "type": "command",
             "command": "\"$HOME/.local/bin/tl\" herdr-claude-hook",
             "timeout": 30
           }

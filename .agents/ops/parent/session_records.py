@@ -162,7 +162,17 @@ def assignments_for(
     }
 
 
-def dispatcher_owned(row: dict[str, Any]) -> bool:
+def active_assignments_for(
+    owners: Mapping[str, Any], identity: str
+) -> dict[str, dict[str, Any]]:
+    return {
+        key: owner
+        for key, owner in assignments_for(owners, identity).items()
+        if owner["status"] == "active"
+    }
+
+
+def dispatcher_owned(row: Mapping[str, Any]) -> bool:
     if (
         confirmed_owner_mode(row) == "autonomous"
         or row.get("assignment_origin") == "dispatcher"
@@ -250,6 +260,24 @@ def summary_for(store: Store, row: dict[str, Any]) -> Summary:
         if row
         else Summary(None)
     )
+
+
+def display_summary_for_session(
+    store: Store, identity: str, records: Mapping[str, dict[str, Any]]
+) -> Summary:
+    saved = read_session(store, identity)
+    if len(records) > 1 and (saved is None or saved.display_summary is None):
+        return Summary(None, "session_summary_missing")
+    summaries = [_resolve_summary(row, saved) for row in records.values()]
+    for summary in summaries:
+        if summary.reason is not None:
+            return summary
+    texts = {summary.text for summary in summaries}
+    if len(texts) != 1 or (
+        len(records) > 1 and saved is not None and texts != {saved.display_summary}
+    ):
+        return Summary(None, "session_summaries_disagree")
+    return Summary(texts.pop())
 
 
 def summary_fields(store: Store, row: dict[str, Any]) -> dict[str, str | None]:

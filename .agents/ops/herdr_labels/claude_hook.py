@@ -19,9 +19,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from board.access import registry
 from lib.identity import session_identity
+from parent.session_records import active_assignments_for
 
-from herdr_labels.service import VerifiedSessionStartError, registry, sync
+from herdr_labels.service import VerifiedSessionStartError, display_error, sync
 
 
 def main() -> int:
@@ -44,8 +46,13 @@ def main() -> int:
         env["CLAUDE_CODE_SESSION_ID"] = sid
         identity = session_identity(env)
         if event == "SessionStart" and env.get("CLAUDE_ENV_FILE"):
-            with Path(env["CLAUDE_ENV_FILE"]).open("a", encoding="utf-8") as stream:
-                stream.write(f"\nexport CLAUDE_CODE_SESSION_ID={shlex.quote(sid)}\n")
+            try:
+                with Path(env["CLAUDE_ENV_FILE"]).open("a", encoding="utf-8") as stream:
+                    stream.write(
+                        f"\nexport CLAUDE_CODE_SESSION_ID={shlex.quote(sid)}\n"
+                    )
+            except OSError:
+                raise ValueError("could not write Claude session environment") from None
         if event == "SessionStart" and payload.get("source") == "compact":
             # Compaction continues this conversation; it is not an assignment
             # transition and must not restore or discard any existing label.
@@ -67,6 +74,7 @@ def main() -> int:
             session_start=event == "SessionStart",
             session_end=event == "SessionEnd",
         )
+        result.pop("pane", None)
         print(json.dumps({"herdr_label": result}, ensure_ascii=False))
         return 0
     except (
@@ -83,14 +91,11 @@ def main() -> int:
             and isinstance(exc, VerifiedSessionStartError)
         ):
             try:
-                notify_parent = any(
-                    row["session"] == identity and row["status"] == "active"
-                    for row in registry(env).values()
-                )
+                notify_parent = bool(active_assignments_for(registry(env), identity))
             except (ValueError, OSError, KeyError, TypeError) as lookup_error:
                 print(
-                    f"herdr-label hook: cannot determine the active parent ({lookup_error}); "
-                    f"original failure: {exc}",
+                    f"herdr-label hook: cannot verify active assignments ({display_error(lookup_error)}). "
+                    f"Display failure: {display_error(exc)}",
                     file=sys.stderr,
                 )
                 return 1
@@ -116,7 +121,7 @@ def main() -> int:
                 )
             )
             return 0
-        print(f"herdr-label hook: {exc}", file=sys.stderr)
+        print(f"herdr-label hook: {display_error(exc)}", file=sys.stderr)
         return 1
 
 

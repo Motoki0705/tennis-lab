@@ -53,12 +53,13 @@ class RenameRace:
 
         monkeypatch.setattr(lab.inventory, "rename_no_replace", race)
 
-        def stop(root: Path, stamp: str) -> None:
+        def stop(root: Path, stamp: str, *, expiry_id: str) -> None:
             if root.exists():
                 self.stopped.append((root / "tracked").read_text())
 
         stopper = SimpleNamespace(
             stop=stop,
+            released_parents={},
             stop_moved=lambda root, original, stamp: self.moved_stops.append(root),
             finish_legacy=lambda *args, **kwargs: None,
             confirm_references=lambda *args, **kwargs: None,
@@ -137,7 +138,7 @@ def test_parent_exit_only_gates_observed_children_and_retries_interrupted_captur
         ),
     )
 
-    def stopping(*args: Any) -> None:
+    def stopping(*args: Any, **kwargs: Any) -> None:
         if 101 in forest.nodes:
             forest.add(103, 101)
             forest.nodes.pop(101)

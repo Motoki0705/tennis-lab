@@ -13,7 +13,7 @@ from parent.policy import closing_issues
 from . import incidents
 from .collect import discover
 from .github import FetchError, positive_int, required
-from .notify import associated_notices, delivery_view, notify
+from .notify import SEND_KEY_VERSION, associated_notices, delivery_view, notify
 from .watch_evidence import RecoveryEvidence
 from .watch_source import WatchGitHub, retry_pending, scan
 from .watch_store import WatchStore
@@ -231,6 +231,7 @@ def _save_projection(
                 notices[identifier] = {
                     "id": identifier,
                     "notification_at": datetime.now(UTC).isoformat(),
+                    "send_key_version": SEND_KEY_VERSION,
                 }
         record["notice_ids"] = matching
 

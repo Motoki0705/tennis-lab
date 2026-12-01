@@ -567,12 +567,14 @@ v8で旧bindingを読むときは、その親が現在activeで、担当世代�
 検証できない場合は経路エラーを返す。接続を再登録した後の保留配送も保存済みの冪等キーを使う。
 同じプロセスまたは同じsocketを別の会話が登録した場合、古い経路を拒否する。
 clearはsession ID/socket/tokenが同じでもbindingを外し、その会話自身の`parent register`を必要とする。
-resumeは現在のactive担当を再照合して保存する。compactは世代もbindingも変更しない。
+resumeは現在のactiveな担当集合を再照合し、経路を保存して同じ受信箱の保留分を配送する。
+SessionEndでは終了したルートの経路を外す。compactは世代とbindingを保持する。
 Herdr内では既存のforeground祖先検査、Herdr外では唯一のnative Claude祖先の検査を使い、
 環境の子マーカーがない入れ子も拒否する。権限区分をpayloadに宣言しない。
 LF区切りのauth行とuser行を送り、同期ACKは待たない。成功は`notified`まで。
 
-UserPromptSubmitとSessionStartは未読・配送失敗・保留の件数を`additionalContext`へ添える。
+UserPromptSubmitとSessionStartは、宛先のセッション名と未読・配送失敗・保留の合計を `additionalContext` に添える。
+レビュー進行とワーカー結果は、現在の各担当を照合して親ごとに案内する。
 本文やsubject、socket、token、runtime identityを出力しない。
 未担当の会話には掲示板文脈を追加しない。hookはregistry/GitHubを書き換えない。
 
@@ -592,6 +594,11 @@ sessions全走査・metadataとrollout境界の検証中はregistry/DB/routesロ
 探索失敗時も旧経路を復活させない。無効化と保存の短い区間はownership fence→registry→routesの順を保つ。
 Claudeの経路捕捉も同じ順に参加し、配送のroutesを待つ間はregistryを取得しない。
 sessions探索中はownership fenceも解放するため、並行する探索epochの照合は引き続き必要。
+
+[Codex TUIのライフサイクルcallback](../herdr_labels/README.md#codexのclear通知) は、
+会話切替時にそれまでの経路を保留する。保留中に届いた掲示板通知は `held / recipient_unavailable` に保存する。
+復帰した会話の現在の所属と経路を照合してから、元の冪等キーで保留分を配送する。
+通常の親CLI登録は、TUIで保留した経路を復活させず `receiver.status: held` を返す。
 
 段階記録とrolloutの境界検証・投入処理は[共通Codex queue部品](../lib/README.md#codex-queueの共通部品)を使用する。
 boardの冪等キーごとに1つのprivate receiptを持ち、旧bindingで作ったreceiptも保存済みキーで読む。
@@ -613,7 +620,7 @@ SQLiteや投稿の公開出力へruntimeの所在を保存しない。受信記�
 
 [agyの手動親ランチャー](../herdr_labels/README.md#agyの手動起動と表示)が `PreInvocation` を有効にする。
 ターンの最初のinvocationで、入力と環境の会話IDを単一の前景TUIが保持する会話ロックと照合する。
-担当登録済みのactiveなルート会話に未読があれば、未読件数と `tl parent board inbox --unread` の案内を会話へ渡す。
+担当登録済みのactiveなルート会話に未読があれば、セッション名と未読合計を会話へ渡し、`tl parent board inbox --unread` を案内する。
 本文の取得と既読は `tl parent board read` / `thread` などの通常操作で行う。hookは配送記録・本文・既読を更新しない。
 想定内の対象外や旧会話のイベントは空応答にし、照合異常は診断と非ゼロ終了値を返す。
 
@@ -629,7 +636,7 @@ paneの会話・process世代と、そのengineのnative参照または会話ロ
 対応がなければ`not_configured`を返す。
 assignmentごとの表示操作ロックをregistryの外で取り、snapshot取得からreadbackまで直列化する。
 Herdr呼出しとpane guardの待機中はregistry/DBロックを保持しない。
-固定した名前・未読数・担当generation・確認済みterminalを表示の前後で再照合し、
+固定した名前・セッションの未読合計・activeな担当集合と各世代・確認済みterminalを表示の前後で再照合し、
 変更を検出したら表示の失敗を返す。別paneへ切り替えて適用せず、古い未読数で後続の表示を上書きしない。
 sourceは`tennis-board`、管理するtokenは`tl_inbox`（数値）と`tl_inbox_label`（例`未読:2`）だけ。
 0件では数値0を保持しラベルを削除する。同じ内容は書き直さない。

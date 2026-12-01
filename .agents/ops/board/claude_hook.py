@@ -20,6 +20,7 @@ from lib.identity import session_identity
 
 from board import display, receivers
 from board.errors import BoardError
+from board.lifecycle import deliver_held
 
 
 def main() -> int:
@@ -27,7 +28,7 @@ def main() -> int:
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name")
-        if event not in {"SessionStart", "UserPromptSubmit"}:
+        if event not in {"SessionStart", "SessionEnd", "UserPromptSubmit"}:
             raise BoardError("unsupported board hook event")
         sid = payload.get("session_id")
         if not isinstance(sid, str) or not sid or payload.get("agent_id"):
@@ -38,10 +39,16 @@ def main() -> int:
         env["CLAUDE_CODE_SESSION_ID"] = sid
         session_identity(env)
         native = receivers.hook_process(env)
+        if event == "SessionEnd":
+            receivers.end_claude(env, native)
+            return 0
         if event == "SessionStart":
             source = payload.get("source", "startup")
             if source in {"startup", "resume", "clear"}:
-                receivers.capture_claude(env, source, native)
+                if receivers.capture_claude(env, source, native):
+                    deliver_held(env)
+                if source == "clear":
+                    return 0
             elif source != "compact":
                 raise BoardError("unsupported board session source")
         context = display.context(env)

@@ -12,6 +12,11 @@ from uuid import uuid4
 
 import pytest
 
+from tests.e2e.agents_ops.test_board import private_output_absent
+from tests.e2e.agents_ops.test_board_doorbell import THREAD, Bells
+from tests.e2e.agents_ops.test_board_doorbell import bells as bells
+from tests.e2e.agents_ops.test_board_messages import board as board
+from tests.e2e.agents_ops.test_board_messages import world as world
 from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_herdr_labels import named_labels as named_labels
@@ -144,6 +149,49 @@ def test_native_clear_removes_board_name_and_badge_together(
     assert pane["tokens"] == {"other": "keep"}
     assert labels.registry.read_bytes() == registry
     assert labels.read()["panes"]["w1:p2"] == state["panes"]["w1:p2"]
+
+
+def test_native_clear_holds_old_thread_until_multi_parent_resume(bells: Bells) -> None:
+    b, w = bells, bells.w
+    env, _, calls = b.codex()
+    w.migrate_sessions()
+    w.share_session(8, 2)
+    w.labels.save_session_summary(f"codex:{THREAD}", "二件を担当")
+    pane = w.live_parent(2)
+    env["HERDR_PANE_ID"] = pane
+    assert w.labels.run("sync", env=env).returncode == 0
+    assert w.labels.read()["panes"][pane]["tokens"]["tl_issue"] == "#2 #8"
+    registry = w.labels.registry.read_bytes()
+
+    clear = {"version": 1, "event": "clear", "session_id": str(uuid4())}
+    result = terminal_clear(w.labels, clear, env)
+    assert result.returncode == 0, result.stderr
+    assert not w.labels.read()["panes"][pane]["tokens"]
+    post = b.post(2)["recipients"][0]
+    assert (post["delivery_state"], post["delivery_reason"]) == (
+        "held",
+        "recipient_unavailable",
+    )
+    assert b.modules.receivers.bind_receiver(env)["status"] == "held"
+    assert not calls.exists()
+
+    resume = {"version": 1, "event": "resume", "session_id": THREAD}
+    tui_env = {
+        key: value
+        for key, value in env.items()
+        if key not in {"CODEX_HOME", "CODEX_SQLITE_HOME"}
+    }
+    for _ in range(2):
+        result = terminal_clear(w.labels, resume, tui_env)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["receiver"]["status"] == "bound"
+        private_output_absent(result.stdout + result.stderr, env)
+    (call,) = [json.loads(line) for line in calls.read_text().splitlines()]
+    assert call["args"][4] == THREAD
+    metadata = w.labels.read()["panes"][pane]
+    assert metadata["tokens"]["tl_issue"] == "#2 #8"
+    assert metadata["tokens"]["tl_inbox_label"] == "未読:1"
+    assert w.labels.registry.read_bytes() == registry
 
 
 @pytest.mark.parametrize(

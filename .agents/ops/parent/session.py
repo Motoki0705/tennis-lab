@@ -487,7 +487,9 @@ class ParentSession:
 
         row = self.row
         notices = [
-            item for item in notifications(self.store, row) if not item["acknowledged"]
+            item
+            for item in notifications(self.store, self.key, row)
+            if not item["acknowledged"]
         ]
         _, items = self.work_items()
         history = self.history()
@@ -696,6 +698,7 @@ class ParentSession:
         )
         # A retry after a failed comment must keep the claim and reconcile; it must not switch owners.
         generation = row["generation"] + 1
+        predecessor = row["session"]
         row.update(
             session=self.session,
             generation=generation,
@@ -703,6 +706,10 @@ class ParentSession:
             handoff_note_sha256=digest(note),
             handoff_recovery=recover,
         )
+        if predecessor != self.session:
+            row["handoff_display_predecessor"] = predecessor
+        else:
+            row.pop("handoff_display_predecessor", None)
         set_assignment_status(row, "active", mode=mode)
         row.pop("handoff_generation", None)
         self.capture_owner_runtime()

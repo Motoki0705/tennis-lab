@@ -809,6 +809,88 @@ def hook(
     )
 
 
+def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
+    bells: Bells,
+) -> None:
+    b = bells
+    w = b.w
+    w.migrate_sessions()
+    w.share_session(8, 3)
+    identity = "claude:board-owner-3"
+    w.labels.save_session_summary(identity, "親二件の表示")
+    pane_id = w.live_parent(3)
+    w.labels.env["HERDR_PANE_ID"] = pane_id
+    name = w.assignments[3].name
+    state = importlib.import_module("parent.state")
+    workers = importlib.import_module("parent.worker_notifications")
+    store = state.Store(w.labels.registry.parent)
+    notices = {}
+    with store.locked():
+        for parent, child in ((3, 101), (8, 202)):
+            key = f"o/r#{parent}"
+            row = store.parents[key]
+            notices[key] = workers.record(
+                row,
+                {
+                    "id": f"followup-{child}",
+                    "delegation_id": f"d-{child}",
+                    "run_dir": str(b.home / str(child)),
+                    "owner": identity,
+                    "generation": row["generation"],
+                    "state": "done",
+                    "reason": None,
+                },
+                child,
+                "primary",
+            )
+        store.save()
+
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        resumed = w.labels.hook("SessionStart", "board-owner-3", source="resume")
+        assert resumed.returncode == 0, resumed.stderr
+        assert b.post()["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition)
+        pane = w.labels.read()["panes"][pane_id]
+        assert pane["display_agent"] == f"{name} · 親二件の表示"
+        assert pane["tokens"]["tl_issue"] == "#3 #8"
+        assert pane["tokens"]["tl_worker_result_label"].startswith("未対応:2件 #101")
+        assert pane["tokens"]["tl_inbox_label"] == "未読:1"
+        # Handling one parent's durable notice leaves the other parent's
+        # notice in both the pane and the next hook context.
+        workers.acknowledge(store, "o/r#3", identity, notices["o/r#3"]["id"])
+        assert (
+            workers.refresh_display(env, store, "o/r", 3, identity, 1)["status"]
+            == "updated"
+        )
+        pane = w.labels.read()["panes"][pane_id]
+        assert pane["tokens"]["tl_worker_result_label"].startswith("未対応:1件 #202")
+        shown = hook(env, "UserPromptSubmit")
+        assert shown.returncode == 0, shown.stderr
+        assert f"[board] {name} 宛て未読:1" in shown.stdout
+        assert (
+            "--parent 8 status" in shown.stdout
+            and "--parent 3 status" not in shown.stdout
+        )
+
+        assert w.labels.hook("SessionEnd", "board-owner-3").returncode == 0
+        ended = hook(env, "SessionEnd")
+        assert ended.returncode == 0, ended.stderr
+        assert w.labels.read()["panes"][pane_id]["tokens"] == {}
+        assert b.post()["recipients"][0]["delivery_reason"] == "route_unavailable"
+        assert len(received) == 1
+
+        resumed = w.labels.hook("SessionStart", "board-owner-3", source="resume")
+        assert resumed.returncode == 0, resumed.stderr
+        resumed = hook(env, source="resume")
+        assert resumed.returncode == 0, resumed.stderr
+        assert f"[board] {name} 宛て未読:2" in resumed.stdout
+        assert b.post()["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition, 2)
+        assert w.labels.read()["panes"][pane_id]["tokens"]["tl_inbox_label"] == "未読:3"
+        private_output_absent(resumed.stdout + resumed.stderr, env)
+
+
 def test_hooks_capture_real_payload_and_report_failures_without_private_values(
     bells: Bells,
 ) -> None:
@@ -1252,7 +1334,7 @@ def test_held_failure_after_register_keeps_assignment_and_reports_next_start(
 def test_board_hook_configuration_is_additive() -> None:
     settings = json.loads((OPS.parents[1] / ".claude/settings.json").read_text())
     hooks = settings["hooks"]
-    for event in ("SessionStart", "UserPromptSubmit"):
+    for event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
         assert any(
             command["command"] == '"$HOME/.local/bin/tl" board-claude-hook'
             for group in hooks[event]

@@ -788,8 +788,9 @@ def test_dry_run_reports_related_corruption_without_stopping_or_repairing(
     assert "duplicate keys" in report["errors"][0]
 
 
+@pytest.mark.parametrize("multiple", [False, True])
 def test_parent_ownership_is_released_and_native_process_is_stopped(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, multiple: bool
 ) -> None:
     path = lab.add()
     row = parent_row()
@@ -801,6 +802,24 @@ def test_parent_ownership_is_released_and_native_process_is_stopped(
         "generation": row["generation"],
     }
     registry = save_registry(lab, row)
+    expected = [{"repo": "o/r", "parent": 1}]
+    if multiple:
+        # Only the first assignment has native provenance. Other assignments
+        # in that exact session still share the expiring process.
+        sibling = {**parent_row(), "status": "handoff_pending", "generation": 4}
+        unrelated = {**parent_row(), "session": "codex:unrelated-parent"}
+        confirm = importlib.import_module("parent.state").confirm_owner_mode
+        for entry in (row, sibling):
+            confirm(entry, "manual")
+        registry.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "parents": {"o/r#22": sibling, "o/r#1": row, "o/r#99": unrelated},
+                }
+            )
+        )
+        expected.append({"repo": "o/r", "parent": 22})
     stopped = []
     monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
 
@@ -814,11 +833,22 @@ def test_parent_ownership_is_released_and_native_process_is_stopped(
         stop,
     )
     lab.now += LIFETIME
-    lab.run(cleanup=True)
-    current = json.loads(registry.read_text())["parents"]["o/r#1"]
+    report = lab.run(cleanup=True)
+    assert report["results"][0]["released_parents"] == expected
+    records = [
+        json.loads(line)
+        for line in (lab.state / "results.jsonl").read_text().splitlines()
+    ]
+    assert records[-1]["released_parents"] == expected
+    assert "test-parent" not in json.dumps(report)
+    parents = json.loads(registry.read_text())["parents"]
+    current = parents["o/r#1"]
     assert stopped and all(item == ident for item in stopped)
     assert current["status"] == "released"
     assert current["worktree_expiry"]["result"] == "stopped"
+    if multiple:
+        assert parents["o/r#22"]["status"] == "released"
+        assert parents["o/r#99"]["status"] == "active"
     assert not path.exists()
 
 
@@ -999,7 +1029,7 @@ def test_symlink_inserted_after_stop_does_not_redirect_removal(
     (outside / "task").mkdir(parents=True)
     (outside / "task/keep").write_text("shared data")
 
-    def redirect(stopper: Any, root: Path, stamp: str) -> None:
+    def redirect(stopper: Any, root: Path, stamp: str, *, expiry_id: str) -> None:
         if not path.parent.is_symlink():
             path.parent.rename(tmp_path / "old-worktrees")
             path.parent.symlink_to(outside, target_is_directory=True)

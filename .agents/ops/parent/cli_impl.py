@@ -679,7 +679,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if args.command == "summary" and args.parent is None:
             from herdr_labels.service import sync as sync_display
 
-            from .session_records import session_assignments, update_summary
+            from .session_records import update_summary
 
             with Store(args.state_dir).locked() as summary_store:
                 summary_identity = nonempty(identity, "parent identity")
@@ -689,21 +689,16 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     args.text,
                     args.dispatcher_state_dir,
                 )
-                multiple = len(session_assignments(summary_store, summary_identity)) > 1
-            if multiple:
-                # Herdr still projects one assignment per session in this release.
-                display = {"status": "deferred", "reason": "multiple_assignments"}
-            else:
-                try:
-                    display = sync_display(dict(os.environ))
-                except (
-                    ValueError,
-                    OSError,
-                    KeyError,
-                    TypeError,
-                    subprocess.SubprocessError,
-                ):
-                    display = {"status": "error", "reason": "display_sync_failed"}
+            try:
+                display = sync_display(dict(os.environ))
+            except (
+                ValueError,
+                OSError,
+                KeyError,
+                TypeError,
+                subprocess.SubprocessError,
+            ):
+                display = {"status": "error", "reason": "display_sync_failed"}
             emit(
                 {
                     "display_summary": summary,
@@ -1167,7 +1162,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         transaction = store.snapshot() if read_only(args) else store.locked()
         history_reads = gh.history_read_scope()
         handled_review_generation: int | None = None
-        multiple_summary_assignments = False
+        previous_display_owner: str | None = None
+        sync_board_name = args.command != "summary"
         from .improvements import lock_key
 
         improvement_operation = (
@@ -1253,13 +1249,13 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 result = session.set_summary(
                     args.text, dispatcher_directory=args.dispatcher_state_dir
                 )
-                multiple_summary_assignments = (
+                sync_board_name = (
                     len(
                         session_assignments(
                             store, nonempty(identity, "parent identity")
                         )
                     )
-                    > 1
+                    == 1
                 )
             elif command == "status":
                 # Status works outside a live session; disclose no raw session identifiers.
@@ -1336,6 +1332,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     if args.accept
                     else session.lifecycle("handoff_pending", note)
                 )
+                if args.accept:
+                    previous_display_owner = session.row.get(
+                        "handoff_display_predecessor"
+                    )
             elif command == "create-child":
                 result = session.create_child(read_object(args.spec))
             elif command == "receive-proposal":
@@ -1565,16 +1565,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     for k, r in candidates(source_session).items()
                     if r["proposal"] is None and r["publication"] is None
                 ]
-        if multiple_summary_assignments:
-            result = {
-                **result,
-                "parent_action_applied": True,
-                "display_sync": {
-                    "status": "deferred",
-                    "reason": "multiple_assignments",
-                },
-            }
-        elif command in {
+        if command in {
             "register",
             "summary",
             "reconcile",
@@ -1589,26 +1580,29 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from board.errors import BoardError
             from board.service import sync_parent
 
-            try:
-                name_sync = sync_parent(dict(os.environ), gh.repo, parent)
-            except BoardError as exc:
-                name_sync = {"status": "error", "error": str(exc)}
-                integration_failed = True
-            except (
-                ValueError,
-                OSError,
-                KeyError,
-                TypeError,
-                subprocess.SubprocessError,
-            ):
-                name_sync = {
-                    "status": "error",
-                    "error": "board name synchronization failed; inspect storage and parent configuration",
-                }
-                integration_failed = True
-            if name_sync["status"] == "error":
-                integration_failed = True
-            result = {**result, "board_sync": name_sync}
+            name_sync: dict[str, Any] = {}
+            if sync_board_name:
+                try:
+                    name_sync = sync_parent(dict(os.environ), gh.repo, parent)
+                except BoardError as exc:
+                    name_sync = {"status": "error", "error": str(exc)}
+                    integration_failed = True
+                except (
+                    ValueError,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    subprocess.SubprocessError,
+                ):
+                    name_sync = {
+                        "status": "error",
+                        "error": "board name synchronization failed; inspect storage and parent configuration",
+                    }
+                    integration_failed = True
+                if name_sync["status"] == "error":
+                    integration_failed = True
+                result = {**result, "board_sync": name_sync}
+            from herdr_labels.service import display_error, sync_confirmed
             from herdr_labels.service import sync as sync_display
 
             try:
@@ -1616,8 +1610,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     dict(os.environ),
                     confirm_parent=command == "register"
                     or (command == "handoff" and args.accept),
-                    clear=command == "release"
-                    or (command == "handoff" and not args.accept),
+                    refresh_inbox=command in {"release", "handoff"},
                 )
             except (
                 ValueError,
@@ -1636,7 +1629,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     "error": (
                         "display synchronization failed"
                         if public_session_output
-                        else str(exc)
+                        else display_error(exc)
                     ),
                     "repair": (
                         "担当操作は適用済みです。表示同期の失敗原因を解消してください。"
@@ -1648,6 +1641,24 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 }
                 integration_failed = True
             result = {**result, "display_sync": display}
+            if previous_display_owner is not None:
+                try:
+                    previous_display = sync_confirmed(
+                        dict(os.environ), previous_display_owner
+                    )
+                except (
+                    ValueError,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    subprocess.SubprocessError,
+                ):
+                    previous_display = {
+                        "status": "error",
+                        "reason": "previous_display_sync_failed",
+                    }
+                    integration_failed = True
+                result = {**result, "previous_display_sync": previous_display}
             if name_sync.get("name") and (
                 command == "register" or (command == "handoff" and args.accept)
             ):

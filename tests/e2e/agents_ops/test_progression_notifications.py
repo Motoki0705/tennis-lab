@@ -164,6 +164,86 @@ def test_codex_uses_the_bound_thread_and_sends_one_line_once(
     assert THREAD not in json.dumps(notice)
 
 
+def test_two_parents_share_the_receiver_and_continue_independently(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bells.w.migrate_sessions()
+    bells.w.share_session(8, 3)
+    bells.w.change(8, generation=1)
+    first = engine_for(bells, monkeypatch, parent=3, prs=(11,))
+    second = engine_for(bells, monkeypatch, parent=8, prs=(22,))
+    monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
+    monkeypatch.setattr(first.backend, "changes", lambda _: {})
+    with inbox_socket() as (socket_path, received, condition):
+        env = bells.claude(3, socket_path)
+        for engine, pr in ((first, "11"), (second, "22")):
+            engine.pause(engine.state["targets"][pr], "ci_timeout")
+        wait_received(received, condition, 2)
+        assert len({bell[1]["msg_id"] for bell in received}) == 2
+        for bell, parent in zip(received, (3, 8), strict=True):
+            assert f"parent #{parent}" in bell[1]["message"]["content"]
+
+        # A valid notice copied into the wrong parent row is not owned there,
+        # even when the session and generation both match.
+        wrong_parent = saved_notices(first)[0]
+        with second.backend.store.locked() as store:
+            store.parents["o/r#8"]["progression_notifications"]["wrong-parent"] = (
+                wrong_parent
+            )
+            store.save()
+        lines = bells.modules.display.context(env).splitlines()
+        assert [line for line in lines if "[merge-progression]" in line] == [
+            f"[merge-progression] 未確認通知:1件（PR #{pr} parent_wait / run={engine.state['id']}）。"
+            f"parent --parent {parent} merge-status --run-id {engine.state['id']} で確認。"
+            for engine, parent, pr in ((first, 3, 11), (second, 8, 22))
+        ]
+        first.continue_run("最初の親の進行だけ再開する。")
+        context = bells.modules.display.context(env)
+        assert "--parent 3 merge-status" not in context
+        assert "--parent 8 merge-status" in context
+
+
+def test_handled_dispatcher_parent_uses_manual_route_in_both_controller_formats(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = engine_for(bells, monkeypatch)
+    with engine.backend.store.locked() as store:
+        store.parents["o/r#3"]["dispatch"] = {
+            "controller_mode": "handoff",
+            "phase": "waiting",
+            "wake_requested": False,
+        }
+        store.save()
+    with inbox_socket() as (socket_path, received, condition):
+        env = bells.claude(3, socket_path)
+        with monkeypatch.context() as patch:
+
+            def old_controller(state: dict[str, Any], event: dict[str, Any]) -> None:
+                with engine.backend.store.locked() as store:
+                    row = store.parents["o/r#3"]
+                    row["progression_notifications"] = {
+                        f"{state['id']}:{event['id']}": dict(event)
+                    }
+                    store.save()
+
+            patch.setattr(engine.backend, "notify", old_controller)
+            engine.pause(engine.state["targets"]["11"], "ci_timeout")
+        assert received == []
+        assert "未確認通知:1件" in bells.modules.display.context(env)
+
+        engine.emit("publication_warning")
+        wait_received(received, condition)
+        assert "parent #3" in received[0][1]["message"]["content"]
+        with engine.backend.store.snapshot() as store:
+            row = store.parents["o/r#3"]
+            assert not row["dispatch"]["wake_requested"]
+            assert row["dispatch"]["phase"] == "waiting"
+            notify = importlib.import_module("lib.ops_review.progression_notify")
+            old, new = notify.notifications(store, "o/r#3", row)
+        assert old["delivery"]["state"] == "legacy_controller_event"
+        assert new["delivery"]["state"] == "notified"
+
+
 def test_agy_defers_to_its_foreground_hook(
     bells: Bells, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -178,7 +258,7 @@ def test_agy_defers_to_its_foreground_hook(
         routing.deliver_bell(
             bells.w.labels.env, separate, notice, engine.state["owner"]
         )
-        == "awaiting_hook"
+        == "route_unavailable"
     )
     assert not (bells.w.store.directory / "receivers").exists()
     with foreground(bells.home / "agy") as tui:

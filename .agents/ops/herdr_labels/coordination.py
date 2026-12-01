@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -101,7 +101,7 @@ class Guard:
             if (
                 not self.native_verified
                 or self.client.env.get("HERDR_ENV") != "1"
-                or self.identity.partition(":")[0] not in {"claude", "agy"}
+                or self.identity.partition(":")[0] not in {"claude", "codex", "agy"}
             ):
                 raise ValueError("display moves require a verified TUI lifecycle event")
             self._require_vacated(previous)
@@ -133,7 +133,7 @@ class Guard:
         engine, _, conversation = self.identity.partition(":")
         native = self.pane.get("agent_session")
         if (
-            engine == "claude"
+            engine in {"claude", "codex"}
             and native is not None
             and (
                 not isinstance(native, dict)
@@ -236,7 +236,12 @@ class Guard:
 
     @contextmanager
     def hold(
-        self, *, start: bool = False, end: bool = False, confirmed: bool = False
+        self,
+        *,
+        start: bool = False,
+        end: bool = False,
+        confirmed: bool = False,
+        before_switch: Callable[[str], None] | None = None,
     ) -> Iterator[Guard]:
         # Every sync/clear/start/end uses this lock, including title lookup.
         # A newer SessionStart either follows the old write or invalidates it
@@ -259,6 +264,17 @@ class Guard:
                 "processes": self.stamp,
                 "state": "active",
             }
+            if (
+                before_switch is not None
+                and start
+                and previous is not None
+                and previous.get("state") == "active"
+                and previous.get("processes") == self.stamp
+                and previous.get("owner") != self.owner
+            ):
+                if not self.native_verified:
+                    raise ValueError("desktop session switch is unverified")
+                before_switch(previous["owner"])
             if previous is None or (start and previous != expected):
                 Store.write_json(self.path, expected)
             elif previous != expected:
