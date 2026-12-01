@@ -92,9 +92,11 @@ def end(
         ended=True,
         dry_run=False,
     )
-    instance = continuation.Continuation(
-        args, store_module.Store(env.state), "o/r", 1, owner["session"]
-    )
+    store = store_module.Store(env.state)
+    instance = continuation.Continuation(args, store, "o/r", 1, owner["session"])
+    if event == "ended":
+        with store.locked(), instance.ending_assignment():
+            pass  # The fixture has already written the confirmed assignment.
     result = instance.complete(
         args, {"assignment": event, "parent_action_applied": True}
     )
@@ -234,10 +236,12 @@ def test_interrupted_exit_reconciliation_keeps_remaining_actor_and_resume(
     assert "issuecomment-903" in page
 
 
+@pytest.mark.parametrize("corrupt_decision_journal", [False, True])
 def test_scoped_worker_resume_refreshes_ended_checkpoint(
     env: DecisionEnv,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    corrupt_decision_journal: bool,
 ) -> None:
     path = env.ready(legacy=True)
     service = importlib.import_module("worker_logs.service")
@@ -247,6 +251,9 @@ def test_scoped_worker_resume_refreshes_ended_checkpoint(
     pending = end(env)
     assert {r["kind"] for r in pending["remaining"]} == {"worker_log", "decision_log"}
     assert env.github.calls == []
+    if corrupt_decision_journal:
+        log = lifecycle.decision_journal("o/r", 1, state_dir=env.state)
+        log.path.write_bytes(b'{"entries":')
     value = resume(
         env,
         monkeypatch,
@@ -255,10 +262,19 @@ def test_scoped_worker_resume_refreshes_ended_checkpoint(
         "--all-parents",
         "--source-parent",
         "1",
+        code=2 if corrupt_decision_journal else 0,
     )
-    assert [r["kind"] for r in value["publication_exit"]["remaining"]] == [
-        "decision_log"
-    ]
+    checkpoint = value["publication_exit"]
+    assert checkpoint["remaining_complete"] is (not corrupt_decision_journal)
+    if corrupt_decision_journal:
+        assert value["error"] == checkpoint["error"] == "journal_unavailable"
+        assert checkpoint["remaining"] == []
+        assert [row["kind"] for row in checkpoint["unavailable_namespaces"]] == [
+            "decision_log"
+        ]
+    else:
+        assert [r["kind"] for r in checkpoint["remaining"]] == ["decision_log"]
+    assert value["logs"][0]["saved_to_main"] is True
     assert journal.read(path)["state"] == "merged" and env.github.calls == [
         "create",
         "merge",

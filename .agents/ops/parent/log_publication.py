@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -176,7 +177,8 @@ def refresh_ended_exit(
         checkpoint = unavailable_exit(repo, parent, generation, "ended")
         if isinstance(exc, PublicationError):
             checkpoint["error"] = str(exc)
-        value = {**value, "error": value.get("error") or checkpoint["error"]}
+    if checkpoint["error"] and not value.get("error"):
+        value = {**value, "error": checkpoint["error"]}
     if "unpublished" in value:
         unpublished = (
             next(
@@ -309,8 +311,9 @@ class Continuation:
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             self.initial_owner = {}
         if (
-            args.command in EXPLICIT_PUBLICATION | {"run-worker"} or self.deferred_end
-        ) and self.initial_owner.get("session") == identity:
+            args.command in EXPLICIT_PUBLICATION | {"run-worker"}
+            and self.initial_owner.get("session") == identity
+        ):
             # Publication after an explicit command or manual launch uses the
             # generation observed before that operation started.
             self.generation = self.initial_owner.get("generation")
@@ -330,6 +333,45 @@ class Continuation:
             and owner.get("session") == self.identity
             and owner.get("generation") == self.generation
         )
+
+    @contextmanager
+    def ending_assignment(self) -> Iterator[None]:
+        """Pin the ended generation before releasing the assignment locks."""
+        if not self.deferred_end:
+            yield
+            return
+        self.store.require_transaction()
+        original = self.store.parents.get(self.key, {})
+        generation = original.get("generation")
+        was_active = original.get("status") == "active"
+        if (
+            self.identity is None
+            or original.get("session") != self.identity
+            or type(generation) is not int
+            or generation < 1
+        ):
+            yield
+            return
+
+        completed = False
+        try:
+            yield
+            completed = True
+        finally:
+            ended = {}
+            if completed:
+                ended = self.store.parents.get(self.key, {})
+            elif was_active:
+                # A failed save can leave the transaction's local row marked
+                # ended. Only durable evidence confirms an exit on error.
+                with suppress(ValueError, OSError, KeyError, TypeError):
+                    ended = self.store.read_record(self.key) or {}
+            if (
+                ended.get("session") == self.identity
+                and ended.get("status") == "ended"
+                and ended.get("generation") == generation
+            ):
+                self.generation = generation
 
     def refresh_worker_resume(
         self,
@@ -489,6 +531,10 @@ class Continuation:
 
     def failed(self) -> Any:
         """A durable assignment change still needs reconciliation on API failure."""
+        if self.deferred_end:
+            if self.generation is None:
+                return None
+            return self.finish_exit(self.args, {"assignment_observed": "ended"})
         if self.args.command not in {"release", "handoff"}:
             # A rejected progression request does not reach a batch milestone.
             self.sweep(

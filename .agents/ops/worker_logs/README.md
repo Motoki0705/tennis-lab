@@ -248,7 +248,7 @@ remaining_complete=falseを残す。判断ログの公開入口も、未公開�
 | pr_number / pr_head | PR番号・固定HEAD、欠測はNone | 現在のbatchのPR・最新revision、欠測はNone |
 | unpublished_count / batch_key | 両方None | 未公開記録数、batch keyまたはNone |
 
-`release --ended` は担当終了を確定し、終了結果を捕捉して残件と再開先を保存する。公開は明示的な再開操作で行う。
+`release --ended` は担当終了を確定したロック内で担当世代を照合し、その世代の終了結果と残件・再開先を保存する。公開は明示的な再開操作で行う。
 `--ended` なしのrelease・handoffは担当変更を確定後、worker続行→終了結果のcapture完了→判断ログ公開の順で処理する。
 typed終了観測は `record_exit(persist=False)` の公開直前snapshotを捕捉する。
 同世代の構造化completion・終了コメントへ結び、supervisorは既存の世代別終了結果も参照する。
@@ -266,6 +266,7 @@ start/continue-workerのsupervisor照合は親operation lockの前に行い、�
 `publication_exit` へ返す。supervisorではregistryにも保存しstatusから参照できる。
 CLIの終了応答の `remaining_publications` は `publication_exit.remaining` と一致する。
 終了済みの親に対する判断記録の明示公開と、単一の `--source-parent` に絞ったworkerログの明示公開は、公開後にその世代のcheckpointを更新して返す。
+checkpointに照合エラーがある場合、明示公開の応答のトップレベルにも `error` を返し、終了コードは2となる。
 fieldは `repo, parent, generation, event, observed_at, main_revision, remaining, remaining_complete, publication_actor,
 resume_command, decision_resume_command, error`。eventはended/handoff_pending/handoff_accepted、時刻はUTC、revision欠測はNone。
 remainingは上記APIの一覧。publication_actorはactiveな親番号、担当者不在ならunassigned。

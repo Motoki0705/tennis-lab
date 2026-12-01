@@ -1102,22 +1102,26 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     args.improvement_approval,
                 )
             elif command == "release":
-                if args.spec:
-                    if not args.ended:
-                        raise ValueError("structured finish requires release --ended")
-                    from .completion import release
+                with continuation.ending_assignment():
+                    if args.spec:
+                        if not args.ended:
+                            raise ValueError(
+                                "structured finish requires release --ended"
+                            )
+                        from .completion import release
 
-                    spec = read_object(args.spec)
-                    if spec.get("schema_version") == 2:
-                        from .completion import submit
+                        spec = read_object(args.spec)
+                        if spec.get("schema_version") == 2:
+                            from .completion import submit
 
-                        result = submit(session, spec, managed_report=False)
+                            result = submit(session, spec, managed_report=False)
+                        else:
+                            result = release(session, spec)
                     else:
-                        result = release(session, spec)
-                else:
-                    result = session.lifecycle(
-                        "ended" if args.ended else "released", read_text(args.note_file)
-                    )
+                        result = session.lifecycle(
+                            "ended" if args.ended else "released",
+                            read_text(args.note_file),
+                        )
             elif command == "handoff":
                 if args.summary is not None and not args.accept:
                     raise ValueError("handoff --summary requires --accept")
