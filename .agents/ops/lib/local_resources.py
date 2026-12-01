@@ -266,7 +266,9 @@ def _record_scope(fd: int, scope: dict[str, str | int]) -> None:
         stream.write("\n")
 
 
-def scope_command(command: list[str], fd: int, cgroup: Path | None) -> list[str]:
+def scope_command(
+    command: list[str], fd: int, cgroup: Path | None, *, ops_directory: str
+) -> list[str]:
     """Register a cgroup, or arrange to publish the new group before exec."""
     if cgroup is not None:
         _record_scope(fd, {"cgroup": str(cgroup)})
@@ -278,7 +280,7 @@ def scope_command(command: list[str], fd: int, cgroup: Path | None) -> list[str]
         "import sys; sys.path.insert(0, sys.argv.pop(1)); "
         "from lib.local_resources import exec_scoped; "
         "raise SystemExit(exec_scoped(int(sys.argv[1]), sys.argv[2:]))",
-        str(Path(__file__).resolve().parents[1]),
+        ops_directory,
         str(fd),
         *command,
     ]

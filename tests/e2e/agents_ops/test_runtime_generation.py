@@ -619,6 +619,8 @@ def _write_dependency_lock(path: Path, *, mismatch: str | None) -> None:
         "packaging",
         "pillow",
         "pydantic",
+        "pytest",
+        "pytest-xdist",
         "pyyaml",
         "requests",
         "uvicorn",
@@ -768,6 +770,7 @@ def test_verifier_and_merge_controller_share_progression_contract(
         ("state", 3, "state_incompatible"),
         ("dependency", 4, "dependency_mismatch"),
         ("pillow", 4, "dependency_mismatch"),
+        ("pytest", 4, "dependency_mismatch"),
     ],
 )
 def test_verifier_exit_contract(
@@ -775,14 +778,10 @@ def test_verifier_exit_contract(
 ) -> None:
     candidate = archived.stage(tmp_path)
     root = candidate.root
-    _write_dependency_lock(
-        root / "uv.lock",
-        mismatch="pydantic-core"
-        if failure == "dependency"
-        else "pillow"
-        if failure == "pillow"
-        else None,
+    mismatch = {"dependency": "pydantic-core", "pillow": "pillow", "pytest": "pytest"}.get(
+        failure or ""
     )
+    _write_dependency_lock(root / "uv.lock", mismatch=mismatch)
     if failure == "entry":
         (root / TABLE).write_text(
             '{"schema_version":1,"entries":{"broken":{"module":"runtime.missing_entry"}}}'
@@ -819,12 +818,10 @@ def test_verifier_exit_contract(
     if failure is None:
         assert result["checks"]["entries"] == len(archived.entries)
         assert result["checks"]["self_test"] == "passed"
-        assert result["checks"]["dependencies"] == 10
+        assert result["checks"]["dependencies"] == 12
         assert result["elapsed_seconds"] < 120
-    elif failure == "dependency":
-        assert "pydantic-core" in result["detail"]
-    elif failure == "pillow":
-        assert "pillow" in result["detail"]
+    elif mismatch is not None:
+        assert mismatch in result["detail"]
     elif failure == "state":
         assert "parent-sessions/registry.json" in result["detail"]
         assert "invalid parent-session record" in result["detail"]

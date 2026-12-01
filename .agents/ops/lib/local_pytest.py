@@ -171,7 +171,7 @@ def job_pytest_plan(
     return [*command[:index], *arguments], request
 
 
-def _run_foreground(command: list[str], fd: int) -> int:
+def _run_foreground(command: list[str], fd: int, *, ops_directory: str) -> int:
     enable_child_subreaper()
     proc: subprocess.Popen[bytes] | None = None
     pending: int | None = None
@@ -188,7 +188,7 @@ def _run_foreground(command: list[str], fd: int) -> int:
     }
     try:
         proc = subprocess.Popen(
-            scope_command(command, fd, None),
+            scope_command(command, fd, None, ops_directory=ops_directory),
             pass_fds=(fd,),
             start_new_session=True,
         )
@@ -208,7 +208,7 @@ def _run_foreground(command: list[str], fd: int) -> int:
             signal.signal(sig, handler)
 
 
-def exec_pytest(python: str, arguments: list[str]) -> int:
+def exec_pytest(python: str, arguments: list[str], *, ops_directory: str) -> int:
     def report_wait(wait: CapacityWait) -> None:
         print(
             f"pytest_locked: waiting for local resources ({wait.message()})",
@@ -230,7 +230,7 @@ def exec_pytest(python: str, arguments: list[str]) -> int:
                 )
             os.execv(python, command)
         with reserve(request, report_wait) as fd:
-            return _run_foreground(command, fd)
+            return _run_foreground(command, fd, ops_directory=ops_directory)
     except (CommandError, ImportError, OSError, ValueError) as exc:
         print(f"pytest_locked: {exc}", file=sys.stderr)
         return 2

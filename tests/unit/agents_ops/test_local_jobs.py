@@ -610,7 +610,9 @@ def test_unit_cgroup_retains_a_reservation_after_the_last_fd_closes(
     events.write_text("populated 1\nfrozen 0\n")
     request = local_jobs.Resources(10, 24576)
     with resources.reserve(request, pytest.fail) as fd:
-        assert resources.scope_command(["true"], fd, cgroup) == ["true"]
+        assert resources.scope_command(
+            ["true"], fd, cgroup, ops_directory=str(OPS)
+        ) == ["true"]
     with local_jobs.open_state_directory(resources.pool_path()) as directory:
         assert resources._in_use(directory) == request
         events.write_text("populated 0\nfrozen 0\n")

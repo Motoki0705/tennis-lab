@@ -15,7 +15,8 @@ if [[ "${TL_REVIEW_ISOLATED_PYTEST:-}" == 1 ]]; then
 fi
 exec "$python" -IB -c '
 import sys
-sys.path.insert(0, sys.argv.pop(1))
+ops_directory = sys.argv.pop(1)
+sys.path.insert(0, ops_directory)
 from lib.local_pytest import exec_pytest
-raise SystemExit(exec_pytest(sys.argv[1], sys.argv[2:]))
+raise SystemExit(exec_pytest(sys.argv[1], sys.argv[2:], ops_directory=ops_directory))
 ' "$repo_root/.agents/ops" "$python" "$@"

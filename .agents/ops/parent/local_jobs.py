@@ -645,7 +645,9 @@ def run_job(root: Path, job_id: str) -> int:
                 cgroup = unit_cgroup(f"{UNIT_PREFIX}{job_id}")
                 resources.update(request=request.as_dict(), estimate_source=source)
                 fd = held.enter_context(reserve(request, report_wait))
-                command = scope_command(command, fd, cgroup)
+                command = scope_command(
+                    command, fd, cgroup, ops_directory=str(ops_root())
+                )
                 resources.update(
                     state="acquired",
                     acquired_at=datetime.now(UTC).isoformat(),
