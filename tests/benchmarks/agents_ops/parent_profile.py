@@ -326,7 +326,6 @@ class Bench:
                     "prs": [],
                     "next": CHILD_START,
                     "default_branch": "main",
-                    "include_sub_issue_counts": True,
                 }
             )
         )

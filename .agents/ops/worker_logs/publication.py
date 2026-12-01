@@ -487,12 +487,22 @@ class Publisher:
             .decode()
             .splitlines()
         )
+        existing_head = None
         for line in refs:
             name, head = line.split()
             if name == ref:
-                # The ref survives interruption before the journal is updated.
-                self.verify(row, files, head)
-                return head
+                existing_head = head
+                break
+        if existing_head == row["base"] or "worktree_recovery" in row:
+            # An older generation can reserve the branch before its checkout
+            # completes. Keep the worktree recovery checks and the pinned base.
+            row["commit_method"] = "worktree"
+            journal.atomic(self.path, row)
+            return self.commit_from_worktree(row, files)
+        if existing_head is not None:
+            # The ref survives interruption before the journal is updated.
+            self.verify(row, files, existing_head)
+            return existing_head
         targets = {f"{row['directory']}/{name}": raw for name, raw in files.items()}
         directories = sorted({str(Path(name).parent) for name in targets})
         require(

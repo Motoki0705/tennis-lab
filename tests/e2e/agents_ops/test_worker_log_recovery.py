@@ -200,31 +200,51 @@ def worker_cli(
 
 
 @pytest.mark.parametrize(
-    "foreign",
+    ("foreign", "switch_generation"),
     [
-        None,
-        "ignored_file",
-        "index",
-        "branch",
-        "lock_reason",
-        "late_file",
-        "late_lock",
-        "successor_registration",
-        "interrupted_retirement",
-    ],
+        pytest.param(foreign, False, id=str(foreign))
+        for foreign in (
+            None,
+            "ignored_file",
+            "index",
+            "branch",
+            "lock_reason",
+            "late_file",
+            "late_lock",
+            "successor_registration",
+            "interrupted_retirement",
+        )
+    ]
+    + [pytest.param(None, True, id="generation-switch")],
 )
 def test_cli_reopens_only_the_interrupted_worktree(
     logs: LogEnv,
     worker_cli: Callable[..., tuple[int, dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
     foreign: str | None,
+    switch_generation: bool,
 ) -> None:
     class Interrupted(BaseException):
         pass
 
     path = logs.ready()
-    logs.pin_legacy_publication(path)
     publisher = logs.publisher(path)
+    if switch_generation:
+
+        def interrupt_index(*_: Any) -> None:
+            raise Interrupted()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(publisher, "commit_from_index", interrupt_index)
+            with pytest.raises(Interrupted):
+                publisher.publish()
+        prepared = journal.read(path)
+        assert prepared["base"] == logs.base
+        assert prepared["commit_method"] == "index" and "head" not in prepared
+        # An older publisher ignores commit_method and uses the legacy checkout.
+        monkeypatch.setattr(publisher, "commit", publisher.commit_from_worktree)
+    else:
+        logs.pin_legacy_publication(path)
     original_git = publisher.git
 
     def interrupt(*args: str, **kwargs: Any) -> bytes:
@@ -256,6 +276,9 @@ def test_cli_reopens_only_the_interrupted_worktree(
     with pytest.raises(Interrupted):
         publisher.publish()
     frozen = journal.read(path)
+    if switch_generation:
+        assert frozen == prepared
+        assert git(logs.root, "rev-parse", frozen["branch"]) == frozen["base"]
     tree = publisher.worktree(frozen)
     index = git(tree, "ls-files")
     assert bool(index) is (foreign == "index")
@@ -328,6 +351,12 @@ def test_cli_reopens_only_the_interrupted_worktree(
         assert code == 0 and row["saved_to_main"], value
         assert "worktree_recovery" not in saved
         assert not tree.exists() and logs.github.calls == ["create", "merge"]
+        if switch_generation:
+            assert git(
+                logs.upstream, "rev-list", "--parents", "-n", "1", saved["head"]
+            ) == (f"{saved['head']} {prepared['base']}")
+            assert worker_cli(*command)[0] == 0
+            assert logs.github.calls == ["create", "merge"]
         for name, content in frozen["files"].items():
             actual = subprocess.check_output(
                 ["git", "show", f"main:{saved['directory']}/{name}"], cwd=logs.upstream
@@ -905,6 +934,10 @@ def test_handoff_during_first_worker_merge_stops_later_journals(
     monkeypatch.setattr(service, "Publisher", lambda root, path: logs.publisher(path))
     merging = github if entry == "orphan_adopt" else logs.github
     merge = merging.merge
+    later_journals = [second] if later is None else [second, later]
+    before = {
+        path: path.read_bytes() if path.exists() else None for path in later_journals
+    }
 
     def transfer_after_merge(number: int, head: str) -> None:
         merge(number, head)
@@ -1055,6 +1088,19 @@ def test_handoff_during_first_worker_merge_stops_later_journals(
         )
     assert merging.calls.count("merge") == 1
     assert store.read_data()["parents"][key] == owner
+    assert {
+        path: path.read_bytes() if path.exists() else None for path in later_journals
+    } == before
+    directory = recovery.decision_journal("o/r", 1, state_dir=logs.state).path.parent
+    attempts = {
+        operation["worker_log_path"]
+        for path in (directory / "captures").glob("*.json")
+        if (operation := journal.decode(path.read_bytes())).get("worker_log_path")
+        and operation["operation"] in {"publish", "retry_publication"}
+    }
+    assert not attempts.intersection(str(path.resolve()) for path in later_journals)
+    if entry == "continuation":
+        assert str(first.resolve()) in attempts
     if entry.startswith("explicit"):
         assert code == 2 and value["logs"][-1]["error"] == "log_owner_mismatch"
 

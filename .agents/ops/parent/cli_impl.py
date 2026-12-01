@@ -665,11 +665,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             args.repo,
             store=None if read_only(args) else store,
         )
-        gh.use_sub_issue_summary = args.command in {
-            "create-child",
-            "review-preflight",
-            "review-request",
-        }
         # Inspection and waiting have always used a fresh, unbound reader.
         # Other read-only commands keep their former per-transaction reuse.
         gh._read_only_cache = read_only(args) and args.command not in {

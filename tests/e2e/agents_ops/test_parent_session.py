@@ -370,17 +370,6 @@ if n is None:
 if tail != "comments" and n not in state["issues"]:
     response({"message": "Not Found"}, 404)
 row = state["issues"].get(n)
-def with_sub_issue_summary(issue):
-    if not state.get("include_sub_issue_counts"):
-        return issue
-    children = [key for key, parent in state["parents"].items() if parent == issue["number"]]
-    total = len(children)
-    completed = sum(state["issues"][key]["state"] == "closed" for key in children)
-    return {**issue, "sub_issues_summary": {
-        "total": total,
-        "completed": completed,
-        "percent_completed": (100 * completed // total) if total else 0,
-    }}
 if tail == "parent":
     parent = state["parents"].get(n)
     response(state["issues"][str(parent)] if parent else {"message": "No parent issue found"}, 200 if parent else 404)
@@ -388,7 +377,7 @@ if tail == "dependencies/blocked_by":
     response(paged([state["issues"][str(d)] for d in state.get("dependencies", {}).get(n, [])]))
 if tail == "sub_issues":
     if method == "GET":
-        response(paged([with_sub_issue_summary(i) for key, i in state["issues"].items() if state["parents"].get(key) == int(n)]))
+        response(paged([i for key, i in state["issues"].items() if state["parents"].get(key) == int(n)]))
     child = next(i for i in state["issues"].values() if i["id"] == payload["sub_issue_id"])
     assert str(child["number"]) not in state["parents"]
     state["parents"][str(child["number"])] = int(n)
@@ -414,7 +403,7 @@ if method == "PATCH":
     for k, v in payload.items():
         row[k] = [{"name": x} for x in v] if k == "labels" else v
     save()
-response(with_sub_issue_summary(row))
+response(row)
 """
 
 
