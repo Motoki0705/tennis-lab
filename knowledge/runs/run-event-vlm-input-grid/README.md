@@ -90,6 +90,8 @@ SHA-256、処理後の `T,H,W`、視覚・総token、実行ライブラリ版を
 学習する場合は実際のpadding位置を使ってlossをマスクする。M3のchat BOSはCPT文書に付けない。
 [結合テスト][test]、[M1設定][m1-config]、[M2設定][m2-config]、[M3設定][m3-config]、[M4設定][m4-config]
 
+CPT文書とSFT回答は、宣言済みspecial、chatのターン境界、CPT EOS、視覚slotと、実行時の `added_tokens_decoder` 全件の和集合を拒否する。added tokenは役割・thinking・tool・FIM・メディア・予約枠などの専用IDで、M1は41件、M2は33件（うち7件は `tokenizer_config.json` の音声・TTS枠）、M3は138件、M4は33件。通常語彙として除外したadded tokenは0件。
+
 ## RTX 5060 Ti 16 GBでの学習メモリ試算
 
 各固定revisionのHub API `safetensors.total` を総パラメータ数 `P` とした。ベース重みの
