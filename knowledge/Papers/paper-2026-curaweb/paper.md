@@ -29,4 +29,4 @@ external_ids:
   arxiv: '2607.22662'
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#curaweb)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#curaweb)

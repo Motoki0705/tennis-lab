@@ -1,6 +1,6 @@
 # テニスVLMコーパスの設計提案　軸C
 
-#3138から統合担当へ提出する採否案。設計の採否と数値の確定は親が行う。データ版の根拠は、照合済みの知識、固定した監査、4モデルのtokenizer検査で揃える。CPT後の性能は次段階の評価に引き継ぐ。 [文献レビュー](tennis-vlm-corpus-axis-c.md) · [#2750 §5.3.3–7・進捗概要](https://github.com/Motoki0705/tennis-lab/issues/2750) · [設計 #3143](https://github.com/Motoki0705/tennis-lab/issues/3143) · [整備 #3146](https://github.com/Motoki0705/tennis-lab/issues/3146) · [レビュー #3149](https://github.com/Motoki0705/tennis-lab/issues/3149) · [版固定 #3151](https://github.com/Motoki0705/tennis-lab/issues/3151)
+#3138から統合担当へ提出する採否案。設計の採否と数値の確定は親が行う。データ版の根拠は、照合済みの知識、固定した監査、4モデルのtokenizer検査で揃える。CPT後の性能は次段階の評価に引き継ぐ。 [文献レビュー](axis-c-synthetic-data-review.md) · [#2750 §5.3.3–7・進捗概要](https://github.com/Motoki0705/tennis-lab/issues/2750) · [設計 #3143](https://github.com/Motoki0705/tennis-lab/issues/3143) · [整備 #3146](https://github.com/Motoki0705/tennis-lab/issues/3146) · [レビュー #3149](https://github.com/Motoki0705/tennis-lab/issues/3149) · [版固定 #3151](https://github.com/Motoki0705/tennis-lab/issues/3151)
 
 ## 採否案
 

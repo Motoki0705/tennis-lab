@@ -15,4 +15,4 @@ external_ids:
   arxiv: '2509.15602'
 ---
 
-実験条件・結果・再現範囲と本プロジェクトへの適用は[軸 D のレビュー](../../reports/tennis-vlm-sports-video-review.md#tennistv)を参照。
+実験条件・結果・再現範囲と本プロジェクトへの適用は[軸 D のレビュー](../../reports/tennis-vlm-cpt/axis-d-sports-video-review.md#tennistv)を参照。

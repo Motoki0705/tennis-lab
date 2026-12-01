@@ -21,4 +21,4 @@ external_ids:
   doi: 10.18653/v1/2022.acl-long.577
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#lee-ほかの重複除去研究)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#lee-ほかの重複除去研究)

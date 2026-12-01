@@ -74,4 +74,4 @@ external_ids:
   doi: 10.52202/079017-0455
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#datacomp-lm)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#datacomp-lm)

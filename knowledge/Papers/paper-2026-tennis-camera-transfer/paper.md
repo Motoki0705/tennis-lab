@@ -15,4 +15,4 @@ external_ids:
   arxiv: '2610.38042'
 ---
 
-実験条件・結果・再現範囲と本プロジェクトへの適用は[軸 D のレビュー](../../reports/tennis-vlm-sports-video-review.md#can-event-detectors-leave-the-broadcast-camera)を参照。
+実験条件・結果・再現範囲と本プロジェクトへの適用は[軸 D のレビュー](../../reports/tennis-vlm-cpt/axis-d-sports-video-review.md#can-event-detectors-leave-the-broadcast-camera)を参照。

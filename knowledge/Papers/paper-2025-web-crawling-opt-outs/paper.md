@@ -20,4 +20,4 @@ external_ids:
   arxiv: '2504.06219'
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#web収集のオプトアウトと専門知識)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#web収集のオプトアウトと専門知識)

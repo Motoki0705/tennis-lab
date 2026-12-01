@@ -26,4 +26,4 @@ external_ids:
   arxiv: '2604.13977'
 ---
 
-テニスVLMコーパスへの適用条件と比較結果は[軸Cの文献レビュー](../../reports/tennis-vlm-corpus-axis-c.md)を参照。
+テニスVLMコーパスへの適用条件と比較結果は[軸Cの文献レビュー](../../reports/tennis-vlm-cpt/axis-c-synthetic-data-review.md)を参照。

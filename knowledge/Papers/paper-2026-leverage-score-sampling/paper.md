@@ -19,4 +19,4 @@ external_ids:
   arxiv: '2609.32484'
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#leverage-score-sampling)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#leverage-score-sampling)

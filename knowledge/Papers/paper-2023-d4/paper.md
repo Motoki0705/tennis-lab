@@ -17,4 +17,4 @@ external_ids:
   arxiv: '2308.12284'
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#d4)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#d4)

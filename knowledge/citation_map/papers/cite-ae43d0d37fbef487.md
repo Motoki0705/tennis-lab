@@ -23,4 +23,4 @@ references: []
 schema_version: 1
 ---
 
-書誌・方法・適用条件は[軸Aレビュー](../../reports/tennis-vlm-cpt/axis-a-domain-adaptation.md#coin)を参照。
+書誌・方法・適用条件は[軸Aレビュー](../../reports/tennis-vlm-cpt/axis-a-domain-adaptation-review.md#coin)を参照。

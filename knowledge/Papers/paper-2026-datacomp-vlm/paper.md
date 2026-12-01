@@ -49,4 +49,4 @@ external_ids:
   arxiv: '2606.28551'
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#datacomp-vlm)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#datacomp-vlm)

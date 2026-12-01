@@ -15,4 +15,4 @@ external_ids:
   arxiv: '2503.01887'
 ---
 
-書誌・方法・適用条件は[軸Aレビュー](../../reports/tennis-vlm-cpt/axis-a-domain-adaptation.md#mllm-continual-learning-survey)を参照。
+書誌・方法・適用条件は[軸Aレビュー](../../reports/tennis-vlm-cpt/axis-a-domain-adaptation-review.md#mllm-continual-learning-survey)を参照。

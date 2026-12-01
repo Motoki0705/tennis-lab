@@ -22,4 +22,4 @@ external_ids:
   doi: 10.52202/079017-0970
 ---
 
-[軸Bの読解メモと適用限界](../../reports/tennis-cpt-web-corpus-review.md#fineweb--fineweb-edu)
+[軸Bの読解メモと適用限界](../../reports/tennis-vlm-cpt/axis-b-web-corpus-review.md#fineweb--fineweb-edu)
