@@ -238,14 +238,16 @@ The timing jobs took 5.18 min and 8.26 min from queue capture to completion. ECD
 
 ### TensorRT build and parity
 
-Both `10.14.1.48.post1` builds failed at tactic selection under the 1 GiB workspace setting. TensorRT logged an insufficient-memory tactic skip and then Error Code 10 for `ForeignNode[graph_input_cast0...graph_output_cast0]`. Both requested tactic sizes exceed the 1 GiB pool. The reported device peaks and host headroom support a bounded 2 GiB workspace retry with the same ONNX and existing guards. Workspace controls which tactics can be considered. [NVIDIA TensorRT 10 Python API](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/inference-library/python-api-docs.html)
+TensorRT `10.14.1.48.post1` returned Error Code 10 for `ForeignNode[graph_input_cast0...graph_output_cast0]` during tactic selection in every build at 1 and 2 GiB. It logged a skipped tactic whose request exceeded the configured workspace. The 2 GiB retries ran at `7f9ad8c30cc8740a8a1e90cfe79631ccede7a467`. Both verified ONNX file hashes and the export manifests matched the 1 GiB inputs. [Initial attempts](stage1-evidence.json) · [Retry receipts and hashes](trt-ws2-evidence.json) · [NVIDIA TensorRT 10 Python API](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/inference-library/python-api-docs.html)
 
-| Model | Skipped tactic request (bytes) | Build supervisor wall (s) | Sampled NVML peak (GiB) | Min. host available / peak process-tree RSS (GiB) | Parity |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Swin-L | 1,540,067,216 | 140.12 | 4.775 | 28.235 / 6.916 | `not_run` |
-| ViT-L | 1,770,403,184 | 137.68 | 4.849 | 28.131 / 6.692 | `not_run` |
+| Model | Workspace (GiB) | Skipped tactic request (bytes) | Build supervisor wall (s) | Sampled NVML peak (GiB) | Min. host available / peak process-tree RSS (GiB) | Parity |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Swin-L | 1 | 1,540,067,216 | 140.12 | 4.775 | 28.235 / 6.916 | `not_run` |
+| Swin-L | 2 | 2,613,809,040 | 179.49 | 4.822 | 28.315 / 6.830 | `not_run` |
+| ViT-L | 1 | 1,770,403,184 | 137.68 | 4.849 | 28.131 / 6.692 | `not_run` |
+| ViT-L | 2 | 2,844,145,008 | 166.31 | 4.947 | 28.564 / 6.567 | `not_run` |
 
-Both parity jobs ended at the missing-plan check. The TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted a warning about FP16 layer normalization, making the matching plan's numerical parity probe necessary if a build succeeds.
+Each retry's logged request rose by exactly 1 GiB with the cap. Both retries stayed below the sampled 14 GiB device guard and above the host RAM guard thresholds. The required workspace and failing graph operation remain unresolved. All four builds failed before plan publication, and the parity invocations stopped at the missing-plan check. Both TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted an FP16 layer normalization warning during both builds.
 
 ### Limited CUDA FP32/PT16 comparison
 
