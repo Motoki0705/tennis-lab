@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -104,7 +105,9 @@ def test_invalid_catalog_is_rejected(board: SimpleNamespace, values: list[str]) 
         board.names.validate_names(values)
 
 
-def test_catalog_keeps_names_sharing_different_deletions(board: SimpleNamespace) -> None:
+def test_catalog_keeps_names_sharing_different_deletions(
+    board: SimpleNamespace,
+) -> None:
     values = ["Abc", "Bca", "Bbbb"]
     assert board.names.validate_names(values) == tuple(values)
 
@@ -570,6 +573,7 @@ def test_version_two_migration_preserves_assignments_posts_and_recipient_state(
         v2_store.store.read(),
     ):
         pass
+    v2_store.store.migrate_existing()
     with v2_store.store.transaction() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0]
@@ -596,8 +600,8 @@ def test_version_two_migration_failure_rolls_back_schema_version_and_rows(
     monkeypatch.setattr(
         board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS[:2], fail_after_schema)
     )
-    with pytest.raises(RuntimeError, match="injected"), v2_store.store.transaction():
-        pass
+    with pytest.raises(RuntimeError, match="injected"):
+        v2_store.store.migrate_existing()
     with sqlite3.connect(v2_store.store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
         assert (
@@ -634,7 +638,8 @@ def test_version_three_migration_adds_reactions_without_changing_history(
         v3_store.store.read(),
     ):
         pass
-    with v3_store.store.transaction() as connection:
+    v3_store.store.migrate_existing()
+    with v3_store.store.read() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0]
             == board.storage.SCHEMA_VERSION
@@ -657,8 +662,8 @@ def test_version_three_migration_failure_rolls_back_reactions_and_version(
     monkeypatch.setattr(
         board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS[:3], fail_after_schema)
     )
-    with pytest.raises(RuntimeError, match="injected"), v3_store.store.transaction():
-        pass
+    with pytest.raises(RuntimeError, match="injected"):
+        v3_store.store.migrate_existing()
     with sqlite3.connect(v3_store.store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
         assert (
@@ -701,7 +706,8 @@ def v4_store(board: SimpleNamespace, v3_store: SimpleNamespace) -> SimpleNamespa
 def test_version_four_migration_preserves_thread_graph_reactions_and_history(
     board: SimpleNamespace, v4_store: SimpleNamespace
 ) -> None:
-    with v4_store.store.transaction() as connection:
+    v4_store.store.migrate_existing()
+    with v4_store.store.read() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0]
             == board.storage.SCHEMA_VERSION
@@ -745,6 +751,7 @@ def test_version_five_migration_accepts_agy_and_keeps_existing_delivery_history(
             "AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY name"
         ).fetchall()
 
+    v4_store.store.migrate_existing()
     with v4_store.store.transaction() as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (
             board.storage.SCHEMA_VERSION,
@@ -782,8 +789,8 @@ def test_human_migration_failure_rolls_back_the_complete_graph(
     monkeypatch.setattr(
         board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS[:4], fail_after_rebuild)
     )
-    with pytest.raises(RuntimeError, match="injected"), v4_store.store.transaction():
-        pass
+    with pytest.raises(RuntimeError, match="injected"):
+        v4_store.store.migrate_existing()
     with sqlite3.connect(v4_store.store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
         assert (
@@ -804,6 +811,9 @@ def test_private_permissions_wal_and_rollback(
     try:
         with store.transaction() as connection:
             assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            assert connection.execute("PRAGMA user_version").fetchone() == (
+                board.storage.SCHEMA_VERSION,
+            )
             assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
             board.names.ensure_name(connection, "o/r", 1, "first", now=NOW)
             assert store.directory.stat().st_mode & 0o777 == 0o700
@@ -880,6 +890,14 @@ def test_version_migration_is_atomic_and_unknown_or_corrupt_is_not_replaced(
     monkeypatch.setattr(board.storage, "SCHEMA_VERSION", base_version + 1)
     with pytest.raises(board.errors.BoardError, match="migration"), store.read():
         pass
+    before = store.path.read_bytes()
+    with (
+        pytest.raises(board.errors.SchemaMigrationRequired, match="runtime activation"),
+        store.transaction(),
+    ):
+        pytest.fail("normal write started on the old schema")
+    assert store.path.read_bytes() == before
+    store.migrate_existing()
     with store.transaction() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0] == base_version + 1
@@ -895,8 +913,8 @@ def test_version_migration_is_atomic_and_unknown_or_corrupt_is_not_replaced(
         board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS, broken_schema)
     )
     monkeypatch.setattr(board.storage, "SCHEMA_VERSION", base_version + 2)
-    with pytest.raises(RuntimeError), store.transaction():
-        pass
+    with pytest.raises(RuntimeError):
+        store.migrate_existing()
     with sqlite3.connect(store.path) as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0] == base_version + 1
@@ -912,6 +930,45 @@ def test_version_migration_is_atomic_and_unknown_or_corrupt_is_not_replaced(
     with pytest.raises(board.errors.BoardError, match="unknown"), store.transaction():
         pass
     assert store.path.read_bytes() == original
+
+
+def test_older_writer_with_schema_guard_rejects_write_after_migration(
+    board: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = board.storage.Store(tmp_path / "board")
+    with store.transaction():
+        pass
+    connect = store._connect
+    old_version = board.storage.SCHEMA_VERSION
+
+    def next_schema(connection: sqlite3.Connection) -> None:
+        connection.execute("CREATE TABLE future_board_data (id INTEGER PRIMARY KEY)")
+
+    def after_schema_lock(*, create: bool) -> sqlite3.Connection:
+        # The older writer uses this release's Store, including its guard
+        # after BEGIN IMMEDIATE. A later generation commits before that BEGIN.
+        connection: sqlite3.Connection = connect(create=create)
+        with monkeypatch.context() as newer:
+            newer.setattr(
+                board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS, next_schema)
+            )
+            newer.setattr(board.storage, "SCHEMA_VERSION", old_version + 1)
+            board.storage.Store(store.directory).migrate_existing()
+        return connection
+
+    monkeypatch.setattr(store, "_connect", after_schema_lock)
+    with (
+        pytest.raises(board.errors.BoardError, match="unknown board schema version"),
+        store.transaction() as connection,
+    ):
+        board.names.ensure_name(connection, "o/r", 1, "old writer", now=NOW)
+    with closing(sqlite3.connect(store.path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (
+            old_version + 1,
+        )
+        assert connection.execute(
+            "SELECT count(*) FROM name_assignments"
+        ).fetchone() == (0,)
 
 
 @pytest.mark.parametrize("contents", [b"broken sqlite database", b""])

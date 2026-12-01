@@ -60,7 +60,12 @@ if not override.exists():
 mode = (override if override.exists() else root / ".agents/ops/verify-exit").read_text()
 with (home / "verify-calls").open("a") as calls:
     calls.write(root.name + "\n")
-result = {"checks": {"mode": int(mode), "version": (root / ".agents/ops/version").read_text()}}
+result = {
+    "schema_version": 1,
+    "status": "passed" if int(mode) == 0 else "failed",
+    "reason": "passed" if int(mode) == 0 else "fixture_failure",
+    "checks": {"mode": int(mode), "version": (root / ".agents/ops/version").read_text()},
+}
 if int(mode) != 0:
     result["detail"] = "fixture verify mode " + mode
 print(json.dumps(result))
@@ -146,6 +151,7 @@ impl Fixture {
             .args(args)
             .current_dir(&self.caller)
             .env("TL_RUNTIME_HOME", &self.home)
+            .env("XDG_STATE_HOME", self.base().join("state"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("PYTHONHOME")

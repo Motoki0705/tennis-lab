@@ -83,7 +83,9 @@ def _self_test(context: RuntimeContext) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit a JSON result")
-    parser.parse_args()
+    parser.add_argument("--board-migration-protocol", type=int, choices=[1])
+    parser.add_argument("--migrate-board", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
     sys.dont_write_bytecode = True
 
     from .dependencies import DependencyMismatch
@@ -95,21 +97,41 @@ def main() -> int:
     detail = None
     try:
         context = current()
-        checks["dependencies"] = check_dependencies(context.code_root)
+        if not args.migrate_board:
+            checks["dependencies"] = check_dependencies(context.code_root)
 
-        from .state_contract import RegistryLockBusy, StateIncompatible
-        from .state_contract import check as check_state
+        from .state_contract import (
+            BOARD_STATE,
+            RegistryLockBusy,
+            StateIncompatible,
+            check_for_activation,
+            migrate_board,
+        )
 
         try:
-            checks["state"] = check_state()
+            if args.migrate_board:
+                if context.generation is None or args.board_migration_protocol is None:
+                    raise ValueError(
+                        "board migration requires the activation Supervisor"
+                    )
+                migrate_board()
+                checks["board_migration"] = "passed"
+            else:
+                checks["state"], migration_required = check_for_activation()
+                if migration_required and args.board_migration_protocol is None:
+                    raise StateIncompatible(
+                        f"{BOARD_STATE}: install a Stable Core with board migration support "
+                        "and run tl-runtime update --recheck"
+                    )
+                if args.board_migration_protocol is not None:
+                    checks["board_migration_required"] = migration_required
+                checks["entries"] = _entry_help(context)
+                _self_test(context)
+                checks["self_test"] = "passed"
         except RegistryLockBusy as exc:
             code, reason, detail = 75, "registry_lock_busy", str(exc)
         except StateIncompatible as exc:
             code, reason, detail = 3, "state_incompatible", str(exc)
-        else:
-            checks["entries"] = _entry_help(context)
-            _self_test(context)
-            checks["self_test"] = "passed"
     except DependencyMismatch as exc:
         code, reason, detail = 4, "dependency_mismatch", str(exc)
     except Exception as exc:

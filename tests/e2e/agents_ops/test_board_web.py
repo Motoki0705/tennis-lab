@@ -2580,7 +2580,7 @@ def test_web_writes_do_not_initialize_or_migrate_a_database(
 
 
 @pytest.mark.parametrize("old_version", [5, 6])
-def test_shared_board_web_requires_parent_register_and_keeps_legacy_questions(
+def test_shared_board_web_requires_runtime_activation_and_keeps_legacy_questions(
     parent_env: ParentEnv,
     board: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
@@ -2622,12 +2622,17 @@ def test_shared_board_web_requires_parent_register_and_keeps_legacy_questions(
 
     create_app = importlib.import_module("board.web").create_app
     with pytest.raises(
-        board.errors.BoardError, match="requires migration through parent register"
+        board.errors.BoardError, match="requires migration during runtime activation"
     ):
         create_app(parent_env.env)
+    register = parent_env.cli("register", ok=None)
+    assert register.returncode == 1
+    assert json.loads(register.stdout)["board_sync"]["status"] == "error"
+    assert "requires migration during runtime activation" in register.stdout
     with sqlite3.connect(store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (old_version,)
 
+    store.migrate_existing()
     result = json.loads(parent_env.cli("register").stdout)
     assert result["board_sync"]["status"] == "retained"
     with sqlite3.connect(store.path) as connection:
