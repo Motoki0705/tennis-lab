@@ -50,9 +50,19 @@ class Stopper:
         task_id: str | None = None,
         branch: str | None = None,
     ) -> None:
-        record = read_json(directory / "result.json")
-        self.check_contract(record, root, task_id, branch)
+        result_file = directory / "result.json"
+        self.check_contract(read_json(result_file), root, task_id, branch)
         runtime = Runtime(runner)
+        try:
+            proof = runtime.inspect(directory)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            # Status failure still requires a stop if the saved contract matches.
+            proof = None
+        record = read_json(result_file) if proof is None else proof["record"]
+        self.check_contract(record, root, task_id, branch)
+        if proof is not None and runtime.ended(proof):
+            return
+
         proof = runtime.inspect(directory, stop=True)
         deadline = time.monotonic() + self.timeout
         while not runtime.ended(proof):
