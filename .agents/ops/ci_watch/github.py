@@ -47,8 +47,9 @@ class GitHub:
         self.prefix = f"repos/{repository}"
         self.store = store
         self.cwd = cwd
+        self.download_timeout = 60
 
-    def get(self, endpoint: str) -> tuple[str, dict[str, str]]:
+    def download(self, endpoint: str) -> bytes:
         if not endpoint.startswith(self.prefix + "/"):
             raise ValueError("endpoint is outside the configured repository")
         try:
@@ -56,19 +57,26 @@ class GitHub:
                 ["gh", "api", "--hostname", "github.com", "--method", "GET", endpoint],
                 cwd=self.cwd,
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=60,
+                timeout=self.download_timeout,
                 check=False,
             )
-        except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
+        except (OSError, subprocess.TimeoutExpired) as exc:
             raise FetchError(endpoint, str(exc)) from exc
         if result.returncode:
             raise FetchError(
-                endpoint, result.stderr.strip() or f"gh exit {result.returncode}"
+                endpoint,
+                result.stderr.decode("utf-8", errors="replace").strip()
+                or f"gh exit {result.returncode}",
             )
-        ref = {"endpoint": endpoint, "object": self.store.put_object(result.stdout)}
-        return result.stdout, ref
+        return result.stdout
+
+    def get(self, endpoint: str) -> tuple[str, dict[str, str]]:
+        try:
+            body = self.download(endpoint).decode("utf-8")
+        except UnicodeError as exc:
+            raise FetchError(endpoint, str(exc)) from exc
+        body = body.replace("\r\n", "\n").replace("\r", "\n")
+        return body, {"endpoint": endpoint, "object": self.store.put_object(body)}
 
     def json(self, endpoint: str) -> tuple[Any, dict[str, str]]:
         body, ref = self.get(endpoint)

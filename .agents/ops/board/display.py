@@ -480,8 +480,11 @@ def _contexts(
 
 def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
     """For a native hook, use the lock and a previously verified registration."""
+    from ci_watch.notify import agy_notice
+
     tui.require_conversation(conversation)
     state, progression = _contexts(env, f"agy:{conversation}")
+    main_ci = agy_notice(env, f"agy:{conversation}")
     tui.require_conversation(conversation)
     count = state["unread_count"] if state else 0
     board = (
@@ -489,7 +492,7 @@ def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
         if count
         else ""
     )
-    return "\n".join(filter(None, (board, progression)))
+    return "\n".join(filter(None, (board, progression, main_ci)))
 
 
 def context(env: Mapping[str, str]) -> str:

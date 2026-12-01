@@ -31,6 +31,8 @@ jobs:
   knowledge:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      PYTEST_ADDOPTS: ${{ github.event_name == 'push' && '-rap' || '' }}
     outputs:
       records_only: ${{ steps.scope.outputs.records_only }}
     steps:

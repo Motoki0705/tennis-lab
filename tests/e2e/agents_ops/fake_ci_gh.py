@@ -12,6 +12,64 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 
+def response(endpoint: str, state: dict[str, Any]) -> Any:
+    parsed = urlsplit(endpoint)
+    path, query = parsed.path, parse_qs(parsed.query)
+    if endpoint in state["overrides"]:
+        return state["overrides"][endpoint]
+
+    def page(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
+        assert query["per_page"] == ["100"]
+        index = int(query["page"][0])
+        return {"total_count": len(rows), key: rows[(index - 1) * 100 : index * 100]}
+
+    if path == "repos/o/r/git/ref/heads/main":
+        return {
+            "ref": "refs/heads/main",
+            "object": {"type": "commit", "sha": state["head"]},
+        }
+    if match := re.fullmatch(r"repos/o/r/commits/([a-f0-9]{40})/pulls", path):
+        return state.get("pulls", {}).get(match[1], [])
+    if match := re.fullmatch(r"repos/o/r/commits/([a-f0-9]{40})", path):
+        return state["commits"][match[1]]
+    if match := re.fullmatch(r"repos/o/r/actions/workflows/([^/]+)/runs", path):
+        assert query["branch"] == ["main"]
+        if "head_sha" in query:
+            rows = state["runs"].get(query["head_sha"][0], {}).get(match[1], [])
+        else:
+            assert query["event"] == ["push"]
+            created = query["created"][0]
+            rows = [
+                row
+                for workflows in state["runs"].values()
+                for row in workflows.get(match[1], [])
+                if (
+                    row["created_at"] >= created[2:]
+                    if created.startswith(">=")
+                    else row["created_at"].startswith(created)
+                )
+            ]
+        return page(rows, "workflow_runs")
+    if match := re.fullmatch(r"repos/o/r/actions/runs/(\d+)/artifacts", path):
+        return page(state.get("artifacts", {}).get(match[1], []), "artifacts")
+    if match := re.fullmatch(r"repos/o/r/actions/runs/(\d+)", path):
+        return next(
+            row
+            for workflows in state["runs"].values()
+            for runs in workflows.values()
+            for row in runs
+            if row["id"] == int(match[1])
+        )
+    if match := re.fullmatch(
+        r"repos/o/r/actions/runs/(\d+)/attempts/(\d+)(/jobs)?", path
+    ):
+        key = f"{match[1]}/{match[2]}"
+        return page(state["jobs"][key], "jobs") if match[3] else state["attempts"][key]
+    if match := re.fullmatch(r"repos/o/r/actions/jobs/(\d+)/logs", path):
+        return state["logs"][match[1]]
+    raise ValueError(f"unsupported endpoint {endpoint}")
+
+
 def serve() -> int:
     args = sys.argv[1:]
     with Path(os.environ["FAKE_CI_CALLS"]).open("a") as fh:
@@ -36,41 +94,15 @@ def serve() -> int:
     if error:
         print(error, file=sys.stderr)
         return 1
-    if endpoint in state["overrides"]:
-        print(json.dumps(state["overrides"][endpoint]))
-        return 0
-    query = parse_qs(parsed.query)
-
-    def page(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
-        assert query["per_page"] == ["100"]
-        index = int(query["page"][0])
-        return {"total_count": len(rows), key: rows[(index - 1) * 100 : index * 100]}
-
-    if path == "repos/o/r/git/ref/heads/main":
-        result = {
-            "ref": "refs/heads/main",
-            "object": {"type": "commit", "sha": state["head"]},
-        }
-    elif match := re.fullmatch(r"repos/o/r/commits/([a-f0-9]{40})", path):
-        result = state["commits"][match[1]]
-    elif match := re.fullmatch(r"repos/o/r/actions/workflows/([^/]+)/runs", path):
-        assert query["branch"] == ["main"]
-        rows = state["runs"].get(query["head_sha"][0], {}).get(match[1], [])
-        result = page(rows, "workflow_runs")
-    elif match := re.fullmatch(
-        r"repos/o/r/actions/runs/(\d+)/attempts/(\d+)(/jobs)?", path
-    ):
-        key = f"{match[1]}/{match[2]}"
-        result = (
-            page(state["jobs"][key], "jobs") if match[3] else state["attempts"][key]
-        )
-    elif match := re.fullmatch(r"repos/o/r/actions/jobs/(\d+)/logs", path):
-        print(state["logs"][match[1]], end="")
-        return 0
-    else:
-        print(f"unsupported endpoint {endpoint}", file=sys.stderr)
+    try:
+        result = response(endpoint, state)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
         return 2
-    print(json.dumps(result))
+    if path.endswith("/logs"):
+        print(result, end="")
+    else:
+        print(json.dumps(result))
     return 0
 
 
