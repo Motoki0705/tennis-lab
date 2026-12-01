@@ -4,7 +4,7 @@
 
 ## コマンド
 
-リポジトリのルートから実行する。
+リポジトリのルートから実行する。日付の既定値、検証、`SUMMARY.md` と各層の `index.md` の生成では、基準日として Asia/Tokyo の当日を使う。
 
 ```bash
 tl shared-memory add --spec add.json --dry-run
@@ -71,7 +71,7 @@ tl shared-memory audit
 .venv/bin/python -m pytest tests/unit/agents_ops/test_shared_memory_core.py \
   tests/e2e/agents_ops/test_shared_memory_publish.py \
   tests/e2e/agents_ops/test_agents_docs.py \
-  tests/e2e/agents_ops/test_interactive_checkout.py \
+  tests/e2e/agents_ops/test_runtime_entry_scan.py \
   tests/e2e/development/test_ci_test_lanes.py \
   -n 2 -q
 ```
@@ -85,6 +85,8 @@ tl shared-memory audit
 `shared_memory.publish.publish_index_repair(repo, *, reason, remote="origin", dry_run=False, today=None, require_fresh=False, guard=None)` は、エントリ操作が無い場合に生成文書だけを検査・公開する。生成差分が無ければ無変更としてエラーを返す。AutoDream は両 API の `require_fresh` と `PublicationGuard` を使い、候補の鮮度、観測した SHA の一致、公開インテントの記録を必須にする。
 
 ## AutoDream
+
+`shared_memory.autodream.run` に渡す `clock` は、開始時・完了時ともに UTC オフセットを持つ `datetime` を返す必要がある。オフセットがない時刻は `ValueError` で拒否する。
 
 ### 発火条件
 

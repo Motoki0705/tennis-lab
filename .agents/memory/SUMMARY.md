@@ -44,7 +44,6 @@
 - kg_repro_paths は行頭の PYTHONPATH="$PWD..." \ をrepo rootと解釈せずERRORにする。export PYTHONPATH=... の独立した行にする。
 - run-workerはワーカーのターン終了まで戻らない。timeoutで切るとワーカーがSIGTERMで止まり、再開が follow-up is active で拒否される。手動親はstop-workerで閉じてから再開する。
 - spin setup-nhtは実行したcheckoutのNHTに共通コマンドを結び付ける。作業用worktreeでは専用の実行パスで試す。
-- 共有メモリのJST検証日がUTCのCIでは翌日だと、そのentryが未来日扱いで除外され、SUMMARYと層の索引も不一致になる。
 - 共有.venvの依存はgit-syncでは更新されない。jsonschemaやanalyticsのsqlalchemy等が無ければ、同期せず別dirのoverlayで補う。
 - 共有.venvで使われるsrcは実行時のカレントディレクトリで決まる。試すworktreeから実行・enqueueする。
 - 依存先がopenの子は、依存先PRのheadがbranchの祖先であることを再開時に検査する。依存先の修正後は、親がそのheadを子のbranchへmergeしてから再開する。
