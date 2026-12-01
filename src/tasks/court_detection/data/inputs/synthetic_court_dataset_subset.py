@@ -18,6 +18,10 @@ from src.tasks.court_detection.data.contracts import (
     CourtSampleRecord,
     CourtSourceSplit,
 )
+from src.tasks.court_detection.data.inputs.appearance_variant import (
+    AppearanceImage,
+    read_appearance_variant,
+)
 from src.tasks.court_detection.data.inputs.synthetic_court_dataset_version import (
     SyntheticCourtDatasetVersionInput,
 )
@@ -107,6 +111,23 @@ class SyntheticCourtDatasetSubsetInput:
             "val": file_sha256(config.validation_manifest),
         }
         self.subset_version = "subset-" + canonical_sha256(self.subsets)
+        self.appearance_manifest_sha256: str | None = None
+        self.replacements: dict[str, AppearanceImage] = {}
+        if config.appearance_manifest is not None:
+            self.appearance_manifest_sha256, self.replacements = (
+                read_appearance_variant(
+                    config.appearance_manifest,
+                    train_subset_sha256=self.subset_manifest_sha256["train"],
+                    train_records=self._records["train"],
+                )
+            )
+            self.subset_version += "-appearance-" + self.appearance_manifest_sha256
+            self._records["train"] = tuple(
+                replace(record, image_path=self.replacements[record.sample_id].path)
+                if record.sample_id in self.replacements
+                else record
+                for record in self._records["train"]
+            )
         self.dataset_version = self.source.dataset_version
         self.version_manifest_sha256 = self.source.version_manifest_sha256
         self.store_roots = self.source.store_roots
@@ -125,4 +146,9 @@ class SyntheticCourtDatasetSubsetInput:
         return self._records[split]
 
     def load(self, record: CourtSampleRecord) -> CourtRawSample:
+        replacement = (
+            self.replacements.get(record.sample_id) if record.split == "train" else None
+        )
+        if replacement is not None:
+            return self.source._load_sample(record, replacement.load(record))
         return self.source.load(record)

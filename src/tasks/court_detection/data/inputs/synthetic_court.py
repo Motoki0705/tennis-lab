@@ -188,6 +188,11 @@ class SyntheticCourtInput:
         return values
 
     def load(self, record: CourtSampleRecord) -> CourtRawSample:
+        return self._load_sample(record)
+
+    def _load_sample(
+        self, record: CourtSampleRecord, image: Image.Image | None = None
+    ) -> CourtRawSample:
         if record.payload.get("source_schema") != self.spec.source_schema:
             raise ValueError("Synthetic Court record belongs to another source schema.")
         labels = self._load_labels(record)
@@ -203,7 +208,8 @@ class SyntheticCourtInput:
             raise ValueError(
                 "Synthetic Court target scope must resolve exactly one court instance."
             )
-        image = self._load_rgb(record)
+        if image is None:
+            image = self._load_rgb(record)
         width, height = image.size
         if (width, height) != (
             cast(int, record.payload["width"]),

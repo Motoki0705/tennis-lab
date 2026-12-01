@@ -1,0 +1,74 @@
+# B00の天候・太陽光比較で使う固定入力
+
+対象は [#2710](https://github.com/Motoki0705/tennis-lab/issues/2710)。
+
+## 検証設計
+
+通常の `train_data_scaling` 入口で、順序付きsubsetの教師と画像サイズを保持したまま、指定した学習IDだけのJPEGが変わることを検証する。既存の `test_subset_preserves_order_and_supervision` と同じCPU描画fixtureを使い、対象外の学習・validationのRGBと全学習画像のKP14・SEG・LINE・semantic LINE・poseを照合する。異なるsubsetへの適用、学習外ID、重複ID、画像ハッシュ・画像サイズの不一致は読み込み時に検出する。既存の6更新CPUテストは、checkpointの実画像評価が入力の差し替えを検出する契約も確認する。
+
+B00の実データでは、元のscale publication、全選択ID、軌道の排他、全選択JPEGのハッシュ、変換条件の件数を照合する。A0 JPEGを指定編集IDへ渡した試験では、全2,048件のJPEGと教師がA0に一致することを確認する。大量描画を伴わないCPU検証と、設定を固定したGPU速度確認を使う。
+
+## 共通の視点とデータ公開
+
+元プールの `scene-1.train.subset.json` の順序を保ち、B00の2面のうち `court-000` を教師対象とする最初の2,048件を使用する。元プールで保留した3軌道はseed 42の安定ハッシュ順に、校正・生成QA 32枚、合成stress 32枚、fit時の共通合成val 16枚に1軌道ずつ割り当てる。各軌道では元のval subset順の接頭部を使う。これにより合成stressは下流のfit入力からも分かれる。 [元プールの記録](../../nodes/synthetic_data_generation/000028-run-court-scene-diversity-6000-v1.md)
+
+学習IDの半数を軌道ごとにseed 42で選ぶ。奇数件の軌道では切り上げる軌道の半数をハッシュ順で決めるため、各軌道の編集率は元の半数から最大0.5件だけずれる。雨／霧と弱／中は各256件。天候状態はclip内の時刻と粒子seedで識別し、学習では各状態を8視点で共有する。校正とstressのclip・seedは独立させる。太陽の36設定は各28件以上で、余り16件を方位ごとに4件、高度・強度ごとに5・5・6件ずつ配る。方位はコート座標の+Xから+Y向き、高度は水平面から+Z向きを正とする。
+
+次の入力を指定して `prepare.py` を実行する。元プールとTCD storeは作業先と同じファイルシステム上の読み取り専用入力として扱う。作業先はworktreeの `outputs/court_detection/campaign/weather-sun-ablation-v1/inputs` を使用した。B00のcacheをhard linkし、元のrenderer・品質・geometry指定でB00だけのdataset-versionを公開する。キャッシュ不足はエラーになる。準備はCPUのみ。
+
+```bash
+export PYTHONPATH=.
+tl parent-local-jobs start --name court-weather-sun-inputs --cpu-slots 1 --memory-mib 2200 -- \
+  env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  .venv/bin/python -B -u knowledge/runs/run-court-weather-sun-foundation/prepare.py \
+  --source-pool "$SOURCE_POOL" --scene-root "$B00_SCENE" --raw-video "$B00_RAW" \
+  --real-store "$TCD_ROOT" \
+  --registry knowledge/runs/run-i2633-court-viewpoint-comparison/registry.json \
+  --output "$CAMPAIGN/inputs"
+```
+
+- `SOURCE_POOL` は `court_scene_diversity_6000_v1/3bd19ead3bd384467afe6aeb3b453d5d5677368f19f4480d7dab1e712ad90487.dataset.json`。 `B00_SCENE` は `synthetic_data_generation/scenes/B00`、 `B00_RAW` は同じストレージの `synthetic_data_generation/raw/B00.mp4`。
+- `view-manifest.json` の `samples` が視点・順序の正本。 `camera` はフル959×539のKとメートル単位のカメラ姿勢、 `camera_to_nht_scene` はNHT向けの剛体姿勢を持つ。 `target_projection` はv3のKP14と可視性、 `target_court` とカメラでpose教師を再構成できる。別のレンダラーでも同じK・サイズ・座標変換を使う。
+- `foundation.json` は凍結ハッシュ、A0公開・ID照合の結果、分布、実画像照合の記録。 `pool/A0.train.subset.json` と `pool/common.val.subset.json` を `train_data_scaling` の `data/source=synthetic_court_dataset_subset` で指定する。実画像のrootは `tcd`、registryはartifact rootからの `inputs/registry.json`。
+- 校正で確定する粒子数、強度対応、共通HDR、日輪幅、天空光、色温度、露出、白色点、tone mapping、および各生成器のcommit・依存・重みは `pending`／`null`。これらとW/Sの画像ハッシュは、凍結したview manifestを参照する各条件の公開receiptに保存する。
+
+W/Sの生成器は `samples.train` の `edit` がある各IDについて、 `<base_sample_id>.jpg` を959×539のRGBとして出力する。入力JPEGの版、生成設定、依存・重みハッシュは条件ごとのJSONに `generator_commit`、 `dependencies`、 `weights`、 `settings` と `failed_sample_ids` で渡す。 `publish.py` は編集対象1,024件との一致、全A0 JPEG、全疎教師のハッシュを検証し、生成時の失敗、同一JPEG、欠損、余分な画像を拒否する。各条件のreceiptには新旧を含む学習順の画像ハッシュが入る。
+
+```bash
+export PYTHONPATH=.
+.venv/bin/python knowledge/runs/run-court-weather-sun-foundation/publish.py \
+  --inputs "$CAMPAIGN/inputs" --view-manifest-sha256 "$VIEW_SHA" \
+  --condition "$CONDITION" --edited-jpegs "$EDITED_JPEGS" --provenance "$PROVENANCE"
+```
+
+W/Sの学習はA0と同じtrain/val subsetに加え、 `data.source.appearance_manifest=pool/appearance/$CONDITION/variant.json` を指定する。残り1,024件のバイト列は同じA0 storeから読み、教師と順序も元のsubsetに従う。4手法の画像をそろえた段階で、32視点のno-editの交点変位と露出、および雨・霧や影の強度を別途照合する。 [下流の入力契約](../../../src/tasks/court_detection/scaling/README.md#appearance-variants-of-ordered-subsets)
+
+## 実画像の層別案
+
+`real-video-v1`、seed 42は既存の固定版を使う。valは4,468枚・249動画、testは4,372枚・249動画。B00の `raw/B00.mp4` は元の `raw/tennis_court.mp4` を示すsceneの `source/video.mp4` とSHA-256で照合する。2026-05-24の撮影時刻と、2024-03-15に公開済みのトーナメント動画からなる元TCDの収録元を照合し、画像類似度は定量の補助証拠に使う。 [TCDの収録元](https://github.com/yastrebksv/TennisCourtDetector/blob/e5cd4f1ce26b15361700d3d89e068cbf0e82749e/README.md#dataset-collection)
+
+モデル予測を見ずに両splitの全件を動画・フレーム順のコンタクトシートから判定する。暗部や細い雨筋は原寸で確認する。異なる悪条件が同時に見える場合は複数タグを付ける。通常は悪条件が見えず判断に十分な画質がある画像、unknownは判定材料が不足した画像とする。
+
+| タグ | 画像上の判断材料 |
+|---|---|
+| 強い影 | 濃い投影影の境界がコート面・白線を横切る、またはコートの広い範囲で明暗が明瞭に分かれる |
+| 逆光 | 画面の光源、フレア、白飛びした方向などの手がかりがあり、その反対側に暗いコートや人物が見える |
+| 雨 | 雨筋、着水や飛沫などが見え、動画内の前後フレームとも整合する |
+| 霧 | 手前に比べ遠方のコントラストや輪郭が奥行きに沿って低下し、前後フレームでも続く |
+
+固定CSVに `sample_id, video_id, split, tags, evidence` を記録し、registryと同じ順序で全IDとの1対1対応を確認する。判定は4〜8秒／枚を仮置きすると約10〜20人時。unknownと各タグの独立動画数、複数タグの重複数を見直してからCSVハッシュを固定する。testタグは層別集計に使う。雨・霧の件数が足りない場合は、その条件の頑健性は未検証と記録する。
+
+## 速度確認
+
+`speed.py` はA0で100更新、warmup 10更新、同じ凍結ViT-B/16・幅768の8層Transformer・DPT512・BF16・長辺512・batch 8を使う。compileを無効にし、最終更新checkpointを1件保存する。fitの最終validationは共通合成16枚と実valの先頭256枚で計時する。20分枠の速度確認なので、全val/testの所要時間は同じbatchサイズの定常時間から推定する。
+
+```bash
+export PYTHONPATH=.
+timeout --foreground --signal=TERM --kill-after=20s 19m \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  .venv/bin/python -B -u knowledge/runs/run-court-weather-sun-foundation/speed.py \
+  --campaign "$CAMPAIGN" --checkpoint-root "$CHECKPOINT_ROOT" \
+  --external-asset-root "$EXTERNAL_ASSET_ROOT"
+```
+
+このコマンドは共有training queueに登録する。 `runs/speed-a0-s42/speed.json` に初期weightとdraw順のハッシュ、更新ブロック、CUDA allocated/reservedのピーク、checkpoint書込／読込時間、validation見積もりを保存する。全条件のUはこの速度を使って親が決める。 [queueの登録手順](../../../.agents/skills/training-queue/SKILL.md)

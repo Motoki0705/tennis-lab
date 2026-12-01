@@ -56,6 +56,10 @@ def data_condition(dm: CourtDetectionDataModule) -> dict[str, Any]:
                 "source_data_version": version["dataset_version"],
                 "selection_seed": input_layer.subsets["train"]["selection_seed"],
             }
+            if input_layer.appearance_manifest_sha256 is not None:
+                identity["dataset_subset"]["appearance_manifest_sha256"] = (
+                    input_layer.appearance_manifest_sha256
+                )
             validation = input_layer.records("val")
             identity["synthetic_validation"] = {
                 "images": len(validation),
