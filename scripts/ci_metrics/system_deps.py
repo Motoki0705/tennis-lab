@@ -58,7 +58,11 @@ def verify_rclone_signature(data: dict[str, Any], root: Path, temporary: Path) -
     """Use an isolated keyring and the reviewed fingerprint, without key discovery."""
     keyring = temporary / "gnupg"
     keyring.mkdir(mode=0o700)
-    prefix = ["gpg", "--homedir", str(keyring), "--batch", "--no-auto-key-retrieve"]
+    # A public signature check needs no agent that can outlive the temporary keyring.
+    prefix = [
+        "gpg", "--homedir", str(keyring), "--batch",
+        "--no-auto-key-retrieve", "--no-autostart",
+    ]
     _command([*prefix, "--import", str(root / data["rclone_key"])])
     sums = root / data["rclone_sums"]
     plaintext = temporary / "verified-sums"

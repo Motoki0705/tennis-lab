@@ -1186,7 +1186,7 @@ def test_system_dependencies_are_verified_and_failures_are_not_hidden(
     )
     executable(
         "gpg",
-        "assert '--no-auto-key-retrieve' in sys.argv\n"
+        "assert '--no-auto-key-retrieve' in sys.argv and '--no-autostart' in sys.argv\n"
         "if '--decrypt' in sys.argv:\n"
         "    if scenario == 'signature_failure': print('invalid signature', file=sys.stderr); sys.exit(43)\n"
         f"    print('[GNUPG:] VALIDSIG {('0' * 40 if scenario == 'wrong_signer' else manifest['rclone_signer'])} 2026 fixture')\n"
