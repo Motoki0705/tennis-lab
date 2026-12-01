@@ -30,6 +30,7 @@
 | `src/tasks/blcs` / `plcs` | 複数カメラの2D観測とコートkeypointから、ボール軌道／プレーヤー位置・向きなどを推定する学習モデル |
 | `src/tasks/slcs` | 単眼の2D観測と画像特徴から、プレーヤーとボールの3D時系列を同時推定する学習モデル |
 | `src/tasks/ball_refiner_3d` | 三角測量したボール軌道の補正・欠損補完とイベント推定 |
+| `src/tasks/event_vlm` | 詳細イベント分類用の短窓、候補・教師・予測の入出力契約 |
 | `src/synthetic_data_generation` | 実映像のシーン復元・描画を利用した合成学習データ生成 |
 | `src/tasks/base` / `src/utils` | 学習・注釈・可視化の共通基盤、幾何・物理・モデルなどの共通部品 |
 
