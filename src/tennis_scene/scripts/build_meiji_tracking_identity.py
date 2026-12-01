@@ -26,11 +26,132 @@ from src.tennis_scene.player_identity.tracking_evaluation import (
     compare_tracking_sidecars,
 )
 from src.utils.checksum import dual_sha256
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 TRACKING_MANIFEST_FILE = "tracking_manifest.json"
 COMPARISON_FILE = "identity_comparison.json"
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.meiji_tracking_identity",
+    fields=(
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "v4",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "v5",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "observations",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "candidates",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "tracking",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "old_tracking",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "source_gt",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "visual_review",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "annotation",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "auto",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "historical_run",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+    ),
+)
 
 
 def _require_separate_output(output: Path, *inputs: Path) -> None:
@@ -42,7 +163,6 @@ def _require_separate_output(output: Path, *inputs: Path) -> None:
 
 
 def _compare(annotation: Path, auto: Path, historical_run: Path, output: Path) -> None:
-    _require_separate_output(output, annotation, auto, historical_run)
     registry, links = auto / REGISTRY_FILE, auto / LINKS_FILE
     registry_sha, links_sha = dual_sha256(registry), dual_sha256(links)
     sidecars = load_player_identity_sidecars(
@@ -81,7 +201,7 @@ def _compare(annotation: Path, auto: Path, historical_run: Path, output: Path) -
     )
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="phase", required=True)
     track = subparsers.add_parser("track", help="Regenerate the 69 T2 tracking stores")
@@ -120,29 +240,53 @@ def main() -> None:
     annotate.add_argument("--old-tracking", required=True, type=Path)
     annotate.add_argument("--source-gt", type=Path, default=GROUND_TRUTH_PATH)
     annotate.add_argument("--visual-review", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    requested = {
+        name: value.expanduser().resolve()
+        for name, value in vars(args).items()
+        if isinstance(value, Path)
+    }
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=PROJECT_ROOT,
+        checkpoint_root=PROJECT_ROOT,
+        artifact_root=PROJECT_ROOT,
+        output_root=requested["output"],
+        cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    validated = PATH_BOUNDARY.validate(
+        requested, resolver=PathResolver(roots), independent_artifact_inputs=True
+    )
+    paths = {entry.field.name: entry.path for entry in validated.entries}
+    output = paths["output"]
+    _require_separate_output(
+        output,
+        *(
+            entry.path
+            for entry in validated.entries
+            if entry.field.direction is PathDirection.INPUT
+        ),
+    )
 
     if args.phase == "compare":
-        _compare(args.annotation, args.auto, args.historical_run, args.output)
+        _compare(paths["annotation"], paths["auto"], paths["historical_run"], output)
         return
 
-    clips = load_meiji_tracking_clips(args.v5, args.observations)
+    clips = load_meiji_tracking_clips(paths["v5"], paths["observations"])
     if args.phase == "track":
-        _require_separate_output(
-            args.output, args.v5, args.observations, args.candidates
-        )
-        refs = regenerate_tracking(clips, args.candidates, args.output)
+        refs = regenerate_tracking(clips, paths["candidates"], output)
         manifest = tracking_manifest(refs)
-        write_json_atomic(args.output / TRACKING_MANIFEST_FILE, manifest)
+        write_json_atomic(output / TRACKING_MANIFEST_FILE, manifest)
         print(manifest["tracking_sha256"])
         return
 
-    refs = read_tracking_manifest(args.tracking / TRACKING_MANIFEST_FILE)
+    tracking = paths["tracking"]
+    refs = read_tracking_manifest(tracking / TRACKING_MANIFEST_FILE)
     if args.phase == "link":
-        _require_separate_output(args.output, args.v5, args.observations, args.tracking)
-        auto = build_tracking_auto_links(clips, args.tracking, refs)
+        auto = build_tracking_auto_links(clips, tracking, refs)
         digests = auto.write(
-            args.output,
+            output,
             base_manifest_sha256=(
                 auto.inputs["tracking_sha256"]
                 if args.staging
@@ -160,30 +304,20 @@ def main() -> None:
         )
         return
 
-    inputs = [
-        args.v4,
-        args.v5,
-        args.observations,
-        args.old_tracking,
-        args.tracking,
-        args.source_gt,
-    ]
-    if args.visual_review is not None:
-        inputs.append(args.visual_review)
-    _require_separate_output(args.output, *inputs)
+    visual_path = paths.get("visual_review")
     annotations = build_tracking_annotations(
         clips,
-        args.tracking,
+        tracking,
         refs,
-        v4=args.v4,
-        v5=args.v5,
-        old_tracking=args.old_tracking,
-        source_gt=args.source_gt,
+        v4=paths["v4"],
+        v5=paths["v5"],
+        old_tracking=paths["old_tracking"],
+        source_gt=paths["source_gt"],
         visual_review=None
-        if args.visual_review is None
-        else json.loads(args.visual_review.read_bytes()),
+        if visual_path is None
+        else json.loads(visual_path.read_bytes()),
     )
-    annotation_digests = annotations.write(args.output)
+    annotation_digests = annotations.write(output)
     summary = {
         name: value
         for name, value in annotations.audit["summary"].items()
