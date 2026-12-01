@@ -51,6 +51,9 @@ class TaqMotrDetector(OnlineDetector):
         self.preprocess = preprocess
         self.nested_tensor = nested_tensor
         self.init_tracks = init_tracks
+        self.forward_frame: Callable[
+            [Any, dict[str, Any], list[Any]], tuple[list[Any], dict[str, Any]]
+        ] = self._torch_frame
         self._tracks: list[Any] | None = None
         self._model_hw: tuple[int, int] | None = None
 
@@ -58,6 +61,21 @@ class TaqMotrDetector(OnlineDetector):
         self.model.life_cycle.init_a_clip(batch={}, device=self.runtime.device)
         self._tracks = None
         self._model_hw = None
+
+    def _torch_frame(
+        self, frames: Any, info: dict[str, Any], tracks: list[Any]
+    ) -> tuple[list[Any], dict[str, Any]]:
+        # The same eval calls as TAQ_MOTR.forward, with the frame already in hand.
+        with self.runtime.autocast():
+            features, masks = self.model.encoder(
+                self.model.backbone(frames), frames.masks
+            )
+        previous = self.model.query_updater(tracks)
+        with self.runtime.autocast():
+            decoded = self.model.decoder(
+                features, masks, [info], previous, self.model.checkpoint_level
+            )
+        return previous, decoded
 
     def _infer(self, frame_bgr: np.ndarray) -> tuple[RawRows, TrackRows]:
         height, width = frame_bgr.shape[:2]
@@ -73,17 +91,8 @@ class TaqMotrDetector(OnlineDetector):
         self._model_hw = (image.shape[-2], image.shape[-1])
         frames = self.nested_tensor([image]).to(self.runtime.device)
 
-        # Same eval calls as TAQ_MOTR.forward, with the frame already in hand.
         with torch.no_grad(), torch.autocast(self.runtime.device.type, enabled=False):
-            with self.runtime.autocast():
-                features, masks = self.model.encoder(
-                    self.model.backbone(frames), frames.masks
-                )
-            previous = self.model.query_updater(self._tracks)
-            with self.runtime.autocast():
-                decoded = self.model.decoder(
-                    features, masks, [info], previous, self.model.checkpoint_level
-                )
+            previous, decoded = self.forward_frame(frames, info, self._tracks)
 
             main = decoded["main_outputs"]
             for field in ("pred_logits", "pred_bboxes"):

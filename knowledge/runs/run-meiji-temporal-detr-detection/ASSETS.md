@@ -26,6 +26,17 @@ The two repositories specify MIT for their software. Their official Drive files 
 
 `sequence_contract.py` defines both streams. They use unclipped original-pixel `xyxy`, with ranges derived from each decoder's normalized `cxcywh` predictions. A box can cross the image boundary. The raw stream includes all unmasked detection and track queries before thresholds. Native output rows refer to those same-frame rows by `raw_index`. Each `reset(SeriesKey(clip_id, camera_id))` clears state and the ID counter. Each `step()` immediately emits the current frame, `flush()` returns an empty list, and stride belongs to the caller. Supply the effective input FPS to `load_detector` so `describe()` reports frame and second units, including about 0.50 s at 59.94 FPS and 1.00 s at 29.97 FPS for a 30-step lifetime.
 
+## Fixed temporal sensitivity conditions
+
+Evaluate every condition with PT16, stride 1 at 59.94 FPS, and the full Meiji cohort. Keep the official checkpoint and the matching preprocessing and thresholds fixed.
+
+| Model | Standard setting | Perturbations |
+| --- | --- | --- |
+| TAQ-MOTR Mix | `qpn_interact_max_state=1` | `-1` disables HQG track input. Track queries still propagate through the decoder and lifecycle. |
+| MeMOTR | `long_memory_lambda=0.01` | `0` freezes the long-term EMA after initialization. `0.04` increases the weight of the current feature. |
+
+These runs measure inference-time sensitivity with the trained temporal checkpoint. A trained single-frame comparison is a separate condition.
+
 ## Environment and checks
 
 From the worktree root, create a dedicated venv with [setup_env.sh](setup_env.sh). It reads packages from the checkout's shared `.venv` and installs `bytecode==0.16.2` in the dedicated environment. The checked stack is CPython 3.11.15, Torch `2.13.0+cu130`, TorchVision `0.28.0+cu130`, OpenCV 5.0.0 and CUDA Toolkit 13.0.88. Use one upstream model family per process because the checkouts use names such as `utils` and `data`.
@@ -53,52 +64,4 @@ CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 \
 
 ## PT16 and TRT16
 
-For CUDA PT16, set `TENNIS_LAB_DINO_EXTENSION` to the verified absolute DINO binary path. `msda.py` holds its hash. The native sampler uses FP32 because the released extension dispatches floating types without FP16. Encoder and decoder compute use CUDA FP16 autocast, with FP32 sampling, query updates and lifecycle. The experiment uses head width 32 and the pinned extension's native entrypoints. The binary contains `sm_120` code and passed the CPU ABI preflight. `TEMPORAL_DETR_TEST_CUDA=1` enables the CUDA sampling test when it is run on an authorized queue job. [Existing DINO export and plugin work](../run-i2304-dino-tensorrt/README.md)
-
-Use the following as a queue job payload after weight use is approved. Run it once per `model_id` with the environment exports above, the pinned MSDA path and the queue-assigned CUDA visibility. It checks the sampler, exercises six sequential frames and records the model's memory peaks.
-
-```bash
-TEMPORAL_DETR_TEST_CUDA=1 "$asset_dir/temporal-adapter-venv/bin/python" \
-  -m pytest -o addopts='' -q "$run_dir/test_temporal_adapters.py::test_cuda_msda_sampling_under_pt16"
-OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 \
-  "$asset_dir/temporal-adapter-venv/bin/python" -B - "$model_id" <<'PY'
-from importlib import import_module
-import os
-from pathlib import Path
-import sys
-
-import cv2
-import torch
-from sequence_contract import SeriesKey
-
-models = {
-    "taq-motr-mix": ("taq_motr", "TAQ-MOTR", "TAQ_MOTR_SportMOT.pth"),
-    "memotr": ("memotr", "MeMOTR", "memotr_sportsmot.pth"),
-}
-name, source, weight = models[sys.argv[1]]
-assets = Path(os.environ["TEMPORAL_DETR_ASSETS"])
-cv2.setNumThreads(1)
-torch.set_num_threads(4)
-torch.cuda.reset_peak_memory_stats()
-video = cv2.VideoCapture(os.environ["TEMPORAL_DETR_CPU_MEDIA"])
-try:
-    model = import_module(name).load_detector(
-        upstream=assets / source, weights=assets / "checkpoints" / weight,
-        input_fps=video.get(cv2.CAP_PROP_FPS), backend="pt16", device="cuda",
-    )
-    model.reset(SeriesKey("video_000/clip_003", "cam0"))
-    for source_frame in range(6):
-        ok, frame = video.read()
-        if not ok:
-            raise RuntimeError(f"Missing source frame {source_frame}")
-        (out,) = model.step(frame, source_frame)
-        print(source_frame, len(out.raw.scores), len(out.tracks.track_ids))
-    torch.cuda.synchronize()
-    print(model.describe())
-    print(torch.cuda.max_memory_allocated(), torch.cuda.max_memory_reserved())
-finally:
-    video.release()
-PY
-```
-
-For TRT16, start with a one-frame, fixed H/W graph and compare GridSample against NVIDIA's MSDA plugin. Expose the track query, mask and learned memory tensors as inputs and outputs. Exercise an empty state, active states of different sizes, resets and recovery over the same continuous frames. Keep the native host ID/lifecycle work in the timing boundary. An engine with learned state updates running in PyTorch is a hybrid condition. [TensorRT MSDA plugin](https://github.com/NVIDIA/TensorRT/tree/release/10.14/plugin/multiscaleDeformableAttnPlugin)
+The fixed-shape graph layout, CPU parity procedure, and GPU queue payloads are in [TRT16.md](TRT16.md). The PT16 payload uses the DINO MSDA binary pinned in `msda.py`. It has `sm_120` code and passed CPU ABI preflight. Its sampler accepts FP32, with the learned backbone, encoder and decoder running under CUDA FP16 autocast. Query updates and lifecycle use FP32. [Existing DINO export and plugin work](../run-i2304-dino-tensorrt/README.md)

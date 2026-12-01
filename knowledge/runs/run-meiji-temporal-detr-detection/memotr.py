@@ -59,6 +59,12 @@ class MeMotrDetector(OnlineDetector):
         self.make_tracker = make_tracker
         self.filter_by_score = filter_by_score
         self.filter_by_area = filter_by_area
+        self.forward_frame: Callable[[Any, list[Any]], dict[str, Any]] = (
+            self._torch_frame
+        )
+        self.update_memory: Callable[[list[Any], list[Any]], list[Any]] = (
+            self._torch_memory
+        )
         self._tracks: list[Any] = []
         self._tracker: Any = None
         self._model_hw: tuple[int, int] | None = None
@@ -80,15 +86,22 @@ class MeMotrDetector(OnlineDetector):
         )
         self._model_hw = None
 
+    def _torch_frame(self, frame: Any, tracks: list[Any]) -> dict[str, Any]:
+        with self.runtime.autocast():
+            decoded: dict[str, Any] = self.model(frame=frame, tracks=tracks)
+        return decoded
+
+    def _torch_memory(self, previous: list[Any], born: list[Any]) -> list[Any]:
+        tracks: list[Any] = self.model.postprocess_single_frame(previous, born, None)
+        return tracks
+
     def _infer(self, frame_bgr: np.ndarray) -> tuple[RawRows, TrackRows]:
         height, width = frame_bgr.shape[:2]
         image = self.preprocess(frame_bgr)
         self._model_hw = (image.shape[-2], image.shape[-1])
         frame = self.nested_tensor([image]).to(self.runtime.device)
-        with torch.no_grad(), self.runtime.autocast():
-            decoded = self.model(frame=frame, tracks=self._tracks)
-
         with torch.no_grad(), torch.autocast(self.runtime.device.type, enabled=False):
+            decoded = self.forward_frame(frame, self._tracks)
             for key in (
                 "pred_logits",
                 "pred_bboxes",
@@ -133,7 +146,7 @@ class MeMotrDetector(OnlineDetector):
             query_by_id = dict(
                 zip(all_ids.cpu().tolist(), all_slots.cpu().tolist(), strict=True)
             )
-            self._tracks = self.model.postprocess_single_frame(previous, born, None)
+            self._tracks = self.update_memory(previous, born)
 
         result = self._tracks[0].to(torch.device("cpu"))
         if len(result) == 0:
