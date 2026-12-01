@@ -58,6 +58,24 @@ with `--attach`: the bundle and the `repro`/`artifacts` fields are added while t
 node's findings, status and metrics stay unchanged. It refuses existing bundle
 files and conflicting recorded values instead of overwriting them.
 
+## meiji-ia run from its Drive record
+
+Fetch the terminal `status.json`, `command.sh` and relevant logs from
+`operations/meiji-ia/<session>/<run-id>/` with
+[tennis-drive](../../tennis-drive/SKILL.md). Compare the run ID, LSF ID, Git
+commit, input receipts, and status to the claimed result. Use the reported
+`outputs.drive_path` to locate metrics and the verified checkpoint.
+
+Create a run with the [manual route](#manual-run-and-group). In the node record
+`artifacts.drive_record` and the list `artifacts.drive_outputs` when declared.
+Record the full commit, `uv.lock` digest, evidence for metrics and status, and
+`resume_of` when present. For a successful run use `--status done`; for
+`failed`, `gpu_busy` or `cancelled` use `--status failed` and include the reason.
+Use the saved command and verified input metadata for reproduction. Keep full
+logs, checkpoints and results on Drive.
+If the Drive record is stale, check LSF and mark the relevant observations
+unverified until the run state is confirmed.
+
 ## Historical job/log without a bundle
 
 `JOB_FILE` and `LOG_FILE` point to the existing evidence. The job's queue directory
