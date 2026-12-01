@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+import src.tennis_scene.player_identity.meiji_tracking_identity as identity
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import encode_value
-from src.tennis_scene.player_identity import meiji_tracking_identity as identity
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     SCENE_INPUTS_NODE,
     MeijiTrackingClip,
