@@ -2,7 +2,7 @@
 id: run-player-view-blender-persistent-perf-20261109
 type: run
 task: tennis_scene
-sequence: 168
+sequence: 169
 recorded_at: '2026-11-09'
 title: 選手視点のpersistent data単独改善は残frameの時間枠に不足
 issue: 1727

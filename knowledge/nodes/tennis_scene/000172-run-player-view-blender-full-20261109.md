@@ -2,7 +2,7 @@
 id: run-player-view-blender-full-20261109
 type: run
 task: tennis_scene
-sequence: 171
+sequence: 172
 recorded_at: '2026-11-09'
 title: 保存頭部カメラの2視点1010frame動画と同期比較をBlenderで生成
 issue: 1727

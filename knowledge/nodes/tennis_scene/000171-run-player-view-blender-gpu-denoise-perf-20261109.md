@@ -2,7 +2,7 @@
 id: run-player-view-blender-gpu-denoise-perf-20261109
 type: run
 task: tennis_scene
-sequence: 170
+sequence: 171
 recorded_at: '2026-11-09'
 title: OpenImageDenoiseのGPU使用で選手視点描画を約0.21秒へ短縮
 issue: 1727

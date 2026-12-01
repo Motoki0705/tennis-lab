@@ -2,7 +2,7 @@
 id: run-player-view-blender-batched-perf-20261109
 type: run
 task: tennis_scene
-sequence: 169
+sequence: 170
 recorded_at: '2026-11-09'
 title: 連続animation dispatchは選手視点描画の処理時間を短縮せず
 issue: 1727

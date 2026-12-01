@@ -2,7 +2,7 @@
 id: run-player-view-blender-full-attempt1-20261109
 type: run
 task: tennis_scene
-sequence: 167
+sequence: 168
 recorded_at: '2026-11-09'
 title: 選手視点全区間の低速描画を監査済み388frameで停止
 issue: 1727

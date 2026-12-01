@@ -2,7 +2,7 @@
 id: run-player-view-blender-preview-20261109
 type: run
 task: tennis_scene
-sequence: 166
+sequence: 167
 recorded_at: '2026-11-09'
 title: 保存済み頭部カメラによる選手視点のBlender少数frame検証
 issue: 1727
