@@ -36,6 +36,28 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 - `store.save_knowledge(item)` は `KnowledgeItem` の出典IDが取得済みであることを確認する。元のURLは `store.source(citation.source_id).url`、具体箇所は `citation.locator`。
 - `training.validate_training_rows(rows, store.sources(), assignments)` に版の全行を渡し、shardをまたぐ完全一致本文、グループ、派生元のsplitを検査する。`assignments` は出典IDを `SourceAssignment` に結ぶ。確認後にsplit単位で分け、`training.write_shard(store, filename, rows, assignments)` でJSONLまたはParquetに保存する。既存shardと同じ名前を指定するとエラーになる。
 
+## Codex実行の費用記録
+
+収集・整備・監査の各工程で、成功・失敗を含む[共通ランナーの `result.json`](../../../../.agents/ops/lib/README.md) を全件集める。`load_codex_run_cost(path)` で読み、`summarize_codex_cost(runs, verified_knowledge_ids)` のJSONを版の工程別メタデータに保存する。
+
+```python
+from pathlib import Path
+
+from src.tasks.event_vlm.domain_corpus.costs import (
+    load_codex_run_cost,
+    summarize_codex_cost,
+)
+from src.utils.io import write_json_atomic
+
+run = load_codex_run_cost(Path("run-directory/result.json"))
+report = summarize_codex_cost([run], ["verified-knowledge-id"])
+write_json_atomic(Path("data/tennis_domain_corpus/pilot-v1/cost-curation.json"), report)
+```
+
+`invocation_count` は実際にCodexが起動した一意なrun数。`worker_elapsed_seconds` は各起動の所要秒数の合計で、並行作業でも実行ごとの秒数を足す。`input_tokens` はcache込み、`uncached_input_tokens` はcacheを差し引いた数。失敗時などに使用量の欠測があれば各runの理由と観測値を残し、該当する合計は `null` とする。
+
+確認済みの知識IDは重複を除いて分母に使う。実測した請求額またはクレジット消費を `ObservedCost(amount=..., unit=..., evidence=...)` として `observed_cost` 引数に渡すと、同じ単位の `cost_per_knowledge_id` を記録する。金額の証拠または検証済みIDが揃うまでこの欄は `null` とし、計算できたtoken使用量を `tokens_per_knowledge_id` に残す。
+
 ```bash
 .venv/bin/python -m pytest -n 0 tests/unit/tasks/event_vlm/domain_corpus tests/integration/tasks/event_vlm
 ```
