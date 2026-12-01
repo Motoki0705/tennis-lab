@@ -72,6 +72,105 @@ def fake_runner(d: Any) -> Path:
     return runner
 
 
+def test_failed_rebind_state_write_leaves_dispatcher_registration_inactive(
+    registered_repair: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d, _ = registered_repair
+    _, state, _ = progression(d, monkeypatch)
+    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    rebind = importlib.import_module("lib.ops_review.progression_rebind")
+    settings = importlib.import_module("lib.review_settings")
+    repairs = importlib.import_module("dispatcher.repairs")
+    registry = d.h.store
+    state.update(status="parent_wait", checkout=str(d.h.work))
+    state["request"].update(
+        instruction="現在の差分を確認する。",
+        review_selection=settings.choose(settings.load_policy()),
+    )
+    target = state["targets"]["42"]
+    comparison = {
+        "head_sha": "a" * 40,
+        "base_sha": "b" * 40,
+        "merge_base_sha": "b" * 40,
+    }
+    target.update(
+        comparison,
+        branch="test",
+        base_ref="main",
+        dependencies=[],
+        stage="parent_wait",
+        resume_stage="ci_wait",
+    )
+    state["request"]["prs"][0].update(
+        comparison,
+        branch="test",
+        base_ref="main",
+        dependencies=[],
+    )
+    path = gate.state_path(registry, state["id"])
+    path.parent.mkdir(parents=True)
+    gate.save(path, state)
+    previous = path.read_bytes()
+    with registry.locked():
+        registry.parents["o/r#1"].setdefault("reviews", []).append(
+            {"request": state["request"]}
+        )
+        registry.save()
+
+    # Reuse the fixture's persisted source and inject the failure after the
+    # registry prepares a different ID for the same creator and target.
+    old = d.row()["repair_progressions"]["pipeline-1"]
+    candidate = {
+        **target,
+        "worker": {
+            **target["worker"],
+            "progression_id": "new-pipeline",
+            "source": {
+                "contract": old["source_contract"],
+                "session_id": old["source_session"],
+            },
+        },
+    }
+    spec = {
+        "schema_version": 1,
+        "execution_basis_sha256": old["authorization"]["execution_basis_sha256"],
+        "reason": "同じ担当の修正権限を照合する。",
+        "prs": [
+            {
+                "number": 42,
+                "issues": [10],
+                "base_ref": "main",
+                "head_sha": comparison["head_sha"],
+                "base_sha": comparison["base_sha"],
+                "worker_child": 10,
+            }
+        ],
+    }
+    monkeypatch.setattr(rebind, "GitHub", lambda *a, **kw: d.h.gh)
+    monkeypatch.setattr(rebind, "prepare_entries", lambda *args: ({42: candidate}, {}))
+    monkeypatch.setattr(rebind, "needs_review", lambda *args: False)
+
+    def fail_save(path: Path, value: dict[str, Any]) -> None:
+        raise OSError("injected state save failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rebind, "save", fail_save)
+        with pytest.raises(OSError, match="injected state save failure"):
+            rebind.apply(path, registry, state["owner"], spec)
+    assert path.read_bytes() == previous
+    assert "new-pipeline" in d.row()["repair_progressions"]
+    jobs = d.row()["dispatch"]["jobs"]
+    with pytest.raises(ValueError, match="committed progression"):
+        d.control.start_repair(1, "new-pipeline", "repair-uncommitted", "CI failed.")
+    assert d.row()["dispatch"]["jobs"] == jobs
+
+    rebind.apply(path, registry, state["owner"], spec)
+    with registry.locked():
+        row = registry.parents["o/r#1"]
+        saved = repairs.require_registration(d.control, "o/r#1", row, "new-pipeline")
+        assert saved["pr"] == 42
+
+
 def spawn(
     d: Any, runtime_type: Any, job: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

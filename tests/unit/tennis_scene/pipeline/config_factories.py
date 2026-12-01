@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from src.submodules.configuration import (
+    BackendConfig,
+    BatchedRuntimeConfig,
     DinoDetectorRuntimeConfig,
     Hmr2RuntimeConfig,
     SmplAssetPaths,
@@ -18,16 +20,19 @@ from src.submodules.configuration import (
 from src.submodules.vendor.gvhmr.vitpose.heatmap_head import ViTPoseHeadConfig
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
+from src.tasks.court_detection.geometry.hybrid_homography import HybridHomographyConfig
 from src.tasks.court_detection.inference.regions import CourtRegionSearchConfig
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionConfig
-from src.tennis_scene.pipeline.components.court_kp import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
+from src.tennis_scene.pipeline.components.court.court_kp import (
     CourtKPConfig,
     CourtKPModule,
-    CourtKPPostprocessConfig,
 )
-from src.tennis_scene.pipeline.execution_plan import ComponentNode
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent, ModelSpec
-from src.tennis_scene.pipeline.model_assets import PeopleModelConfig
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelSpec,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import PeopleModelConfig
 from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
 
 ComponentT = TypeVar("ComponentT", bound=InferenceComponent[Any, Any])
@@ -64,6 +69,7 @@ def make_submodule_runtime(
     dino_confidence: float = 0.35,
 ) -> SubmoduleRuntimeConfig:
     """Return the complete typed model-runtime contract used by GVHMR."""
+    backend = BackendConfig(precision="fp32", engines=())
     return SubmoduleRuntimeConfig(
         device="cpu",
         tracking=TrackingRuntimeConfig(
@@ -74,11 +80,14 @@ def make_submodule_runtime(
             short_side=800,
             max_long_side=1333,
             precision="fp32",
+            batch_size=1,
+            engines=(),
         ),
         vitpose=ViTPoseRuntimeConfig(
             flip_test=True,
             batch_size=8,
             precision="fp32",
+            engines=(),
             head=ViTPoseHeadConfig(
                 in_channels=1280,
                 out_channels=17,
@@ -90,8 +99,12 @@ def make_submodule_runtime(
                 num_conv_kernels=(),
             ),
         ),
-        hmr2=Hmr2RuntimeConfig(batch_size=8),
+        hmr2=Hmr2RuntimeConfig(batch_size=8, backend=backend),
+        clip_reid=BatchedRuntimeConfig(batch_size=64, backend=backend),
+        gvhmr=BatchedRuntimeConfig(batch_size=1, backend=backend),
         static_cam=True,
+        rfdetr_l=None,
+        rtmpose_x=None,
     )
 
 
@@ -131,7 +144,7 @@ def make_court_kp_config(root: Path) -> CourtKPConfig:
         checkpoint=resolver.resolve(PathRole.CHECKPOINT, "court.ckpt"),
         device="cpu",
         subpixel_refine=False,
-        postprocess=CourtKPPostprocessConfig(),
+        postprocess=HybridHomographyConfig(),
         region_search=CourtRegionSearchConfig(),
         resolver=resolver,
     )
@@ -158,14 +171,19 @@ def make_people_config(root: Path, *, dino_confidence: float = .35) -> PeopleMod
             smpl_coco17_regressor=resolver.resolve(PathRole.CHECKPOINT, "smpl_coco17.npy"),
             smplx_verts437=resolver.resolve(PathRole.CHECKPOINT, "smplx_verts437.npy"),
             smpl_neutral_joint_regressor=resolver.resolve(PathRole.CHECKPOINT, "smplx_neutral_joints.npy")),
-        runtime=make_submodule_runtime(dino_confidence=dino_confidence))
+        runtime=make_submodule_runtime(dino_confidence=dino_confidence),
+        detector="dino",
+        pose="vitpose-h",
+        rfdetr_checkpoint=None,
+        rtmpose_checkpoint=None,
+    )
 
 
 def materialize_model_weights(component: ComponentT) -> ComponentT:
     """Dummy content identities for tests replacing model loading, never real weights."""
     if isinstance(component, CourtKPModule):
         materialize_court_assets(component.config)
-    from src.tennis_scene.pipeline.components.person_detection import (
+    from src.tennis_scene.pipeline.components.people.person_detection import (
         PersonDetectionModule,
     )
     if isinstance(component, PersonDetectionModule):

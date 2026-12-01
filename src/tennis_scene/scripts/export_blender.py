@@ -16,7 +16,7 @@ import logging
 
 from omegaconf import DictConfig
 
-from src.tennis_scene.configuration import validate_blender_export_boundary
+from src.tennis_scene.configuration.blender import validate_blender_export_boundary
 from src.utils.hydra import hydra_main, register_boundary_validator
 
 LOGGER = logging.getLogger(__name__)
@@ -32,8 +32,10 @@ register_boundary_validator(_BOUNDARY, validate_blender_export_boundary)
 )
 def main(cfg: DictConfig) -> int:
     """Export the configured scene/camera as a Blender bundle."""
-    from src.tennis_scene.configuration import parse_blender_export_config
-    from src.tennis_scene.visualization.blender.export import export_blender_bundle
+    from src.tennis_scene.configuration.blender import parse_blender_export_config
+    from src.tennis_scene.visualization.blender.export.bundle import (
+        export_blender_bundle,
+    )
 
     runtime = parse_blender_export_config(cfg)
     manifest = export_blender_bundle(

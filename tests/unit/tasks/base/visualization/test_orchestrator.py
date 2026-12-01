@@ -9,11 +9,6 @@ import pytest
 from omegaconf import OmegaConf
 
 from src.tasks.base.configuration import SceneVisualizationConfig
-from src.tasks.base.visualization.orchestrator import (
-    parse_float_triplet,
-    parse_hw,
-    parse_rgb,
-)
 from src.utils.configuration import (
     ConfigurationTypeError,
     MissingConfigurationKeyError,
@@ -22,6 +17,7 @@ from src.utils.configuration import (
     SemanticConfigurationError,
     UnknownConfigurationKeyError,
 )
+from src.utils.configuration.sequences import parse_float_triplet, parse_hw, parse_rgb
 
 pytestmark = pytest.mark.unit
 

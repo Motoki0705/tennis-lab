@@ -65,6 +65,58 @@ def test_publication_accepts_canonical_repo_url(
     assert logs.github.calls == ["create", "merge"]
 
 
+@pytest.mark.parametrize("recovered", [True, False])
+def test_publication_rereads_worker_pr_head_after_push(
+    logs: LogEnv, monkeypatch: pytest.MonkeyPatch, recovered: bool
+) -> None:
+    publication = importlib.import_module("worker_logs.publication")
+    path = logs.ready()
+    delays: list[float] = []
+    snapshots = []
+    create, get = logs.github.create, logs.github.get
+
+    def create_with_stale_head(branch: str, title: str, body: str) -> dict[str, Any]:
+        pr: dict[str, Any] = create(branch, title, body)
+        if recovered:
+            pr["head"]["sha"] = ""
+        return pr
+
+    def observe(number: int) -> dict[str, Any]:
+        pr: dict[str, Any] = get(number)
+        assert git(logs.upstream, "rev-parse", pr["head"]["ref"]) == pr["head"]["sha"]
+        snapshots.append(journal.read(path))
+        if not recovered or len(snapshots) in (1, 4):
+            pr["head"]["sha"] = logs.base
+        return pr
+
+    monkeypatch.setattr(publication, "sleep", delays.append, raising=False)
+    monkeypatch.setattr(logs.github, "create", create_with_stale_head)
+    monkeypatch.setattr(logs.github, "get", observe)
+    value = logs.publisher(path).publish()
+    if recovered:
+        assert value["saved_to_main"] and logs.github.calls == ["create", "merge"]
+        # Create returned an empty HEAD, the first reread returned the base,
+        # and the final pre-merge check also observed the old HEAD once.
+        assert len(delays) == 3
+    else:
+        assert value["error"] == "pr_identity_changed" and not value["saved_to_main"]
+        assert len(snapshots) == 4 and len(delays) == 3
+        assert all(row == snapshots[0] for row in snapshots)
+        assert logs.github.calls == ["create"] and logs.github.main() == logs.base
+        saved = journal.read(path)
+        for key in (
+            "source",
+            "receipt",
+            "files",
+            "base",
+            "head",
+            "branch",
+            "pr_number",
+        ):
+            assert saved[key] == snapshots[0][key]
+        assert not saved.get("merge_attempted")
+
+
 @pytest.mark.parametrize(
     "repair_id", ["a", "f" * 32, "12345678-1234-1234-1234-123456789abc"]
 )
@@ -174,6 +226,8 @@ def test_gitignore_tracks_only_public_worker_log_files(tmp_path: Path) -> None:
     [
         "before_commit",
         "after_commit",
+        "index_before_commit",
+        "index_after_pin",
         "after_push",
         "create_response_lost",
         "merge_response_lost",
@@ -186,18 +240,35 @@ def test_publication_recovers_after_interruption(
     path = logs.ready()
     publisher = logs.publisher(path)
     before = logs.main_files()
-    if point in {"before_commit", "after_commit", "after_push"}:
+    if point in {"before_commit", "after_commit"}:
+        logs.pin_legacy_publication(path)
+    pinned_head = ""
+    if point.startswith("index_"):
+        (logs.root / "code.py").write_text("staged unrelated bytes\n")
+        git(logs.root, "add", "code.py")
+    staged = git(logs.root, "diff", "--cached")
+    if point in {
+        "before_commit",
+        "after_commit",
+        "index_before_commit",
+        "index_after_pin",
+        "after_push",
+    }:
         real = publisher.git
         fired = False
 
         def interrupted(*args: str, **kwargs: Any) -> bytes:
             nonlocal fired
-            if not fired and point == "before_commit" and args[0] == "add":
+            if not fired and args[0] == {
+                "before_commit": "add",
+                "index_before_commit": "update-index",
+            }.get(point):
                 fired = True
                 raise Crash()
             result: bytes = real(*args, **kwargs)
             if not fired and args[0] == {
                 "after_commit": "commit",
+                "index_after_pin": "update-ref",
                 "after_push": "push",
             }.get(point):
                 fired = True
@@ -209,6 +280,17 @@ def test_publication_recovers_after_interruption(
             publisher.publish()
         monkeypatch.setattr(publisher, "git", real)
         assert logs.main_files() == before
+        if point.startswith("index_"):
+            row = journal.read(path)
+            assert row["commit_method"] == "index" and "head" not in row
+            assert not publisher.worktree(row).exists()
+            pinned_head = git(
+                logs.root,
+                "for-each-ref",
+                "--format=%(objectname)",
+                f"refs/heads/{row['branch']}",
+            )
+            assert bool(pinned_head) == (point == "index_after_pin")
         if point == "before_commit":
             assert publisher.publish()["error"] == "worktree_dirty"
             row = journal.read(path)
@@ -241,10 +323,26 @@ def test_publication_recovers_after_interruption(
     assert publisher.publish()["saved_to_main"] is True
     assert logs.github.calls.count("create") == logs.github.calls.count("merge") == 1
     row = journal.read(path)
+    assert git(logs.root, "diff", "--cached") == staged
+    if pinned_head:
+        assert row["head"] == pinned_head
     assert set(logs.main_files()) - set(before) == {
         row["directory"] + "/" + n for n in schema.FILENAMES
     }
     assert "[skip ci]" not in git(logs.upstream, "log", "-3", "--format=%s")
+
+
+def test_index_publication_rejects_existing_record_directory_before_push(
+    logs: LogEnv,
+) -> None:
+    path = logs.ready()
+    row = journal.read(path)
+    directory = schema.path(json.loads(row["files"]["meta.json"]))
+    published = advance_main(logs, {f"{directory}/existing.md": "keep these bytes\n"})
+    result = logs.publisher(path).publish()
+    assert result["error"] == "record_already_exists" and not result["saved_to_main"]
+    assert not logs.github.calls and logs.github.main() == published
+    assert git(logs.upstream, "for-each-ref", "refs/heads/worker-log") == ""
 
 
 def test_two_parents_append_and_merge_without_shared_index(logs: LogEnv) -> None:
@@ -511,7 +609,8 @@ def test_publication_gate_rechecks_git_and_remote(logs: LogEnv, change: str) -> 
         assert publisher.publish()["state"] == "pending"
         logs.github.pause_reads = False
         row = journal.read(path)
-        tree = publisher.worktree(row)
+        tree = logs.root.parent / "changed-review-head"
+        git(logs.root, "worktree", "add", "--detach", str(tree), row["head"])
         (tree / "code.py").write_text("unexpected = 2\n")
         git(tree, "add", "code.py")
         git(tree, "commit", "--amend", "--no-edit")

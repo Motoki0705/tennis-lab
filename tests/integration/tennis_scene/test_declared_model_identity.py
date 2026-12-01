@@ -12,18 +12,23 @@ import numpy as np
 import pytest
 
 from src.tasks.player_association.appearance import encoders
-from src.tennis_scene.pipeline.artifacts import document_digest, json_value
-from src.tennis_scene.pipeline.components.court_kp import CourtKPModule
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    standard_definition,
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ExecutionPlan,
 )
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.inference_runtime import InferenceComponent, ModelSpec
-from src.tennis_scene.pipeline.model_assets import asset_hashes
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelSpec,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
+from src.utils.io import json_value
 from src.utils.video.reader import OpenCVDecodeIdentity
 from tests.integration.tennis_scene.test_court_runtime_contracts import (
     CachedCourtStore,
@@ -110,7 +115,7 @@ def decision(cfg: Any, root: Path, store: CachedCourtStore, target: str) -> Any:
 
 
 def test_association_reuse_policy_separates_cache_and_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('src.tennis_scene.pipeline.appearance_media.probe_video_decoder',
+    monkeypatch.setattr('src.tennis_scene.pipeline.provenance.appearance_media.probe_video_decoder',
                        lambda _: OpenCVDecodeIdentity('fixture', {}, {}))
     cfg = configured(tmp_path)
     target = 'player_association'
@@ -250,7 +255,7 @@ def test_native_dino_selection_is_bound_before_initialization(tmp_path: Path, mo
 def person_runtime_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precision: str) -> Any:
     """Real standard declaration/plan/store, replacing only DINO and decoded frames."""
     from src.submodules.models import PersonDetectionResult
-    from src.tennis_scene.pipeline.components import person_detection as detector
+    from src.tennis_scene.pipeline.components.people import person_detection as detector
 
     cfg = runtime(tmp_path, overrides=("device=cuda", f"people_models.runtime.dino_detector.precision={precision}"))
     materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)

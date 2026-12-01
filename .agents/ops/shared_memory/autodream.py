@@ -33,7 +33,7 @@ from .layout import (
     is_entry_filename,
 )
 from .operations import apply_operations, validation_error
-from .schema import Entry, parse_entry
+from .schema import Entry, jst_today, parse_entry, to_timezone
 from .tree import EditedTree
 from .validate import AuditReport, LimitUsage, Problem, audit, plan_sync, validate
 
@@ -334,8 +334,8 @@ def prune_and_index(
     return None
 
 
-def _local_now() -> datetime:
-    return datetime.now().astimezone()
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _confirmed_merge(
@@ -348,7 +348,7 @@ def _confirmed_merge(
     return replace(
         state,
         last_outcome="merged",
-        last_completed_at=clock().astimezone(UTC).isoformat(),
+        last_completed_at=to_timezone(clock(), UTC).isoformat(),
         last_consolidated_sha=head,
         last_pr=number,
         last_merge_sha=head,
@@ -367,13 +367,13 @@ def run(
     dry_run: bool = False,
     runner: Runner = run_agent,
     runner_timeout: float = DEFAULT_RUNNER_TIMEOUT,
-    clock: Callable[[], datetime] = _local_now,
+    clock: Callable[[], datetime] = _utc_now,
 ) -> dict[str, object]:
     state_dir = state_dir.resolve()
     with state_lock(state_dir):
         state_file = state_dir / STATE_FILE
-        started = clock()
-        started_at = started.astimezone(UTC).isoformat()
+        started = to_timezone(clock(), UTC)
+        started_at = started.isoformat()
         try:
             state = read_state(state_file)
         except (OSError, ValueError) as exc:
@@ -389,7 +389,7 @@ def run(
                 ),
             )
             raise ValueError(error) from exc
-        today = started.date()
+        today = jst_today(started)
         state = replace(
             state,
             last_run_at=started_at,
@@ -483,7 +483,7 @@ def run(
                         completion = replace(
                             state,
                             last_outcome="noop",
-                            last_completed_at=clock().astimezone(UTC).isoformat(),
+                            last_completed_at=to_timezone(clock(), UTC).isoformat(),
                             last_consolidated_sha=snapshot.base,
                         )
                     else:

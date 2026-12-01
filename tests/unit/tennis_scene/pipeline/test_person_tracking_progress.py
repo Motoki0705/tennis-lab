@@ -13,8 +13,10 @@ import pytest
 
 from src.tasks.person_tracking import sequence
 from src.tasks.person_tracking.sequence import TrackingConfig
-from src.tennis_scene.pipeline.components import person_tracking as module
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people import person_tracking as module
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import SourceVideo
 
 
@@ -56,13 +58,13 @@ class _TrackingHarness:
         monkeypatch.setattr(sequence.StrongSort, 'update', update)
 
     def run(self, *, show_progress: bool = True) -> module.PersonTrackingOutput:
-        from src.tennis_scene.pipeline.artifacts import document_digest
-        from src.tennis_scene.pipeline.components.person_features import (
+        from src.tennis_scene.pipeline.components.people.person_features import (
             PersonAppearanceFeaturesOutput,
             PersonPoseFeaturesOutput,
             appearance_feature_settings,
             pose_feature_settings,
         )
+        from src.tennis_scene.pipeline.provenance.artifacts import document_digest
         from tests.unit.tennis_scene.pipeline.config_factories import (
             fake_encoder_spec,
             fake_pose_spec,

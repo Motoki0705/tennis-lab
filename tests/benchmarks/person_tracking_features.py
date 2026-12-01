@@ -29,12 +29,14 @@ from src.tasks.player_association.appearance.encoders import (
     build_encoder,
     encoder_weights,
 )
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from src.utils.video import OpenCVVideoFrameReader
 
 
@@ -53,7 +55,7 @@ def extract(args: argparse.Namespace) -> None:
             f"paths.checkpoint_root={repo / 'ckpt'}", f"paths.external_asset_root={repo / 'third_party'}",
             f"paths.output_root={report}", f"paths.artifact_root={report}",
             f"paths.cache_root={report / 'cache'}", f"device={args.device}"])
-    runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=False)
+    runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=False, bind_event_detection=False)
     people = runtime.people
     # Fixed for this first adapter. Other encoders must declare their own dimensions/prompts.
     name = 'clipreid_vitb16_market1501'

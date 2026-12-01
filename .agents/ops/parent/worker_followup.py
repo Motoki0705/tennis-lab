@@ -8,17 +8,20 @@ from typing import Any, cast
 
 from dispatcher.runtime import alive, process_identity
 
-from . import worker_result
+from . import worker_notifications, worker_result
 from .policy import digest
 
 ACTIVE = ("running", "waiting", "resuming")
-RESUME_LIMIT = 3
+RESUME_LIMIT = 10
 
 
 def event_key(wait: dict[str, Any]) -> str:
-    if wait["kind"] == "ci":
-        return digest(["ci", wait["pr"], wait["head"]])
-    return digest(["queue", sorted(wait["job_ids"])])
+    kind = wait["kind"]
+    if kind == "ci":
+        return str(digest(["ci", wait["pr"], wait["head"]]))
+    if kind in ("queue", "local"):
+        return str(digest([kind, sorted(wait["job_ids"])]))
+    raise ValueError(f"unknown wait kind: {kind}")
 
 
 def current(task: dict[str, Any]) -> dict[str, Any] | None:
@@ -30,6 +33,49 @@ def current(task: dict[str, Any]) -> dict[str, Any] | None:
     if record["delegation_id"] != task.get("delegation_id"):
         return None
     return cast(dict[str, Any], record)
+
+
+def for_run(
+    task: dict[str, Any], directories: list[Path], index: int
+) -> dict[str, Any] | None:
+    history = task.get("manual_followup_history", {})
+    if not isinstance(history, dict):
+        raise ValueError("invalid manual worker follow-up history")
+    latest = current(task)
+    matches = []
+    first = directories[index]
+    successors = {str(path) for path in directories[index:]}
+    for record in [latest, *history.values()]:
+        if record is None:
+            continue
+        if not isinstance(record, dict):
+            raise ValueError("invalid saved manual worker follow-up")
+        end = record.get("run_dir")
+        if (
+            record.get("delegation_id") != task["delegation_id"]
+            or end not in successors
+        ):
+            continue
+        members = record.get("run_dirs")
+        # Older records only name the first and current directories. Automatic
+        # resumes are contiguous while that follow-up owns the worker.
+        if members is None:
+            belongs = end == str(first) or any(
+                path.name == record["id"] for path in directories[: index + 1]
+            )
+        else:
+            if (
+                not isinstance(members, list)
+                or any(not isinstance(path, str) for path in members)
+                or end not in members
+            ):
+                raise ValueError("invalid manual follow-up run directories")
+            belongs = str(first) in members
+        if belongs:
+            matches.append(record)
+    if len(matches) > 1:
+        raise ValueError("ambiguous manual worker follow-up")
+    return matches[0] if matches else None
 
 
 def same_owner(row: dict[str, Any], record: dict[str, Any]) -> bool:
@@ -66,6 +112,8 @@ def reserve(
 ) -> None:
     record = current(task)
     if automatic is None:
+        if record is not None:
+            task.setdefault("manual_followup_history", {})[record["id"]] = record
         record = {
             "id": directory.name,
             "delegation_id": task["delegation_id"],
@@ -74,6 +122,7 @@ def reserve(
             "resumptions": list(record["resumptions"]) if record else [],
             "wait": None,
             "monitor_started": False,
+            "run_dirs": [],
         }
         task["manual_followup"] = record
     assert record is not None
@@ -81,6 +130,8 @@ def reserve(
         # Consume the observed event only when this transaction claims a slot
         # and saves the new turn. A full parent can leave it pending.
         record["resumptions"].append(event_key(record["wait"]))
+    if "run_dirs" in record:
+        record["run_dirs"].append(str(directory))
     record.update(
         state="running",
         run_dir=str(directory),
@@ -105,6 +156,38 @@ def finish(record: dict[str, Any], directory: Path, exit_code: int) -> int:
         return 2
     record.update(state=result["state"], wait=result["wait"], reason=None)
     return 0
+
+
+def terminal_notice(
+    row: dict[str, Any], record: dict[str, Any] | None, child: int, worker: str
+) -> dict[str, Any] | None:
+    if (
+        record is not None
+        and (record["monitor_started"] or record["wait"] is not None)
+        and record["state"] in worker_result.TERMINAL_STATES
+        and same_owner(row, record)
+        and not row.get("dispatch")
+    ):
+        return worker_notifications.record(row, record, child, worker)
+    return None
+
+
+def defer_capacity(
+    record: dict[str, Any],
+    directory: Path,
+    previous: Path | None,
+    *,
+    automatic: bool,
+) -> None:
+    if record["run_dir"] != str(directory):
+        raise ValueError("worker follow-up changed before recording capacity refusal")
+    if automatic:
+        if record["resumptions"][-1:] != [event_key(record["wait"])]:
+            raise ValueError("automatic resume event does not match the deferred turn")
+        record["resumptions"].pop()
+    if record["reason"] != "worker_stopped":
+        record.update(state="needs_parent", reason="capacity_blocked")
+    record["run_dir"] = str(previous) if previous is not None else None
 
 
 def stop(task: dict[str, Any]) -> None:

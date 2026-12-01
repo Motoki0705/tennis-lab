@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.agents_ops.test_parent_improvements import decide, publish, record
-from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv
+from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
 NOW = "2099-01-08T00:00:00Z"
@@ -49,12 +49,12 @@ runpy.run_module("parent", run_name="__main__")
 SNAPSHOT_RACE = r"""
 import fcntl, json, os, pathlib, runpy
 from issues.cli import GitHub as IssueGitHub
-from parent import state
+from parent.registry_native import NativeRegistry
 from parent.state import Store
 directory = pathlib.Path(os.environ["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
 report = pathlib.Path(os.environ["EXPIRY_RACE_REPORT"])
-original_read, original_digest, original_get = Store.read_data, state.digest, IssueGitHub.get
-reading = peer = False
+original_request, original_get = NativeRegistry.request, IssueGitHub.get
+peer = False
 outcome = {"attempted": False, "blocked_during_read": None, "saved_after_read": False}
 def save_peer():
     global peer
@@ -66,18 +66,9 @@ def save_peer():
             other.save()
     finally:
         peer = False
-def read_data(self):
-    global reading
-    if peer:
-        return original_read(self)
-    reading = True
-    try:
-        return original_read(self)
-    finally:
-        reading = False
-def digest(key):
-    # The v2 read has loaded the ownership index and is about to read the rows.
-    if reading and not peer and not outcome["attempted"]:
+def request(self, op, **fields):
+    # An exclusive peer must be excluded while the snapshot pins the index and rows.
+    if op == "load" and not peer and not outcome["attempted"]:
         outcome["attempted"] = True
         with (directory / "registry.lock").open("a") as lock:
             try:
@@ -89,14 +80,14 @@ def digest(key):
                 fcntl.flock(lock, fcntl.LOCK_UN)
         if outcome["blocked_during_read"] is False:
             save_peer()  # Unsynchronized reader: the peer save interleaves.
-    return original_digest(key)
+    return original_request(self, op, **fields)
 def get(self, endpoint, **kwargs):
     if outcome["blocked_during_read"] and not outcome["saved_after_read"]:
         save_peer()  # The shared hold ended before GitHub I/O.
         outcome["saved_after_read"] = True
     report.write_text(json.dumps(outcome))
     return original_get(self, endpoint, **kwargs)
-Store.read_data, state.digest, IssueGitHub.get = read_data, digest, get
+NativeRegistry.request, IssueGitHub.get = request, get
 try:
     runpy.run_module("parent", run_name="__main__")
 finally:
@@ -165,14 +156,8 @@ def run_cli(
     p: ParentEnv, entry: str, args: list[str], extra: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
     expiry = args[0] == "improvement-expire"
-    launcher = (
-        [sys.executable, str(OPS / "checkout_job.py"), "--repo", str(p.repo), "--"]
-        if expiry
-        else []
-    )
     return subprocess.run(
         [
-            *launcher,
             sys.executable,
             "-c",
             entry,
@@ -223,6 +208,7 @@ def test_expiry_preserves_peer_registry_updates_during_get(
         "pending": [10],
         "errors": [],
         "dry_run": dry_run,
+        "runtime": {"mode": "dev"},
     }
     assert private_payloads(directory) == json.loads(expected.read_text())
     assert module.Store(directory).read_data()["parents"]["o/r#2"]["generation"] == 2

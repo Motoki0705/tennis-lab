@@ -12,11 +12,11 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.tennis_scene.ground_truth import (
+from src.tennis_scene.ground_truth.contracts import (
     ReferenceIdentity,
     UserReference,
-    load_user_reference,
 )
+from src.tennis_scene.ground_truth.reader import load_user_reference
 
 FIXTURE = Path(__file__).parent / "fixtures" / "reference.json"
 

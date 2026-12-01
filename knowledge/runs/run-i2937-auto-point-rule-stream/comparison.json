@@ -1,0 +1,136 @@
+{
+  "c2_to_observed": {
+    "changed_shared_by_metric": {
+      "point.played_count": 4,
+      "point.terminal_cause_count": 28,
+      "point.win_rate": 4,
+      "return.point_win_rate": 4,
+      "serve.ace_count": 8,
+      "serve.ace_rate": 8,
+      "serve.double_fault_count": 8,
+      "serve.double_fault_rate": 8,
+      "serve.first_in_rate": 8,
+      "serve.first_point_win_rate": 8,
+      "serve.point_win_rate": 8,
+      "serve.second_point_win_rate": 6
+    },
+    "estimate_transitions": {
+      "reference->reference": 8,
+      "unavailable->bounds": 54,
+      "unavailable->reference": 48,
+      "unavailable->unavailable": 1438
+    },
+    "only_after": 138,
+    "only_before": 0,
+    "shared": 1548,
+    "status_transitions": {
+      "partial->partial": 8,
+      "unavailable->complete": 2,
+      "unavailable->partial": 46,
+      "unavailable->unavailable": 1492
+    }
+  },
+  "c2_to_oracle": {
+    "changed_shared_by_metric": {
+      "point.played_count": 4,
+      "point.terminal_cause_count": 28,
+      "point.win_rate": 4,
+      "return.point_win_rate": 4,
+      "serve.ace_count": 8,
+      "serve.ace_rate": 8,
+      "serve.double_fault_count": 8,
+      "serve.double_fault_rate": 8,
+      "serve.first_in_rate": 8,
+      "serve.first_point_win_rate": 8,
+      "serve.point_win_rate": 8,
+      "serve.second_point_win_rate": 6
+    },
+    "estimate_transitions": {
+      "reference->reference": 8,
+      "unavailable->bounds": 54,
+      "unavailable->reference": 48,
+      "unavailable->unavailable": 1438
+    },
+    "only_after": 138,
+    "only_before": 0,
+    "shared": 1548,
+    "status_transitions": {
+      "partial->partial": 8,
+      "unavailable->complete": 2,
+      "unavailable->partial": 46,
+      "unavailable->unavailable": 1492
+    }
+  },
+  "counts": {
+    "c2_auto": {
+      "cells": 1548,
+      "estimate_kind": {
+        "reference": 8,
+        "unavailable": 1540
+      },
+      "played_count": {
+        "A": null,
+        "B": null
+      },
+      "status": {
+        "partial": 8,
+        "unavailable": 1540
+      }
+    },
+    "c3_observed": {
+      "cells": 1686,
+      "estimate_kind": {
+        "bounds": 54,
+        "reference": 56,
+        "unavailable": 1576
+      },
+      "played_count": {
+        "A": 69.0,
+        "B": 69.0
+      },
+      "status": {
+        "complete": 2,
+        "partial": 54,
+        "unavailable": 1630
+      }
+    },
+    "c3_oracle": {
+      "cells": 1686,
+      "estimate_kind": {
+        "bounds": 54,
+        "reference": 56,
+        "unavailable": 1576
+      },
+      "played_count": {
+        "A": 69.0,
+        "B": 69.0
+      },
+      "status": {
+        "complete": 2,
+        "partial": 54,
+        "unavailable": 1630
+      }
+    }
+  },
+  "oracle_to_observed": {
+    "changed_shared_by_metric": {},
+    "estimate_transitions": {
+      "bounds->bounds": 54,
+      "reference->reference": 56,
+      "unavailable->unavailable": 1576
+    },
+    "only_after": 0,
+    "only_before": 0,
+    "shared": 1686,
+    "status_transitions": {
+      "complete->complete": 2,
+      "partial->partial": 54,
+      "unavailable->unavailable": 1630
+    }
+  },
+  "statistics_versions": {
+    "c2_auto": "analytics_statistics.v7",
+    "c3_observed": "analytics_statistics.v9",
+    "c3_oracle": "analytics_statistics.v9"
+  }
+}

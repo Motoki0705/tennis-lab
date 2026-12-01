@@ -38,25 +38,27 @@ from src.tasks.player_association.evaluation import (
     evaluate,
 )
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     register_exported_clip,
 )
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
-    ANNOTATION_RELATIVE_DIR,
     generate_pseudo_annotations,
 )
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
-from src.tennis_scene.pipeline.definition import standard_definition
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.imports.ball_annotations import import_ball_annotations
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    ANNOTATION_RELATIVE_DIR,
+)
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
+from src.utils.io import json_value, write_json_atomic
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "src/tennis_scene/configs"
 
@@ -65,7 +67,7 @@ def compose_default(repo: Path, report: Path, device: str) -> Any:
     overrides = [f"paths.project_root={CONFIG_DIR.parents[2]}", f"paths.data_root={repo / 'data'}",
         f"paths.checkpoint_root={repo / 'ckpt'}", f"paths.external_asset_root={repo / 'third_party'}",
         f"paths.artifact_root={report}", f"paths.output_root={report}", f"paths.cache_root={report / 'cache'}",
-        f"device={device}", "output_directory=run", "execution.ball_detection=load"]
+        f"device={device}", "output_directory=run", "event_detection.method=rule", "execution.ball_detection=load"]
     with initialize_config_dir(version_base="1.3", config_dir=str(CONFIG_DIR)):
         return compose(config_name="pipeline", overrides=overrides), overrides
 

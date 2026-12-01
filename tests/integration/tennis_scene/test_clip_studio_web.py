@@ -1,17 +1,21 @@
 """Real HTTP range delivery, exact-frame seek and export through the browser API."""
 
+import asyncio
 from pathlib import Path
 from time import monotonic, sleep
+from typing import IO
 
 import cv2
 import numpy as np
 import pytest
+from anyio import AsyncFile
 from fastapi.testclient import TestClient
 from omegaconf import DictConfig, OmegaConf
+from starlette.types import Message
 
 from src.tennis_scene.clip_studio.project import ClipSource, ClipStudioProject
 from src.tennis_scene.clip_studio.web.app import create_app
-from src.tennis_scene.configuration import parse_clip_studio_config
+from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
 
 
 @pytest.fixture
@@ -76,6 +80,72 @@ def test_ranged_media_and_exact_source_frame(web_client):
     assert client.get("/api/media/99").status_code == 404
 
 
+def test_media_stops_reading_and_closes_file_after_disconnect(web_client, monkeypatch):
+    client, runtime = web_client
+    file_size = 1024 * 1024
+    with runtime.video_paths[0].open("r+b") as video:
+        video.truncate(file_size)
+
+    original_read = AsyncFile.read
+    bytes_read = 0
+    opened_file: IO[bytes] | None = None
+
+    async def track_read(file: AsyncFile[bytes], size: int = -1) -> bytes:
+        nonlocal bytes_read, opened_file
+        # Keep a reference to verify explicit file closure during response cleanup.
+        opened_file = file.wrapped
+        data: bytes = await original_read(file, size)
+        bytes_read += len(data)
+        return data
+
+    monkeypatch.setattr(AsyncFile, "read", track_read)
+
+    async def request_media() -> None:
+        body_started = asyncio.Event()
+        request_received = False
+        status = None
+
+        async def receive() -> Message:
+            nonlocal request_received
+            if not request_received:
+                request_received = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await body_started.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            elif message["body"]:
+                body_started.set()
+            # Uvicorn's send returns without raising after disconnect.
+
+        await asyncio.wait_for(
+            client.app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.3"},
+                    "http_version": "1.1",
+                    "method": "GET",
+                    "scheme": "http",
+                    "path": "/api/media/0",
+                    "query_string": b"",
+                    "headers": [(b"host", b"localhost"), (b"range", b"bytes=0-")],
+                },
+                receive,
+                send,
+            ),
+            timeout=5,
+        )
+        assert status == 206
+        assert body_started.is_set()
+
+    asyncio.run(request_media())
+    assert 0 < bytes_read < file_size // 2
+    assert opened_file is not None and opened_file.closed
+
+
 def test_review_time_mapping_matches_real_jpeg_frames_and_stale_requests(web_client):
     client, _ = web_client
     for time in (-1, 0, 0.55, 2.9, 3.0):
@@ -106,17 +176,77 @@ def test_read_only_review_rejects_every_write_route_and_keeps_original(web_clien
     from src.tennis_scene.clip_studio.web.service import Edit
 
     client, runtime = web_client
-    project = client.app.state.editor.project
-    project.save(runtime.export.projects_path, runtime.export.resolver)
+    client.post(
+        "/api/edit",
+        json={"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0},
+    ).raise_for_status()
+    client.post(
+        "/api/edit",
+        json={
+            "revision": 1,
+            "action": "set_match",
+            "match": {
+                "sides": {"A": "青", "B": "赤"},
+                "rules": {"type": "soft_tennis", "match_games": 7},
+                "first_server": "A",
+            },
+        },
+    ).raise_for_status()
+    client.post(
+        "/api/edit",
+        json={
+            "revision": 2,
+            "action": "set_score",
+            "name": "clip_000",
+            "score": {
+                "status": "confirmed",
+                "before": {"games": [0, 0], "points": [2, 1]},
+                "before_source": "anchor",
+                "server": None,
+                "server_source": "auto",
+                "winner": "A",
+                "note": "",
+            },
+        },
+    ).raise_for_status()
     before = runtime.export.projects_path.read_bytes()
     with TestClient(
         create_app(runtime, load_review_project(runtime), read_only=True)
     ) as review:
-        assert review.get("/api/project").json()["read_only"]
+        saved = review.get("/api/project").json()
+        assert saved["read_only"]
+        assert saved["clips"][0]["score"]["winner"] == "A"
+        assert saved["score_views"]["clip_000"]["after"]["points"] == [3, 1]
+        csv = review.get("/api/score-csv?revision=0")
+        assert csv.headers["content-type"].startswith("text/csv")
+        assert "clip_000,confirmed,,,0,0,2,1,A,A," in csv.text
+        assert review.get("/api/score-csv?revision=3").status_code == 409
         for path, body in [
             (
                 "/api/edit",
                 {"revision": 0, "action": "create", "start_sec": 0.5, "end_sec": 1.0},
+            ),
+            (
+                "/api/edit/preview",
+                {
+                    "revision": 0,
+                    "action": "set_score",
+                    "name": "clip_000",
+                    "score": None,
+                },
+            ),
+            (
+                "/api/edit",
+                {
+                    "revision": 0,
+                    "action": "set_score",
+                    "name": "clip_000",
+                    "score": None,
+                },
+            ),
+            (
+                "/api/edit",
+                {"revision": 0, "action": "import_scores", "csv_text": csv.text},
             ),
             ("/api/jobs", {"revision": 0, "kind": "export"}),
             ("/api/jobs", {"revision": 0, "kind": "sync"}),
@@ -176,9 +306,7 @@ def test_review_package_cli_opens_saved_project_read_only(web_client, monkeypatc
             assert snapshot["video_id"] == project.video_id
             assert review.get("/api/jobs").json() == {"status": "idle"}
             assert (
-                review.get("/api/frame/1?time=0.5&revision=0").headers[
-                    "x-frame-index"
-                ]
+                review.get("/api/frame/1?time=0.5&revision=0").headers["x-frame-index"]
                 == "7"
             )
             for path, body in [
@@ -204,7 +332,9 @@ def test_review_package_cli_opens_saved_project_read_only(web_client, monkeypatc
     assert not runtime.export.output_dir.exists()
 
 
-def test_review_package_cli_does_not_initialize_missing_project(web_client, monkeypatch):
+def test_review_package_cli_does_not_initialize_missing_project(
+    web_client, monkeypatch
+):
     from src.tennis_scene.clip_studio import __main__ as review_cli
 
     _, runtime = web_client
@@ -249,12 +379,13 @@ def test_sync_controls_share_a_collapsible_media_area_with_video(web_client):
     )
 
 
-
 def test_playback_settings_and_fullscreen_stage_are_served(web_client):
     """Rate/step live in the gear menu inside the fullscreen stage with the timeline."""
     client, _ = web_client
     index = client.get("/").text
-    stage = index[index.index('<section id="stage"') : index.index('<section id="time-review"')]
+    stage = index[
+        index.index('<section id="stage"') : index.index('<section id="time-review"')
+    ]
     menu = stage[stage.index('<div id="settings-menu"') :]
     assert '<select id="rate">' in menu and '<select id="step">' in menu
     for element in ('id="fullscreen"', 'id="viewers"', 'id="seek"', 'id="clip-track"'):
@@ -264,6 +395,7 @@ def test_playback_settings_and_fullscreen_stage_are_served(web_client):
     stylesheet = client.get("/static/style.css").text
     assert ".clip-mode #dataset-map,.clip-mode #time-review{display:none}" in stylesheet
     assert "#stage:fullscreen" in stylesheet
+
 
 def test_autosave_revision_and_cross_origin_protection(web_client):
     client, runtime = web_client

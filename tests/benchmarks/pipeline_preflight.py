@@ -12,18 +12,16 @@ from typing import Any
 from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig, OmegaConf
 
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.definition import (
-    enabled_model_assets,
-    file_identity,
-    standard_definition,
-)
-from src.tennis_scene.pipeline.runner import ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 
 CODE = Path(__file__).resolve().parents[2]
 
@@ -35,7 +33,7 @@ def compose_config(repo: Path, report: Path, clip: Path, device: str) -> DictCon
         f'paths.project_root={CODE}', f'paths.data_root={repo / "data"}',
         f'paths.checkpoint_root={repo / "ckpt"}', f'paths.external_asset_root={repo / "third_party"}',
         f'paths.output_root={report}', f'paths.artifact_root={report}',
-        f'paths.cache_root={report / "cache"}', 'output_directory=run',
+        f'paths.cache_root={report / "cache"}', 'output_directory=run', 'event_detection.method=rule',
         f'video_paths={media}', f'camera_ids={list(manifest.camera_ids)}', f'device={device}',
         'people_models.runtime.vitpose.batch_size=4', 'people_models.runtime.hmr2.batch_size=4',
     ]

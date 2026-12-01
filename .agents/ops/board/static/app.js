@@ -5,6 +5,7 @@ const state = {
   posts: new Map(),
   roster: [],
   human: null,
+  questions: null,
   name: "",
   view: "timeline",
   selected: null,
@@ -69,6 +70,12 @@ const clockTime = (value) =>
     minute: "2-digit",
     hour12: false,
   });
+function elapsedTime(seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours) return `${hours}時間${minutes}分前`;
+  return minutes ? `${minutes}分前` : `${seconds}秒前`;
+}
 const waiting = (post) =>
   ["question", "request"].includes(post.kind) &&
   post.recipients.some((row) => row.response_state === null);
@@ -84,7 +91,7 @@ const scrollBottom = (node) => {
   node.scrollTop = node.scrollHeight;
 };
 
-function avatar(name, presence) {
+function avatar(name, presence, engine = null) {
   const code =
     [...(name || "?")].reduce(
       (hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
@@ -96,6 +103,7 @@ function avatar(name, presence) {
     `avatar ${name === "human" ? "color-human" : `color-${code}`}`,
   );
   node.setAttribute("aria-hidden", "true");
+  if (engine) addBrandIcon(node, engine);
   if (presence) node.append(element("span", "", `presence ${presence}`));
   return node;
 }
@@ -279,6 +287,22 @@ function postCard(post, full = false) {
   const body = mentionBody(post);
   if (!full) body.classList.add("preview");
   bubble.append(body);
+  if (post.question_details) {
+    const details = post.question_details;
+    if (full) {
+      const fields = element("dl", "", "question-fields");
+      for (const [label, value] of [
+        ["回答が必要な操作", details.operation],
+        ["選択肢と推奨", details.options],
+        ["待つ間に進める作業", details.while_waiting],
+      ]) {
+        fields.append(element("dt", label), element("dd", value));
+      }
+      bubble.append(fields);
+    } else {
+      bubble.append(element("p", details.operation, "body preview"));
+    }
+  }
   content.append(bubble);
   const reactions = reactionControls(post);
   if (reactions.children.length) content.append(reactions);
@@ -350,6 +374,7 @@ function matches(post) {
     [
       post.subject,
       post.body,
+      ...Object.values(post.question_details || {}),
       post.sender.name,
       ...post.recipients.map((p) => p.name),
     ]
@@ -373,8 +398,9 @@ function replaceMessages(container, children) {
   const focusedLabel = focusedPost ? active.getAttribute("aria-label") : null;
   container.replaceChildren(...children);
   for (const post of container.querySelectorAll("article")) {
-    if (opened.has(post.dataset.postId)) {
-      post.querySelector(".reaction-picker").hidden = false;
+    const picker = post.querySelector(".reaction-picker");
+    if (picker && opened.has(post.dataset.postId)) {
+      picker.hidden = false;
       post.querySelector(".reaction-add").setAttribute("aria-expanded", "true");
     }
     if (post.dataset.postId === focusedPost) {
@@ -386,7 +412,47 @@ function replaceMessages(container, children) {
   }
 }
 
+function renderQuestions() {
+  const rows = (state.questions || []).map((question) => {
+    const row = element("article", "", "post");
+    row.dataset.postId = question.id;
+    row.tabIndex = -1;
+    const content = element("div", "", "post-content");
+    const meta = element("div", "", "post-meta");
+    const age = element("time", elapsedTime(question.age_seconds), "post-time");
+    age.dateTime = question.created_at;
+    age.title = formatTime(question.created_at);
+    meta.append(party(question.sender), age);
+    const open = button(question.subject, "thread-link", () =>
+      selectThread(question.id),
+    );
+    open.setAttribute("aria-label", question.subject);
+    content.append(meta, open);
+    row.append(avatar(question.sender.name), content);
+    return row;
+  });
+  if (!rows.length) {
+    const message = state.questions
+      ? "人間宛ての未回答の質問はありません。"
+      : "質問を取得しています…";
+    rows.push(element("p", message, "empty"));
+  }
+  replaceMessages(byId("feed"), rows);
+}
+
 function renderFeed() {
+  document
+    .querySelectorAll("[data-view]")
+    .forEach((node) =>
+      node.setAttribute(
+        "aria-pressed",
+        String(node.dataset.view === state.view),
+      ),
+    );
+  if (state.view === "questions") {
+    renderQuestions();
+    return;
+  }
   const posts = sortedPosts();
   const matching = posts.filter(matches);
   byId("timeline-count").textContent = String(
@@ -434,25 +500,18 @@ function renderFeed() {
     nodes.push(empty);
   }
   replaceMessages(byId("feed"), nodes);
-  document
-    .querySelectorAll("[data-view]")
-    .forEach((node) =>
-      node.setAttribute(
-        "aria-pressed",
-        String(node.dataset.view === state.view),
-      ),
-    );
 }
 
 function setView(view) {
   state.view = view;
   const executing = view === "execution";
+  const questions = view === "questions";
   byId("execution-panel").hidden = !executing;
   byId("feed-scroll").hidden = executing;
-  byId("feed-composer").hidden = executing;
-  byId("new-message").hidden = executing;
-  byId("direction-filter").hidden = executing;
-  byId("search").disabled = executing;
+  byId("feed-composer").hidden = executing || questions;
+  byId("new-message").hidden = executing || questions;
+  byId("direction-filter").hidden = executing || questions;
+  byId("search").disabled = executing || questions;
   byId("workspace").classList.toggle("execution-open", executing);
   byId("workspace").classList.toggle(
     "thread-open",
@@ -461,13 +520,19 @@ function setView(view) {
   byId("thread-pane").hidden = executing || !state.selected;
   byId("channel-title").textContent = executing
     ? "実行状況"
-    : state.name
-      ? `@${state.name}`
-      : "# 全体";
+    : questions
+      ? "人間への未回答の質問"
+      : state.name
+        ? `@${state.name}`
+        : "# 全体";
+  if (questions) {
+    byId("feed-scroll").scrollTop = 0;
+    byId("latest").hidden = true;
+  }
   clearTimeout(state.timer);
   executionView.setActive(executing);
   renderFeed();
-  if (!executing) poll();
+  if (!executing) requestPoll();
 }
 
 function setChannel(name) {
@@ -490,7 +555,7 @@ function setChannel(name) {
   byId("compose-body").setAttribute("aria-expanded", "false");
   byId("compose-error").hidden = true;
   state.name = name || "";
-  if (state.view === "execution") setView("timeline");
+  if (["execution", "questions"].includes(state.view)) setView("timeline");
   byId("channel-title").textContent = state.name ? `@${state.name}` : "# 全体";
   byId("channel-description").textContent = state.name
     ? `${state.name} が参加する会話`
@@ -542,6 +607,8 @@ async function writeJSON(url, method, payload) {
     throw new Error(
       "接続の期限が切れました。入力を控えてからページを再読み込みしてください。",
     );
+  if (response.status === 409)
+    throw new Error("この質問は回答済みです。スレッドで回答を確認できます。");
   if (!response.ok)
     throw new Error(
       `操作できませんでした（HTTP ${response.status}）。宛先が有効か、本文に私的な識別子や絶対パスがないか確認してください。`,
@@ -566,6 +633,26 @@ function selectThread(postId) {
   else location.hash = `post=${postId}`;
 }
 
+function updateReplyForm() {
+  const target = state.threadPosts.find((post) => post.id === state.selected);
+  const questionRecipient = target?.kind === "question"
+    ? target.recipients.find((row) => row.name === "human")
+    : null;
+  const answered = Boolean(questionRecipient && (
+    questionRecipient.response_state || state.threadPosts.some((post) => post.resolves === target.id)
+  ));
+  if (questionRecipient) {
+    byId("reply-target").textContent = answered ? "回答済み" : `${target.sender.name} の質問に回答`;
+  } else {
+    byId("reply-target").textContent = target?.sender.name === "human"
+      ? "自分の投稿への追記 · @で宛先を指定"
+      : `${target?.sender.name || "投稿者"} への返信`;
+  }
+  const busy = composers.reply.busy;
+  byId("reply-send").disabled = !target || answered || busy;
+  byId("reply-body").readOnly = answered || busy;
+}
+
 function renderThread() {
   const nodes = [];
   state.threadPosts.forEach((post, index) => {
@@ -582,11 +669,7 @@ function renderThread() {
   replaceMessages(byId("thread"), nodes);
   byId("thread-count").textContent =
     `${Math.max(0, state.threadPosts.length - 1)}件の返信`;
-  const target = state.threadPosts.find((p) => p.id === state.selected);
-  byId("reply-target").textContent =
-    target?.sender.name === "human"
-      ? "自分の投稿への追記 · @で宛先を指定"
-      : `${target?.sender.name || "投稿者"} への返信`;
+  updateReplyForm();
 }
 
 async function openThread(postId) {
@@ -621,7 +704,7 @@ async function openThread(postId) {
     byId("thread").replaceChildren(
       element("p", "スレッドを読み込んでいます…", "empty"),
     );
-    byId("reply-send").disabled = true;
+    updateReplyForm();
   }
   const bottom = switching || nearBottom(byId("thread"));
   try {
@@ -630,7 +713,6 @@ async function openThread(postId) {
     state.threadId = data.thread_id;
     state.threadPosts = data.posts;
     renderThread();
-    byId("reply-send").disabled = composers.reply.busy;
     if (bottom) scrollBottom(byId("thread"));
   } catch (error) {
     if (request !== state.threadRequest) return;
@@ -640,6 +722,11 @@ async function openThread(postId) {
 
 function applyPost(post) {
   state.posts.set(post.id, post);
+  if (post.resolves && state.questions) {
+    state.questions = state.questions.filter(
+      (question) => question.id !== post.resolves,
+    );
+  }
   renderFeed();
   if (state.threadId === post.thread_id) {
     const index = state.threadPosts.findIndex((p) => p.id === post.id);
@@ -803,7 +890,7 @@ function setupComposer(prefix) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const reply = prefix === "reply";
-    if (composer.busy || !input.value.trim() || (reply && !state.threadId))
+    if (composer.busy || !input.value.trim() || (reply && byId("reply-send").disabled))
       return;
     const body = input.value,
       target = state.selected,
@@ -836,7 +923,13 @@ function setupComposer(prefix) {
         resizeComposer(input);
         if (!reply) byId("compose-subject").value = "";
       }
-      toast(reply ? "返信しました" : "投稿しました");
+      const delivery = data.post.resolves
+        ? data.post.recipients
+            .filter((row) => row.delivery_message)
+            .map((row) => `${row.name} · ${row.delivery_message}`)
+        : [];
+      const message = reply ? "返信しました" : "投稿しました";
+      toast(delivery.length ? `回答を保存しました。${delivery.join("、")}` : message);
       requestPoll();
       if (reply && target === state.selected) scrollBottom(byId("thread"));
       if (!reply) {
@@ -850,8 +943,12 @@ function setupComposer(prefix) {
       byId(`${prefix}-error`).hidden = false;
     } finally {
       composer.busy = false;
-      byId(`${prefix}-send`).disabled = reply && !state.threadId;
-      input.readOnly = false;
+      if (reply) {
+        updateReplyForm();
+      } else {
+        byId("compose-send").disabled = false;
+        input.readOnly = false;
+      }
     }
   });
 }
@@ -874,7 +971,7 @@ async function refreshRuntime() {
     const cards = data.agents.map((row) => {
       const card = element("div", "", "runtime-card");
       card.title = `${row.label} · ${labels[row.state] || row.state}\n${row.title}`;
-      card.append(avatar(row.engine, row.state));
+      card.append(avatar(row.engine, row.state, row.engine));
       const info = element("div", "", "runtime-info");
       info.append(
         element("strong", `${row.label} · ${labels[row.state] || row.state}`),
@@ -916,17 +1013,21 @@ async function poll() {
     const query = new URLSearchParams();
     if (state.cursor) query.set("cursor", state.cursor);
     if (refreshRoster) query.set("refresh_roster", "true");
+    if (state.view === "questions") query.set("include_questions", "true");
     const data = await getJSON(`/api/changes?${query}`);
     const bottom = !state.cursor || nearBottom(byId("feed-scroll"));
     if (data.reset) state.posts.clear();
     data.posts.forEach((post) => state.posts.set(post.id, post));
     state.cursor = data.cursor;
     state.human = data.human;
+    if (data.questions) state.questions = data.questions;
     if (data.agents) state.roster = data.agents;
     renderRoster();
     byId("roster-observed").textContent =
       `名簿更新 ${formatTime(data.roster_observed_at)}`;
-    if (data.reset || data.posts.length) {
+    if (state.view === "questions") {
+      renderQuestions();
+    } else if (data.reset || data.posts.length) {
       renderFeed();
       if (bottom) scrollBottom(byId("feed-scroll"));
       else if (data.posts.length) byId("latest").hidden = false;

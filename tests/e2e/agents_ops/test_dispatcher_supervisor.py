@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import importlib
 import json
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -26,12 +28,15 @@ from tests.e2e.agents_ops.test_dispatcher_judgement import (
     decision,
     issue,
 )
+from tests.support.agents_ops.capacity_admission import late_capacity_runner
 from tests.support.agents_ops.locks import available
 from tests.support.agents_ops.model_pins import (
     OLD_SOL,
     WORKER_DEFAULT_MODEL,
     previous_config,
 )
+from tests.support.agents_ops.runtime_dev import dev_command
+from tests.support.d_capacity import GIB, set_available
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -57,6 +62,11 @@ class DispatchGitHub(FakeGitHub):
 class DispatchHarness:
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.h = Harness(tmp, monkeypatch)
+        # Workers start in a user scope; keep them off the host's systemd.
+        scope = self.h.root / "bin/systemd-run"
+        shutil.copyfile(Path(__file__).with_name("fake_systemd_scope.py"), scope)
+        scope.chmod(0o700)
+        monkeypatch.setenv("FAKE_SYSTEMD_SCOPES", str(tmp / "systemd-scopes"))
         self.h.gh = DispatchGitHub()
         self.mod = importlib.import_module("dispatcher.supervisor")
         self.service = importlib.import_module("dispatcher.service")
@@ -72,7 +82,7 @@ class DispatchHarness:
                 {
                     "repo": "o/r",
                     "cwd": str(self.h.work),
-                    "runner": str(self.h.mod.RUNNER),
+                    "runner": str(self.h.mod.standard_runner()),
                     "max_parents": 1,
                     "max_children": 2,
                     "judgement_timeout": 10,
@@ -428,7 +438,7 @@ def test_v2_results_and_recovered_results_reserve_only_recorded_candidates(
     )
     if outcome != "recorded":
         assert d.control.assign() == []
-        assert d.h.store.parents == {}
+        assert d.h.store.read_data()["parents"] == {}
     # A lost controller response must recognize every terminal v2 outcome
     # without another judgement turn or turning a deferral into a reservation.
     with d.h.store.locked():
@@ -441,7 +451,7 @@ def test_v2_results_and_recovered_results_reserve_only_recorded_candidates(
     assert d.state()["runs"][0]["phase"] == outcome
     assert d.control.assign() == ([1] if outcome == "recorded" else [])
     with d.h.store.locked():
-        assert list(d.h.store.parents) == (["o/r#1"] if outcome == "recorded" else [])
+        assert list(d.h.store.read_data()["parents"]) == (["o/r#1"] if outcome == "recorded" else [])
     assert len(d.h.calls.read_text().splitlines()) == 1
 
 
@@ -497,7 +507,7 @@ def test_mixed_deferral_reserves_fresh_subject_and_defers_changed_subject_to_nex
     )
     assert [c["priority"] for c in saved["candidates"]] == [2]  # Keep the gap.
     assert d.control.assign() == [2]
-    assert "o/r#1" not in d.h.store.parents
+    assert "o/r#1" not in d.h.store.read_data()["parents"]
     assert d.run("2026-10-22T19:59:59+09:00")["result"] == "not_due"
     assert len(d.h.calls.read_text().splitlines()) == 1
     # Free only the runtime slot; the existing owner remains assigned.
@@ -521,7 +531,7 @@ def test_nonrecorded_result_cannot_be_promoted_by_journal_or_injected_candidates
     path.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match="only recorded"):
         d.control.assign()
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
 
 
 @pytest.mark.parametrize("version", [1, True, 999])
@@ -535,7 +545,7 @@ def test_unknown_judgement_result_versions_cannot_reserve(
     path.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match="result contract"):
         d.control.assign()
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
 
 
 def test_fresh_validate_reserve_order_and_manual_registration_share_lock(
@@ -558,7 +568,7 @@ def test_fresh_validate_reserve_order_and_manual_registration_share_lock(
 
     def validate(*args: Any) -> Any:
         order.append("validate")
-        assert d.h.store.parents == {}
+        assert d.h.store.read_data()["parents"] == {}
         return original_validate(*args)
 
     monkeypatch.setattr(d.mod.judgement, "assert_candidate_fresh", fresh)
@@ -622,7 +632,7 @@ def test_freshness_failure_skips_authorization_and_all_reservations(
 
     monkeypatch.setattr(d.mod, "validate_candidate", unexpected_authorization)
     assert d.control.assign() == []
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
     assert "次の予定回" in d.state()["runs"][0]["candidates"]["1"]["reason"]
     assert len(d.h.calls.read_text().splitlines()) == 1
 
@@ -646,7 +656,7 @@ def test_current_authorization_is_required_after_external_freshness_check(
     monkeypatch.setattr(d.mod, "validate_candidate", revoked)
     assert d.control.assign() == []
     assert checked == ["fresh", "authorization"]
-    assert d.h.store.parents == {}
+    assert d.h.store.read_data()["parents"] == {}
     assert not (d.schedule.directory / "workers").exists()
 
 
@@ -900,6 +910,108 @@ def test_worker_claim_validates_inside_registry_lock_and_starts_only_once(
     calls = invoke_worker(d, monkeypatch, job["id"])
     assert len(calls) == 1 and calls[0]["phase"] == "starting"
     assert invoke_worker(d, monkeypatch, job["id"]) == []
+
+
+def test_dispatcher_refuses_before_spawn_and_before_runner_popen(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, fake_d_drive: Path
+) -> None:
+    d.prepare()
+    d.control.assign()
+    job_id = d.job()["id"]
+    spawned = MagicMock()
+    monkeypatch.setattr(d.mod.Runtime, "spawn", spawned)
+
+    low = 20 * GIB - 1
+    set_available(fake_d_drive, low)
+    with pytest.raises(d.mod.CapacityError, match="21474836479 bytes available"):
+        d.control.launch_reserved()
+    spawned.assert_not_called()
+    assert d.job()["phase"] == "reserved"
+
+    set_available(fake_d_drive, 20 * GIB)
+    d.control.launch_reserved()
+    spawned.assert_called_once()
+    assert d.control.claim("o/r#1", job_id)
+
+    set_available(fake_d_drive, low)
+    with (
+        pytest.raises(d.mod.CapacityError, match="21474836479 bytes available"),
+        d.control.launch_admission("o/r#1", job_id),
+    ):
+        pytest.fail("low physical D: reached Popen admission")
+    assert d.job()["phase"] == "reserved" and d.job()["worker"] is None
+    assert not (Path(d.job()["directory"]) / "runtime").exists()
+    set_available(fake_d_drive, 20 * GIB)
+    assert d.control.claim("o/r#1", job_id)
+    with d.control.launch_admission("o/r#1", job_id):
+        pass
+    assert d.job()["phase"] == "starting"
+
+
+def test_dispatcher_retries_same_reservation_after_runner_refusal(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d.prepare_family(11)
+    runner, low = late_capacity_runner(d.h.root)
+    with d.h.store.locked():
+        state = d.schedule.read()
+        state["config"]["runner"] = str(runner)
+        d.schedule.write(state)
+    with monkeypatch.context() as patch:
+        fixture_runtime(d, patch)
+        d.control.assign()
+        env = d.accepted()
+        row = d.row()
+        row["tasks"]["11"] = d.child_task(11, "delegation-11")
+        d.update(row)
+        identifier = d.control.start_child(1, 11, "delegation-11", "task", env)
+        d.runtime(d.job())
+        d.control.reconcile()
+    job = d.row()["dispatch"]["jobs"][identifier]
+    directory = Path(job["directory"])
+    d.publish_github(monkeypatch)
+    fake = d.h.root / "bin/codex"
+    shutil.copyfile(Path(__file__).with_name("fake_dispatch_cli.py"), fake)
+    fake.chmod(0o700)
+    calls = d.h.root / "runtime-calls.jsonl"
+    monkeypatch.setenv("FAKE_DISPATCH_CALLS", str(calls))
+    command = dev_command(
+        "dispatcher-worker",
+        "--store",
+        str(d.h.store.directory),
+        "--state-dir",
+        str(d.schedule.directory),
+        "--key",
+        "o/r#1",
+        "--job",
+        job["id"],
+    )
+    subprocess.run(command, check=True, timeout=20)
+    result_path = directory / "runtime/result.json"
+    refused = json.loads(result_path.read_text())
+    assert refused["turn_end_reason"] == "capacity_blocked"
+    assert refused["agent_spawned"] is False
+    assert d.row()["dispatch"]["jobs"][identifier]["runner_exit"] == 75
+    assert not calls.exists()
+    d.control.reconcile()
+    row = d.row()
+    assert row["dispatch"]["jobs"][identifier]["phase"] == "reserved"
+    assert row["dispatch"]["jobs"][identifier]["delegation_id"] == "delegation-11"
+    assert "worker_ended" not in row["tasks"]["11"]
+
+    low.unlink()
+    subprocess.run(command, check=True, timeout=20)
+    accepted = json.loads(result_path.read_text())
+    assert accepted["result"] == "completed"
+    assert accepted["run_id"] != refused["run_id"]
+    d.control.reconcile()
+    assert d.row()["dispatch"]["jobs"][identifier]["phase"] == "ended"
+    assert d.row()["tasks"]["11"]["worker_ended"]["delegation_id"] == "delegation-11"
+    assert len(calls.read_text().splitlines()) == 1
+    assert any(
+        json.loads(path.read_text())["run_id"] == refused["run_id"]
+        for path in directory.glob("capacity-refusals/*/runtime/result.json")
+    )
 
 
 def test_worker_claim_preserves_explicit_parent_stop(
@@ -1226,7 +1338,7 @@ def test_unconfirmed_previous_judgment_blocks_next_slot_until_explicit_recovery(
     )
     confirmed = subprocess.run(
         [
-            str(d.h.mod.RUNNER),
+            str(d.h.mod.standard_runner()),
             "stop",
             "--run-dir",
             str(result_path.parent),
@@ -1607,7 +1719,7 @@ def test_dispatch_repair_rechecks_needs_human_before_popen(
         claimed = d.control.claim("o/r#1", job_id)
     popen = MagicMock()
     popen.return_value.wait.return_value = 0
-    monkeypatch.setattr("subprocess.Popen", popen)
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", popen)
     if claimed is not None:
         runtime = runtime_type(Path(claimed["runner"]))
         runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job_id)
@@ -1653,7 +1765,7 @@ def test_dispatch_repair_rechecks_registration_after_claim(
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job_id)
     popen = MagicMock()
     popen.return_value.wait.return_value = 0
-    monkeypatch.setattr("subprocess.Popen", popen)
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", popen)
     with pytest.raises(ValueError, match="owner/authority/delegation"):
         runtime.execute(claimed, 0)
     popen.assert_not_called()
@@ -1827,6 +1939,93 @@ def test_real_runner_worker_claim_stop_and_same_session_resume(
         d.control.reconcile(stop=True)
 
 
+def _stop_service_cgroup(scopes: Path) -> list[int]:
+    """Kill launches still waiting for their scope, as stopping the service does."""
+    killed = []
+    for marker in scopes.glob("*.pending"):
+        pid = int(marker.read_text())
+        with suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
+    return killed
+
+
+@pytest.mark.parametrize("registration", ["delayed", "failed"])
+def test_reservation_starts_once_across_a_handover_during_scope_registration(
+    d: DispatchHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    registration: str,
+) -> None:
+    d.prepare()
+    d.control.assign()
+    for name in ("claude", "codex"):
+        fake = d.h.root / "bin" / name
+        shutil.copyfile(Path(__file__).with_name("fake_dispatch_cli.py"), fake)
+        fake.chmod(0o700)
+    calls = d.h.root / "runtime-calls.jsonl"
+    monkeypatch.setenv("FAKE_DISPATCH_CALLS", str(calls))
+    monkeypatch.setenv("FAKE_DISPATCH_HOLD", "1")
+    monkeypatch.setenv("CODEX_HOME", str(d.h.root / "codex-home"))
+    d.publish_github(monkeypatch)
+    scopes = Path(os.environ["FAKE_SYSTEMD_SCOPES"])
+    job = d.job()
+    directory = Path(job["directory"])
+    if registration == "delayed":
+        monkeypatch.setenv("FAKE_SYSTEMD_SCOPE_DELAY", "1.5")
+    else:
+        failures = d.h.root / "scope-failures"
+        failures.write_text("1")
+        monkeypatch.setenv("FAKE_SYSTEMD_SCOPE_FAILURES", str(failures))
+
+    def initialized() -> bool:
+        path = directory / "runtime/result.json"
+        return path.exists() and bool(
+            json.loads(path.read_text())["runtime"]["session_id"]
+        )
+
+    try:
+        started = time.monotonic()
+        d.control.launch_reserved()
+        if registration == "delayed":
+            # The old supervisor returned only once the scope held the worker.
+            assert time.monotonic() - started >= 1.5
+        else:
+            assert d.job()["phase"] == "reserved"
+            assert f"worker launch {job['id']} exited with status 1" in (
+                capsys.readouterr().err
+            )
+            assert "failed" in (directory / "worker.log").read_text()
+        # The old generation's service stops: nothing it launched is lost.
+        assert _stop_service_cgroup(scopes) == []
+        monkeypatch.delenv("FAKE_SYSTEMD_SCOPE_DELAY", raising=False)
+        successor = d.mod.Supervisor(d.h.gh, d.h.store, d.schedule)
+        successor.launch_reserved()
+        wait_until(initialized)
+        run_id = json.loads((directory / "runtime/result.json").read_text())["run_id"]
+        record = json.loads((directory / "runtime/result.json").read_text())
+        env = {
+            "CLAUDE_CODE_SESSION_ID": record["runtime"]["session_id"],
+            "AGENT_RUNTIME_RUN_DIR": str(directory / "runtime"),
+            "AGENT_RUNTIME_TASK_ID": job["task_id"],
+        }
+        successor.accept(json.loads((directory / "input.json").read_text()), env)
+        (directory / "release").touch()
+
+        def waiting() -> bool:
+            successor.reconcile()
+            return bool(d.row()["dispatch"]["phase"] == "waiting")
+
+        wait_until(waiting)
+        finished = json.loads((directory / "runtime/result.json").read_text())
+        assert finished["run_id"] == run_id
+        assert finished["result"] == "completed"
+        assert d.row()["dispatch"]["jobs"][job["id"]]["runtime_run_id"] == run_id
+        assert len(calls.read_text().splitlines()) == 1
+    finally:
+        d.control.reconcile(stop=True)
+
+
 def test_real_implementation_slots_and_sol_astra_wiring(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1984,49 +2183,28 @@ def test_installer_disabled_install_and_main_source_only(tmp_path: Path) -> None
     assert refusal.returncode == 2 and "linked worktree" in refusal.stderr
 
 
+def dispatcher_cli(
+    repo: Path, schedule: Path, parent: Path, *args: str
+) -> subprocess.CompletedProcess[str]:
+    command = dev_command(
+        "dispatcher-dispatch",
+        "--state-dir",
+        str(schedule),
+        "--parent-state-dir",
+        str(parent),
+        *args,
+    )
+    return subprocess.run(
+        command, cwd=repo, capture_output=True, text=True, check=False
+    )
+
+
 def test_cli_disabled_setup_configuration_and_diagnostics(d: DispatchHarness) -> None:
     schedule = d.h.root / "cli-schedule"
     parent = d.h.root / "cli-registry"
 
     def cli(*args: str) -> subprocess.CompletedProcess[str]:
-        command = [
-            sys.executable,
-            str(ROOT / ".agents/ops/dispatcher/dispatch.py"),
-            "--state-dir",
-            str(schedule),
-            "--parent-state-dir",
-            str(parent),
-            *args,
-        ]
-        if args[0] == "run":
-            command = [
-                sys.executable,
-                str(ROOT / ".agents/ops/checkout_job.py"),
-                "--repo",
-                str(d.h.work),
-                "--",
-                *command,
-            ]
-        elif args[0] == "supervise":
-            command = [
-                sys.executable,
-                str(ROOT / ".agents/ops/checkout_job.py"),
-                "--repo",
-                str(d.h.work),
-                "--supervisor",
-                "--state-dir",
-                str(schedule),
-                "--parent-state-dir",
-                str(parent),
-                "--",
-                *args[1:],
-            ]
-        return subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        return dispatcher_cli(d.h.work, schedule, parent, *args)
 
     initial = cli(
         "init",
@@ -2049,6 +2227,15 @@ def test_cli_disabled_setup_configuration_and_diagnostics(d: DispatchHarness) ->
     assert state["max_development_parents"] == 2
     assert state["default_max_implementation_children"] == 3
     assert cli("enable").returncode == 0
+    temporary = schedule / "schedule.json.tmp"
+    temporary.write_text('{"interrupted":')
+    schedule_path = schedule / "schedule.json"
+    previous_inode = schedule_path.stat().st_ino
+    supervised = cli("supervise", "--once")
+    assert supervised.returncode == 0, supervised.stderr
+    assert json.loads(supervised.stdout)["result"] == "supervise"
+    assert schedule_path.stat().st_ino != previous_inode
+    assert temporary.read_text() == '{"interrupted":'
     assert cli("disable").returncode == 0
     error = cli("configure", "--max-parents", "0", "--max-children", "3")
     assert error.returncode == 2
@@ -2064,17 +2251,260 @@ def test_cli_disabled_setup_configuration_and_diagnostics(d: DispatchHarness) ->
         assert (schedule / "schedule.json").read_bytes() == before
 
 
-def test_supervisor_never_reconciles_or_launches_while_checkout_is_locked(
+@pytest.mark.parametrize("entry", ["schedule.json", "schedule.json.tmp"])
+def test_supervisor_journal_identifies_unsafe_state_without_private_values(
+    d: DispatchHarness, entry: str
+) -> None:
+    path = d.schedule.directory / entry
+    target = d.h.root / "private-link-target.json"
+    content = d.schedule.path.read_bytes().replace(b'"o/r"', b'"private/session"')
+    target.write_bytes(content)
+    path.unlink(missing_ok=True)
+    path.symlink_to(target)
+
+    result = dispatcher_cli(
+        d.h.work, d.schedule.directory, d.h.store.directory, "supervise", "--once"
+    )
+
+    assert result.returncode == 2
+    failure = json.loads(result.stdout)
+    assert failure["result"] == "failed"
+    assert failure["reason"] == "symlink"
+    assert failure["state_path"] == f"dispatcher/{entry}"
+    assert "symbolic link" in result.stderr
+    assert "spin ops off dispatcher" in failure["recovery"]
+    assert "inspect" in failure["recovery"].lower()
+    journal = result.stdout + result.stderr
+    for private in (str(d.h.root), target.name, "private/session"):
+        assert private not in journal
+    assert path.is_symlink()
+    assert target.read_bytes() == content
+
+
+def test_scheduled_judgement_refuses_symlinked_judgements_directory(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = d.schedule.directory / "judgements"
+    target = d.h.root / "private-judgements"
+    target.mkdir(mode=0o700)
+    directory.symlink_to(target, target_is_directory=True)
+    before = d.schedule.path.read_bytes()
+    d.h.response(decision(1))
+    d.publish_github(monkeypatch)
+
+    result = dispatcher_cli(
+        d.h.work, d.schedule.directory, d.h.store.directory, "run", "--explicit"
+    )
+
+    assert result.returncode == 2
+    failure = json.loads(result.stdout)
+    assert failure["reason"] == "symlink" and "judgements" in failure["state_path"]
+    assert str(target) not in result.stdout + result.stderr
+    assert directory.is_symlink() and list(target.iterdir()) == []
+    assert d.schedule.path.read_bytes() == before
+    assert not d.h.calls.exists()
+
+
+@pytest.mark.parametrize("fault", ["checkout", "candidate"])
+def test_supervisor_journal_redacts_invalid_checkout_and_candidate_values(
+    d: DispatchHarness, fault: str
+) -> None:
+    private = str(d.h.root / "private-location")
+    state = d.schedule.read()
+    if fault == "checkout":
+        state["config"]["cwd"] = private
+        reason = "checkout_unavailable"
+    else:
+        state["runs"].append(
+            {
+                "id": "fixture",
+                "slot": state["cursor"],
+                "phase": "recorded",
+                "explicit": False,
+                "controller": None,
+                "directory": private,
+                "diagnostic": None,
+                "candidates": {"1": private},
+            }
+        )
+        reason = "invalid_schedule"
+    d.schedule.write(state)
+    before = d.schedule.path.read_bytes()
+
+    result = dispatcher_cli(
+        d.h.work, d.schedule.directory, d.h.store.directory, "supervise", "--once"
+    )
+
+    assert result.returncode == 2
+    failure = json.loads(result.stdout)
+    assert failure["reason"] == reason
+    assert (
+        failure["diagnostic"] in result.stderr and failure["recovery"] in result.stderr
+    )
+    for output in (result.stdout, result.stderr):
+        assert str(d.h.root) not in output and "Traceback" not in output
+    assert d.schedule.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("fault", ["json", "format", "mismatch"])
+def test_supervisor_journal_identifies_corrupt_registry(
+    d: DispatchHarness, fault: str
+) -> None:
+    store = d.h.store
+    secret = "private-registry-record"
+    path = store.path
+    if fault == "json":
+        path.write_text(f'{{"version":1,"parents":{{"{secret}":')
+    elif fault == "format":
+        path.write_text(json.dumps({"version": 1, "parents": {secret: []}}))
+    else:
+        with store.locked():
+            store.parents["o/r#1"] = {
+                "session": "claude:original",
+                "status": "active",
+                "generation": 1,
+                "tasks": {},
+                "reviews": [],
+            }
+            store.save()
+            store.migrate()
+        digest = importlib.import_module("parent.policy").digest
+        path = store.directory / "parents" / (digest("o/r#1") + ".json")
+        row = json.loads(path.read_text())
+        row["session"] = secret
+        path.write_text(json.dumps(row))
+    before = path.read_bytes()
+
+    result = dispatcher_cli(
+        d.h.work, d.schedule.directory, store.directory, "supervise", "--once"
+    )
+
+    assert result.returncode == 2
+    failure = json.loads(result.stdout)
+    assert failure["reason"] == f"registry_{fault}"
+    assert failure["state_path"] == "parent-sessions/registry.json"
+    assert "README" in failure["recovery"] and "backup" in failure["recovery"]
+    assert (
+        failure["diagnostic"] in result.stderr and failure["recovery"] in result.stderr
+    )
+    for output in (result.stdout, result.stderr):
+        assert secret not in output and str(d.h.root) not in output
+        assert "Traceback" not in output
+    assert path.read_bytes() == before
+
+
+def test_dispatcher_cli_reports_disk_full_and_preserves_state(
+    d: DispatchHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli = importlib.import_module("dispatcher.cli_impl")
+    before = d.schedule.path.read_bytes()
+    leftover = d.schedule.path.with_suffix(".json.tmp")
+    leftover.write_text("earlier interrupted write")
+    entries = set(d.schedule.directory.iterdir())
+
+    def fail_sync(_fd: int) -> None:
+        raise OSError(errno.ENOSPC, "private session ID", str(d.h.root / "secret"))
+
+    args = [
+        "--state-dir",
+        str(d.schedule.directory),
+        "--parent-state-dir",
+        str(d.h.store.directory),
+        "disable",
+    ]
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_sync)
+        assert cli.main(args) == 2
+
+    capture = capsys.readouterr()
+    failure = json.loads(capture.out)
+    assert failure["result"] == "failed"
+    assert failure["reason"] == "write_failed"
+    assert failure["state_path"] == "dispatcher/schedule.json"
+    assert "ENOSPC" in capture.err and "free space" in failure["recovery"].lower()
+    for private in (str(d.h.root), "private session ID"):
+        assert private not in capture.out + capture.err
+    assert d.schedule.path.read_bytes() == before
+    assert set(d.schedule.directory.iterdir()) == entries
+    assert leftover.read_text() == "earlier interrupted write"
+    assert cli.main(args) == 0
+    assert d.schedule.read()["enabled"] is False
+
+
+def _generation_launch(monkeypatch: pytest.MonkeyPatch, home: Path) -> str:
+    """Run in-process as generation 000001 of a temporary runtime home."""
+    own = "000001-" + "a" * 12
+    (home / "generations").mkdir(parents=True)
+    (home / "active").symlink_to(f"generations/{own}")
+    monkeypatch.setenv("TL_RUNTIME_HOME", str(home))
+    monkeypatch.setenv("TL_RUNTIME_GENERATION", own)
+    monkeypatch.setenv("TL_RUNTIME_SOURCE_SHA", "a" * 40)
+    return own
+
+
+@pytest.mark.parametrize("handover", [True, False])
+def test_supervisor_hands_over_between_cycles_but_normal_stop_shuts_down(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, handover: bool
+) -> None:
+    cli = importlib.import_module("dispatcher.cli_impl")
+    handlers = {}
+    calls: list[Any] = []
+    monkeypatch.setattr(
+        cli.signal, "signal", lambda signum, handler: handlers.update({signum: handler})
+    )
+    monkeypatch.setattr(
+        cli.Supervisor, "reconcile", lambda self, **kw: calls.append(kw)
+    )
+    monkeypatch.setattr(cli.Supervisor, "assign", lambda self: calls.append("assign"))
+    monkeypatch.setattr(
+        cli.Supervisor, "launch_reserved", lambda self: calls.append("launch")
+    )
+    home = d.h.root / "runtime"
+    _generation_launch(monkeypatch, home)
+    before = d.state()["enabled"]
+
+    def idle(_seconds: float) -> None:
+        if handover:
+            # A newer generation became active while this cycle ran.
+            (home / "next").symlink_to("generations/000002-" + "b" * 12)
+            (home / "next").replace(home / "active")
+        else:
+            handlers[cli.signal.SIGTERM](cli.signal.SIGTERM, None)
+
+    monkeypatch.setattr(cli.time, "sleep", idle)
+    args = cli.parser().parse_args(
+        [
+            "--state-dir",
+            str(d.schedule.directory),
+            "--parent-state-dir",
+            str(d.h.store.directory),
+            "supervise",
+        ]
+    )
+    result = cli.execute(args)["result"]
+    if handover:
+        # The second cycle reconciles, then leaves before assigning or
+        # launching; running workers live in their own scopes.
+        assert result == "handover"
+        assert calls == [{}, "assign", "launch", {}]
+        assert d.state()["enabled"] == before
+    else:
+        assert result == "supervise"
+        assert calls == [{}, "assign", "launch", {"stop": True}]
+    assert cli.signal.SIGHUP not in handlers
+
+
+def test_supervisor_lock_keeps_a_single_owner_across_a_handover(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cli = importlib.import_module("dispatcher.cli_impl")
-    lock = importlib.import_module("lib.checkout_lock").checkout_lock
-    calls = []
-    for name in ("reconcile", "assign", "launch_reserved"):
-        monkeypatch.setattr(
-            cli.Supervisor, name, lambda self, _name=name: calls.append(_name)
-        )
+    calls: list[Any] = []
     monkeypatch.setattr(cli.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(
+        cli.Supervisor, "reconcile", lambda self, **kw: calls.append(kw)
+    )
     args = cli.parser().parse_args(
         [
             "--state-dir",
@@ -2085,51 +2515,11 @@ def test_supervisor_never_reconciles_or_launches_while_checkout_is_locked(
             "--once",
         ]
     )
-    with lock(d.h.work, exclusive=True):
-        assert cli.execute(args)["result"] == "supervise"
+    # The old supervisor still holds the lock while it drains.
+    with cli.gate(d.schedule.directory / "supervisor.lock") as fd:
+        assert fd is not None
+        assert cli.execute(args) == {"result": "busy"}
     assert calls == []
-    barrier = importlib.import_module("lib.checkout_lock").checkout_barrier(d.h.work)
-    barrier.touch()
-    assert cli.execute(args)["result"] == "supervise"
-    assert calls == []
-    barrier.unlink()
-    assert cli.execute(args)["result"] == "supervise"
-    assert calls == ["reconcile", "assign", "launch_reserved"]
-
-
-@pytest.mark.parametrize("maintenance", [True, False])
-def test_supervisor_maintenance_pause_preserves_enabled_but_normal_stop_shuts_down(
-    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, maintenance: bool
-) -> None:
-    cli = importlib.import_module("dispatcher.cli_impl")
-    handlers = {}
-    calls = []
-    monkeypatch.setattr(
-        cli.signal, "signal", lambda signum, handler: handlers.update({signum: handler})
-    )
-    monkeypatch.setattr(
-        cli.Supervisor, "reconcile", lambda self, **kw: calls.append(kw)
-    )
-    monkeypatch.setattr(cli.Supervisor, "assign", lambda self: None)
-    monkeypatch.setattr(cli.Supervisor, "launch_reserved", lambda self: None)
-
-    def stop(_seconds: float) -> None:
-        signum = cli.signal.SIGHUP if maintenance else cli.signal.SIGTERM
-        handlers[signum](signum, None)
-
-    monkeypatch.setattr(cli.time, "sleep", stop)
-    args = cli.parser().parse_args(
-        [
-            "--state-dir",
-            str(d.schedule.directory),
-            "--parent-state-dir",
-            str(d.h.store.directory),
-            "supervise",
-        ]
-    )
-    assert cli.execute(args)["result"] == "supervise"
-    assert d.state()["enabled"] == maintenance
-    assert ({"stop": True} in calls) != maintenance
 
 
 def test_stop_during_popen_stops_launcher_before_runtime_record(
@@ -2546,10 +2936,11 @@ def test_failed_stop_retains_durable_intent_and_capacity(
     fixture_runtime(d, monkeypatch)
     d.accepted()
     original = subprocess.run
-    runner = str(Path(d.job()["runner"]).resolve())
+    # The repository runner is launched as the agent-runtime entry.
+    stop = [*dev_command("agent-runtime"), "stop"]
 
     def timeout(args: Any, **kwargs: Any) -> Any:
-        if args[0] == runner and args[1] == "stop":
+        if list(args[: len(stop)]) == stop:
             raise subprocess.TimeoutExpired(args, 60)
         return original(args, **kwargs)
 
@@ -2641,7 +3032,7 @@ def test_running_judgement_signal_reaps_runner_without_registry_lock(
     os.mkfifo(block)
     probes = d.h.root / "judgement-signal-locks.jsonl"
     runner = d.h.root / "bin/observed-runner"
-    real_runner = d.h.mod.RUNNER
+    real_runner = d.h.mod.standard_runner()
     runner.write_text(
         f"#!{sys.executable}\n"
         + probe_code(d.h.store.directory / "registry.lock", probes)

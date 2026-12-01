@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agents/ops"))
 from issues.evidence import is_evidence_issue  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[1] / ".github/labels.yml"
-AXES = ("hierarchy", "work-type", "origin", "area", "status")
+AXES = ("hierarchy", "work-type", "gpu-load", "origin", "area", "status")
 LABELER_BOT = "github-actions[bot]"
 
 

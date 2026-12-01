@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
+import argparse
 import json
 import os
 import shlex
@@ -23,6 +33,7 @@ from lib.agy_session import (
 )
 from lib.opsproc import process_identity
 from parent.state import Store
+from runtime.context import checkout_environment
 
 from .client import Herdr
 from .coordination import locked, owner_token, pane_record, read_record, state_root
@@ -138,7 +149,9 @@ def launch(args: Sequence[str], env: dict[str, str]) -> int:
             for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
         }
         try:
-            agent = subprocess.Popen(command, env=env)
+            # agy and the commands it starts are not this launch: drop the
+            # launcher's variables and import path (see checkout_environment).
+            agent = subprocess.Popen(command, env=checkout_environment(env))
             process = process_identity(agent.pid) if terminal is not None else None
             result = agent.wait()
         finally:
@@ -150,6 +163,11 @@ def launch(args: Sequence[str], env: dict[str, str]) -> int:
 
 
 def main() -> int:
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        argparse.ArgumentParser(
+            description=__doc__, usage="%(prog)s [agy arguments]"
+        ).print_help()
+        return 0
     try:
         return launch(sys.argv[1:], dict(os.environ))
     except (AgyExcluded, AgyVerificationError) as exc:
@@ -164,4 +182,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
     raise SystemExit(main())

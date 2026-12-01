@@ -45,6 +45,24 @@ plan与汇总summary列出延后suite、负责人、理由以及main最近一次
 缺失/过期/不兼容证据与API失败均保留为附理由的 **unknown**。coverage artifact保留90天；
 不向仓库commit成功index。
 
+## Push 前的规范测试
+
+提交后，在工作树根目录运行与改动相关的规范测试。
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+默认输入是 `origin/main...HEAD` 的已提交差异。可用 `--base REF` 指定其他比较基准，
+也可直接传入仓库相对路径。重命名时检查新旧路径。选择器使用注册表中的规范测试依赖关系，
+并对架构、配置、安装文档与复现流程应用[本地规则](prepush.py)。输出包含 HEAD、比较基准或
+输入路径、各 suite 的选择理由，以及 pytest 退出码和耗时。用 `--list` 查看选择结果。
+pytest 使用[本地任务的共享资源配额](../../.agents/ops/parent/README.md#ローカルjobの資源枠)。
+
+如果未选中的规范测试在 PR CI 中失败，在 PR 中记录为选择规则缺陷，并附上失败的 node ID、
+CI run 与 attempt 的 URL，以及该 HEAD 的选择输出。
+
 ## 额外的测试运行环境
 
 `player-publication` 通道准备固定版本的 `third_party/DINO`，通过
@@ -62,9 +80,10 @@ GPU和 `local_data and not cuda` 手动验收参见
 
 ## 固定的系统运行环境
 
-执行真实ffmpeg/rclone的测试声明 `system_deps`。每个PR、main push和manual运行都必须执行
-一个独立的 **System dependency tests** job，并保留普通CPU分片。
-标记case始终执行，即使同文件的普通case被路径策略推迟。只移动标记case；
+执行真实ffmpeg/rclone的测试声明 `system_deps`。普通CPU测试除CPU分片外，还会运行一个独立的
+**System dependency tests** job。[仅含知识记录的PR](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)
+在合并前运行Knowledge library检查。
+普通CPU测试会执行带标记的case，即使同文件的普通case被路径策略推迟。专用job只运行标记case。
 不需要这些程序的相邻case仍遵守文件注册表策略。Drive的两个配置拒绝case使用本地配置fixture，
 不再依赖rclone。独立job纳入必需的 `Python` 聚合。准备失败、证据缺失/重复、错误路由、
 skip和xfail都不能算成功。完整分区和artifact契约见[分片说明](sharding.zh-CN.md#证据与失败语义)。
@@ -117,6 +136,12 @@ fixture行显示scope、实际setup次数、setup合计及最长的单次setup�
 不会把多次廉价setup的合计当成一次昂贵setup。fixture时间已包含于case setup，不再加入phase
 合计。setup skip导致的call缺失保持未测量，并显示status。profile必须与实际分片使用的
 fingerprint一致；缺失或不一致时显示原因，新文件标为profile未测量。
+
+同一报告显示调度profile的来源run、commit、用例数和拆分文件数。报告核对请求范围与已测
+文件及拆分用例，并为完整请求给出与profile来源的用例总数差。普通shard表并列显示调度时
+记录的估计值与实测setup、call和teardown的累计秒数，分别给出最小值、最大值、平均值及
+最大值/平均值。独立runtime job不计入负载分布。未测比例上升或实测负载持续失衡时，使用
+[profile更新命令](sharding.zh-CN.md#重新生成实测profile)查看候选。
 
 `cpu-test-coverage-<run>-<attempt>` artifact还保存 `growth.json`（schema 1，完整要求范围的
 inventory/详情/results/fixture成本与run identity，或明确的不完整原因）、`growth-summary.json`（全部报告行）及
@@ -245,4 +270,6 @@ API 依据：[pytest hooks](https://docs.pytest.org/en/stable/reference/referenc
 [Actions attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、
 [`setup-uv` outputs](https://github.com/astral-sh/setup-uv#outputs)。
 
-使用[`profile`命令](sharding.zh-CN.md#重新生成实测profile)从同一run的最新完整shard成果物重新生成权重。合法的attempt混用保留来源；失败用例保持可见，不完整观测会被拒绝。
+使用[`update-profile` 命令](sharding.zh-CN.md#重新生成实测profile)从经审计的
+成功main CI更新调度权重。同一指南也记录了诊断用的 `profile` 命令以及
+同条件Actions比较。

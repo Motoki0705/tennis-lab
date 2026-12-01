@@ -43,17 +43,21 @@ from src.tasks.player_association.association.associate import (
     CameraTracks,
     associate,
 )
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.camera_geometry import calibrate_local_courts
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    calibrate_local_courts,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import file_identity, standard_definition
-from src.tennis_scene.pipeline.runner import ComponentNode, ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PinholeCamera
+from src.utils.io import json_value, write_json_atomic
 
 PERSON_STAGES = frozenset(('person_detection', 'person_tracking'))
 STAGES = PERSON_STAGES | {'court_detection'}
@@ -158,7 +162,7 @@ def plan(freeze: Path, commit: str, report: Path, *, addendum: Path | None = Non
         if dual_sha256(metadata_path) != reserved['manifest_sha256']:
             raise ValueError('Reserved clip metadata changed')
         config = clip_config(frozen, clip_root)
-        runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=True)
+        runtime = PipelineRuntimeConfig.from_config(config, bind_event_detection=False)
         source = build_clip_source(runtime.video_paths, runtime.camera_ids, clip_id=clip)
         if source.camera_ids != CAMERAS or source.num_frames != reserved['num_frames'] \
                 or not np.isclose(source.fps, reserved['fps'], rtol=0., atol=1e-6) or source.num_frames != metadata['num_frames']:
@@ -368,7 +372,7 @@ def execute(report: Path) -> None:
         for record in plan_doc['records']:
             clip = record['clip']
             checked(record['metadata'])
-            cfg = PipelineRuntimeConfig.from_config(OmegaConf.load(checked(record['config'])), bind_inputs=True)
+            cfg = PipelineRuntimeConfig.from_config(OmegaConf.load(checked(record['config'])), bind_event_detection=False)
             source = build_clip_source(cfg.video_paths, cfg.camera_ids, clip_id=clip)
             if json_value(source) != record['source']:
                 raise ValueError('Source changed after plan')

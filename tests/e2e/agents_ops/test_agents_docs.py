@@ -12,6 +12,7 @@ import importlib
 import json
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,11 +26,21 @@ memory_checks = importlib.import_module("shared_memory.validate")
 
 AGENTS_MD = ROOT / "AGENTS.md"
 AGENTS_README = ROOT / ".agents/README.md"
+WORKER_PROMPT = ROOT / ".agents/ops/parent/worker_prompt.md"
 MEMORY_DIR = ROOT / memory_schema.MEMORY_DIR
 MEMORY_SUMMARY = ROOT / memory_schema.SUMMARY_PATH
 MEMORY_SKILL = ROOT / ".agents/skills/memory/SKILL.md"
 DSH_SKILL = ROOT / ".agents/skills/deepseek-harness/SKILL.md"
-BOARD_SKILL = ROOT / ".agents/skills/parent-board/SKILL.md"
+PARENT_SKILL = ROOT / ".agents/skills/parent-session/SKILL.md"
+BOARD_REFERENCE = PARENT_SKILL.parent / "references/board.md"
+DISPLAY_REFERENCE = PARENT_SKILL.parent / "references/display.md"
+# Skills merged into parent-session (#2930). Their names must not survive as
+# skills, publications or references; historical logs keep what was true then.
+MERGED_SKILLS = ("parent-board", "herdr-session-label")
+HISTORY_PATHSPECS = (":!.agents/logs", ":!knowledge")
+# The agy hook group in herdr_labels/agy_board_hooks.json is named after the
+# board feature, not after the skill.
+AGY_HOOK_KEY = "tennis-lab-parent-board"
 LAYERS = memory_schema.SHARED_LAYERS
 DEDICATED_DIR = MEMORY_DIR / memory_schema.DEDICATED_AREA
 LAYER_INDEX = memory_schema.INDEX_NAME
@@ -40,10 +51,9 @@ DOCS = [
     AGENTS_README,
     MEMORY_SKILL,
     DSH_SKILL,
-    BOARD_SKILL,
     DSH_SKILL.with_name("task-template.md"),
     ROOT / ".agents/ops/parent/README.md",
-    ROOT / ".agents/ops/parent/worker_prompt.md",
+    WORKER_PROMPT,
     ROOT / ".agents/ops/worker_logs/README.md",
     ROOT / ".agents/ops/shared_memory/README.md",
     ROOT / ".agents/ops/decision_logs/README.md",
@@ -51,12 +61,19 @@ DOCS = [
     ROOT / ".agents/ops/decision_logs/README.zh-CN.md",
     ROOT / ".agents/ops/lib/README.md",
     ROOT / ".agents/ops/review/README.md",
+    ROOT / ".agents/ops/storage_tier/README.md",
+    ROOT / ".agents/ops/storage_tier/README.ja.md",
+    ROOT / ".agents/ops/storage_tier/README.zh-CN.md",
+    ROOT / ".agents/ops/storage_tier/wsl-vhdx.md",
+    ROOT / ".agents/ops/storage_tier/wsl-vhdx.ja.md",
+    ROOT / ".agents/ops/storage_tier/wsl-vhdx.zh-CN.md",
     ROOT / ".agents/ops/dispatcher/parent_bootstrap.md",
     *sorted((ROOT / ".agents/skills/parent-session/references").glob("*.md")),
     ROOT / ".agents/ops/board/README.md",
+    ROOT / ".agents/ops/native/README.md",
+    ROOT / ".agents/ops/ops_control/README.md",
     ROOT / ".agents/ops/herdr_labels/README.md",
-    ROOT / ".agents/skills/parent-session/SKILL.md",
-    ROOT / ".agents/skills/herdr-session-label/SKILL.md",
+    PARENT_SKILL,
     ROOT / ".agents/skills/explain-html/SKILL.md",
     ROOT / ".agents/skills/explain-html/references/authoring.md",
     ROOT / ".agents/skills/explain-html/references/claim-review.md",
@@ -167,6 +184,21 @@ def test_relative_links_resolve(doc: Path) -> None:
     assert not broken, f"{doc.relative_to(ROOT)}: broken links: {broken}"
 
 
+def test_worker_prepush_guidance_handles_undeployed_worktrees() -> None:
+    module_path = "`scripts/ci_metrics/prepush.py`"
+    guidance = next(
+        (block for block in WORKER_PROMPT.read_text().split("\n\n") if module_path in block),
+        "",
+    )
+    assert re.search(
+        rf"{re.escape(module_path)}[^。]*(?:ない|なければ)[^。]*"
+        r"`git fetch origin main`[^。]*`origin/main`[^。]*取り込",
+        guidance,
+    )
+    assert re.search(r"未導入のため未実行[^。]*理由|理由[^。]*未導入のため未実行", guidance)
+    assert 'kind: "local"' in guidance
+
+
 def test_worker_wait_is_reachable_from_the_operational_entry_points() -> None:
     workers = ROOT / ".agents/skills/parent-session/references/workers.md"
     assert {"開発ルール", "学習の実行"} <= _anchors(AGENTS_MD)
@@ -195,6 +227,24 @@ def test_local_queue_policy_has_one_operational_source_and_preserves_colab() -> 
         in {target for _, target, _ in _links(AGENTS_MD)}
     )
     assert "../../tennis-colab/SKILL.md" in {target for _, target, _ in _links(workers)}
+
+
+def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
+    issue_format = importlib.import_module("issues.format")
+    evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
+    workers = PARENT_SKILL.parent / "references/workers.md"
+    guidance = issue_format.raw_section(
+        workers.read_text(encoding="utf-8"), "ナレッジ記録PRの作成"
+    )
+    assert "`## 実行証拠` の節に `json` のコードブロック1つだけ" in guidance
+    assert "補足は別の `##` 見出し" in guidance
+    example = re.search(r"^````markdown\n(.*?)^````$", guidance, re.M | re.S)
+    assert example is not None
+    assert "## 実行の補足\n" in example[1]
+    proof = evidence._execution_body(
+        example[1], "0123456789abcdef0123456789abcdef01234567"
+    )
+    assert proof["status"] == "passed"
 
 
 def test_agy_manual_worker_launch_is_reachable_from_parent_readme() -> None:
@@ -309,31 +359,90 @@ def test_deepseek_harness_skill_is_discoverable_from_both_agents() -> None:
     assert (claude_skills / name / "SKILL.md").samefile(DSH_SKILL)
 
 
-def test_parent_board_skill_is_discoverable_from_both_agents_and_parent_workflow() -> (
-    None
-):
-    meta = _frontmatter(BOARD_SKILL)
-    assert meta["name"] == BOARD_SKILL.parent.name == "parent-board"
-    assert isinstance(meta["description"], str) and meta["description"].strip()
-    assert (ROOT / ".claude/skills/parent-board/SKILL.md").samefile(BOARD_SKILL)
-    assert str(BOARD_SKILL.relative_to(ROOT)) in {
-        target for _, target, _ in _links(AGENTS_MD)
+def _resolved_links(doc: Path) -> set[Path]:
+    return {
+        (doc.parent / target.partition("#")[0]).resolve()
+        for _, target, _ in _links(doc)
+        if not re.match(r"^[a-z]+:", target)
     }
-    assert "skills/parent-board/SKILL.md" in {
-        target for _, target, _ in _links(AGENTS_README)
-    }
-    parent_skill = ROOT / ".agents/skills/parent-session/SKILL.md"
-    assert "../parent-board/SKILL.md" in {
-        target for _, target, _ in _links(parent_skill)
-    }
+
+
+def test_board_and_display_are_reachable_from_the_parent_entry_points() -> None:
+    assert BOARD_REFERENCE in _resolved_links(AGENTS_MD)
+    for doc in (AGENTS_README, PARENT_SKILL):
+        assert {BOARD_REFERENCE, DISPLAY_REFERENCE} <= _resolved_links(doc)
+    assert BOARD_REFERENCE in _resolved_links(ROOT / ".agents/ops/board/README.md")
+    assert DISPLAY_REFERENCE in _resolved_links(
+        ROOT / ".agents/ops/herdr_labels/README.md"
+    )
+    description = _frontmatter(PARENT_SKILL)["description"]
+    assert isinstance(description, str)
+    assert "掲示板" in description and "Herdr" in description
+    assert len(description) <= 1024
+
+
+def test_merged_skills_are_neither_published_nor_referenced() -> None:
+    claude_skills = ROOT / ".claude/skills"
+    assert claude_skills.is_symlink()
+    assert claude_skills.resolve() == PARENT_SKILL.parent.parent.resolve()
+    for name in MERGED_SKILLS:
+        assert not (PARENT_SKILL.parent.parent / name).exists()
+        assert not (claude_skills / name).exists()
+    listed = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-n",
+            "-I",
+            *(f"-e{name}" for name in MERGED_SKILLS),
+            "--",
+            ".",
+            *HISTORY_PATHSPECS,
+            f":!{Path(__file__).resolve().relative_to(ROOT)}",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert listed.returncode in {0, 1}, listed.stderr
+    remaining = [
+        line
+        for line in listed.stdout.splitlines()
+        if any(name in line.replace(AGY_HOOK_KEY, "") for name in MERGED_SKILLS)
+    ]
+    assert not remaining, "\n".join(remaining)
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        AGENTS_MD,
+        ROOT / "CLAUDE.md",
+        AGENTS_README,
+        *sorted((ROOT / ".agents/skills").glob("*/**/*.md")),
+        ROOT / ".agents/ops/parent/README.md",
+        WORKER_PROMPT,
+        ROOT / ".agents/ops/board/README.md",
+        ROOT / ".agents/ops/herdr_labels/README.md",
+    ],
+    ids=lambda p: str(p.relative_to(ROOT)),
+)
+def test_guidance_uses_the_parent_entry_for_board_and_display(doc: Path) -> None:
+    text = doc.read_text(encoding="utf-8")
+    assert not re.findall(r"-m (?:board|herdr_labels)(?=[\s`]|$)", text)
+    assert not re.findall(
+        r"(?<![\w./-])(?<!parent )board (?:whoami|agents|post|reply|inbox|read|thread|ack|react|status|receipts|dispatch|rename)\b",
+        text,
+    )
+    assert not re.findall(r"(?<![\w./-])herdr_labels (?:sync|clear|bind)\b", text)
 
 
 def test_parent_session_skill_is_discoverable_from_agents() -> None:
-    parent_skill = ROOT / ".agents/skills/parent-session/SKILL.md"
-    assert str(parent_skill.relative_to(ROOT)) in {
+    assert str(PARENT_SKILL.relative_to(ROOT)) in {
         target for _, target, _ in _links(AGENTS_MD)
     }
-    assert parent_skill.is_file()
+    assert PARENT_SKILL.is_file()
 
 
 def test_shared_memory_matches_the_generated_contract() -> None:

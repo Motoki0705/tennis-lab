@@ -1,0 +1,207 @@
+{
+  "abrupt_candidate": {
+    "clip_id": "video_000/clip_008",
+    "player_id": 4,
+    "source_frame": 524,
+    "window": [
+      488,
+      561
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "abrupt_candidate.mp4",
+    "sha256": "7f20cc5816f61369a4e49c66cee7ba11b5ca51d18d2a0dca5dfa539b14531657",
+    "bytes": 530545,
+    "poster": "abrupt_candidate.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 625625,
+        "frames": 626
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 625625,
+        "frames": 626
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 625625,
+        "frames": 626
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 625625,
+        "frames": 626
+      }
+    }
+  },
+  "sustained_turn_candidate": {
+    "clip_id": "video_000/clip_065",
+    "player_id": 0,
+    "source_frame": 220,
+    "window": [
+      184,
+      257
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "sustained_turn_candidate.mp4",
+    "sha256": "d4749f807bc6d4dc8dadccbc49d1ccec3b7f2ac75fa2baafbecdabbc1d548515",
+    "bytes": 552375,
+    "poster": "sustained_turn_candidate.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 354354,
+        "frames": 355
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 354354,
+        "frames": 355
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 354354,
+        "frames": 355
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 354354,
+        "frames": 355
+      }
+    }
+  },
+  "possible_swing": {
+    "clip_id": "video_000/clip_050",
+    "player_id": 2,
+    "source_frame": 726,
+    "window": [
+      690,
+      763
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "possible_swing.mp4",
+    "sha256": "fb791f24f018bf98782f17c4a0788f8df690748f7df3675fad2bf96b2b7165cc",
+    "bytes": 440372,
+    "poster": "possible_swing.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 832832,
+        "frames": 833
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 832832,
+        "frames": 833
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 832832,
+        "frames": 833
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 832832,
+        "frames": 833
+      }
+    }
+  },
+  "sampled_normal": {
+    "clip_id": "video_000/clip_021",
+    "player_id": 4,
+    "source_frame": 208,
+    "window": [
+      172,
+      245
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "sampled_normal.mp4",
+    "sha256": "75733757aa2e893ca290498c99c955ee5923f0bfbb12c08c9f3fe6ab91e87c57",
+    "bytes": 519136,
+    "poster": "sampled_normal.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 512512,
+        "frames": 513
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 512512,
+        "frames": 513
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 512512,
+        "frames": 513
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 512512,
+        "frames": 513
+      }
+    }
+  },
+  "missingness_boundary": {
+    "clip_id": "video_000/clip_016",
+    "player_id": 3,
+    "source_frame": 1007,
+    "window": [
+      971,
+      1044
+    ],
+    "frames": 73,
+    "fps": 29.97002997002997,
+    "video": "missingness_boundary.mp4",
+    "sha256": "fcef4ed129ffde2cbdce9372d21c9cdc0b31d1aa2b5e8fcd667a0e0eb9a84de8",
+    "bytes": 456078,
+    "poster": "missingness_boundary.png",
+    "source_camera_pts": {
+      "cam0": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      },
+      "cam1": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      },
+      "cam2": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      },
+      "cam3": {
+        "time_base": "1/60000",
+        "first_pts": 0,
+        "last_pts": 1214213,
+        "frames": 1214
+      }
+    }
+  }
+}

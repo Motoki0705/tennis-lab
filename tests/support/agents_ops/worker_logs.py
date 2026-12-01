@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import importlib
 import json
 import subprocess
@@ -218,7 +219,10 @@ class LogEnv:
         git(self.root, "fetch", "origin")
         self.state = root / "state"
         self.github = FakeGitHub(self.root, self.upstream)
-        monkeypatch.setattr(sources, "TEMPLATE", template)
+        # A development launch of the fixture repository: its tree holds the
+        # worker standard that the frozen record names.
+        launch = dataclasses.replace(sources.current(), code_root=self.root)
+        monkeypatch.setattr(sources, "current", lambda: launch)
         self.sessions: list[Any] = []
 
     def turn(
@@ -327,6 +331,19 @@ class LogEnv:
 
     def publisher(self, path: Path) -> Any:
         return Publisher(self.root, path, self.github)
+
+    def pin_legacy_publication(self, path: Path) -> None:
+        row = journal.read(path)
+        meta = schema.validate(
+            {name: value.encode() for name, value in row["files"].items()}
+        )
+        row.update(
+            state="pending",
+            base=self.base,
+            directory=schema.path(meta),
+            branch=f"worker-log/{meta['delegation_key']}/{meta['turn']['sequence']:04d}",
+        )
+        journal.atomic(path, row)
 
     def main_files(self) -> list[str]:
         return git(self.upstream, "ls-tree", "-r", "--name-only", "main").splitlines()

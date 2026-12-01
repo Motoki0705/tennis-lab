@@ -7,11 +7,13 @@ import json
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime, timedelta
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,6 +32,7 @@ from tests.e2e.agents_ops.test_board_messages import world as world
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.time_limit import time_limit
 
 
 @pytest.fixture
@@ -133,6 +136,23 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                         "received_at": now,
                         "time_status": "observed",
                     },
+                    "messages": [
+                        {
+                            **text("先に入力を確認します"),
+                            "received_at": now,
+                            "time_status": "observed",
+                        },
+                        {
+                            **text(None, "hidden"),
+                            "received_at": None,
+                            "time_status": "unavailable",
+                        },
+                        {
+                            **text("<img src=x onerror=alert(1)> を文字として表示"),
+                            "received_at": now,
+                            "time_status": "observed",
+                        },
+                    ],
                     "tools": [
                         {
                             "kind": "command_execution",
@@ -220,8 +240,8 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                             "dependencies": [],
                             "reasons": [],
                         },
-                        "stopped": False,
-                        "stop_record": {},
+                        "stopped": child["status"] == "stopped",
+                        "stop_record": child["stop_record"],
                     }
                     # The real collector's last step on every child.
                     task_view.prefer_local_title(child)
@@ -419,7 +439,10 @@ def test_execution_cached_github_children_and_handoff_do_not_reuse_old_identity(
     # A new assignment generation never inherits the cached terminal: the
     # session returns to the unregistered list until Herdr is read again.
     assert fresh["herdr"] == {"status": "not_observed", "method": None, "session": None}
-    assert matched["session"] in current["sessions"]
+    transferred = next(
+        row for row in current["sessions"] if row["key"] == matched["session"]["key"]
+    )
+    assert {key: transferred[key] for key in matched["session"]} == matched["session"]
     assert len(fresh["children"]) == len(parent["children"])
     absent = deepcopy(parent)
     absent.update(parent=5, generation=1, assignment="handoff_pending")
@@ -520,12 +543,264 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
     assert len(world.labels.read()["calls"]) == len(calls)
 
 
+def test_execution_session_summaries_follow_cached_herdr_identity(
+    world: World,
+    web: SimpleNamespace,
+    execution: SimpleNamespace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = execution.api.runtime
+    state = world.labels.read()
+    state["panes"]["w1:p1"].update(
+        agent="codex",
+        agent_session={"kind": "id", "value": "native-codex-test"},
+    )
+    state["panes"]["w1:p2"].update(agent="agy", agent_status="done")
+    state["panes"]["w1:board-1"]["terminal_title_stripped"] = "担当セッション"
+    state["pane_pids"] = {"w1:board-1": 100, "w1:p2": 200}
+    world.labels.write(state)
+    scope = runtime.owner_token("/fake/herdr.sock")
+    proc = tmp_path / "proc"
+    coordination = importlib.import_module("herdr_labels.coordination")
+    monkeypatch.setattr(
+        coordination, "Path", lambda name: proc if name == "/proc" else Path(name)
+    )
+    saved = proc / "100"
+    saved.mkdir(parents=True)
+    # A saved Claude root still owns the foreground process named by the record.
+    (saved / "stat").write_text("100 (claude) S 1 100 100 42 100 " + "0 " * 13 + "10")
+    labels_dir = world.labels.registry.parent.parent / "herdr-labels"
+    owner_pane = coordination.pane_record(labels_dir, scope, "board-terminal-1")
+    owner_pane.parent.mkdir(exist_ok=True)
+    owner_record = {
+        "version": 1,
+        "owner": runtime.owner_token("claude:board-owner-1"),
+        "state": "active",
+        "processes": [{"pid": 100, "start": "10"}],
+    }
+    # This agy terminal has neither a registry owner nor a native conversation ID.
+    agy_tui = proc / "200"
+    agy_tui.mkdir()
+    (agy_tui / "stat").write_text("200 (agy) S 1 200 200 43 200 " + "0 " * 13 + "20")
+
+    def conversation(tui: Any) -> str:
+        assert (tui.pid, tui.start_ticks) == (200, "20")
+        return "native-agy-test"
+
+    monkeypatch.setattr(runtime.AgyTui, "conversation", conversation)
+
+    registry_data = json.loads(world.labels.registry.read_text())
+    registry_data["version"] = 2
+    for row in registry_data["parents"].values():
+        row.pop("tasks")
+    world.labels.registry.write_text(json.dumps(registry_data))
+
+    env = {
+        **world.env(),
+        "HOME": str(tmp_path / "home"),
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "claude"),
+        "CODEX_HOME": str(tmp_path / "codex"),
+        "TEST_HIDDEN_VALUE": "private-execution-secret",
+    }
+    claude = Path(env["CLAUDE_CONFIG_DIR"]) / "projects/work/board-owner-1.jsonl"
+    codex = (
+        Path(env["CODEX_HOME"]) / "sessions/2026/11/22/rollout-native-codex-test.jsonl"
+    )
+    agy = (
+        Path(env["HOME"])
+        / ".gemini/antigravity-cli/brain/native-agy-test/.system_generated/logs/transcript.jsonl"
+    )
+
+    def append(path: Path, *events: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as stream:
+            for event in events:
+                stream.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    append(
+        claude,
+        {
+            "type": "assistant",
+            "timestamp": "2026-11-22T20:00:00+09:00",
+            "message": {
+                "content": [
+                    {"type": "thinking", "thinking": "依存の状態を確認する"},
+                    {"type": "text", "text": "途中報告 " * 70 + "w1:p1"},
+                    {"type": "text", "text": "対象の記録を確認しました"},
+                ]
+            },
+        },
+    )
+    append(
+        codex,
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "reasoning",
+                "id": "reason-1",
+                "summary": [{"type": "summary_text", "text": "結果の要約"}],
+                "content": "raw reasoning",
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "id": "msg-1",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "次に確認します"}],
+            },
+        },
+        {
+            "type": "event_msg",
+            "payload": {
+                "type": "item_completed",
+                "item": {
+                    "id": "msg-1",
+                    "type": "AgentMessage",
+                    "content": [{"type": "Text", "text": "重複のイベント"}],
+                },
+            },
+        },
+        {
+            "type": "event_msg",
+            "payload": {
+                "type": "item_completed",
+                "item": {
+                    "id": "msg-2",
+                    "type": "agent_message",
+                    "text": "private-execution-secret",
+                },
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "output_text", "text": "user transcript"}],
+            },
+        },
+    )
+    append(
+        agy,
+        {
+            "type": "PLANNER_RESPONSE",
+            "thinking": "要件を整理する",
+            "content": "検証を始めます",
+        },
+        {
+            "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+            "plannerResponse": {
+                "thinking": "テストを比べる",
+                "response": "記録を確認しました",
+            },
+        },
+    )
+    with TestClient(web.app.create_app(env), base_url="http://localhost") as client:
+        owner_pane.write_text(json.dumps(owner_record))
+        local = client.get("/api/execution").raise_for_status().json()
+        assert local["parents"][0]["engine"] == "claude"
+        assert local["parents"][0]["herdr"]["status"] == "not_requested"
+        before = len(world.labels.read()["calls"])
+        response = client.get("/api/execution?herdr=true").raise_for_status()
+        observed = response.json()
+        calls = world.labels.read()["calls"][before:]
+        assert calls == [
+            ["session", "list", "--json"],
+            ["--session", "default", "agent", "list"],
+            ["--session", "default", "pane", "process-info", "--pane", "w1:board-1"],
+            ["--session", "default", "pane", "process-info", "--pane", "w1:p2"],
+        ]
+        assert observed["parents"][0]["herdr"]["status"] == "matched"
+        messages = observed["parents"][0]["summary"]["messages"]
+        assert [step["text"] for step in messages] == [
+            "依存の状態を確認する",
+            None,
+            "対象の記録を確認しました",
+        ]
+        assert messages[1]["status"] == "hidden"
+        assert messages[0]["received_at"] == "2026-11-22T11:00:00+00:00"
+        by_title = {row["title"]: row for row in observed["sessions"] if row["title"]}
+        codex_steps = by_title["調査メモ"]["summary"]["messages"]
+        assert [step["text"] for step in codex_steps] == [
+            "結果の要約",
+            "次に確認します",
+            None,
+        ]
+        assert codex_steps[-1]["status"] == "hidden"
+        assert codex_steps[0]["time_status"] == "unavailable"
+        assert [step["text"] for step in by_title["CI確認"]["summary"]["messages"]] == [
+            "要件を整理する",
+            "検証を始めます",
+            "テストを比べる",
+            "記録を確認しました",
+        ]
+        for value in (
+            "w1:p1",
+            "native-agy-test",
+            "native-codex-test",
+            "private-execution-secret",
+            "user transcript",
+            "raw reasoning",
+        ):
+            assert value not in response.text
+
+        append(agy, {"type": "PLANNER_RESPONSE", "content": "新しい途中報告"})
+        polled = client.get("/api/execution").raise_for_status().json()
+        assert polled["herdr"] == observed["herdr"]
+        updated = next(
+            row for row in polled["sessions"] if row["key"] == by_title["CI確認"]["key"]
+        )
+        assert updated["summary"]["messages"][-1]["text"] == "新しい途中報告"
+
+        world.change(1, generation=2)
+        execution.snapshot["parents"][0]["generation"] = 2
+        handoff = client.get("/api/execution").raise_for_status().json()
+        assert handoff["parents"][0]["herdr"]["status"] == "not_observed"
+        assert handoff["parents"][0]["summary"]["messages"] == []
+        old_session = next(
+            row for row in handoff["sessions"] if row["title"] == "担当セッション"
+        )
+        assert old_session["summary"]["messages"] == messages
+        assert len(world.labels.read()["calls"]) == before + len(calls)
+
+        # Saved PIDs are still present in both panes, with a second foreground
+        # process of the same engine. The first process cannot identify either session.
+        state = world.labels.read()
+        state["panes"]["w1:p2"]["agent_session"] = {
+            "kind": "id",
+            "value": "native-agy-test",
+        }
+        state["responses"] = {
+            "pane process-info": {
+                "process_info": {
+                    "foreground_processes": [
+                        {"pid": pid, "name": engine}
+                        for engine in ("claude", "agy")
+                        for pid in (100, 200)
+                    ],
+                }
+            }
+        }
+        world.labels.write(state)
+        refreshed = client.get("/api/execution?refresh=true").raise_for_status().json()
+        parent = refreshed["parents"][0]
+        assert parent["herdr"]["status"] == "absent"
+        assert parent["summary"]["messages"] == []
+        by_title = {row["title"]: row for row in refreshed["sessions"] if row["title"]}
+        assert by_title["担当セッション"]["summary"]["messages"] == []
+        assert by_title["CI確認"]["summary"]["messages"] == []
+
+
 @pytest.mark.parametrize(
     "private",
     [
         "/private/run-directory",
         "session_id=private",
         "01234567-89ab-cdef-0123-456789abcdef",
+        "w1:p1",
     ],
 )
 def test_execution_revalidates_public_response_and_keeps_safe_cache(
@@ -551,10 +826,30 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
 ) -> None:
     runtime = world.labels.read()
     runtime["panes"]["w1:board-1"]["terminal_title_stripped"] = "子の進行管理"
+    runtime["panes"]["w1:board-2"]["agent_status"] = "working"
+    runtime["panes"]["w1:board-3"]["terminal_title_stripped"] = "引継ぎ後の観測待ち"
+    runtime["panes"]["w1:p2"]["agent_status"] = "working"
+    runtime["panes"]["w1:p1"]["agent_status"] = "done"
     world.labels.write(runtime)
+    parent = execution.snapshot["parents"][0]
+    execution.snapshot["parents"].extend(
+        [
+            {**parent, "parent": 2, "children": []},
+            {**parent, "parent": 5, "assignment": "handoff_pending", "children": []},
+        ]
+    )
+    parent["children"].append({**deepcopy(parent["children"][6]), "child": 19})
+    unobserved = client.get("/api/execution").raise_for_status().json()
     # Responses in page order: first display (Herdr), local polls, refresh.
     client.get("/api/execution?herdr=true").raise_for_status()
-    local = client.get("/api/execution").json()
+    # A different generation is visible in the registry during polling. Its
+    # previously observed terminal remains in the unregistered session list.
+    world.change(3, generation=2)
+    execution.snapshot["parents"].append(
+        {**parent, "parent": 3, "generation": 2, "children": []}
+    )
+    local = client.get("/api/execution").raise_for_status().json()
+    assert local["parents"][-1]["herdr"]["status"] == "not_observed"
     refreshed = client.get("/api/execution?refresh=true").json()
     result = subprocess.run(
         [
@@ -563,7 +858,12 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
             str(Path(__file__).resolve().parents[3] / ".agents/ops/board/static"),
         ],
         input=json.dumps(
-            {"local": local, "refreshed": refreshed, "post": world.post()}
+            {
+                "local": local,
+                "refreshed": refreshed,
+                "unobserved": unobserved,
+                "post": world.post(),
+            }
         ),
         env=world.env(),
         text=True,
@@ -651,18 +951,27 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
             }
         )
     )
+    late_pane = "記録を確認中 " * 60 + "w1:p1"
+    texts = (
+        ["/private/hidden-output", late_pane]
+        if case == "matching"
+        else ["/private/hidden-output"]
+    )
     (run / "events.jsonl").write_text(
-        json.dumps(
-            {
-                "type": "item.completed",
-                "item": {
-                    "id": "message",
-                    "type": "agent_message",
-                    "text": "/private/hidden-output",
-                },
-            }
+        "".join(
+            json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "id": f"message-{index}",
+                        "type": "agent_message",
+                        "text": text,
+                    },
+                }
+            )
+            + "\n"
+            for index, text in enumerate(texts)
         )
-        + "\n"
     )
     parents = json.loads(world.labels.registry.read_text())["parents"]
     parents["o/r#1"]["tasks"]["11"] = {
@@ -725,6 +1034,14 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
         pytest.fail("execution attempted a board transaction")
 
     monkeypatch.setattr(world.board.storage.Store, "transaction", no_write)
+    if case == "matching":
+        runtime_state = world.labels.read()
+        for pane in runtime_state["panes"].values():
+            pane.setdefault("agent_status", "idle")
+        world.labels.write(runtime_state)
+        # Keep the real collector and runner log, with an empty fake GitHub family.
+        collector = importlib.import_module("worker_status.collector")
+        monkeypatch.setattr(collector, "parent_snapshot", lambda *args: {})
     with TestClient(
         web.app.create_app(world.env()), base_url="http://localhost"
     ) as client:
@@ -741,8 +1058,18 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
                 "effort": {"value": "max", "basis": "selected"},
             }
             assert child["run"]["kind"] == "registered"
-            assert child["summary"]["message"]["status"] == "hidden"
-            assert child["summary"]["message"]["text"] is None
+            assert child["summary"]["message"]["text"] == late_pane[:300]
+            assert child["summary"]["message"]["truncated"] is True
+            for url in ("/api/execution?refresh=true", "/api/execution"):
+                response = client.get(url).raise_for_status()
+                assert "w1:p1" not in response.text
+                summary = response.json()["parents"][0]["children"][0]["summary"]
+                assert [entry["status"] for entry in summary["messages"]] == [
+                    "hidden",
+                    "hidden",
+                ]
+                assert summary["messages"][-1] == summary["message"]
+                assert summary["message"]["text"] is None
         for private in (
             str(run),
             str(worktree),
@@ -810,11 +1137,22 @@ def test_roster_posts_threads_and_delivery_problems(
     assert thread["posts"][0]["recipients"][1]["response_state"] is None
 
 
+@pytest.mark.parametrize(
+    ("title", "displayed"),
+    [
+        ("実験の確認", "実験の確認"),
+        ("確" * 191 + " `foo`/`bar`", "確" * 191),
+        ("確" * 201 + " /private/title", ""),
+    ],
+    ids=["short-title", "identifier-list-at-limit", "private-path-after-limit"],
+)
 def test_runtime_includes_unregistered_agents_without_changing_membership(
     world: World,
     client: TestClient,
     web: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
+    title: str,
+    displayed: str,
 ) -> None:
     observed = []
     secret = "f08ef56a-0296-4706-9a8c-88a9366ef922"
@@ -838,7 +1176,7 @@ def test_runtime_includes_unregistered_agents_without_changing_membership(
                     {
                         "agent": "codex",
                         "agent_status": "working",
-                        "terminal_title_stripped": "実験の確認"
+                        "terminal_title_stripped": title
                         if self.session == "main"
                         else f"/private/work {secret}",
                         "terminal_id": "private-terminal",
@@ -856,7 +1194,10 @@ def test_runtime_includes_unregistered_agents_without_changing_membership(
     data = response.json()
     assert data["observed_at"]
     assert [row["label"] for row in data["agents"]] == ["codex 1", "codex 2"]
-    assert data["agents"][0]["title"] == "実験の確認"
+    assert data["agents"][0]["title"] == displayed
+    assert data["agents"][0]["title_status"] == (
+        "available" if displayed else "redacted"
+    )
     assert data["agents"][1]["title"] == ""
     assert data["agents"][1]["title_status"] == "redacted"
     assert all(row["state"] == "working" for row in data["agents"])
@@ -1221,6 +1562,7 @@ def test_security_headers_hosts_assets_and_html_text(
         headers = client.get(url).headers
         assert "default-src 'none'" in headers["content-security-policy"]
         assert "script-src 'self'" in headers["content-security-policy"]
+        assert "img-src 'self'" in headers["content-security-policy"]
         assert "connect-src 'self'" in headers["content-security-policy"]
         assert "'unsafe-inline'" not in headers["content-security-policy"]
         assert "https:" not in headers["content-security-policy"]
@@ -1231,6 +1573,11 @@ def test_security_headers_hosts_assets_and_html_text(
         assert refused.status_code == 400
         assert "content-security-policy" in refused.headers
     assert client.get("/", headers={"host": "localhost:8790"}).status_code == 200
+    for icon in ("claude", "gemini", "codex"):
+        asset = client.get(f"/static/icon-{icon}.svg")
+        assert asset.status_code == 200
+        assert asset.headers["content-type"] == "image/svg+xml"
+        assert asset.text.startswith("<svg ")
     for url in (
         "/static/index.html",
         "/static/names.txt",
@@ -1259,7 +1606,7 @@ def test_human_posts_render_in_timeline_and_thread(
         )
         assert response.status_code == 200
     else:
-        world.post(to=["human"], body="@human Please check this post.")
+        world.question_for_human(body="@human Please check this post.")
     posts = client.get("/api/changes").json()["posts"]
     assert len(posts) == 1
     result = subprocess.run(
@@ -1419,6 +1766,66 @@ def test_invalid_queries_have_no_input_in_errors(
     assert client.get("/api/thread/" + "0" * 32).status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ("`cli.py`（`_state_dir`／`_issue_lock` 付近）", 200),
+        ("Use `start`/`stop`.", 200),
+        ("保存先：`／資料/x`", 503),
+        ("```text\n/ `reports`/`plan` draft.txt\n```", 503),
+        ("`` / `reports`/`plan` draft.txt ``", 503),
+        ("Use `a`/`b`/file", 503),
+        ("Use `a`/`b`.txt", 503),
+    ],
+    ids=[
+        "legacy-identifier-separator",
+        "sentence-ending",
+        "private-path",
+        "fenced-path",
+        "long-span-path",
+        "attached-path",
+        "attached-extension",
+    ],
+)
+def test_saved_post_is_checked_before_web_publication(
+    world: World, client: TestClient, body: str, status: int
+) -> None:
+    other = world.post()
+    saved_id = "1" * 32
+    # Model an already saved row, independent of today's write validation.
+    with world.store.transaction() as connection:
+        connection.execute(
+            """INSERT INTO posts (
+                   id, created_at, sender_assignment_id, sender_name, sender_repo,
+                   sender_parent, kind, broadcast, subject, body, thread_id
+               )
+               SELECT ?, created_at, sender_assignment_id, sender_name, sender_repo,
+                      sender_parent, 'info', 0, 'Saved post', ?, ?
+               FROM posts WHERE id=?""",
+            (saved_id, body, saved_id, other["id"]),
+        )
+
+    changes = client.get("/api/changes", params={"refresh_roster": "true"})
+    thread = client.get(f"/api/thread/{saved_id}")
+    assert changes.status_code == thread.status_code == status
+    if status == 503:
+        assert (
+            changes.json()
+            == thread.json()
+            == {
+                "detail": "Board data unavailable or inconsistent; check the local configuration."
+            }
+        )
+        return
+
+    posts = {post["id"]: post["body"] for post in changes.json()["posts"]}
+    assert posts == {saved_id: body, other["id"]: other["body"]}
+    assert changes.json()["agents"]
+    assert [(post["id"], post["body"]) for post in thread.json()["posts"]] == [
+        (saved_id, body)
+    ]
+
+
 def test_private_sources_and_corrupt_database_never_leak_or_become_empty(
     world: World, client: TestClient, web: SimpleNamespace
 ) -> None:
@@ -1445,17 +1852,78 @@ def test_private_sources_and_corrupt_database_never_leak_or_become_empty(
 
 
 def test_web_binds_only_loopback_and_cli_imports_web_lazily(
-    world: World, web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    world: World,
+    web: SimpleNamespace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     uvicorn = importlib.import_module("uvicorn")
-    calls = []
-    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: calls.append(kwargs))
-    web.app.serve(world.env())
-    web.app.serve(world.env(), port=8791)
-    assert calls == [
-        {"host": "127.0.0.1", "port": 8790, "access_log": False},
-        {"host": "127.0.0.1", "port": 8791, "access_log": False},
+    resident = importlib.import_module("runtime.resident")
+    errors = importlib.import_module("board.errors")
+    # A generation launch, so the handover watcher runs (development launches
+    # never hand over); moving ``active`` is what tl-runtime update does.
+    home = tmp_path / "tl-runtime"
+    home.mkdir()
+    old, new = "000001-aaaaaaaaaaaa", "000002-bbbbbbbbbbbb"
+
+    def activate(generation: str) -> None:
+        (home / "active.next").symlink_to(f"generations/{generation}")
+        (home / "active.next").replace(home / "active")
+
+    activate(old)
+    monkeypatch.setenv("TL_RUNTIME_HOME", str(home))
+    monkeypatch.setenv("TL_RUNTIME_GENERATION", old)
+    monkeypatch.setenv("TL_RUNTIME_SOURCE_SHA", "a" * 40)
+    monkeypatch.delenv("TL_RUNTIME_GENERATION_FD", raising=False)
+    monkeypatch.setattr(web.app, "HANDOVER_POLL_SECONDS", 0.01)
+    env = world.env()
+    lock = web.app.state_root(env) / "board/web.lock"
+    served: list[dict[str, Any]] = []
+
+    class Config:
+        def __init__(self, app: Any, **options: Any) -> None:
+            self.app = app
+            self.options = options
+
+    class Server:
+        """Stands in for uvicorn's server: no port is opened."""
+
+        def __init__(self, config: Config) -> None:
+            self.config = config
+            self.should_exit = False
+
+        def run(self) -> None:
+            served.append(
+                {"app": type(self.config.app).__name__, **self.config.options}
+            )
+            # serve() holds the single-owner lock while it serves.
+            with resident.single_owner(lock) as free:
+                assert not free
+            with pytest.raises(errors.BoardError, match="another board web resident"):
+                web.app.serve(env)
+            # A new active generation: the watcher drains this server.
+            assert not self.should_exit
+            activate(new)
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    def run(*args: object, **kwargs: object) -> None:
+        raise AssertionError("serve() starts uvicorn.Server, not uvicorn.run")
+
+    monkeypatch.setattr(uvicorn, "Config", Config)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+    monkeypatch.setattr(uvicorn, "run", run)
+    with time_limit(20):
+        assert web.app.serve(env) == 0
+        activate(old)
+        assert web.app.serve(env, port=8791) == 0
+    assert served == [
+        {"app": "FastAPI", "host": "127.0.0.1", "port": 8790, "access_log": False},
+        {"app": "FastAPI", "host": "127.0.0.1", "port": 8791, "access_log": False},
     ]
+    # The lock ends with the resident, so a restarted unit can serve.
+    with resident.single_owner(lock) as free:
+        assert free
     code = """
 import builtins, runpy, sys
 original = builtins.__import__
@@ -1500,8 +1968,160 @@ def saved_rows(world: World) -> dict[str, list[tuple[Any, ...]]]:
                 "deliveries",
                 "reactions",
                 "name_assignments",
+                "question_details",
             )
         }
+
+
+def test_all_parent_questions_and_web_answer_close_only_the_target(
+    world: World, client: TestClient
+) -> None:
+    w = world
+    oldest = w.question_for_human(
+        to=["human", w.assignments[3].name], subject="以前の質問"
+    )
+    w.board.messages.ack(w.env(3), post_id=oldest["id"], state="accepted")
+    inactive = w.board.messages.ask_human(
+        w.env(3),
+        subject="引継ぎ中",
+        operation="追加するか",
+        options="現状維持",
+        while_waiting="比較条件を確認する",
+    )["post"]
+    w.change(3, status="handoff_pending")
+    w.post(to=["human"], kind="request", subject="人間への依頼")
+
+    posts = []
+    for parent, subject in ((2, "受入条件の変更"), (1, "入力の削除")):
+        result = run_board(
+            w.env(parent),
+            "question",
+            "--subject",
+            subject,
+            "--operation",
+            "回答後に受入条件を確定する",
+            "--options",
+            f"A 現行を維持（推奨）。B は @{w.assignments[4].name} に相談",
+            "--while-waiting",
+            "合意済みテストを実行する",
+        )
+        assert result.returncode == 0, result.stderr
+        post = json.loads(result.stdout)["post"]
+        assert [(r["name"], r["delivery_state"]) for r in post["recipients"]] == [
+            ("human", "available")
+        ]
+        assert post.get("question_details") == {
+            "operation": "回答後に受入条件を確定する",
+            "options": f"A 現行を維持（推奨）。B は @{w.assignments[4].name} に相談",
+            "while_waiting": "合意済みテストを実行する",
+        }
+        assert post["body"] == ""
+        posts.append(post)
+    assert {bell.post_id for bell in w.fake.calls} == {oldest["id"]}
+
+    before = saved_rows(w)
+    listing = run_board(w.labels.env, "questions")
+    assert listing.returncode == 0, listing.stderr
+    questions = json.loads(listing.stdout)["questions"]
+    expected = [oldest, *posts]
+    assert [q["id"] for q in questions] == [post["id"] for post in expected]
+    assert [q["sender"]["parent"] for q in questions] == [1, 2, 1]
+    assert [q["subject"] for q in questions] == [post["subject"] for post in expected]
+    public_output = listing.stdout
+    for parent in (1, 2, 3):
+        private_output_absent(public_output, w.env(parent))
+    ages = [q["age_seconds"] for q in questions]
+    assert ages == sorted(ages, reverse=True) and ages[0] > ages[-1] >= 0
+    pending = importlib.import_module("board.questions").pending
+    observed = datetime.fromisoformat(posts[-1]["created_at"]) + timedelta(seconds=3671)
+    assert pending(w.labels.env, now=observed)["questions"][-1]["age_seconds"] == 3671
+    url = "/api/changes"
+    params = {
+        "include_questions": "true",
+        "name": w.assignments[1].name,
+        "direction": "sent",
+    }
+    selected = client.get(url, params=params).json()
+    assert [q["id"] for q in selected["questions"]] == [q["id"] for q in questions]
+    assert "questions" not in client.get(url).json()
+    assert saved_rows(w) == before
+
+    question_id = posts[0]["id"]
+    response = client.post(
+        f"/api/posts/{question_id}/replies",
+        headers=write_headers(client),
+        json={"body": "Aで進めてください。"},
+    )
+    assert response.status_code == 200, response.text
+    answer = response.json()["post"]
+    assert answer["resolves"] == question_id
+    w.assert_delivered(answer, [2])
+    bell = w.fake.calls[-1]
+    assert bell.sender_name == "human" and bell.owner_session == "codex:board-owner-2"
+    assert answer["id"] in bell.bell
+    with pytest.raises(w.board.errors.BoardError, match="sender or recipient"):
+        w.board.messages.read(w.env(1), answer["id"])
+    read = w.board.messages.read(w.env(2), answer["id"])
+    assert read["post"]["body"] == "Aで進めてください。"
+    root, saved_answer = client.get(f"/api/thread/{question_id}").json()["posts"]
+    assert root["recipients"][0]["response_state"] == "answered"
+    assert root["recipients"][0]["responded_at"] == saved_answer["created_at"]
+    remaining = client.get(url, params={**params, "cursor": selected["cursor"]}).json()
+    assert [q["id"] for q in remaining["questions"]] == [oldest["id"], posts[1]["id"]]
+    assert client.get(f"/api/thread/{inactive['id']}").status_code == 200
+
+
+def test_human_answer_survives_failed_bell_and_rejects_duplicate(
+    world: World, client: TestClient
+) -> None:
+    root = world.question_for_human()
+    world.fake.accepting = False
+    url = f"/api/posts/{root['id']}/replies"
+    headers = write_headers(client)
+    first = client.post(url, headers=headers, json={"body": "承認します。"}).json()[
+        "post"
+    ]
+    assert first["resolves"] == root["id"]
+    recipient = first["recipients"][0]
+    assert recipient["delivery_state"] == "delivery_failed"
+    assert recipient["delivery_reason"] == "receiver_not_accepting"
+    assert client.get("/api/changes?include_questions=true").json()["questions"] == []
+    assert (
+        world.board.messages.inbox(world.env(), unread=True)["posts"][0]["id"]
+        == first["id"]
+    )
+
+    before = saved_rows(world)
+    later = client.post(url, headers=headers, json={"body": "補足します。"})
+    assert later.status_code == 409
+    assert saved_rows(world) == before
+    assert len(world.fake.calls) == 1
+    thread = client.get(f"/api/thread/{root['id']}").json()["posts"]
+    assert thread[1]["resolves"] == root["id"]
+    assert thread[0]["recipients"][0]["responded_at"] == first["created_at"]
+
+
+def test_simultaneous_web_answers_save_and_deliver_one_reply(
+    world: World, client: TestClient
+) -> None:
+    question = world.question_for_human()
+    url = f"/api/posts/{question['id']}/replies"
+    headers = write_headers(client)
+    start = Barrier(2)
+
+    def answer(body: str) -> int:
+        start.wait(timeout=5)
+        return int(client.post(url, headers=headers, json={"body": body}).status_code)
+
+    with time_limit(10), ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(answer, ("Aで進めます。", "Bを選びます。"))) == [
+            200,
+            409,
+        ]
+    root, reply = client.get(f"/api/thread/{question['id']}").json()["posts"]
+    assert root["recipients"][0]["responded_at"] == reply["created_at"]
+    assert reply["resolves"] == question["id"]
+    assert [bell.post_id for bell in world.fake.calls] == [reply["id"]]
 
 
 def test_human_posts_and_replies_reach_parent_inbox_and_fake_bells(
@@ -1586,6 +2206,17 @@ def test_cli_human_recipient_unread_response_counts_and_read_api(
     ]
     for name in to:
         args.extend(["--to", name])
+    before = saved_rows(world)
+    missing = run_board(world.env(), *args)
+    assert missing.returncode == 2, "the new human question was saved without details"
+    assert saved_rows(world) == before
+    details = {
+        "operation": "追加比較を始めるか\n選択肢と推奨\n判断の前提を確認",
+        "options": "Aを推奨\n\nBの場合は翌日に開始",
+        "while_waiting": "進行中のテストを実行\n  結果の整理",
+    }
+    for name, value in details.items():
+        args.extend([f"--{name.replace('_', '-')}", value])
     result = run_board(world.env(), *args)
     assert result.returncode == 0, result.stderr
     post = json.loads(result.stdout)["post"]
@@ -1607,7 +2238,11 @@ def test_cli_human_recipient_unread_response_counts_and_read_api(
     )
     headers = write_headers(client)
     before = saved_rows(world)
-    assert client.get(f"/api/thread/{post['id']}").status_code == 200
+    thread = client.get(f"/api/thread/{post['id']}")
+    assert thread.status_code == 200
+    saved = thread.json()["posts"][0]
+    assert saved["question_details"] == details
+    assert saved["body"] == body
     assert saved_rows(world) == before  # Viewing a thread still never marks it read.
     read = client.post(f"/api/posts/{post['id']}/read", headers=headers)
     assert read.status_code == 200, read.text
@@ -1847,7 +2482,7 @@ def test_human_broadcast_uses_all_active_parents_without_a_sender_session(
 def test_human_receipts_reactions_and_counts_are_separate_from_parent_receipts(
     world: World, client: TestClient
 ) -> None:
-    post = world.post(
+    post = world.question_for_human(
         to=["human", world.assignments[2].name], body="@HuMaN 確認してください。"
     )
     assert [row["name"] for row in post["recipients"]] == [
@@ -1882,7 +2517,7 @@ def test_human_receipts_reactions_and_counts_are_separate_from_parent_receipts(
 def test_invalid_human_post_or_reply_cannot_save_or_mark_the_original_read(
     world: World, client: TestClient, body: str
 ) -> None:
-    root = world.post(to=["human"])
+    root = world.question_for_human()
     headers = write_headers(client)
     before = saved_rows(world)
     for url, payload in (
@@ -1944,17 +2579,21 @@ def test_web_writes_do_not_initialize_or_migrate_a_database(
     assert not world.store.path.exists() and world.fake.calls == []
 
 
-def test_shared_board_v5_web_requires_parent_register_before_v6_cutover(
-    parent_env: ParentEnv, board: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("old_version", [5, 6])
+def test_shared_board_web_requires_runtime_activation_and_keeps_legacy_questions(
+    parent_env: ParentEnv,
+    board: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    old_version: int,
 ) -> None:
     store = board.storage.Store(board.storage.directory(parent_env.env))
     store.directory.mkdir(parents=True)
     post_id = "1234" * 8
     with sqlite3.connect(store.path) as connection:
         connection.execute("PRAGMA foreign_keys=ON")
-        for migration in board.storage.MIGRATIONS[:5]:
+        for migration in board.storage.MIGRATIONS[:old_version]:
             migration(connection)
-        connection.execute("PRAGMA user_version=5")
+        connection.execute(f"PRAGMA user_version={old_version}")
         assignment = board.names.ensure_name(connection, "o/r", 1, "開発", now=NOW)
         connection.execute(
             "INSERT INTO posts VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1965,7 +2604,7 @@ def test_shared_board_v5_web_requires_parent_register_before_v6_cutover(
                 assignment.name,
                 "o/r",
                 1,
-                "info",
+                "question",
                 0,
                 "切替前の投稿",
                 "共有DBの履歴。",
@@ -1973,27 +2612,43 @@ def test_shared_board_v5_web_requires_parent_register_before_v6_cutover(
                 post_id,
             ),
         )
+        connection.execute(
+            "INSERT INTO recipients(post_id,name) VALUES (?, 'human')", (post_id,)
+        )
+        connection.execute(
+            "INSERT INTO deliveries(post_id,idempotency_key,state) VALUES (?, 'legacy-delivery', 'available')",
+            (post_id,),
+        )
 
     create_app = importlib.import_module("board.web").create_app
     with pytest.raises(
-        board.errors.BoardError, match="requires migration through parent register"
+        board.errors.BoardError, match="requires migration during runtime activation"
     ):
         create_app(parent_env.env)
+    register = parent_env.cli("register", ok=None)
+    assert register.returncode == 1
+    assert json.loads(register.stdout)["board_sync"]["status"] == "error"
+    assert "requires migration during runtime activation" in register.stdout
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (5,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (old_version,)
 
+    store.migrate_existing()
     result = json.loads(parent_env.cli("register").stdout)
     assert result["board_sync"]["status"] == "retained"
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
     with TestClient(create_app(parent_env.env), base_url="http://127.0.0.1") as client:
-        current = client.get("/api/changes")
+        current = client.get("/api/changes?include_questions=true")
         assert current.status_code == 200
-        assert [post["id"] for post in current.json()["posts"]] == [post_id]
-        # A v5 process still using the same state rejects v6 at its version check.
+        payload = current.json()
+        assert [post["id"] for post in payload["posts"]] == [post_id]
+        assert [post["id"] for post in payload["questions"]] == [post_id]
+        assert payload["posts"][0]["body"] == "共有DBの履歴。"
+        assert "question_details" not in payload["posts"][0]
+        # An older process still using the same state rejects the newer schema.
         with monkeypatch.context() as old:
-            old.setattr(board.storage, "SCHEMA_VERSION", 5)
+            old.setattr(board.storage, "SCHEMA_VERSION", old_version)
             with (
                 pytest.raises(
                     board.errors.BoardError, match="unknown board schema version"
@@ -2028,10 +2683,13 @@ def test_browser_human_conversation_workflow(
         unavailable("Install the optional Playwright package and set NODE_PATH")
     runtime = world.labels.read()
     runtime["panes"]["w1:board-1"].update(
-        agent_status="working", terminal_title_stripped="子の進行管理"
+        agent_status="working",
+        terminal_title_stripped="子の進行管理",
+        agent_session={"kind": "id", "agent": "claude", "value": "board-owner-1"},
     )
+    runtime["panes"]["w1:p2"].update(agent="agy", agent_status="idle")
     world.labels.write(runtime)
-    root = world.post(
+    root = world.question_for_human(
         to=["human", world.assignments[2].name],
         body='@human <img src=x onerror="alert(1)"> を文字として表示',
     )

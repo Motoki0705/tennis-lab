@@ -40,6 +40,7 @@ COMMANDS = {
     "continue-worker": "continue_ai",
     "record-worker-run": "record",
     "record-worker-ended": "verify",
+    "cancel-worker-launch": "stop",
     "record-result": "verify",
     "decide-worker-plan": "record",
     "note": "record",
@@ -50,6 +51,7 @@ COMMANDS = {
     "handoff": "handoff",
     "release": "handoff",
     "review-request": "review",
+    "merge-knowledge": "merge",
     "merge-continue": "resume",
     "merge-confirm": "verify",
     "inspect-worker": "fetch",
@@ -207,10 +209,9 @@ def _begin(
             else "settings"
         )
     try:
-        data = store.read_data()
         from parent.worker_slots import record
 
-        row = data.get("parents", {}).get(f"{repo.casefold()}#{parent}", {})
+        row = store.read_record(f"{repo.casefold()}#{parent}") or {}
         child = getattr(args, "child", None)
         task = (
             record(row, child, getattr(args, "worker", None) or "primary")
@@ -417,7 +418,12 @@ def _complete(args: argparse.Namespace, value: Any, *, exit_code: int = 0) -> An
         state, status = "rejected_before_start", "rejected"
     elif isinstance(value, dict) and value.get("launch_state") == "runtime_unconfirmed":
         state, status = "unknown", "unknown"
-    elif args.command in {"start-worker", "continue-worker", "review-request"}:
+    elif args.command in {
+        "start-worker",
+        "continue-worker",
+        "review-request",
+        "merge-knowledge",
+    }:
         state, status = None, "unknown"
     elif op.records("action")[-1]["data"]["state"] == "rejected_before_start":
         state, status = "rejected_before_start", "rejected"

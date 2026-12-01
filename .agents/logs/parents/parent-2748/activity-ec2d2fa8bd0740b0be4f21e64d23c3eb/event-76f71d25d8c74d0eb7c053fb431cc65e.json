@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "04f5181a7f724ec28768e8dcf741e7a3",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=09cb4b54fc7c703edad2710ef3a90d04daa030d45a933ddd583a25b2ff988632; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "db622ae003aa40caa8cdabea1dc0bf08",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; 同じHEADの run 46178436087 で失敗ジョブを再実行してください。同じケースが再度失敗した場合は、子プロセスの終了理由と stderr を採取できるよう、注釈ベンチマーク側の調査を切り出してください。",
+      "verifies": []
+    },
+    "id": "76f71d25d8c74d0eb7c053fb431cc65e",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ec2d2fa8bd0740b0be4f21e64d23c3eb",
+      "delegation": null,
+      "issue": null,
+      "parent": 2748,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "8d156a9e68944040a881b483d30a8dff"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-28T19:18:08.863590+00:00"
+      },
+      "recorded_at": "2026-11-28T19:18:08.863609+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

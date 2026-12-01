@@ -1,22 +1,101 @@
-# ci_watch: merge後のmain CIの収集と分類
+# merge後のmain CIの収集と監視
 
-#1349 の観測入力（#1450）。GitHubからの取得は **`gh api --method GET` だけ**で行う。
-agent、issue作成、rerun、workflow_dispatch、workflow変更、systemd操作は含まない。
-issueの生成/再利用と修正後の回復判断は #1452、全体調査からの呼出しは #1447 の担当。
-既存の [ops-report](../ops-report/README.md) や [review](../review/README.md) の状態は変更しない。
+`collect` は指定した範囲のActionsの事実と分類を調査用に保存する。
+`watch` はmainへのpushで起きた失敗を検知し、担当親に届ける。Actionsの操作は読み取り用のGETに限る。
 
-## 実行
+## main push の監視
+
+有効世代にこの変更が入った後、CIを確認済みの最近のmain SHAを観測開始点に指定する。
+開始点のSHAも観測に含む。初回の取得を確認してから、人間が運用timerを有効化する。
+
+```bash
+tl ci-watch watch --repo Motoki0705/tennis-lab --start-sha <full-main-SHA> --detect-only
+tl ci-watch main-status
+tl ops install ci-watch
+tl ops on ci-watch
+```
+
+導入はメインcheckoutで行う。[運用ジョブの制御](../ops_control/README.md#導入と接続エラー)を参照。
+timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
+`--detect-only` は検知と記録を実行し、後続の配送を保留にする。
+既定の監視状態は `ci-watch/main/` にあり、調査用の状態と同じ `--state-dir` から参照できる。
+
+- **検知。** `ci.yml`（CI）と `knowledge.yml`（Knowledge library）のmainへのpushを観測する。
+  同時点で確かめられる後続attemptがあれば保存する。開始を示すstepがない取消は
+  `unknown / cancelled_before_start` として、未実行・待機中も理由付きの未知として保持する。
+  Knowledge libraryなどのパス条件でrunがないSHAは `no_push_run_observed` になる。
+  ログ欠損時も判明済みの失敗は通知する。取得できなかったジョブと理由はattemptの `log_errors` に残し、別途再取得する。
+- **候補PR。** 失敗runが完了した時点で、同じworkflowと対象jobに成功が観測できた直近の先祖SHAを基準にする。
+  そのSHAの次から失敗SHAまでfirst-parentを辿り、GitHubで実際のmerge SHAとbaseが一致するPRを記録する。
+  成功の観測がない場合は観測開始点からの候補を記録し、`no_prior_success` を付ける。
+- **配送。** PRのclose対象と親の担当課題、またはPRのhead branchと割当済みbranchを照合する。
+  親を一意に照合できた候補の担当親へ、テスト・完全SHA・runとattempt・候補を届ける。
+  どの候補でも担当親を特定できないときは同じrepoの全担当親へ要約を出す。
+  ClaudeとCodexは[boardの共通配送](../board/parent_bells.py)で受信経路を照合する。
+  agyのhookは同一担当世代の未受領通知を回復済みも含めて表示する。
+  確認した通知は担当のagyから `tl ci-watch main-ack --incident <id>` で受領を記録する。
+  送信先を親番号・担当sessionのハッシュ・世代・engineで固定し、明示的に未配送だった場合は同じ冪等キーで再試行する。
+  送信結果が不明なら状態を残す。
+- **回復。** 取得済みの結果をfirst-parent順に再評価する。通常CPU shard間でテストが移動しても、同じテストと
+  エラー本文を1つの失敗として追跡する。間の合格が遅れて届いた場合は回復とその後の再発を記録し、既送の通知を引き継ぐ。
+  後続SHAの合格は、通常CPU shardとSystem dependency testsの計測artifact `results.json`、
+  PostgreSQLの既存の詳細ログ、Knowledge libraryのpytest要約から確認する。
+  収集エラーは後続SHAで同じファイルの収集を確認すると回復を記録する。
+  テストを特定できない失敗は、同名jobと対象stepの成功、またはworkflow単位の成功を根拠にする。
+  取消・skip・同SHAの再試行は個別テストの合格証拠に入れない。
+
+状態は `tl ci-watch main-status --sha <full-SHA>` または
+`tl ci-watch main-status --incident <id>` で確認できる。
+`first_seen_at` は失敗を収集したチェック時刻、`notification_at` は候補を含めて通知を保存した時刻。
+`recovery.completed_at` は回復の根拠となったActions attemptの更新時刻、`recorded_at` はその保存時刻。
+APIの失敗は `last_poll.errors`、回復証拠の取得エラーは `recovery_evidence_errors` で確認する。
+未配送とagyの未受領は `pending_delivery` とincidentの `delivery` に表示される。
+保存済み宛先の親番号が欠損・不正の場合は `parent: null` と表示する。
+原本を読むには `--state-dir` に監視状態の `main/` を指定して `evidence` を実行する。
+
+定期取得はmainのrefと両workflowのrun一覧を起点とし、ETagを次回起動でも再利用する。
+run一覧ではUTCの前日以降を先に取得し、未収集の過去分は1日ずつ取得する。
+取得できなかったログや未完了のrunはそのIDで再取得する。完了済みattempt・commit・ログ原本は保存済みのものを使う。
+回復証拠は該当するjobだけを取得し、照合した結果を再利用する。
+前日より古い完了runの後日再試行は、調査用 `collect` で確認できる。
+レート制限ではGitHubが返す再開時刻を保存する。プロセス横断の取得頻度調整は #2692 を参照。
+
+### 運用開始後の再計測
+
+[#2891のB1再調査](https://github.com/Motoki0705/tennis-lab/issues/2891#issuecomment-7297085196)
+と同程度の連続した観測期間をUTCの開始・終了時刻で固定する。
+
+1. `tl ci-watch main-status` を期間の証跡として保存する。実際の失敗1件以上で
+   `notification_at - occurrences[0].completed_at` の秒数、run・SHA・候補PR・配送状態を記録する。
+2. B1の単位に合わせ、CIのmain push attemptの失敗完了から後続main SHAのCI成功完了までを区間とする。
+   開始前取消やrunなしのSHAを区間内の未知として残し、重なる区間は併合して件数と秒数を集計する。
+   観測終了時に未回復の区間はそこで打ち切った件数と長さも記録する。個別テストの回復は
+   incidentの `recovery` で別に照合できる。
+3. 期間中のCIのPR runを取得する。たとえば次の一覧から失敗を絞り込み、runの各attemptのjobと失敗ログを
+   確認する。mainと一致するpytest nodeと失敗を示し、PRのtest mergeのbaseが当該変更を含むことをGitの祖先関係で照合する。
+   `(run_id, attempt)` 単位で数え、同じattemptで複数テストが落ちても1件とする。
+   ログやbaseが取得できない場合は照合不能の件数を添える。
+
+```bash
+gh api --method GET --paginate \
+  'repos/Motoki0705/tennis-lab/actions/workflows/ci.yml/runs?event=pull_request&created=<UTC-start>..<UTC-end>&per_page=100'
+gh api --method GET --paginate \
+  'repos/Motoki0705/tennis-lab/actions/runs/<run-id>/attempts/<attempt>/jobs?per_page=100'
+gh api --method GET 'repos/Motoki0705/tennis-lab/actions/jobs/<job-id>/logs'
+```
+
+## 手動収集
 
 ```bash
 # 初回: 観測開始のmain SHAを明示する（このSHAを含む）。省略するとエラー。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch collect \
+tl ci-watch collect \
   --repo Motoki0705/tennis-lab --start-sha <full-main-SHA>
 
 # 2回目以降: 新しいSHAの発見と、既存SHAのrun/attempt/jobの更新を1回行う。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch collect --repo Motoki0705/tennis-lab
+tl ci-watch collect --repo Motoki0705/tennis-lab
 
 # workflow追加は初回に指定する。既定はci.yml。ファイル名だけ、複数指定可能。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch --state-dir <別の状態ディレクトリ> \
+tl ci-watch --state-dir <別の状態ディレクトリ> \
   collect --repo Motoki0705/tennis-lab --start-sha <full-main-SHA> \
   --workflow ci.yml --workflow cuda.yml
 ```
@@ -63,12 +142,12 @@ APIレスポンスとログのUTF-8テキスト原本は `objects/<object ID>` �
 
 ```bash
 # 追記記録をsequence順に範囲取得。next_afterを次の--afterに使う（境界はexclusive）。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch records --after 0 --limit 100
+tl ci-watch records --after 0 --limit 100
 # 特定SHAの履歴/現在の版
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch records --sha <full-SHA> --limit 10
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch show --sha <full-SHA>
+tl ci-watch records --sha <full-SHA> --limit 10
+tl ci-watch show --sha <full-SHA>
 # 原本参照のobjectから必要な行だけを取得。start-lineは1始まり。
-PYTHONPATH=.agents/ops .venv/bin/python -m ci_watch evidence --object <object-ID> \
+tl ci-watch evidence --object <object-ID> \
   --start-line 1 --limit 100
 ```
 
@@ -128,18 +207,11 @@ pytestの短いsummaryがあればテスト単位、それ以外はjob単位に�
 同じjobの成功は個別テストの実行や外部状態の一致を証明しないため、flakyと回帰は確定原因にしない。
 分類不能を空配列や成功に読み替えない。回復の確定や関連変更の調査は後続へ渡す。
 
-## 周期・能動的な実行
-
-定期実行は既定で無効で、unit/timer自体を追加していない。周期値も持たない。
-人間が周期・起動方式を決めた後、必要なら [install_units.sh](../install_units.sh) に沿って
-`systemd/` のservice/timerを別途追加し、有効化を人間が行う。workflow_dispatchとrerunも判断待ち。
-この実装は既存runを読み取るだけで、それらを能動的に起動する設定/コマンドを持たない。
-
 ## 検証
 
-`tests/e2e/agents_ops/test_ci_watch.py` と専用fake ghで、連続SHA、ページ境界、中断/再開、
-取得失敗、同SHAの再試行、4分類、原本参照とGET限定を検証する。実GitHub/agentはテストで起動しない。
+`test_ci_watch.py` は調査用収集の連続SHA、ページ境界、中断と再開、原本と失敗分類を検証する。
+`test_main_ci_watch.py` はfake Actions・一時状態・fake receiverで、監視の候補・配送・回復を検証する。
 
 ```bash
-bash .agents/ops/pytest_locked.sh tests/e2e/agents_ops/test_ci_watch.py -q
+.venv/bin/python -m pytest -n 2 -q tests/e2e/agents_ops/test_{ci_watch,main_ci_watch}.py
 ```

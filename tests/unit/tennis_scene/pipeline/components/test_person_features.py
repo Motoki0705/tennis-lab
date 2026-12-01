@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 import torch
 
-from src.tennis_scene.pipeline.components import person_features as module
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people import person_features as module
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.contracts import SourceVideo
 from tests.unit.tennis_scene.pipeline.config_factories import (
     fake_encoder_spec,
@@ -92,12 +94,14 @@ def test_no_detections_preserves_timeline_without_loading_models(tmp_path: Path,
     request = inputs(tmp_path)
     empty = replace(request.detections, frame_offsets=np.zeros(6, np.int64), boxes_xyxy=np.empty((0, 4), np.float32),
                     confidence=np.empty(0, np.float32), source_rows=np.empty(0, np.int64))
-    component = (module.PersonPoseFeaturesModule(make_people_config(tmp_path)) if stage == 'pose' else
-                 module.PersonAppearanceFeaturesModule(fake_encoder_spec(lambda: pytest.fail('must not load'))))
     # Provenance needs declared asset hashes even when no model/video is loaded.
-    pose_input = replace(request, detections=empty)
-    materialize_model_weights(component)
-    result = component.process(pose_input if stage == "pose" else module.PersonAppearanceFeaturesInput(request.video, empty))
+    result: module.PersonPoseFeaturesOutput | module.PersonAppearanceFeaturesOutput
+    if stage == 'pose':
+        pose = materialize_model_weights(module.PersonPoseFeaturesModule(make_people_config(tmp_path)))
+        result = pose.process(replace(request, detections=empty))
+    else:
+        appearance = materialize_model_weights(module.PersonAppearanceFeaturesModule(fake_encoder_spec(lambda: pytest.fail('must not load'))))
+        result = appearance.process(module.PersonAppearanceFeaturesInput(request.video, empty))
     assert len(result.source_rows) == 0 and result.frame_offsets.tolist() == [0] * 6
 
 
@@ -120,23 +124,23 @@ def test_feature_pass_rejects_decode_mismatch(tmp_path: Path, monkeypatch: pytes
 def test_separate_passes_publish_reload_and_cache_without_model_overlap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from contextlib import contextmanager
 
-    from src.tennis_scene.pipeline.components.person_detection import (
+    from src.tennis_scene.pipeline.components.people.person_detection import (
         PersonDetectionModule,
     )
     from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource
-    from src.tennis_scene.pipeline.execution_plan import (
-        ClipExecution,
-        ComponentNode,
-        ExecutionPlan,
-    )
     from src.tennis_scene.pipeline.input_assembly.preprocessing import (
         PersonAppearanceFeaturesInputAssembler,
         PersonDetectionInputAssembler,
         PersonPoseFeaturesInputAssembler,
     )
-    from src.tennis_scene.pipeline.model_assets import file_identity
-    from src.tennis_scene.pipeline.model_resources import model_identities
-    from src.tennis_scene.pipeline.runner import PlanExecutor
+    from src.tennis_scene.pipeline.runtime.execution_plan import (
+        ClipExecution,
+        ComponentNode,
+        ExecutionPlan,
+    )
+    from src.tennis_scene.pipeline.runtime.inference_runtime import model_identities
+    from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+    from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     original = inputs(tmp_path)
     people = make_people_config(tmp_path)

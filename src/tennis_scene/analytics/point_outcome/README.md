@@ -1,0 +1,75 @@
+# Point outcomes and score reconstruction
+
+This baseline takes the pinned Meiji multiview-v4 release, its clip-local court coordinates and the Clip Studio match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Clip Studio ledger and, when supplied, to the separately frozen point outcome labels.
+
+## Inputs and rule evidence
+
+- `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.
+- `auto_events` runs the existing V3 three-class CPU rule (`ball_events.analyze_ball_events`) at its default settings on V4 ball positions, roots and wrists. Its coverage comes from the detector. It assigns contact sides using S2 hitter evidence or a player-supported ball position away from the net. A serve candidate travels toward the net from within 1.75 m inside the baseline at a height of at least 0.25 m. Following a supported service fault or let, a same-side restart can skip intervening dead-ball contacts. The restart candidate needs at least 0.85 s after the outcome, incoming horizontal speed at most 8 m/s, and a low contact up to 0.65 m or an overhead contact at least 1.5 m high.
+- Both modes read SHA-256-checked assembly arrays. The reader verifies that their declarations match the V4 event component. The evaluation's ledger join validates the sparse V4 component columns and their references. The ingest CLI still checks the full scene exports.
+- Rules track the serve number, replay index, `in/fault/let/unknown` and the physical fault cause. A let keeps the serve number. A probable service let can use measured slowdown at the profile's tape height, an observed legal bounce and a same-side replay. A missed opening leaves the number unresolved. A first fault alone leaves the point unresolved. A same-side restart needs continuous observation from the outcome of the previous attempt. Adopted out-of-point observations and V4 exclusions explicitly labelled out of point in the source annotation can occur between attempts. An unresolved contact or tracking gap yields `serve_restart_unknown_contact` or `serve_restart_tracking_gap` before the attempt number or replay index advances.
+- With a coarse automatic net candidate, a covered bounce after contact provides stop evidence when the ball stays on the hitter's half or within 0.36 m beyond the net plane. A net-in can continue play. An observed first bounce on the hitter's half establishes failure to clear when the full flight stays outside the net neighborhood on that half. Later net passage can belong to the flight after the bounce.
+- S4 supplies the line bounds for the first landing. The 0.15 m guard applies to every credible landing sample, including a one-frame guard for an automatic bounce. When all samples miss the box, the service can be a fault even if precise fault direction is uncertain. For a rally out with ambiguous direction, the winner and terminal event are available with a separate cause hold reason. Two covered bounces after a legal landing can establish an unreturned ball, with the second bounce giving the terminal time. A later live contact that conflicts with a proven terminal landing holds the point with `terminal_landing_followed_by_contact`. An unassigned later automatic contact leaves a positively established terminal landing available. A tracking gap holds rally continuation with `tracking_gap`. A rally followed by another serve in the same clip remains ambiguous.
+- An annotated receiving volley can establish a violation when it occurs before the first service bounce, follows a supported crossing and has no preceding net contact evidence. A confirmed service net touch before that volley counts as a let. An unresolved touch holds the point with `serve_volley_net_contact_unresolved`.
+- The point outcome includes evidence event IDs, the deciding contact and terminal event (clip frame and seconds), winner side as ±Y, terminal cause, and confidence. The confidence is `high` for certain oracle terminal contacts and `low` for automatic or corroborated probable terminal contacts. Holds identify insufficient evidence, gaps or unresolved point scope.
+
+## Score chain
+
+`reconstruct_scores` consumes a chronological sequence of point rows with an explicit status, a team winner or a court-side winner, and optional confirmed anchors. It reuses Clip Studio's score position and the soft and hard tennis scoring rules. An anchor carries the before count and the serving team. Each estimate contains before/after scores, serving team, winner team, which court side is A, game/match boundaries and anchor use or a hold reason.
+
+A court-side winner maps to A/B using the observed serve side and the serving team calculated from the current score. Court orientation is clip-local. An independently supplied A side or serving team can reveal a contradiction. The Meiji baseline has no independent orientation input, so its inferred team can change when score drift changes the predicted server. The reference server is used by the specified anchors and for evaluation.
+
+- `P0` uses the initial anchor.
+- `P1` also supplies a confirmed before count at every game start.
+- `P2` supplies a confirmed before count at the next point after a stop. Further point anchors are offered while the chain is stopped.
+- A suspected gap, multiple points, unresolved winner or mapping, contradiction, or point after predicted match completion stops advancement. At the stopping point the incoming score can still be present. Future counts require a policy-approved anchor. Non-point clips pass through without advancement. Shared match keys advance once, using the first clip in source order. Completing a match requires the opening anchor, a continuous ledger and a terminal count.
+
+## Evaluation
+
+From the repository root:
+
+```bash
+meiji=data/tennis_multiview/processed/meiji_4cam
+benchmark="$meiji/benchmarks/multiview-v4"
+mkdir -p outputs/point-outcome
+
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome auto-events \
+  --benchmark "$benchmark" > outputs/point-outcome/auto-events.json
+
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate \
+  --benchmark "$benchmark" --projects "$meiji/projects.json" \
+  --scope development \
+  --rows-csv outputs/point-outcome/development.csv \
+  > outputs/point-outcome/development.json
+```
+
+The first command exports 69 raw automatic event streams with coverage, assembly hashes, settings and a code commit. Evaluation runs the same event detector on the selected clips. Its report includes per-clip input hashes and keeps prediction, reference and A/B chain results in separate fields. Readiness of a point is measured independently of the chain. The CSV contains one row per selected clip, including evidence and error types.
+
+Development scope evaluates train and validation. Omitted test points act as chronological gaps in the score chain. After freezing the rule commit, run once with `--scope full --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json"` and use a new CSV destination. The CLI uses the frozen Meiji digest. An explicit `--terminal-gt-sha256` must match it. Full scope runs each chain over the chronological match and groups those same results by the fixed train/val/test split and overall. `--mode oracle_v4` or `--mode auto_events` selects one mode for diagnosis. The loader validates the digest, manifest/projects pins, one row per clip, score identity, terminal evidence, timebase and review provenance. The report retains the input event streams to support error analysis from the same evaluation.
+
+(A) supplies confirmed point winners. (B) uses each mode's predicted court-side winners. Both apply the same anchor policies. For the provisional winner-side metric the confirmed winner and serving team from projects map using the oracle serve annotation. The frozen labels supply the reference winner side, cause and terminal time for the full evaluation. Accuracy reports the decided and full reference denominators. Held predictions count as false negatives for known cause labels. Cause F1 excludes unknown GT causes and its macro mean uses labels with GT support in the group. Terminal time errors report absolute median, 90th percentile and maximum in frames and seconds where both prediction and reference are present. Point outcome metrics are also reported for the high-confidence GT subset. The score report uses the full chronology and includes exact before/after accuracy, boundary precision/recall, runs of wrong emitted or non-exact after states, recovery attempts and their exact-after rate.
+
+### Stored Auto predictions
+
+Production Auto ingest stores the rule points itself (see [Infer points from the rule stream](../README.md#infer-points-from-the-rule-stream)). `evaluate-stored` scores what one Auto ingest persisted, without rerunning inference:
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate-stored \
+  --benchmark "$benchmark" --projects "$meiji/projects.json" \
+  --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
+  --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
+  --ingest-run <auto run id> --owner-team <id> > outputs/point-outcome/stored.json
+```
+
+The evaluator reads the GT-free scope with the statistics export and checks it against the Auto input policy. It rebuilds each prediction's outcome from its columns and evidence and checks that the stored serve attempts match it. The references come from the V4 release named by the frozen GT, so the Auto clips must have the same clip IDs, frame counts, rates and splits. Outcome eligibility matches the evaluation above. Every report groups the results by train, val, test and overall.
+
+- Both boundary modes use the same winner, terminal cause and terminal time metrics. Oracle clip evaluation also reports the (A)/(B) score chains for comparison with the original benchmark.
+- Serve attempts are paired with the GT attempts one to one, nearest first. The matching tolerance is 0.425 s. The report gives recall, precision, frame errors, serve number, `in/fault/let` and fault cause. An unmatched reference attempt counts as undecided. Supply the pinned `--serve-observations` file to report per-attempt evidence and split serve-result accuracy by the C1 evidence basis.
+- For boundaries, the report gives the number of points per clip, merged points and the first-serve frame error of the primary point. It also gives whether that point contains the GT terminal frame. The primary point is the clip's only point under oracle boundaries. Under observed boundaries, it is the point that contains the first GT serve, or the GT terminal frame when the GT has no serve.
+- Server and winner teams name the first stage that went wrong: `side_undecided`, `side_wrong`, `team_unresolved:<reason>` or `pair_mapping_wrong`, where the side is right but the A/B pair is not. The reference server side is the court side of the first GT serve.
+
+## PostgreSQL
+
+Upgrade the database and ingest S1 using the [analytics README](../README.md). Add `--ingest-run <id> --owner-team <id>` to the evaluation command to store (B). The writer checks the ingest pins and clip/point keys. It writes `point_outcome_predictions` and `point_score_predictions` in one transaction, recording estimator version, mode, input hash and source settings. Score rows identify the point prediction and anchor policy. Replaying the same inputs returns the existing rows. Conflicting evidence under the same pins fails.
+
+The existing `analytics query` and scoped `analytics export` include both tables. Join the database clip ID and `point_key` to `points` and use `match_point_key` across clips. Manual point rows retain their own values and provenance.

@@ -197,7 +197,8 @@ runner待ちを省略する判断は人間が行い、GitHubのissue画面でこ
 共有APIは `issues.supplement_state` / `SupplementState` / `SUPPLEMENT_*` に統一する。
 旧package・CLI・APIへのaliasは設けない。切替と保存済み入力の扱いは[移行手順](#名称設定ラベルの移行)を参照する。
 
-CLIは `.agents/ops` を `PYTHONPATH` にして `python -m issue_supplement prepare|supplement|apply|fail` を使う。
+CLIはGitHub Actionsの入口で、`tl` のないrunnerでは `.agents/ops` を `PYTHONPATH` にし、checkoutを `TL_RUNTIME_ROOT`・`TL_REPO_ROOT` とする
+明示的な開発起動の環境で `python -m issue_supplement prepare|supplement|apply|fail` を使う。
 `--repo`・`--issue-number`・`--enabled-since` が必須、prepare以外では `--bundle` も必須。
 `--attempt` は内部の1か2。supplementには新しい `--run-dir` を渡す。
 `--manual` はprepareだけが受理し、read-onlyのsupplement/applyからfailed処理を迂回できない。

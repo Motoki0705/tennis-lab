@@ -29,6 +29,7 @@ from tests.support.agents_ops.explain_html import PAYLOADS, schema
 from tests.support.agents_ops.explain_html_visuals import visuals
 from tests.support.agents_ops.explain_jobs import Gate, JobWorld, service
 from tests.support.agents_ops.explain_jobs import job_world as job_world
+from tests.support.agents_ops.runtime_dev import dev_command
 
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[4]
@@ -334,24 +335,12 @@ def test_public_cli_start_stop_restart_and_offline_export(editor_env: Any) -> No
         "    return schema.CheckResult(status='passed')\n",
         encoding="utf-8",
     )
-    process_env = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join(
-            [str(REPO / ".agents/ops"), str(validator_root)]
-        ),
-    }
+    # The caller's import path carries the trusted validator adapter.
+    process_env = {**os.environ, "PYTHONPATH": str(validator_root)}
 
     def cli(command: str, *args: str) -> Any:
         result = subprocess.run(
-            [
-                str(REPO / ".venv/bin/python"),
-                "-m",
-                "explain_html",
-                command,
-                "--root",
-                str(env.store.root),
-                *args,
-            ],
+            dev_command("explain-html", command, "--root", str(env.store.root), *args),
             cwd=REPO,
             env=process_env,
             capture_output=True,

@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from src.tasks.court_detection.geometry.video_drift import DriftConfig, summarize_clip
-from src.tennis_scene.pipeline.video_artifact import (
+from src.tennis_scene.pipeline.provenance.video_artifact import (
     load_document,
     publish_document,
     validate_digest,

@@ -12,7 +12,7 @@ from src.tasks.ball_detection.annotation.video import (
     VideoBallAnnotation,
     summarize_annotation,
 )
-from src.tennis_scene.ground_truth import UserReference
+from src.tennis_scene.ground_truth.contracts import UserReference
 
 
 def _intervals(frames: Sequence[int]) -> list[list[int]]:

@@ -99,6 +99,41 @@ def probe_video_info(video_path: str | Path) -> VideoInfo:
         cap.release()
 
 
+def read_video_timestamps(
+    video_path: Path, *, num_frames: int, size_wh: tuple[int, int],
+) -> NDArray[np.float64]:
+    """Read presentation times in seconds for a source prefix, relative to frame 0."""
+    from itertools import islice
+
+    import av
+
+    if num_frames < 1:
+        raise ValueError("A source timestamp prefix requires at least one frame")
+    timestamps: list[float] = []
+    try:
+        with av.open(str(video_path)) as container:
+            if not container.streams.video:
+                raise VideoReadError(f"No video stream: {video_path}")
+            stream = container.streams.video[0]
+            stream.codec_context.thread_count = 2
+            origin = None
+            for frame in islice(container.decode(stream), num_frames):
+                if frame.pts is None or frame.time_base is None or (frame.width, frame.height) != size_wh:
+                    raise VideoReadError(f"Invalid source frame size or presentation time: {video_path}")
+                time = frame.pts * frame.time_base
+                if origin is None:
+                    origin = time
+                seconds = float(time - origin)
+                if not isfinite(seconds) or (timestamps and seconds <= timestamps[-1]):
+                    raise VideoReadError(f"Source presentation times must strictly increase: {video_path}")
+                timestamps.append(seconds)
+    except av.FFmpegError as error:
+        raise VideoReadError(f"Failed to read presentation timestamps: {video_path}") from error
+    if len(timestamps) != num_frames:
+        raise VideoReadError(f"PTS did not cover all {num_frames} source frames: {video_path}")
+    return np.asarray(timestamps, dtype=np.float64)
+
+
 @measured("decode")
 def read_video_frame(
     video_path: str | Path, frame_index: int

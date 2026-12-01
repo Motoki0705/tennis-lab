@@ -58,6 +58,28 @@ do not establish suite success. Missing/expired/incompatible evidence and API
 errors remain **unknown**, with a reason. Coverage artifacts are kept for 90 days;
 no success index is committed to the repository.
 
+## Pre-push convention tests
+
+After committing, run the convention tests for your changes from the worktree root.
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+The default input is the committed `origin/main...HEAD` diff. Use `--base REF` for
+another comparison base, or pass repository-relative paths directly. Renames are
+checked at both paths. The selector uses registered convention test dependencies
+and [local rules](prepush.py) for architecture, configuration, setup documentation,
+and reproduction checks. It prints the HEAD, comparison base or input paths,
+the reason for each suite's selection, and the pytest exit code and duration.
+Use `--list` to preview the selection. Pytest uses the
+[shared local job resource budget](../../.agents/ops/parent/README.md#ローカルjobの資源枠).
+
+If a convention test omitted from the selection fails in PR CI, record it as a
+selection rule defect in the PR. Include the failed node ID, CI run and attempt
+URL, and selection output for that HEAD.
+
 ## Optional test runtimes
 
 The `player-publication` lane initializes pinned `third_party/DINO` and runs
@@ -79,9 +101,10 @@ Manual GPU and `local_data and not cuda` acceptance are documented in the
 
 ## Pinned system runtimes
 
-Tests that execute real ffmpeg/rclone carry `system_deps`. Every PR, main push
-and manual run requires one dedicated **System dependency tests** job in addition
-to the ordinary CPU shards. These marked cases always run, including in files
+Tests that execute real ffmpeg/rclone carry `system_deps`. A run of the ordinary
+CPU suite requires one dedicated **System dependency tests** job in addition to
+the ordinary CPU shards. [Knowledge records-only PRs](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)
+use the Knowledge library checks before merge. These marked cases run with the CPU suite, including in files
 whose ordinary cases are path-deferred. Only marked cases move to that job;
 unmarked neighbours keep the file registry policy. Two Drive configuration-refusal
 cases use a local configuration fixture and need no rclone. The runtime job is
@@ -155,6 +178,15 @@ contained in case setup and is never added to test phase totals. Missing call
 phases on setup skips remain unmeasured, with status shown. Profile comparison
 uses the exact scheduling profile fingerprint; missing or mismatched profiles
 show a reason, and new files are labelled unmeasured in the profile.
+
+The same report shows the scheduling profile's source run, commit, case count
+and split file count. It compares the request with the measured file and split
+case inventories, and gives the case count change on full requests. The
+ordinary shard table pairs the recorded estimates with summed setup, call and
+teardown seconds and reports min, max, mean and max/mean for both. The system
+runtime job is outside this balance calculation. Rising unmeasured rates or
+persistent measured imbalance are reasons to review a candidate using the
+[profile refresh command](sharding.md#regenerate-measured-weights).
 
 The `cpu-test-coverage-<run>-<attempt>` artifact also keeps `growth.json`
 (schema 1, complete requested inventory/details/results/fixture costs and run
@@ -316,4 +348,7 @@ The implementation uses [pytest hooks](https://docs.pytest.org/en/stable/referen
 [Actions attempt APIs](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt),
 and [`setup-uv` cache outputs](https://github.com/astral-sh/setup-uv#outputs).
 
-Regenerate scheduling weights from a run's latest complete shard artifacts with the [`profile` command](sharding.md#regenerate-measured-weights). Valid mixed attempts retain their provenance; failed cases remain visible and incomplete observations are rejected.
+Refresh scheduling weights from audited successful main CI with the
+[`update-profile` command](sharding.md#regenerate-measured-weights). The same
+guide describes the diagnostic `profile` command and the matched Actions
+comparison.

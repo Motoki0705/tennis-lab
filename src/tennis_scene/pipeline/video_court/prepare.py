@@ -9,14 +9,14 @@ from typing import Any
 from src.tennis_scene.generate_dataset.manifest import (
     load_dataset_manifest,
 )
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     InputSnapshot,
     prepare_clip_source,
     resolve_dataset_clip,
     select_dataset_clips,
 )
-from src.tennis_scene.pipeline.video_artifact import (
-    VideoArtifactConfig as VideoCourtConfig,
+from src.tennis_scene.pipeline.provenance.video_artifact import (
+    VideoArtifactConfig,
 )
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathResolver, PathRole
@@ -32,7 +32,7 @@ def _selection(value: Any, available: tuple[str, ...], name: str) -> tuple[str, 
     return tuple(sorted(selected))
 
 
-def prepare_video_court(config: VideoCourtConfig, resolver: PathResolver, *, code_identity: str) -> VideoCourtArtifact:
+def prepare_video_court(config: VideoArtifactConfig, resolver: PathResolver, *, code_identity: str) -> VideoCourtArtifact:
     """Load never builds. Build uses frozen model candidates plus actual RGB.
 
     Locks and identity checks cover publication; a camera with no solution is

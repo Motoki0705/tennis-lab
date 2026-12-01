@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from tests.e2e.agents_ops.test_herdr_labels import OPS, Labels
+from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_herdr_labels import named_labels as named_labels
 
@@ -21,7 +21,7 @@ def terminal_clear(
     labels: Labels, payload: Any, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(OPS / "herdr_labels/codex_terminal_clear.py")],
+        [sys.executable, "-m", "herdr_labels.codex_terminal_clear"],
         input=json.dumps(payload),
         env=env or labels.env,
         text=True,

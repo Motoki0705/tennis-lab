@@ -28,14 +28,16 @@ from src.tasks.player_association.evaluation.dataset_labels import label_path
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.evaluation.far_archive import DetectionArchive
 from src.tasks.player_detection.evaluation.far_player import far_tiles
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from src.utils.video import OpenCVVideoFrameReader
 
 DEV_CLIPS = ('video_000/clip_000', 'video_000/clip_007', 'video_001/clip_001', 'video_002/clip_013')

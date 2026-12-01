@@ -20,6 +20,7 @@ from .schema import (
     SHARED_LAYERS,
     is_entry_filename,
     iso_date,
+    jst_today,
     private_data_kinds,
     read_frontmatter,
 )
@@ -213,6 +214,6 @@ def apply_operations(
     today: date | None = None,
 ) -> dict[str, bytes | None]:
     """Return a validated batch of repo-relative file edits without writing to source."""
-    today = today or date.today()
+    today = today or jst_today()
     tree = Checkout(source) if isinstance(source, Path) else source
     return plan_operations(tree, parse_operations(operations, today), today=today)

@@ -24,6 +24,8 @@ MANIFEST
 
 # Virtual environments
 .venv/
+/.venv.tennis-lab-setup.lock
+/.spin/scene.env
 venv/
 env/
 ENV/
@@ -72,6 +74,7 @@ annotations/
 !/tests/support/agents_ops/fixtures/storage-recovery-boundaries.json
 !/scripts/ci_metrics/lanes.json
 !/scripts/ci_metrics/system-deps.json
+!/src/tennis_scene/pipeline/provenance/*_cache_compatibility.json
 *.xml
 
 # Model files and checkpoints
@@ -244,4 +247,5 @@ paper/reference/
 .ci-system-deps/
 .ci-system-deps-cache/
 .ci-acceptance/
+/.native/
 /scripts/ci_metrics/node_modules/

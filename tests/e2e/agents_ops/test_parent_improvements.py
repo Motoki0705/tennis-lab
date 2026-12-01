@@ -20,6 +20,7 @@ import pytest
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.improvements import candidate_spec
+from tests.support.agents_ops.runtime_dev import dev_command, unmanaged_launch
 
 
 def record(p: ParentEnv, *, fixed_key: str = "result-access") -> dict[str, Any]:
@@ -103,7 +104,7 @@ def post_count(p: ParentEnv) -> int:
     )
 
 
-def create_approved_child(p: ParentEnv) -> str:
+def register_approved_parent(p: ParentEnv) -> str:
     p.agreed()
     record(p)
     publish(p)
@@ -112,12 +113,18 @@ def create_approved_child(p: ParentEnv) -> str:
     source_finished(p)
     p.cli("register", parent="11")
     p.cli("agree", "--improvement-approval", approved, parent="11")
+    return str(approved)
+
+
+def create_improvement_child(
+    p: ParentEnv, *, ok: bool = True
+) -> subprocess.CompletedProcess[str]:
     sections = {name: name + "を確認する。" for name in p.formats.CHILD_REQUIRED}
     sections["依存関係"] = "なし。"
     sections["Acceptance checklist"] = (
         "- [ ] 保存済み結果を取得する\n  文脈: 合意した改善。\n  下流への影響: 重複実行を防ぐ。\n  検証方法・証拠: fake runner。"
     )
-    p.cli(
+    result: subprocess.CompletedProcess[str] = p.cli(
         "create-child",
         "--spec",
         p.spec(
@@ -134,7 +141,14 @@ def create_approved_child(p: ParentEnv) -> str:
             }
         ),
         parent="11",
+        ok=ok,
     )
+    return result
+
+
+def create_approved_child(p: ParentEnv) -> str:
+    approved = register_approved_parent(p)
+    create_improvement_child(p)
     p.cli(
         "delegate",
         "--child",
@@ -148,6 +162,32 @@ def create_approved_child(p: ParentEnv) -> str:
         parent="11",
     )
     return str(approved)
+
+
+def test_self_stop_allows_splitting_an_approved_extracted_parent(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    register_approved_parent(p)
+    detail = json.loads(Path(p.detail()).read_text())
+    detail["facts"] = "再現を確認。\n## ログの見出し\n\n確認した行を引用する。"
+    detail["reason"] = "判断待ち。\n## 根拠の見出し\n次の作業を整理する。"
+    p.cli("stop", "--child", "11", "--spec", p.spec(detail), parent="11")
+    state = p.state()
+    stopped = state["issues"]["11"]["body"]
+    assert "<!-- parent-task-status:v1 state=stopped " in stopped
+    assert (
+        not {"ログの見出し", "根拠の見出し"} & p.formats.parse_sections(stopped).keys()
+    )
+
+    state["issues"]["11"]["body"] = stopped + "\n### 追加要件\n\n別の作業も行う。\n"
+    p.save(state)
+    assert "requirements changed" in create_improvement_child(p, ok=False).stderr
+    state["issues"]["11"]["body"] = stopped
+    p.save(state)
+    result = json.loads(create_improvement_child(p).stdout)
+    assert result["child"] == 12
+    assert p.state()["parents"]["12"] == 11
 
 
 def run_improvement_worker(
@@ -937,21 +977,14 @@ def test_expiry_needs_neither_assignment_nor_session_identity(
 ) -> None:
     p = parent_env
     result = subprocess.run(
-        [
-            sys.executable,
-            str(Path(__file__).resolve().parents[3] / ".agents/ops/checkout_job.py"),
-            "--repo",
-            str(p.repo),
-            "--",
-            sys.executable,
-            "-m",
+        dev_command(
             "parent",
             "--repo",
             "o/r",
             "improvement-expire",
             "--now",
             "2099-01-08T00:00:00Z",
-        ],
+        ),
         cwd=p.repo,
         env={
             k: v
@@ -1056,6 +1089,7 @@ def test_removed_extraction_marker_before_first_agreement_cannot_unbind_approval
     source_finished(p)
     p.cli("register", parent="11")
     inputs = json.loads(p.cli("basis-input", parent="11").stdout)
+    assert inputs.pop("runtime") == {"mode": "dev"}
     state = p.state()
     state["issues"]["11"]["body"] = state["issues"]["11"]["body"].split("\n", 1)[1]
     p.save(state)
@@ -1125,19 +1159,18 @@ def test_reopened_proposal_does_not_restore_its_candidates(
     )
 
 
-def test_expiry_without_checkout_launcher_is_rejected_before_github(
+def test_expiry_outside_tl_is_rejected_before_github(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
-    result = subprocess.run(
-        [sys.executable, "-m", "parent", "--repo", "o/r", "improvement-expire"],
-        cwd=p.repo,
-        env=p.env,
-        capture_output=True,
-        text=True,
-        timeout=30,
+    command, env = unmanaged_launch(
+        "parent", "--repo", "o/r", "improvement-expire", env=p.env
     )
-    assert result.returncode == 75 and "checkout_job.py" in result.stderr
+    result = subprocess.run(
+        command, cwd=p.repo, env=env, capture_output=True, text=True, timeout=30
+    )
+    assert result.returncode == 78
+    assert json.loads(result.stderr)["error"] == "runtime_launch_refused"
     assert p.calls() == []
 
 

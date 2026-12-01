@@ -221,7 +221,7 @@ def test_scoring_retains_abstained_clip_and_cannot_repeat(
         ClipLabels,
         LabelledPerson,
     )
-    from src.tennis_scene.pipeline.definition import file_identity
+    from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 
     scorer = importlib.import_module('person_unseen_score')
     clips, records, labels_manifest = {}, [], {}

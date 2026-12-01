@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.opsproc import pidfd_open, pidfd_send_signal, process_identity
+from runtime.context import caller_environment, caller_pythonpath, child_command
 
 from .paths import SafeDirectory
 from .schema import ContractError, ErrorResponse, Identifier, Model, parse
@@ -48,6 +49,11 @@ def _load(specification: str) -> Any:
     module, separator, name = specification.partition(":")
     if not separator or not module or not name or "." in name:
         raise ContractError("invalid_request")
+    # Adapters are the caller's trusted code: they resolve on the caller's
+    # import path, after the launched source so ops modules never come from it.
+    for entry in (caller_pythonpath() or "").split(os.pathsep):
+        if entry and entry not in sys.path:
+            sys.path.append(entry)
     function = getattr(importlib.import_module(module), name)
     if not callable(function):
         raise ContractError("invalid_request")
@@ -145,9 +151,8 @@ def _serve(arguments: argparse.Namespace) -> None:
                     else:
                         print(announcement, flush=True)
 
-            Server(uvicorn.Config(app, log_config=None, access_log=False)).run(
-                sockets=[sock]
-            )
+            server = Server(uvicorn.Config(app, log_config=None, access_log=False))
+            server.run(sockets=[sock])
     except Exception:
         logging.getLogger(__name__).exception("Private startup failure")
         if ready is not None:
@@ -169,49 +174,51 @@ def _start(arguments: argparse.Namespace) -> None:
             "private/service.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND
         ) as log:
             read_fd, write_fd = os.pipe()
-            command = [
-                sys.executable,
-                "-m",
-                "explain_html",
-                "serve",
-                "--root",
-                str(arguments.root),
-                "--port",
-                str(arguments.port),
-                "--validator",
-                arguments.validator,
-                "--ready-fd",
-                str(write_fd),
-            ]
-            for name in ("agy", "prepare", "ui", "document", "compiler"):
-                value = getattr(arguments, name)
-                if value:
-                    command.extend([f"--{name}", str(value)])
             try:
-                child = subprocess.Popen(
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    pass_fds=(write_fd,),
-                    start_new_session=True,
-                )
-            finally:
-                os.close(write_fd)
-            try:
-                if not select.select([read_fd], [], [], 10)[0]:
-                    raise ContractError("timeout")
-                value = json.loads(os.read(read_fd, 65536))
-                if "error" in value:
-                    raise ContractError("storage_error")
-                session = _session(arguments.root)
-                if not _live(session) or session is None or session.pid != child.pid:
-                    raise ContractError("storage_error")
-                print(json.dumps(value), flush=True)
-            except BaseException:
-                child.terminate()
-                child.wait(timeout=10)
-                raise
+                try:
+                    options = [
+                        option
+                        for name in ("agy", "prepare", "ui", "document", "compiler")
+                        if (value := getattr(arguments, name))
+                        for option in (f"--{name}", str(value))
+                    ]
+                    command = child_command(
+                        "explain-html",
+                        "serve",
+                        "--root",
+                        str(arguments.root),
+                        "--port",
+                        str(arguments.port),
+                        "--validator",
+                        arguments.validator,
+                        "--ready-fd",
+                        str(write_fd),
+                        *options,
+                    )
+                    child = command.popen(
+                        env=caller_environment(),
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        pass_fds=(write_fd,),
+                        start_new_session=True,
+                    )
+                finally:
+                    os.close(write_fd)
+                try:
+                    if not select.select([read_fd], [], [], 10)[0]:
+                        raise ContractError("timeout")
+                    value = json.loads(os.read(read_fd, 65536))
+                    if "error" in value:
+                        raise ContractError("storage_error")
+                    session = _session(arguments.root)
+                    if not _live(session) or session is None or session.pid != child.pid:
+                        raise ContractError("storage_error")
+                    print(json.dumps(value), flush=True)
+                except BaseException:
+                    child.terminate()
+                    child.wait(timeout=10)
+                    raise
             finally:
                 os.close(read_fd)
 

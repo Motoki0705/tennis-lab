@@ -37,6 +37,7 @@ def _ci_job() -> dict[str, Any]:
         "lint",
         "tests",
         "system-deps",
+        "postgres",
         "python",
     }
     return cast(dict[str, Any], workflow["jobs"]["tests"])
@@ -257,13 +258,26 @@ def test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff(
     git("clone", "--depth=2", repo.as_uri(), str(checkout))
     event_path, output = tmp_path / "event.json", tmp_path / "output"
     event_path.write_text(json.dumps(payload))
-    command = shlex.split(workflow["jobs"]["scope"]["steps"][1]["run"])
+    step = workflow["jobs"]["scope"]["steps"][1]
+    command = shlex.split(step["run"])
+    # The step is an explicit development launch of the workspace checkout.
+    # Here the code comes from this repository and the diff from the clone.
+    assert step["env"]["TL_RUNTIME_ROOT"] == "${{ github.workspace }}"
+    assert step["env"]["TL_REPO_ROOT"] == "${{ github.workspace }}"
+    inherited = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("TL_RUNTIME_") and key != "TL_REPO_ROOT"
+    }
     result = subprocess.run(
         [sys.executable, *command[1:]],
         cwd=checkout,
         env={
-            **os.environ,
+            **inherited,
             "PYTHONPATH": str(REPO_ROOT / ".agents/ops"),
+            "TL_RUNTIME_ROOT": str(REPO_ROOT),
+            "TL_REPO_ROOT": str(checkout),
+            "TL_RUNTIME_HOME": str(tmp_path / "tl-runtime"),
             "GITHUB_EVENT_NAME": event,
             "GITHUB_SHA": revision,
             "GITHUB_EVENT_PATH": str(event_path),
@@ -315,15 +329,22 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     lint = workflow["jobs"]["lint"]
     scope = workflow["jobs"]["scope"]
     assert "needs" not in scope
-    assert scope["steps"][0]["with"]["fetch-depth"] == 2
+    assert scope["steps"][0]["with"]["fetch-depth"] == (
+        "${{ github.event_name == 'pull_request' && '0' || '2' }}"
+    )
     assert (
         scope["outputs"]["shared_memory_only"]
         == "${{ steps.paths.outputs.shared_memory_only }}"
     )
+    assert (
+        scope["outputs"]["knowledge_records_only"]
+        == "${{ steps.knowledge.outputs.records_only }}"
+    )
     assert lint["needs"] == ["scope"]
     assert (
         lint["if"]
-        == "${{ !cancelled() && needs.scope.outputs.shared_memory_only != 'true' }}"
+        == "${{ !cancelled() && needs.scope.outputs.shared_memory_only != 'true' "
+        "&& needs.scope.outputs.knowledge_records_only != 'true' }}"
     )
     commands = [
         shlex.split(step["run"])
@@ -351,9 +372,30 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     assert aggregate["name"] == "Python"
     assert (
         aggregate["if"]
-        == "${{ always() && needs.scope.outputs.shared_memory_only != 'true' }}"
+        == "${{ always() && needs.scope.outputs.shared_memory_only != 'true' "
+        "&& needs.scope.outputs.knowledge_records_only != 'true' }}"
     )
-    assert set(aggregate["needs"]) == {"scope", "plan", "lint", "tests", "system-deps"}
+    assert set(aggregate["needs"]) == {
+        "scope",
+        "plan",
+        "lint",
+        "tests",
+        "system-deps",
+        "postgres",
+    }
+    postgres = workflow["jobs"]["postgres"]
+    assert postgres["needs"] == ["scope"] and postgres["if"] == lint["if"]
+    assert postgres["services"]["postgres"]["image"] == "postgres:17"
+    postgres_test = next(
+        step for step in postgres["steps"] if step["name"] == "Run PostgreSQL tests"
+    )
+    assert postgres_test["env"]["CI_REQUIRE_POSTGRES"] == "1"
+    assert "job.services.postgres.ports[5432]" in postgres_test["env"]["DATABASE_URL"]
+    assert shlex.split(postgres_test["run"])[-3:] == [
+        "-m",
+        "postgres",
+        "tests/integration/tennis_scene/analytics",
+    ]
     runtime = workflow["jobs"]["system-deps"]
     assert runtime["needs"] == ["plan"]
     assert any(
@@ -447,6 +489,7 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     verification_command = shlex.split(
         verification["run"].replace("$CI_SHARD_COUNT", default)
     )
+    assert "--require-postgres" in verification_command
     assert verification_command[verification_command.index("--count") + 1] == str(
         len(shards)
     )
@@ -596,6 +639,8 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
             "def test_local_data(): raise AssertionError('local data must be excluded')\n"
             "@pytest.mark.cuda\n"
             "def test_cuda(): raise AssertionError('CUDA must be excluded')\n"
+            "@pytest.mark.postgres\n"
+            "def test_postgres(): raise AssertionError('PostgreSQL must run separately')\n"
         ),
         **dict.fromkeys(restored_files, "def test_court_contract(): pass\n"),
     }

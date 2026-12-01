@@ -23,46 +23,51 @@ from src.tennis_scene.motion_alignment.mesh_placement import (
     interpolate_rotations,
 )
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.body_types import (
-    BodyGeometry,
-    BodyParameters,
-    BodyRecoveryRequest,
-)
-from src.tennis_scene.pipeline.components.body_placement import BodyPlacementOutput
-from src.tennis_scene.pipeline.components.body_view_selection import (
+from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.camera_geometry import (
-    CalibrationSet,
-    CameraGeometryResult,
-    LocalCourtCalibration,
-)
-from src.tennis_scene.pipeline.components.court_calibration import (
-    CourtCalibrationOutput,
-)
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.components.gvhmr import (
+from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMRModule,
     GVHMROutput,
     RecoveredBody,
     RecoveredBodySegment,
 )
-from src.tennis_scene.pipeline.components.hmr2_features import (
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
     HMR2BodyFeatures,
     HMR2FeatureSegment,
     HMR2FeaturesOutput,
 )
-from src.tennis_scene.pipeline.components.identity import PlayerIdentitiesOutput
-from src.tennis_scene.pipeline.components.player_reconstruction import (
-    PlayerSkeleton,
+from src.tennis_scene.pipeline.components.body.reconstruction import (
     reconstruct_player_bodies,
     trace_player_placement,
 )
-from src.tennis_scene.pipeline.components.pose_estimation import PoseEstimationModule
-from src.tennis_scene.pipeline.components.triangulation import PlayerTriangulationOutput
+from src.tennis_scene.pipeline.components.body.types import (
+    BodyGeometry,
+    BodyParameters,
+    BodyRecoveryRequest,
+)
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CalibrationSet,
+    CameraGeometryResult,
+    LocalCourtCalibration,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
+    CourtCalibrationOutput,
+)
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
+from src.tennis_scene.pipeline.components.people.pose_estimation import (
+    PoseEstimationModule,
+)
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerSkeleton,
+    PlayerTriangulationOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
@@ -78,6 +83,7 @@ from src.tennis_scene.visualization.blender.export.placement import (
     PlacementInputs,
     _assert_world_matches,
     _asset_binding,
+    _placement_config,
     _read_artifact,
     export_placement_bundle,
     read_placement_inputs,
@@ -89,6 +95,7 @@ from src.tennis_scene.visualization.blender.export.placement_ranking import (
 from src.tennis_scene.visualization.blender.export.pointcache import read_pc2
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PinholeCamera
+from src.utils.io import json_value
 from src.utils.schema.player import COCO17_SKELETON
 from src.utils.video.writer import save_video_rgb
 
@@ -103,10 +110,10 @@ SIZE = (1280, 720)
 def test_placement_reader_accepts_current_and_historical_pose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int) -> None:
     from types import SimpleNamespace
 
-    from src.tennis_scene.pipeline.artifacts import json_value
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.visualization.blender.export import placement
+    from src.utils.io import json_value
     source = ClipSource('reader', (SourceVideo('cam0', tmp_path / 'missing.mp4', 'media', 2, 30., 64, 48),))
     pose = ObjectObservations(('cam0',), (64, 48), 30., np.full((1, 2, 1, 17, 2), [17, 23], np.float32),
         np.ones((1, 2, 1, 17), np.float32), np.ones((1, 2, 1), bool), np.array([[42]], np.int64))
@@ -428,7 +435,7 @@ def _build_case(
 
 
 def _export(case: _Case, output_dir: Path) -> Path:
-    return export_placement_bundle(
+    exported: Path = export_placement_bundle(
         case.inputs,
         body=case.geometry,
         output_dir=output_dir,
@@ -437,6 +444,7 @@ def _export(case: _Case, output_dir: Path) -> Path:
         resolved_config={"mode": "export", "identity": IDENTITY},
         git_commit="a" * 40,
     )
+    return exported
 
 
 def test_export_writes_schema_shapes_and_nan(tmp_path: Path) -> None:
@@ -836,6 +844,20 @@ def _publish_placement_store(case: _Case, root: Path, *, body_version: int) -> C
         dependencies={'recovered': refs['gvhmr']}, settings={'config': json_value(config),
             'assets': {name: {'path': str(path), 'sha256': dual_sha256(path)} for name, path in assets.items()}})
     return store
+
+
+def test_placement_export_requires_the_recorded_solver_budget(tmp_path: Path) -> None:
+    source = ClipSource(
+        "reader",
+        (SourceVideo("cam0", tmp_path / "missing.mp4", "media", 2, FPS, *SIZE),),
+    )
+    config = asdict(TemporalPlacementConfig(max_nfev=200))
+    descriptor = {"identity": {"settings": {"config": config}}}
+    assert _placement_config(descriptor, source).max_nfev == 200
+
+    del config["max_nfev"]
+    with pytest.raises(ValueError, match="max_nfev"):
+        _placement_config(descriptor, source)
 
 
 @pytest.mark.parametrize('body_version', [1, GVHMRModule.io.version, 3], ids=['historical-v1', 'current-v2', 'unsupported-v3'])

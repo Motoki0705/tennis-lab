@@ -8,7 +8,7 @@ from typing import Any
 
 from person_unseen_freeze import CODE  # type: ignore[import-not-found]
 
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 
 
 def resumed_budget(frozen: dict[str, Any]) -> dict[str, Any]:

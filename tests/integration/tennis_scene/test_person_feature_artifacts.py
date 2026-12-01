@@ -12,20 +12,22 @@ from src.tasks.person_tracking.court_linking import LinkingConfig
 from src.tasks.person_tracking.sequence import TrackingConfig
 from src.tasks.player_association.appearance.sampling import CropSamplingConfig
 from src.tasks.player_association.geometry.footpoints import FootpointConfig
-from src.tennis_scene.pipeline.artifacts import document_digest
-from src.tennis_scene.pipeline.components import person_tracking as tracking
-from src.tennis_scene.pipeline.components.person_detection import PersonDetectionOutput
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people import person_tracking as tracking
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesOutput,
     PersonPoseFeaturesOutput,
     appearance_feature_settings,
     pose_feature_settings,
 )
-from src.tennis_scene.pipeline.components.player_selection import (
+from src.tennis_scene.pipeline.components.people.player_selection import (
     PlayerSelectionInput,
     PlayerSelectionModule,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from tests.unit.tennis_scene.pipeline.components.test_player_selection import _input
 from tests.unit.tennis_scene.pipeline.config_factories import (
@@ -89,12 +91,19 @@ def test_saved_features_exactly_match_pre_split_tracking_selection_and_gsi(tmp_p
             encoder=fake_encoder_spec(lambda: pytest.fail('selection must use saved embeddings')), encoder_name=inputs.appearance.encoder, device='cpu', enabled=True)
         # Supply an explicit declaration, but no inference may be borrowed.
         selected = selection.process(PlayerSelectionInput(inputs.video, calibration, actual))
+        assert selected.tracks.evidence is not None
         for name, values in {'selected': selected.selected, 'group_ids': selected.tracks.track_ids,
                 'group_boxes': selected.tracks.boxes_xyxy, 'group_observed': selected.tracks.observed,
                 'origin_rows': selected.origin_rows, 'group_detection_rows': selected.tracks.evidence.detection_rows}.items():
             np.testing.assert_array_equal(values, expected[name], err_msg=name)
     frozen = json.loads((FIXTURES / 'person-selection-before-split.json').read_text())
-    assert selected.diagnostics == frozen['diagnostics']
+    expected_diagnostics = frozen['diagnostics']
+    # Both fixture tracks are inside the old core. Widening only adds the recorded geometry here.
+    expected_diagnostics['rule']['core_half_width_m'] = 5.485
+    expected_diagnostics['linking']['region'] = {
+        'core_half_width_m': 5.485, 'corridor_half_width_m': 5.485, 'baseline_limit_m': 16.885,
+    }
+    assert selected.diagnostics == expected_diagnostics
     # Running another camera/clip cannot inherit tracker state from this call.
     np.testing.assert_equal(asdict(component.process(inputs)), asdict(actual))
 

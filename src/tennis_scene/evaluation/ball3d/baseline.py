@@ -10,12 +10,12 @@ import numpy as np
 import torch
 
 from src.tasks.ball_detection.inference.trajectory_gate import apply_trajectory_gate
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball_points import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_points import (
     BallPointsInput,
     BallPointsModule,
 )
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     reconstruct_ball,
     single_ball_observations,
 )

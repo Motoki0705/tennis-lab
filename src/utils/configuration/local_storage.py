@@ -223,8 +223,7 @@ def require_hydrated_input(path: Path) -> None:
             )
             raise PathContractError(
                 f"Input is archived on E: and is missing on D: {path}. "
-                f"Hydrate it before use: cd {quoted_repo} && "
-                "PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo . -- "
-                f".venv/bin/python -m storage_tier hydrate {quoted_relative}"
+                f"Hydrate it before use: tl storage-tier --repo {quoted_repo} "
+                f"hydrate {quoted_relative}"
             )
         return

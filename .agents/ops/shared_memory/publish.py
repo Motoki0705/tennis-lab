@@ -19,6 +19,7 @@ from .operations import (
     publication_reason,
     validation_error,
 )
+from .schema import jst_today
 from .validate import validate
 
 MAX_RETRIES = 3
@@ -217,7 +218,7 @@ def publish_operations(
     guard: PublicationGuard | None = None,
 ) -> Publication:
     """Validate, publish and merge a batch, raising on refused or uncertain steps."""
-    today = today or date.today()
+    today = today or jst_today()
     return _publish(
         repo,
         parse_operations(operations, today),
@@ -243,7 +244,7 @@ def publish_index_repair(
     return _publish(
         repo,
         (),
-        today or date.today(),
+        today or jst_today(),
         remote,
         dry_run,
         repair_reason=publication_reason(reason),

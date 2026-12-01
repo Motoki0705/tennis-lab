@@ -34,9 +34,9 @@ from src.tasks.player_association.appearance.encoders import (
 )
 from src.tasks.player_detection.evaluation.far_archive import DetectionArchive
 from src.tasks.player_detection.evaluation.person_sources import DEV_CLIPS
-from src.tennis_scene.configuration import PipelineRuntimeConfig
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from src.utils.video import OpenCVVideoFrameReader
 
 CODE_ROOT = Path(__file__).resolve().parents[2]
@@ -49,7 +49,7 @@ def runtime(repo: Path) -> PipelineRuntimeConfig:
         config = compose(config_name='pipeline', overrides=[f'paths.project_root={CODE_ROOT}',
             f'paths.data_root={repo / "data"}', f'paths.checkpoint_root={repo / "ckpt"}',
             f'paths.external_asset_root={repo / "third_party"}', 'device=cuda', 'people_models.runtime.vitpose.batch_size=4'])
-    return PipelineRuntimeConfig.from_config(config, bind_inputs=False)
+    return PipelineRuntimeConfig.from_config(config, bind_inputs=False, bind_event_detection=False)
 
 
 def checked_file(record: dict[str, Any]) -> Path:

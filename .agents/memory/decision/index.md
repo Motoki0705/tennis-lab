@@ -3,9 +3,13 @@
 エントリから自動生成する。更新手順は [memory skill](../../skills/memory/SKILL.md#形式) を参照。
 
 - [判断を仰ぐときは、既に答えが出ている事項を聞き直さず、各選択肢を説明付きで示す](ask-only-open-decisions.md)
+- [判断の難しい手動注釈を評価の前提にしない](avoid-hard-manual-annotation.md)
 - [2026-06-21のPLCS整理では、指標記録済みでbackfill不能な旧ckptの手動削除が認められた](ckpt-force-delete-policy.md)
 - [Colabで複数条件を学習するときは、1セッションで逐次に実行し、VMの消失から再開できるようにする](colab-single-session-sequential.md)
 - [独立した目的の変更は別PRに分ける](focused-pull-requests.md)
+- [人間が確定した試合の得点記録は絶対的な正解として扱う](manual-score-record-is-authoritative.md)
+- [コンフリクトが無ければ既存のPR CIでマージし、マージ後のmain CIは待たない](merge-on-existing-pr-ci.md)
 - [特定の実験だけを進めるためのscript・controllerは、常設のsrcに残さない](one-off-experiment-code-not-in-src.md)
 - [公開向け文書は英語版を既定にして日本語・簡体字中国語版を別ファイルに分け、ハッシュ値は書かない](public-docs-english-default.md)
 - [機能や方式が伝わる命名を優先し、Issue番号は追跡情報に使う](semantic-implementation-names.md)
+- [学習用Web資料は、収集禁止のない公開資料を著作権法30条の4で非公開の内部学習に使う](web-text-training-use-policy.md)

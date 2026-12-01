@@ -1,6 +1,6 @@
 # Blender export・撮影
 
-保存済みSceneResult v2と元動画から、Blenderで「入力映像 → グリッド → コート → 選手・ボール」へ
+有効性maskを持つ保存済みSceneResultと元動画から、Blenderで「入力映像 → グリッド → コート → 選手・ボール」へ
 切り替わり、最後にカメラが移動するアニメーションを生成します。
 
 ![Meiji cam1の再構成プレビュー](../../../../../assets/tennis_scene/blender_reveal_meiji_cam1.gif)
@@ -38,8 +38,10 @@ bundle削除は呼出側の責務です。既存のreveal exporterは全区間�
 ## 入力と書き出し
 
 `input`はARTIFACT root相対のscene archive、component storeのdirectory、または`scene.json`です。
-標準のarchive readerで検証したv2 sceneの`player_smpl_valid`・`ball_3d_valid`を使います。
+標準のarchive readerで検証したsceneの`player_smpl_valid`・`ball_3d_valid`を使います。
 有効性maskを持たない旧sceneを推測で補完しません。
+Pythonからは [`bundle.export_blender_bundle`](bundle.py) を呼び出します。保存済みカメラの射影は
+[`camera.PinholeCamera`](camera.py) を使います。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.export_blender \

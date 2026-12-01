@@ -6,19 +6,22 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.person_features import (
+from src.tennis_scene.pipeline.components.people.person_features import (
     PersonAppearanceFeaturesModule,
     PersonPoseFeaturesModule,
 )
-from src.tennis_scene.pipeline.definition import (
+from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.recipes.assets import standard_model_components
+from src.tennis_scene.pipeline.recipes.standard import (
     component_override_identity,
     standard_definition,
-    standard_model_components,
 )
-from src.tennis_scene.pipeline.execution_plan import ClipExecution, ExecutionPlan
-from src.tennis_scene.pipeline.imports.publish import bind_import, publish_import
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ExecutionPlan,
+)
+from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from tests.integration.tennis_scene.test_person_feature_runtime import harness
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import runtime

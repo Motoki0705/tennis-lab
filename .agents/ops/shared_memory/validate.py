@@ -25,6 +25,7 @@ from .schema import (
     SUMMARY_PATH,
     CitationError,
     Entry,
+    jst_today,
     markdown_body,
     parse_entry,
     private_data_kinds,
@@ -315,7 +316,7 @@ def _inspect(
         tree = MappedTree(source)
     else:
         tree = source
-    inspection = _Inspection(tree, today or date.today())
+    inspection = _Inspection(tree, today or jst_today())
     stored = inspection._load_layout()
     inspection._generated(stored, sync=sync)
     inspection._check_references()

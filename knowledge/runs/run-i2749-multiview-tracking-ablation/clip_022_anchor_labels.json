@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "clip_id": "video_000/clip_022",
+  "candidate_sha256": "5a93c8e8583a8b8bcf65786291c06c52a4e3ff6024edd7aaa9fdd67d3be6e172",
+  "camera_ids": [
+    "cam0",
+    "cam1",
+    "cam2",
+    "cam3"
+  ],
+  "players": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "frames": [
+    {
+      "frame": 522,
+      "present": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "review_file": "f0522_candidates.jpg",
+      "review_sha256": "99452ebe1300a9bc148a67edc6983ee5bdb994161fd7e99e8069b858dd7b70b6",
+      "candidates": [
+        {
+          "candidate_index": 3643,
+          "support": [
+            [
+              5779,
+              "D"
+            ],
+            [
+              3198,
+              "D"
+            ],
+            [
+              2783,
+              "D"
+            ],
+            [
+              3112,
+              "D"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3644,
+          "support": [
+            [
+              5781,
+              "C"
+            ],
+            [
+              3200,
+              "C"
+            ],
+            [
+              2785,
+              "C"
+            ],
+            [
+              3113,
+              "C"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3645,
+          "support": [
+            [
+              5782,
+              "B"
+            ],
+            [
+              3199,
+              "B"
+            ],
+            [
+              2782,
+              "B"
+            ],
+            [
+              3110,
+              "B"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3646,
+          "support": [
+            [
+              5784,
+              "A"
+            ],
+            [
+              3197,
+              "A"
+            ],
+            [
+              2784,
+              "A"
+            ],
+            [
+              3111,
+              "A"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3647,
+          "support": [
+            [
+              5785,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              2786,
+              "background"
+            ],
+            [
+              3114,
+              "background"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3648,
+          "support": [
+            [
+              5786,
+              "background"
+            ],
+            [
+              3201,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              -1,
+              "-"
+            ]
+          ]
+        },
+        {
+          "candidate_index": 3649,
+          "support": [
+            [
+              5787,
+              "background"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              -1,
+              "-"
+            ],
+            [
+              3115,
+              "background"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

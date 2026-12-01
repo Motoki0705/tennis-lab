@@ -34,6 +34,8 @@ E: 是挂载到 `/mnt/wsl/tennis-data` 的 HDD ext4（`noatime`），保存权�
 Linux readlink 即使使用 O_PATH fd 仍会更新旧链接的 atime，因此必须在 readlink 前拒绝，以保持 dry-run 只读。
 管理 payload 应使用实际文件或硬链接；本工具不改写已有链接。
 
+[config.toml](config.toml) 设置 `worktree_outputs_on_mirror = true` 时，worktree 持久输出只放在 E:。此时 D: 的 `<main>/.worktree-outputs` 必须是字面目标恰为其 E: 对应路径的 symlink，目标是挂载上的实际目录；D: 实际目录、其他目标或缺失链接都报错。worktree 的 `outputs` 链接仍指向 `<main>/.worktree-outputs/<name>`。由于 D: 与 E: 经由链接指向同一份 bytes，这些输出在两层都不作为 mirror/evict/hydrate 单元，与 D: data 之间的 hardlink 以 `EXDEV` 失败。未设置该键时要求上述 D: 布局并拒绝链接化的 root。
+
 硬链接只能用于 D: 内或 E: 内，不能跨 tier。复制保留**单位内**硬链接，单位之间、tier 之间使用独立 inode。
 清理只删除目标单位的名字。审计区分逻辑大小、去重后的分配量、外部硬链接、预计可回收量与文件系统空闲差值。
 其他名字仍存在时，磁盘块可能完全不释放。hydrate 创建新的 D: inode，不恢复跨单位硬链接。
@@ -95,7 +97,8 @@ payload内容与atime、其他管理metadata、状态文件及目录均保持不
 首次迁移将历史outputs仅保留在E:，D:输出根从空目录开始。
 对常驻输入进行hash校验复制并创建允许的外部引用，与Clip Studio使用者协调切换期间的暂停和恢复时间，
 验证可通过D:原data相对路径打开raw视频和processed的 `projects.json`。
-容量验收以Linux文件系统空闲量为准，Windows物理D:差值只单独记录。VHDX sparse/压缩仍不属于本次迁移。
+迁移容量验收使用Linux文件系统的空闲量。[物理 D: 容量 watchdog](../d_capacity/README.md)
+读取 Windows 卷的空闲量并控制新任务启动。VHDX sparse/压缩仍不属于本次迁移。
 
 ## checkpoint 单位与 CI assets
 
@@ -147,26 +150,21 @@ installer更新/opt helper/config及system unit对tennis-data-mount.service的�
 
 ## CLI
 
-在包含所需实现的 checkout 中运行，dry-run 也必须通过有限
-[checkout launcher](../lib/README.md#既存cliと新規jobの接続)。
+包括 dry-run 在内，所有 subcommand 都通过 `tl storage-tier` 启动（[运维入口的启动](../lib/README.md#運用入口の起動)）。
+`tl` 针对已配置的 main checkout 运行当前有效的 runtime 世代。
 
-可从linked worktree加载代码/config，用 `--repo` 选择main，无需更新main checkout。
+要用 linked worktree 的代码/config 对 main checkout 试运行时，使用显式的开发模式。两者都不会被更新。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops" PYTHONDONTWRITEBYTECODE=1
-R="$(git rev-parse --path-format=absolute --git-common-dir)"
-R="$(dirname "$R")"
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier --repo "$R")
+S=(tl --dev "$PWD" storage-tier)
 "${S[@]}" scan
 ```
 
-user service仍从main导入；启用前main必须具有已review的常驻/引用配置及实现。
-worktree CLI成功不表示service已更新。不修改他人的dirty文件，与所有者协调部署。
+user service 运行由 `origin/main` 构建的有效世代。启用前须将已 review 的常驻/引用配置合并到 main。
+开发模式下 CLI 成功不表示 service 已更新。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops"
-export PYTHONDONTWRITEBYTECODE=1
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier)
+S=(tl storage-tier)
 "${S[@]}" scan
 "${S[@]}" mirror data/ball_detection/example-v1 --dry-run
 "${S[@]}" mirror data/ball_detection/example-v1
@@ -183,13 +181,48 @@ S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/pytho
 报告 regular file 逻辑字节数、包含目录和 symlink 的分配量。类似 du，在每个顶层内按 inode 去重，不跟随链接目标或嵌套挂载。
 目录用 O_NOATIME 读取，计量失败明确报错，不视为零字节；这些资产仍不清理。`index --dry-run` 仅对所选 E: 单位计算哈希，
 报告字节数、文件数、tree digest 与 atime 保持结果。dry-run 不创建锁、manifest、目录、审计或副本。
-退出码为 0=成功或保留、1=安全或校验失败、2=参数语法、75=没有 launcher。E: 未挂载时 dry-run 也失败。
+退出码为 0=成功或保留、1=安全或校验失败、2=参数语法、78=未通过 `tl` 启动。E: 未挂载时 dry-run 也失败。
 
 迁移后执行 `activate`，建立本地 `.storage-tier/active.json`。未显式选择单位的实际日常 `cycle` 必须先激活。
 公共 `PathResolver` 与非 Hydra 输入边界会对
 仅存于 E: 的 DATA/CHECKPOINT/ARTIFACT 给出明确错误和 hydrate 命令。只用 stat 诊断 E: 是否存在，不读取或自动取回 payload。
 未挂载会单独报错。repo 外的自定义根和绕过公共边界的 consumer 继续使用原有 missing-file 错误。
 新 OUTPUT 路径仍可创建；不逐个修改训练入口或 queue 命令。
+
+## 临时热副本
+
+读取速度足够时直接使用 E: 上的原件。需要临时复制到 D: 时，在主 checkout 的 `data/` 下使用带版本的只读输入。
+复用 [config.toml](config.toml) 中 `dataset_containers` 下的版本，或用 `dataset_units` 声明独立版本的根目录。
+复制前，先将声明部署到运行日常 `cycle` 的 checkout。若源数据位于 E: 的其他位置，先在 E: 对应的仓库相对路径
+准备固定版本，核对文件清单与源数据的 SHA-256，再 hydrate。`resident_units` 用于需要长期保留在 D: 的输入。
+2026-11-14 创建的 `~/tennis-hot` 占用约 147 GiB，未纳入单元清单且没有释放日期，一直留在 D: 直到
+[容量故障](https://github.com/Motoki0705/tennis-lab/issues/2361)。
+
+1. 复制前，在负责该工作的 issue 中记录负责人、job 或 run、使用 D: 的原因、E: 源路径和 D: 目标路径、
+   预计字节数、使用期限和释放检查日期。日期时间注明时区，将检查安排在计划最后使用的 14 天后。
+   负责人应在期限内结束使用，或重新核算容量并在到期前更新记录。为副本保留空间直至释放。
+2. 用 [CLI](#cli) 的 `scan` 确认能找到预期的 E: 数据集版本，且 D: 目标路径尚未占用，再用 `index --dry-run`
+   估算大小。确认 `/mnt/d` 挂载的是 Windows D:，分别查看物理 D: 和 guest 的可用容量。将整个副本、文件系统和
+   VHDX 开销，以及其他任务后续写入的峰值计入预算。guest 必须容纳这些写入，物理 D: 必须仍留有 watchdog 阈值
+   （默认 20 GiB）以上的可用空间。watchdog 拦截新启动，运行中的任务和手动复制仍会使用空间。
+
+   ```bash
+   unit=data/ball_detection/example-v1
+   "${S[@]}" scan
+   "${S[@]}" index "$unit" --dry-run
+   findmnt --mountpoint /mnt/d
+   df -B1 / /mnt/d
+   ```
+
+3. 容量检查通过后运行 `"${S[@]}" hydrate "$unit"`，把 `hydrated` 结果和 `.storage-tier/audit.jsonl` 中该单元的记录
+   留在负责该工作的 issue。hydrate 校验两端并记录 manifest。任务读取副本，将结果写到 E: 上的 worktree outputs。
+4. 完成或取消时，解除排队任务的引用，移除临时创建的单元外硬链接，在 issue 中记录最后使用日期。
+   其他硬链接仍保留数据块时，继续把该空间计入副本用量。
+   到了释放检查日，确认日常 `cycle` 已回收副本，或运行 `"${S[@]}" evict "$unit" --dry-run`。
+   若结果为 `would_evict`，运行 `"${S[@]}" evict "$unit"`，并确认输出为 `evicted`，或用 `scan` 确认副本仅在 E:。
+   若仍在使用、atime 未到期或校验失败，在同一 issue 中记录原因和下次检查日期。
+   释放遵循[常规的 14 天 atime 和校验规则](#校验与排除条件)。分别记录 Linux 和 Windows 的可用空间。
+   回收 Windows 空间可能需要 [trim 和 compact](wsl-vhdx.zh-CN.md)。
 
 ## 校验与排除条件
 
@@ -291,7 +324,7 @@ hydrate 拒绝已存在的 D: 目标，完成 E: 哈希、复制、D: 哈希后�
 
 D:`<repo>/.storage-tier/audit.jsonl` 保存校验、取回、失败、删除确认与完成记录，包含 UTC、单位、大小与校验方式。
 修改操作按 repo 排他；dry-run 不创建锁。持久删除 intent 位于同目录的 `transactions/`。
-各审计事件记录其他 UID 的排除范围。失败仅写入 audit 和 service journal，不发送通知。
+审计还记录其他 UID 的排除范围。
 普通目录的只读index dry-run不调用单位quiet（根文件投影检查fd/cwd/mmap）；两者都不能证明E: mount引用检查成功；
 它也不认证 manifest、不授权删除。实机验证须通过 `verify --dry-run` 检查两边，记录 E: `quiet` 通过与 metadata 不变。
 布局迁移前，必须区分既有 D:/E: 配对的只读路径映射验证与仍拒绝待迁移布局的普通 CLI 结果。
@@ -416,8 +449,11 @@ spin ops logs storage-tier --lines 100
 spin ops off storage-tier
 ```
 
-user timer 每天 05:30 Asia/Tokyo 执行，jitter 最多 15 分钟。失败仅写入 journal 与 `audit.jsonl`，
-没有通知 helper 或 `OnFailure`。启用前检查执行用户的进程；其他 UID 按合意排除。
+user timer 每天 05:30 Asia/Tokyo 执行，jitter 最多 15 分钟。service 失败时，systemd 会触发 Windows Toast 通知。
+通知包含失败的 unit 名称和对应的 `journalctl --user -u` 命令。发送结果写入用户 journal，可用
+`spin ops logs storage-tier` 查看。[D: 容量检查](../d_capacity/README.md) 拒绝启动新任务时，cycle 仍可运行。
+
+启用前检查执行用户的进程；其他 UID 按合意排除。
 不建立对 system mount unit 的顺序依赖，每次直接检查挂载。install 只链接 unit，启用是独立部署操作。
 
 ## 迁移与验证
@@ -439,7 +475,7 @@ user timer 每天 05:30 Asia/Tokyo 执行，jitter 最多 15 分钟。失败仅�
 5. 由对应 session 更新活动、等待命令。先做只读 cycle，再以可丢弃单位执行 mirror→evict→hydrate。
    检查 `statvfs` 空闲量、审计、consumer 读取、同 UID 检查和失败 journal/audit，之后才启用 timer。
    queue 记录和其他 UID 不保护单位。外部硬链接可能阻止容量回收。
-   rollback 仅在 consumer 暂停时恢复旧链接，并独立保留 D: 新写入。根 VHDX 迁移、压缩不在范围内。
+   rollback 仅在 consumer 暂停时恢复旧链接，并独立保留 D: 新写入。Windows 磁盘维护参见 [Ubuntu VHDX 维护](wsl-vhdx.zh-CN.md)。
 
 `tests/integration/agents_ops/test_storage_tier.py` 使用临时真实文件与模拟 mount/proc，并覆盖真实 fd 和硬链接。
 CLI/worktree 由 `tests/e2e/agents_ops/test_storage_tier_cli.py` 验证；扩展既有 ops-control 安装测试与 configuration path 错误测试。

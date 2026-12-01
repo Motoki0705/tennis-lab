@@ -16,15 +16,16 @@ from typing import Any
 from dispatcher.runtime import Runtime, alive, gate
 from dispatcher.supervisor import Supervisor, event, managed
 from parent.manual_workers import run_directory, worker_runs
+from runtime.context import code_root, ops_root
 
 from . import processes, references
 from .registry import ExpiryStore
 from .run_records import RunRecords
 from .storage import CleanupError, read_json, state_root
 
-OPS = Path(__file__).resolve().parents[1]
+OPS = ops_root()
 RUNNER = OPS / "lib/agent_exec.sh"
-QUEUE = OPS.parent / "skills/training-queue/scripts/training_queue.sh"
+QUEUE = code_root() / ".agents/skills/training-queue/scripts/training_queue.sh"
 
 
 class Stopper:
@@ -380,8 +381,7 @@ class Stopper:
 
     def queue_jobs(self, root: Path) -> tuple[Path, set[str]]:
         # Reuse the existing shell-word decoder, including printf %q paths.
-        sys.path.insert(0, str(OPS / "cleanup"))
-        legacy = importlib.import_module("inventory")
+        legacy = importlib.import_module("cleanup.inventory")
 
         queue = Path(
             os.environ.get("TRAINING_QUEUE_DIR") or self.repo / ".training_queue"
@@ -422,7 +422,7 @@ class Stopper:
                 )
             deadline = time.monotonic() + self.timeout
             while True:
-                sys.path.insert(0, str(OPS.parents[1]))
+                sys.path.insert(0, str(code_root()))
                 history = importlib.import_module("src.utils.training_queue")
                 terminal = history.read_completion(queue, name) or {}
                 if terminal.get("state") in {"cancelled", "done", "failed"} and not any(

@@ -1,0 +1,14 @@
+{
+  "input_receipt_sha256": "da11b024b3cfc55addf669f3d7d13ae1b9d24b5de891586d8f811b35f67a5131",
+  "replay_receipt_sha256": "9baa208e4cb90cf65d537dc207442ed1e966dd50a9c4adb198f86e8940ef6ed4",
+  "code_commit": "94e6429ddac230a2446b9f9bc56b5c012e245604",
+  "summarizer_sha256": "787d998f7ad8bcf74fdb268f9a6abe186aee87b9652a7ecd0eec4128ce7f36c2",
+  "files_sha256": {
+    "coverage-changes.csv": "a33efb1ef803052a42f8bb4444be83ab47c1ebb3234ff9d70d2e060a8a49870d",
+    "diagnostic-windows.json": "6bbd9d1b3b94db730a2a6d2525e5600159aed491ca3ad419b1f9c03490d42463",
+    "failed-support-intervals.json": "50520c253dcccfbbb0334ab176f6d895f57d6a961b8a135e39b52b10fd51cf03",
+    "solver-clips.csv": "563d467112f99d4647cac9149581a31872a93ddd95b8177450862338cc2b1da3",
+    "solver.json": "61a736adcd47e06702ea3190c7b0fae7dd403eb10c939373e7eb5717acd9e68b",
+    "validation-non-heading.json": "4635c0a0509cd2b1d1459014ddfa21f916edf27740e732254eb89e99b4c45de2"
+  }
+}

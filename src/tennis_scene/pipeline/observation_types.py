@@ -9,6 +9,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 
+def inside_image(
+    uv_px: NDArray[np.floating], size_wh: tuple[int, int]
+) -> NDArray[np.bool_]:
+    """Check native pixel bounds with an inclusive origin and exclusive upper edges."""
+    width, height = size_wh
+    u, v = uv_px[..., 0], uv_px[..., 1]
+    return (u >= 0) & (u < width) & (v >= 0) & (v < height)
+
+
 @dataclass(frozen=True)
 class ObjectObservations:
     camera_ids: tuple[str, ...]
@@ -32,8 +41,12 @@ class ObjectObservations:
             raise ValueError("Invalid observation image size / fps")
         if self.uv_px.dtype != np.float32 or self.confidence.dtype != np.float32 or self.local_track_ids.dtype != np.int64:
             raise TypeError("Observations require float32 coordinates/confidence and int64 local IDs")
-        if not np.isfinite(self.uv_px).all() or not np.isfinite(self.confidence).all() or (self.confidence < 0).any():
-            raise ValueError("Object observations must be finite with nonnegative confidence")
+        if not np.isfinite(self.uv_px).all() or not np.isfinite(self.confidence).all():
+            raise ValueError("Object observations must be finite")
+        # A signed SimCC peak is retained for a missing joint. The adapter
+        # encodes its absent coordinates as (-1, -1), outside every image.
+        if np.any(self.uv_px[self.confidence < 0] != -1):
+            raise ValueError("Negative confidence requires missing (-1, -1) coordinates")
         if self.boxes_xys is not None and (self.boxes_xys.shape != (v, t, d, 3) or not np.isfinite(self.boxes_xys).all()):
             raise ValueError("Object boxes must match (V,T,D,3)")
 
@@ -42,8 +55,7 @@ class ObjectObservations:
         return int(self.uv_px.shape[1])
 
     def visibility(self, threshold: float) -> NDArray[np.bool_]:
-        width, height = self.size
-        inside = ((self.uv_px[..., 0] >= 0) & (self.uv_px[..., 0] < width) & (self.uv_px[..., 1] >= 0) & (self.uv_px[..., 1] < height))
+        inside = inside_image(self.uv_px, self.size)
         return inside & self.observed[..., None] & (self.confidence >= threshold)
 
     def normalized(self, threshold: float) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:

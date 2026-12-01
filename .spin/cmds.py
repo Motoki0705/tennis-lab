@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import shlex
 import shutil
@@ -10,7 +9,6 @@ import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Literal
 
 import click
 
@@ -34,7 +32,7 @@ NHT_TINYCUDANN_REQUIREMENT = (
 DEFAULT_BASE = "origin/main"
 DEFAULT_LINT_PATHS = ("src", "tests", ".spin")
 DEFAULT_TYPECHECK_PATHS = ("src", "tests", ".spin/cmds.py")
-CI_MARKER_EXPRESSION = "not local_data and not cuda"
+CI_MARKER_EXPRESSION = "not local_data and not cuda and not postgres"
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
 
 
@@ -139,17 +137,22 @@ def _pytest_command(
     return command
 
 
-@click.command()
-@click.option(
-    "--no-hooks",
-    is_flag=True,
-    help="Synchronize dependencies without installing the pre-commit hook.",
-)
-def setup(no_hooks: bool) -> None:
-    """Synchronize the locked development environment and Git hooks."""
-    _run(["uv", "sync", "--locked"])
-    if not no_hooks:
-        _run([sys.executable, "-m", "pre_commit", "install"])
+@click.command(context_settings={"ignore_unknown_options": True, "help_option_names": []})
+@click.argument("arguments", nargs=-1, type=click.UNPROCESSED)
+def setup(arguments: tuple[str, ...]) -> None:
+    """Prepare a locked development or scene environment."""
+    _run(["bash", ".spin/bootstrap.sh", *arguments])
+
+
+def _launch(entry: str, arguments: Sequence[str]) -> None:
+    """Run an ops entry from the active runtime generation through ``tl``."""
+    launcher = shutil.which("tl")
+    if launcher is None:
+        raise click.ClickException(
+            "tl is not installed; see .agents/ops/native/README.md#初回移行"
+        )
+    result = subprocess.run([launcher, entry, *arguments], cwd=REPO_ROOT, check=False)
+    raise click.exceptions.Exit(result.returncode)
 
 
 @click.command(
@@ -158,13 +161,7 @@ def setup(no_hooks: bool) -> None:
 @click.argument("arguments", nargs=-1, type=click.UNPROCESSED)
 def ops(arguments: tuple[str, ...]) -> None:
     """Control operational jobs: status/install/on/off/run/logs [target]."""
-    result = subprocess.run(
-        [sys.executable, "-m", "ops_control", *arguments],
-        cwd=REPO_ROOT,
-        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / ".agents/ops")},
-        check=False,
-    )
-    raise click.exceptions.Exit(result.returncode)
+    _launch("ops", arguments)
 
 
 @click.command(
@@ -173,23 +170,7 @@ def ops(arguments: tuple[str, ...]) -> None:
 @click.argument("arguments", nargs=-1, type=click.UNPROCESSED)
 def worktrees(arguments: tuple[str, ...]) -> None:
     """Scan or forcibly expire worktrees: scan/cleanup [--dry-run]."""
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / ".agents/ops/checkout_job.py"),
-            "--repo",
-            str(REPO_ROOT),
-            "--",
-            sys.executable,
-            "-m",
-            "worktree_cleanup",
-            *arguments,
-        ],
-        cwd=REPO_ROOT,
-        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / ".agents/ops")},
-        check=False,
-    )
-    raise click.exceptions.Exit(result.returncode)
+    _launch("worktree-cleanup", arguments)
 
 
 def _uv_tool_bin_directory() -> Path | None:
@@ -557,7 +538,7 @@ def typecheck(all_files: bool, base: str, paths: tuple[Path, ...]) -> None:
     "--all",
     "include_environmental",
     is_flag=True,
-    help="Include tests marked local_data or cuda.",
+    help="Include tests marked local_data, cuda or postgres.",
 )
 @click.option("--coverage", is_flag=True, help="Collect coverage for src/.")
 @click.option(
@@ -585,158 +566,21 @@ def test(
     )
 
 
-DoctorStatus = Literal["ok", "warning", "error"]
-
-
-class DoctorResult:
-    """One environment diagnostic and its severity."""
-
-    __slots__ = ("detail", "label", "status")
-
-    def __init__(self, label: str, status: DoctorStatus, detail: str) -> None:
-        self.label = label
-        self.status = status
-        self.detail = detail
-
-
-def _command_check(command: str, *, required: bool, purpose: str) -> DoctorResult:
-    location = shutil.which(command)
-    if location is not None:
-        return DoctorResult(command, "ok", location)
-    status: DoctorStatus = "error" if required else "warning"
-    return DoctorResult(command, status, f"not found ({purpose})")
-
-
-def _module_check(module: str) -> DoctorResult:
-    if importlib.util.find_spec(module) is not None:
-        return DoctorResult(f"Python module {module}", "ok", "available")
-    return DoctorResult(
-        f"Python module {module}",
-        "error",
-        "missing; run `uv sync --locked`",
-    )
-
-
-def _lockfile_check() -> DoctorResult:
-    result = subprocess.run(
-        ["uv", "lock", "--check"],
-        cwd=REPO_ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode == 0:
-        return DoctorResult("Lockfile", "ok", "uv.lock matches pyproject.toml")
-    output = (result.stderr or result.stdout).strip().splitlines()
-    detail = output[-1] if output else "uv lock --check failed"
-    return DoctorResult("Lockfile", "error", detail)
-
-
-def _submodule_check() -> DoctorResult:
-    result = subprocess.run(
-        ["git", "submodule", "status", "--recursive"],
-        cwd=REPO_ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or "git submodule status failed"
-        return DoctorResult("Git submodules", "error", detail)
-
-    lines = [line for line in result.stdout.splitlines() if line]
-    conflicted = [line.split(maxsplit=1)[-1] for line in lines if line.startswith("U")]
-    if conflicted:
-        return DoctorResult(
-            "Git submodules",
-            "error",
-            f"conflicted: {', '.join(conflicted)}",
-        )
-    uninitialized = [
-        line.split(maxsplit=1)[-1] for line in lines if line.startswith("-")
-    ]
-    mismatched = [line.split(maxsplit=1)[-1] for line in lines if line.startswith("+")]
-    details: list[str] = []
-    if uninitialized:
-        details.append(f"uninitialized: {', '.join(uninitialized)}")
-    if mismatched:
-        details.append(f"different commit: {', '.join(mismatched)}")
-    if details:
-        return DoctorResult("Git submodules", "warning", "; ".join(details))
-    return DoctorResult("Git submodules", "ok", f"{len(lines)} initialized")
-
-
-def _doctor_results() -> list[DoctorResult]:
-    results = [
-        DoctorResult("Python", "ok", f"{sys.version.split()[0]} (requires >=3.11)")
-    ]
-
-    expected_prefix = (REPO_ROOT / ".venv").resolve()
-    actual_prefix = Path(sys.prefix).resolve()
-    if actual_prefix == expected_prefix:
-        results.append(DoctorResult("Virtual environment", "ok", str(actual_prefix)))
-    else:
-        results.append(
-            DoctorResult(
-                "Virtual environment",
-                "error",
-                f"using {actual_prefix}; expected {expected_prefix}",
-            )
-        )
-
-    results.extend(
-        [
-            _command_check("git", required=True, purpose="source control"),
-            _command_check("uv", required=True, purpose="dependency management"),
-            _command_check("ffmpeg", required=False, purpose="video e2e tests"),
-            _command_check("rclone", required=False, purpose="Google Drive workflows"),
-            _command_check("nvidia-smi", required=False, purpose="local CUDA training"),
-            _command_check(
-                "nht-reconstruct",
-                required=False,
-                purpose="synthetic scene reconstruction; run `spin setup-nht`",
-            ),
-            _command_check(
-                "nht-render",
-                required=False,
-                purpose="synthetic dataset rendering; run `spin setup-nht`",
-            ),
-        ]
-    )
-    results.extend(
-        _module_check(module)
-        for module in ("spin", "pytest", "ruff", "mypy", "pre_commit")
-    )
-    if shutil.which("uv") is not None:
-        results.append(_lockfile_check())
-    if shutil.which("git") is not None:
-        results.append(_submodule_check())
-    return results
-
-
 @click.command()
-@click.option(
-    "--strict",
-    is_flag=True,
-    help="Treat optional-tool and submodule warnings as failures.",
-)
-def doctor(strict: bool) -> None:
-    """Diagnose the local development environment without changing it."""
-    results = _doctor_results()
-    symbols: dict[DoctorStatus, str] = {"ok": "OK", "warning": "WARN", "error": "ERROR"}
-    colors: dict[DoctorStatus, str] = {
-        "ok": "green",
-        "warning": "yellow",
-        "error": "red",
-    }
-    for result in results:
-        click.secho(
-            f"{symbols[result.status]:>5}  {result.label}: {result.detail}",
-            fg=colors[result.status],
-        )
+@click.option("--profile", type=click.Choice(("dev-cpu", "dev-gpu", "scene")), help="Defaults to the saved profile.")
+@click.option("--cuda-home", type=click.Path(path_type=Path), help="CUDA toolkit for the scene profile.")
+@click.option("--cuda-arch", help="Target CUDA architecture list for the scene profile.")
+@click.option("--strict", is_flag=True, help="Treat optional-tool warnings as failures.")
+def doctor(profile: str | None, cuda_home: Path | None, cuda_arch: str | None, strict: bool) -> None:
+    """Check the selected environment without syncing or installing anything."""
+    sys.dont_write_bytecode = True
+    from src.tennis_scene.installation_cli import diagnose
 
-    errors = [result for result in results if result.status == "error"]
-    warnings = [result for result in results if result.status == "warning"]
-    if errors or (strict and warnings):
-        failure_count = len(errors) + (len(warnings) if strict else 0)
-        raise click.ClickException(f"{failure_count} environment check(s) failed")
+    results = diagnose(REPO_ROOT, profile, cuda_home=cuda_home, cuda_arch=cuda_arch)
+    symbols = {"ok": "OK", "warning": "WARN", "error": "ERROR"}
+    colors = {"ok": "green", "warning": "yellow", "error": "red"}
+    for result in results:
+        click.secho(f"{symbols[result.status]:>5}  {result.label}: {result.detail}", fg=colors[result.status])
+    failures = sum(result.status == "error" or (strict and result.status == "warning") for result in results)
+    if failures:
+        raise click.ClickException(f"{failures} environment check(s) failed")

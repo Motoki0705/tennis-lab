@@ -12,7 +12,7 @@ from person_tracking_matrix import (  # type: ignore[import-not-found]
     record_file,
 )
 
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.utils.io import write_json_atomic
 
 
 def contacts(root: Path) -> None:

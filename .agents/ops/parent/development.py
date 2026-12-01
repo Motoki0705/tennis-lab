@@ -48,8 +48,6 @@ from .session import ParentSession
 from .state import RegistryConflict, Store
 from .worker_instruction import prepare_instruction
 
-OPS = Path(__file__).resolve().parents[1]
-
 
 def workflow_store(directory: Path, dispatcher_directory: Path | None) -> DispatchStore:
     return DispatchStore(
@@ -332,9 +330,9 @@ def start_worker(
                     planning=planning,
                     additional=additional,
                 )
-            with session.gh.io_scope():
-                turn = worker_preflight.commit_turn(task, prepared)
-            session.store.save()
+            # The instruction reads only the reserved turn's snapshot, which
+            # committing leaves unchanged. Building it first refuses an
+            # oversized instruction before the turn is saved.
             prepared_instruction = prepare_instruction(
                 session.parent,
                 child,
@@ -342,9 +340,12 @@ def start_worker(
                 branch,
                 items[child].body,
                 original(prompt),
-                turn,
+                copy.deepcopy(prepared["turns"][-1]["snapshot"]),
                 worker=session.worker,
             )
+            with session.gh.io_scope():
+                worker_preflight.commit_turn(task, prepared)
+            session.store.save()
             text = prepared_instruction.text
             worker_logs.capture(session, child, items[child].body, prepared_instruction)
             task["preflight"]["turns"][-1]["prompt_sha256"] = hashlib.sha256(
@@ -622,6 +623,7 @@ def verify_completion(session: ParentSession) -> list[int]:
                     ended(job)
     check_task_adoptions(session.gh, parent.body)
     from lib.ops_review.merge_gate_impl import completion as merge_completion
+    from lib.ops_review.merge_gate_impl import knowledge_states
 
     merged: set[int] = set()
     pulls = session.gh.pulls()
@@ -694,7 +696,26 @@ def verify_completion(session: ParentSession) -> list[int]:
         raise ValueError(
             "no completed implementation targets; cancellation is not success"
         )
-    return sorted(merged)
+    companions = set()
+    for state in knowledge_states(session.store, session.row):
+        for target in state["targets"].values():
+            if target.get("implementation_pr") not in merged:
+                continue
+            n = target["number"]
+            confirmed = merge_completion(
+                session.store, session.gh.repo, session.parent, n
+            )
+            pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
+            if (
+                pr.get("number") != n
+                or pr.get("merged") is not True
+                or pr.get("state") != "closed"
+                or confirmed["merge_commit"] != pr.get("merge_commit_sha")
+                or confirmed["merge_head"] != pr["head"]["sha"]
+            ):
+                raise ValueError(f"PR #{n}: companion knowledge merge is not confirmed")
+            companions.add(n)
+    return sorted(merged | companions)
 
 
 def report(
@@ -823,8 +844,12 @@ def worker_command(
     if manual and args.command in {"inspect-worker", "stop-worker"}:
         from .manual_workers import inspect_manual
 
+        if (result_id := getattr(args, "result_id", None)) is not None:
+            return inspect_manual(session, args.child, stop=False, result_id=result_id)
         return inspect_manual(session, args.child, stop=args.command == "stop-worker")
     if args.command == "inspect-worker":
+        if getattr(args, "result_id", None) is not None:
+            raise ValueError("--result-id requires a manual worker")
         return inspect_worker(session, args.child)
     if args.command == "stop-worker":
         return stop_worker(session, args.child, load(Path(args.spec)))

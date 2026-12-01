@@ -11,11 +11,11 @@ import pytest
 import torch
 from numpy.typing import NDArray
 
-import src.tennis_scene.pipeline.components.ball_detection as ball_component
+import src.tennis_scene.pipeline.components.ball.ball_detection as ball_component
 from src.tasks.ball_detection.model_io import BallPrediction
 from src.tasks.ball_detection.model_io.candidates import decode_candidates
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
-from src.tennis_scene.pipeline.components.ball_detection import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import (
     BallDetectionModule,
     BallDetectionOutput,
 )
@@ -90,7 +90,9 @@ def test_predict_video_consumes_typed_task_prediction(
 
 
 def _process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, num_frames: int, tail_policy: str = "backfill") -> BallDetectionOutput:
-    from src.tennis_scene.pipeline.components.ball_detection import BallDetectionInput
+    from src.tennis_scene.pipeline.components.ball.ball_detection import (
+        BallDetectionInput,
+    )
     from src.tennis_scene.pipeline.contracts import SourceVideo
 
     packets = [FramePacket(index=i, frame=np.zeros((4, 6, 3), dtype=np.uint8), original_size=(6, 4)) for i in range(num_frames)]

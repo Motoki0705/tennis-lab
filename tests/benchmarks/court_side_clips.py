@@ -25,29 +25,29 @@ import numpy as np
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     load_dataset_manifest,
 )
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
-from src.tennis_scene.pipeline.components.court_side import CourtSideModule
+from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource
-from src.tennis_scene.pipeline.definition import standard_definition
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.imports.ball_annotations import convert_ball_annotation
 from src.tennis_scene.pipeline.input_assembly.reconstruction import (
     CourtSideInputAssembler,
 )
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.utils.io import json_value, write_json_atomic
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "src/tennis_scene/configs"
 # Human-confirmed sides (knowledge run-scene-component-meiji-target2-20260925/side_confirmation.json).
@@ -63,7 +63,7 @@ def compose_runtime(repo: Path, report: Path, device: str, overrides: list[str],
     with initialize_config_dir(version_base="1.3", config_dir=str(CONFIG_DIR)):
         config = compose(config_name="pipeline", overrides=applied)
     (report / f"{name}.pipeline_config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
-    return PipelineRuntimeConfig.from_config(config, bind_inputs=False), applied
+    return PipelineRuntimeConfig.from_config(config, bind_inputs=False, bind_event_detection=False), applied
 
 
 def clip_source(clip: Path) -> tuple[ClipManifest, ClipSource]:
@@ -117,6 +117,8 @@ def decide(runtime: PipelineRuntimeConfig, clip: Path, store_root: Path) -> dict
         raise FileNotFoundError(f"{manifest.clip_id}: no court_calibration artifact; run observe first")
     calibration = store.load(reference, ArtifactCodec(CourtCalibrationOutput))
     module = CourtSideModule(source.camera_ids, runtime.court_side, max_frames=runtime.sampling_max_frames)
+    if runtime.ball_detection is None:
+        raise ValueError("Court-side comparison requires the ball detector configuration")
     assembler = CourtSideInputAssembler(runtime.ball_detection.score_threshold)
     detector: dict[str, BallDetectionOutput] = {}
     for camera in source.camera_ids:

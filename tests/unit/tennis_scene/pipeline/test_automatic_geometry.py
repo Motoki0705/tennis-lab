@@ -5,16 +5,16 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from src.tennis_scene.pipeline.components.camera_geometry import (
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CalibrationSet,
     CameraGeometryConfig,
     LocalCourtCalibration,
     SideEvidence,
     resolve_camera_geometry,
 )
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
-from src.tennis_scene.pipeline.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
+from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.geometry.triangulation import PinholeCamera
 
 
@@ -79,7 +79,7 @@ def _static_court(status: str = "ok") -> CourtKPResult:
 
 
 def test_static_calibration_fits_every_accepted_view_from_frame_zero() -> None:
-    from src.tennis_scene.pipeline.components.camera_geometry import (
+    from src.tennis_scene.pipeline.components.court.camera_geometry import (
         calibrate_local_courts,
     )
     calibration = calibrate_local_courts(_static_court(), ("cam0", "cam1", "cam2"), size=(1280, 720), config=CameraGeometryConfig())
@@ -90,7 +90,7 @@ def test_static_calibration_fits_every_accepted_view_from_frame_zero() -> None:
 
 
 def test_rejected_homography_excludes_the_camera_explicitly() -> None:
-    from src.tennis_scene.pipeline.components.camera_geometry import (
+    from src.tennis_scene.pipeline.components.court.camera_geometry import (
         calibrate_local_courts,
     )
     calibration = calibrate_local_courts(_static_court("joint_optimization_failed"), ("cam0", "cam1", "cam2"),
@@ -102,7 +102,7 @@ def test_rejected_homography_excludes_the_camera_explicitly() -> None:
 def test_static_calibration_requires_exactly_frame_zero() -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.components.camera_geometry import (
+    from src.tennis_scene.pipeline.components.court.camera_geometry import (
         calibrate_local_courts,
     )
     court = _static_court()

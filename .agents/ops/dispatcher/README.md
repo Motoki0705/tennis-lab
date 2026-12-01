@@ -17,21 +17,18 @@
 ## 明示実行と保存物
 
 Pythonのimport rootは `.agents/ops`。`--cwd` はcommit済みでtrackedファイルがcleanなgit checkoutを指定する。
-管理CLIの入口も本体import前にcheckoutを保護する。registry取得順と更新中の保守status/stopは
-[共通checkout lock](../lib/README.md#registryと保守呼出のlock順)に従う。
+registryの取得順は[registryのlock順](../lib/README.md#registryのlock順)に従う。
 `--run-dir` は毎回新規にする。run dirは0700、JSONは0600でatomic writeする。
 本文・ローカルパス等が入るため、保存物をそのまま公開issueへ貼らない。
 `--parent-state-dir` 省略時は [parent](../parent/README.md#責務と状態の正本) と同じregistryを使う。
 
 ```bash
 # previewでも判定agentは1回起動する。GitHubへは書かず、割当可能なcandidatesは返さない
-PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python -m dispatcher.judgement \
+tl dispatcher-judgement \
   --repo Motoki0705/tennis-lab --cwd "$worktree" --run-dir "$run_dir"
 
 # 判断コメントと実行根拠まで記録する。親の予約・起動は行わない
-PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python -m dispatcher.judgement \
+tl dispatcher-judgement \
   --repo Motoki0705/tennis-lab --cwd "$worktree" --run-dir "$run_dir" --apply
 ```
 
@@ -275,8 +272,8 @@ fake GitHub・fake Claude CLI・一時registry・使い捨てgitを使う。既�
 
 ## 半日周期とsupervisor
 
-判定・常駐jobは [共通launcher](../lib/README.md#既存cliと新規jobの接続) から起動する。
-`python -m dispatcher` はschedule・割当・runtime管理の入口。systemd用の同じ入口は `dispatch.py`。
+判定・常駐jobは `tl` から起動する（[運用入口の起動](../lib/README.md#運用入口の起動)）。
+`tl dispatcher` はschedule・割当・runtime管理の入口。systemd用の同じ入口は `dispatch.py`。
 `service.py` は判定agentの予定実行、`schedule.py` はAsia/Tokyoのslotとrun journal、
 `supervisor.py` はregistry内の担当予約・イベント・実行枠、`worker.py` / `runtime.py` は共通ランナーへの接続を担当する。
 `state.py` は同じparent registryを読み、欠落時の再初期化を防ぐ。担当台帳は増やさない。
@@ -293,6 +290,8 @@ fake GitHub・fake Claude CLI・一時registry・使い捨てgitを使う。既�
 schedule/runの正本は `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/dispatcher/schedule.json`。
 初期化はdisabledで、初期化時点の直前slotまでを消費済みにする。過去の予定を導入直後に実行しない。
 `--state-dir` と `--parent-state-dir` は使い捨て試験用にも指定できる。
+両ディレクトリと判定runの保存経路には [状態ルートの所有者・権限](../parent/README.md#排他とio) の条件が適用される。
+`~/.local` と `~/.local/state` が `0775` の環境でも、単一ユーザー専用グループの条件を満たせば既定の保存先を使える。
 scheduleもregistryと同じ `Store.locked()` 内で保存し、長い判定の重複は別の `judgement.lock`、
 supervisorの重複は `supervisor.lock` で防ぐ。JSON破損・未知version・不正設定は停止し、初期化し直さない。
 
@@ -304,6 +303,10 @@ dispatcherの観測は全担当を競合検査し、I/O前後でscheduleも照�
 
 runnerのstatus/stopは対象job/runのintentを保存してregistryを解放し、応答後に新しいtransactionで
 同じ担当・assignment・job・run・委任を照合する。停止intentは待機前に保存し、応答不明でも保持する。
+supervisorは[物理D:の空き](../d_capacity/README.md)を起動直前に確認する。容量不足や測定エラーでは
+予約を保持し、起動を保留する。既存runtimeの状態照合は続く。`supervise --once` の保留は終了コード75で理由を返す。
+共通ランナー側で容量の拒否が起きたときは、CLI未起動の記録とランナーの終了を照合する。拒否された試行の記録は
+job配下の `capacity-refusals/` に残す。同じ予約は容量回復後に起動できる。途中で明示停止を受けた予約は取り消す。
 acceptと親の完了適用は、後続のGitHub authorization照合も終えてからruntime/result.jsonのrun IDを
 再照合する。その後は外部I/Oを挟まずに受理・終了状態を保存し、古いrunから担当や容量を変更しない。
 dispatcherからのrunner待機は1呼出し60秒を上限とし、timeout・runの置換・回収未確認を終了成功にしない。
@@ -315,19 +318,17 @@ workerログの受領・公開と、保存時に変わったjobの判断記録�
 runnerが停止ハンドラを持つ前の要求は起動証拠を待って扱い、runner未起動なら照会や手動回収を要求しない。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher init \
+tl dispatcher init \
   --repo Motoki0705/tennis-lab --cwd "$PWD" --max-parents 1 --max-children 2
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher status
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher enable
+tl dispatcher status
+tl dispatcher enable
 # 通常はtimerがrun、常駐supervisorがsuperviseを呼ぶ
-PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python -m dispatcher run
-.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" --supervisor -- --once
+tl dispatcher run
+tl dispatcher supervise --once
 # 明示的な再判断。disabled中や終了未確認runがある場合は実行しない
-PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- \
-  .venv/bin/python -m dispatcher run --explicit
+tl dispatcher run --explicit
 # 今後の割当の設定。既存親の子上限・実行設定は黙って変更しない
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher configure --max-parents 2 --max-children 2
+tl dispatcher configure --max-parents 2 --max-children 2
 ```
 
 `status` はenabled、直近/次回/due slot、判定の結果・失敗、候補のstale/既存担当/枠待ち、
@@ -394,12 +395,12 @@ completedは子の終了確認後にだけ担当endedへ移す。GitHubのmerge/
 
 ```bash
 # 自動の新規判定・割当・起動を無効化（既存runtimeは継続）
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher disable
+tl dispatcher disable
 # 判定と管理対象の全runtimeへ停止要求。担当・履歴は保持
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher shutdown
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher stop --parent 123
+tl dispatcher shutdown
+tl dispatcher stop --parent 123
 # 状態を照合し、同じsessionで戻す。既存子の生存は枠に残る
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher resume --parent 123 --reason-file tmp/resume.md
+tl dispatcher resume --parent 123 --reason-file tmp/resume.md
 ```
 
 停電・SIGKILL後は `status`、registry内のjob、privateなworker.log/runner.stderr/runtime記録を照合する。
@@ -416,6 +417,9 @@ sessionが取れなかったrunから別sessionを自動生成しない。この
 破損stateや起動記録の復元では原本を退避し、実プロセス・runtimeとの照合結果を残す。lockファイルを削除して排他を回避しない。
 
 ### registry欠落からの復旧
+
+journal が registry JSON の破損、形式不正、索引と親レコードの不一致・欠落を表示した場合も、この手順で原本を退避し、照合できるバックアップを復元する。
+v2 は `registry.json` と対応する `parents/` のレコードを同じ保存時点の組として復元する。
 
 初回initはscheduleとjudgements/workersの記録がない場合だけ、欠落したregistryを初期状態として扱う。
 registryを先に保存してからdisabledのscheduleを作る。初期状態の空registryや、まだ一度も担当を予約していない
@@ -452,7 +456,7 @@ spin ops install dispatcher --dry-run
 spin ops install dispatcher
 systemd-analyze calendar '*-*-* 08:00:00 Asia/Tokyo' '*-*-* 20:00:00 Asia/Tokyo'
 systemd-analyze --user verify .agents/ops/dispatcher/systemd/*
-PYTHONPATH=.agents/ops .venv/bin/python -m dispatcher init --repo Motoki0705/tennis-lab --cwd "$PWD"
+tl dispatcher init --repo Motoki0705/tennis-lab --cwd "$PWD"
 spin ops on dispatcher
 systemctl --user cat tennis-lab-dispatch-judgement.timer tennis-lab-dispatch-supervisor.service
 systemctl --user list-timers --all 'tennis-lab-dispatch-*'
@@ -465,15 +469,24 @@ spin ops off dispatcher
 
 再開時はinitを繰り返さず、status/実プロセスを照合して `spin ops on dispatcher` を実行する。
 停止後に管理job・子・判定の照合が残ると非0を返す。既存の復旧手順で確認してから再開する。
+状態ファイルの失敗では `spin ops logs dispatcher` に理由・対象種別・復旧手順が出る。
+表示する `dispatcher/schedule.json` などは既定の保存先に対する識別子で、override 時は指定した状態ディレクトリを確認する。
+同じ所有者の通常の一時ファイルは残っていても次の書き込みが進む。危険な一時ファイルを拒否した場合は
+dispatcher と書き手の停止を確認し、リンクを辿らずに該当エントリを確認・退避してから status を照合する。
 timerはPersistent=trueで復帰時を1回へ集約する。ランダム遅延はなく、精度は1秒。
 supervisorは1秒ごとにruntime/イベントを照合するが、判定agentを呼ばない。
 
-メインcheckoutの保守では、[共通checkout lock](../lib/README.md#メインcheckoutと運用jobの排他) を
-排他的に取得し、statusで判定・親・子の未終了記録がないことを確認してから、supervisorのmain
-processへSIGHUPを送る。この保守停止は内部enabledを保持する。SIGTERM/SIGINTによる通常停止は
-従来どおりshutdownする。SIGHUPをjob実行中に送らない。更新後は停止前にactive・enabledだった
-supervisorだけを、内部enabledとunitのenabledを再確認して再開する。
-systemdのKillMode=control-groupは停止時の離脱子孫も対象にする。複数ホストの排他は行わない。
+新しいruntime世代がactiveになると、supervisorは周期のreconcileを終えた境界で `{"result":"handover"}` を出して終了0で退出し、
+`Restart=always` で新しい世代から起動し直す（[常駐serviceの入替え](../native/README.md#常駐serviceの入替え)）。
+判定・親・子のworkerは `systemd-run --user --scope` で自分のscopeに置くため、入替えで止まらない。
+`Runtime.spawn()` は、systemd-run が scope の登録を終えて worker を exec するまで（`/proc/<pid>/cmdline` から `--unit=` が消えるまで）待ってから戻る。
+登録前の起動は service の cgroup にあり、supervisor の退出で一緒に止まるため、登録を確かめるまで次の周期の境界へ進まない。
+登録が60秒で終わらなければ起動を止める。systemd-run が登録前に終了した（scope の起動に失敗した）ときは終了値を返し、
+supervisor は job ごとに1回 stderr へ `dispatcher: worker launch <job> exited with status <n> before it was seen in its scope; see its worker.log` を出す。
+どちらの場合も予約は `reserved` のまま残り、次の周期かその次の supervisor が1回だけ起動し直す。worker が reserved→starting を同じlockで取るため、二重には起動しない。
+次のsupervisorが保存済みのjobから照合する。`supervisor.lock` が二重起動を防ぐ。
+SIGTERM/SIGINTによる通常停止（`systemctl --user stop`・`restart`）はshutdownし、実行中のjobも止める。
+入替えのためにunitをrestartしない。複数ホストの排他は行わない。
 
 検証は `test_dispatcher_supervisor.py`。fake GitHub/時計/CLI、一時registry、使い捨てgitとfake systemctlで行う。
 実エージェント・GitHub書込・ホストunit導入は実機検証へ引き継ぐ。

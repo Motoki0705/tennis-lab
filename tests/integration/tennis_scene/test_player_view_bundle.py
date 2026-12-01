@@ -19,15 +19,15 @@ from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SCENE_MASK_FIELDS, SCENE_REASON_FIELDS, SceneResult
 from src.tennis_scene.scripts.export_player_view_cameras import main as camera_main
 from src.tennis_scene.visualization.blender.export.pointcache import read_pc2
-from src.tennis_scene.visualization.player_view import (
-    BUNDLE_SCHEMA,
-    PlayerViewBundleConfig,
-    export_player_view_bundle,
-)
 from src.tennis_scene.visualization.player_view.__main__ import main
 from src.tennis_scene.visualization.player_view.blender import (
     PlayerViewRenderConfig,
     prepare_blender_shot,
+)
+from src.tennis_scene.visualization.player_view.bundle import (
+    BUNDLE_SCHEMA,
+    PlayerViewBundleConfig,
+    export_player_view_bundle,
 )
 from src.tennis_scene.visualization.player_view.camera_bundle import (
     CAMERA_SCHEMA,
@@ -40,6 +40,7 @@ from src.tennis_scene.visualization.player_view.video import (
     validate_render,
 )
 from src.utils.checksum import dual_sha256
+from tests.support.tennis_scene.annotations import with_fixture_ball_events
 
 pytestmark = pytest.mark.integration
 
@@ -474,13 +475,16 @@ def _store(inputs: Inputs, root: Path) -> ClipStore:
         dependencies={"body": body},
         provenance={},
     )
-    export_scene(store, scene, assembled)
+    export_scene(store, scene, assembled, node="scene_assembly")
     return store
 
 
+@pytest.mark.parametrize("version", [2, 3])
 def test_saved_scene_bundle_preserves_ids_frames_masks_and_placed_geometry(
-    inputs: Inputs, tmp_path: Path
+    inputs: Inputs, tmp_path: Path, version: int,
 ) -> None:
+    if version == 3:
+        save_scene_result(with_fixture_ball_events(load_scene_result(inputs.scene)), inputs.scene)
     before = _snapshot(tmp_path)
     output = tmp_path / "bundle"
     manifest = json.loads(_export(inputs, output).read_text())

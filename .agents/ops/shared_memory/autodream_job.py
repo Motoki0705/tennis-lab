@@ -1,23 +1,31 @@
-"""Run one finite AutoDream job through checkout_job.py."""
+"""Run one finite AutoDream job through tl shared-memory-autodream."""
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
-import os
 import signal
 import sys
 from pathlib import Path
 from types import FrameType
 from typing import NoReturn
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 if __name__ == "__main__":
-    from lib.checkout_lock import require_checkout_job
+    from runtime.entry import require
 
-    require_checkout_job()
+    require()
 
-from lib.checkout_lock import CHECKOUT_ROOT_ENV, state_root  # noqa: E402
+from lib.state_files import state_root  # noqa: E402
+from runtime.context import repo_root  # noqa: E402
 
 from shared_memory.autodream import DEFAULT_THRESHOLDS, Thresholds, run  # noqa: E402
 from shared_memory.autodream_plan import DEFAULT_RUNNER_TIMEOUT  # noqa: E402
@@ -52,7 +60,7 @@ def main() -> int:
     }
     try:
         result = run(
-            Path(os.environ[CHECKOUT_ROOT_ENV]),
+            repo_root(),
             state_dir=args.state_dir or state_root() / "shared-memory",
             remote=args.remote,
             thresholds=Thresholds(

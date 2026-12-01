@@ -36,6 +36,8 @@ storage CLIにはメインoutputsか `.worktree-outputs` の正規pathを指定�
 単位内のすべてのsymlinkを拒否する。LinuxのreadlinkはO_PATHのfdを使っても古いsymlinkのatimeを更新するため、
 読取専用dry-runを守るためにreadlink前に拒否する。管理payloadは実ファイル/hardlinkを使い、既存リンクは書き換えない。
 
+[config.toml](config.toml) の `worktree_outputs_on_mirror = true` では、worktreeの永続出力をE:だけに置く。このときD:の `<main>/.worktree-outputs` は、E:の対応pathをそのまま指すsymlinkでなければならない。リンク先はmount上の実ディレクトリとする。D:の実ディレクトリ、別のリンク先、リンクの欠落はエラーにする。worktreeの `outputs` リンクは引き続き `<main>/.worktree-outputs/<name>` を指す。リンクを通してD:とE:が同じbytesを指すので、これらの出力はどちらの層でもmirror/evict/hydrateの単位にしない。D:のdataとの間のhardlinkは `EXDEV` で失敗する。この設定がなければ上のD:配置を要求し、リンクにしたrootを拒否する。
+
 hardlinkはD:内またはE:内で使い、D:/E:間では使わない。コピーは**単位内**のhardlinkを維持し、
 別単位・別tierには独立したinodeを作る。削除するのは対象単位の名前だけ。記録には論理サイズ、
 重複を除いた割当量、外部hardlink、回収見積り、filesystem空きの実測差を分けて残す。
@@ -103,7 +105,9 @@ Linuxでは `O_PATH|O_NOFOLLOW` のfdからの `readlinkat(fd, "")` でも古い
 初回の移行では過去outputsをE:だけに保持し、D:のoutputs rootは空から始める。
 常駐入力をhash照合して取得し、許可したE:参照を作る。Clip Studio利用者と切替中の停止・再開時刻を調整し、
 D:の元のdata相対pathからraw動画とprocessedの `projects.json` を開けることを確認する。
-容量の受入はLinux側の空きで判定し、Windows物理D:の差は別記録とする。VHDXのsparse化・圧縮は今回に含めない。
+移行の容量受入はLinux側の空きを使う。新規起動の可否は
+[物理D:の容量watchdog](../d_capacity/README.md)がWindows側の空きを使って判定する。
+VHDXのsparse化・圧縮はこの移行の対象外。
 
 ## checkpoint単位とCI assets
 
@@ -162,26 +166,21 @@ installerは/optのhelper/config、system unitのtennis-data-mount.service依存
 
 ## CLI
 
-実行したい実装があるcheckoutから、dry-runも含めて必ず有限の
-[checkout launcher](../lib/README.md#既存cliと新規jobの接続) を使う。
+dry-runも含め、全subcommandを `tl storage-tier` で起動する（[運用入口の起動](../lib/README.md#運用入口の起動)）。
+`tl` は有効なruntime世代を、設定済みのメインcheckoutに対して実行する。
 
-linked worktreeのコード/configを使い、`--repo` でmainを指定できる。mainの更新は不要。
+linked worktreeのコード/configをメインcheckoutに対して試す場合は、明示した開発モードで起動する。どちらも更新しない。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops" PYTHONDONTWRITEBYTECODE=1
-R="$(git rev-parse --path-format=absolute --git-common-dir)"
-R="$(dirname "$R")"
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier --repo "$R")
+S=(tl --dev "$PWD" storage-tier)
 "${S[@]}" scan
 ```
 
-user serviceのコード参照先はmainのままなので、有効化前にmain側にもレビュー済みの常駐/参照設定と実装が必要。
-worktreeのCLI成功だけでserviceも更新済みとは扱わない。他人のdirtyファイルは変更せず、所有者と反映を調整する。
+user serviceは `origin/main` から作った有効世代を実行する。有効化前に、レビュー済みの常駐/参照設定をmainへmergeする。
+開発モードのCLI成功だけでserviceも更新済みとは扱わない。
 
 ```bash
-export PYTHONPATH="$PWD/.agents/ops"
-export PYTHONDONTWRITEBYTECODE=1
-S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/python -m storage_tier)
+S=(tl storage-tier)
 "${S[@]}" scan
 "${S[@]}" mirror data/ball_detection/example-v1 --dry-run
 "${S[@]}" mirror data/ball_detection/example-v1
@@ -201,7 +200,7 @@ S=(.venv/bin/python .agents/ops/checkout_job.py --repo "$PWD" -- .venv/bin/pytho
 directoryもO_NOATIMEで読み、計測不能は0bytesとせず明示エラーにする。これらは掃除の対象外のままである。
 `index --dry-run` は選んだE:単位だけをhashし、サイズ・ファイル数・tree digest・atime保持を出す。
 dry-runはlock・manifest・ディレクトリ・記録・コピーを作らない。
-終了コードは0=成功または保持、1=安全条件・照合の失敗、2=構文、75=launcherなし。E:未mountはdry-runでも失敗する。
+終了コードは0=成功または保持、1=安全条件・照合の失敗、2=構文、78=`tl` 外からの起動。E:未mountはdry-runでも失敗する。
 
 移行後に `activate` で `.storage-tier/active.json` を作る。単位を明示しない実際の日次 `cycle` はこの有効化を必須とする。
 共通の `PathResolver` と非Hydra入力境界が、
@@ -209,6 +208,43 @@ D:にないDATA/CHECKPOINT/ARTIFACTを取得CLI付きの明確なエラーにす
 診断のためE:の存在をstatするだけで、payloadは読まず自動取得もしない。未mountも別のエラーで止める。
 repo外の任意rootや共通境界を通らないconsumerは従来のmissing-fileエラーのまま。
 新しいOUTPUTの作成は許可する。学習入口やqueueコマンドの個別変更はしない。
+
+## 一時的なhot copy
+
+必要な読込速度を満たせる場合はE:の正本を直接使う。一時的にD:へ複製する入力は、メインcheckoutの
+`data/` 配下で版を付け、読取り専用で使う。[config.toml](config.toml) の `dataset_containers` に属する版を使うか、
+独立した版のrootを `dataset_units` に宣言する。複製する前に、日次cycleを動かすcheckoutにも宣言を反映する。
+元データがE:の別の場所にある場合は、対応するE:のrepo相対pathに内容を固定した版を用意し、ファイル一覧と
+SHA-256を元データと照合してからhydrateする。`resident_units` は恒久的にD:へ置く入力に使う。
+2026-11-14に作られた `~/tennis-hot` 約147 GiBは単位の管理外で解放日もなく、
+[容量障害](https://github.com/Motoki0705/tennis-lab/issues/2361)までD:に残った。
+
+1. 複製前に、担当issueへ責任者、jobまたはrun、D:を使う理由、E:の複製元とD:の複製先、見込みbytes、
+   使用期限、解放確認日を記録する。日時にはタイムゾーンを付け、解放確認日は予定する最終利用日の14日後にする。
+   責任者は期限までに利用を終えるか、容量を再確認して期限前に記録を更新する。解放まではコピーの容量を確保する。
+2. [CLI](#cli) の `scan` で意図したE:のデータセット版が見つかり、D:の複製先が存在しないことを確認する。
+   `index --dry-run` でサイズを見積もる。`/mnt/d` がWindowsのD:をmountしていることを確認し、物理D:とguestの空きを測る。
+   コピー全体、ファイルシステムとVHDXの管理領域、他jobが今後書き込む最大量を見込む。guestに収まり、
+   物理D:にwatchdogの閾値（既定20 GiB）以上の空きが残る場合に複製する。
+   watchdogが止めるのは新規起動で、実行中のjobと手動コピーは引き続き容量を使う。
+
+   ```bash
+   unit=data/ball_detection/example-v1
+   "${S[@]}" scan
+   "${S[@]}" index "$unit" --dry-run
+   findmnt --mountpoint /mnt/d
+   df -B1 / /mnt/d
+   ```
+
+3. 容量確認後に `"${S[@]}" hydrate "$unit"` を実行し、`hydrated` の結果と `.storage-tier/audit.jsonl` の
+   該当単位の記録を担当issueに残す。hydrateは両側を照合してmanifestを記録する。処理はコピーを読み、結果をE:のworktree outputsへ書く。
+4. 完了・中止時に、queueの参照と単位外に作った一時hardlinkを外し、最終利用日を担当issueに記録する。
+   別名がブロックを保持している間は、その容量もコピーの使用量として扱う。
+   解放確認日には、日次cycleで削除済みか確認するか、`"${S[@]}" evict "$unit" --dry-run` を実行する。
+   `would_evict` なら `"${S[@]}" evict "$unit"` を実行し、`evicted` または `scan` でE:だけにあることを確認する。
+   使用中・atime条件未達・照合失敗なら、理由と次回の確認日を同じissueに残す。
+   解放には[通常の14日atimeと照合の条件](#照合と除外条件)を使う。LinuxとWindowsの空きは別々に記録する。
+   Windowsの空きを回収するには[trimとcompact](wsl-vhdx.ja.md)が必要な場合がある。
 
 ## 照合と除外条件
 
@@ -327,7 +363,7 @@ repo/E:の基準mountから単位rootまで全成分をnofollow FDで開き、�
 D:`<repo>/.storage-tier/audit.jsonl` に、照合・取得・失敗・削除前確認・完了のUTC時刻、単位、サイズ、
 照合方式を残す。変更処理はrepoごとに排他し、dry-runはlockも作らない。同じ場所の `transactions/` に
 削除の永続intentを置く。
-他UIDの除外範囲も各監査eventに残す。失敗はauditとserviceのjournalだけに残し、通知は送らない。
+他UIDの除外範囲も監査記録に残す。
 通常dirの読取専用 `index --dry-run` は単位quietを省く（rootファイル投影はfd/cwd/mmapを検査）。どちらもE:側mount参照検査の証拠にはならない。
 manifestの認証・削除許可も行わない。実機確認は `verify --dry-run` で両側を検査し、E:の `quiet` 通過とmetadata不変を記録する。
 配置切替前は、既存D:/E:ペアの読取専用対応付けによる確認と、未切替配置を拒否する通常CLIの結果を分ける。
@@ -459,8 +495,11 @@ spin ops logs storage-tier --lines 100
 spin ops off storage-tier
 ```
 
-user timerは毎日05:30 Asia/Tokyo、最大15分のjitter。失敗はjournalと `audit.jsonl` に残すだけで、
-通知helperや `OnFailure` は置かない。有効化前に実行ユーザーのプロセス検査を実機で確認する。他UIDは合意上の対象外である。
+user timerは毎日05:30 Asia/Tokyo、最大15分のjitter。serviceが失敗すると、systemdが通知用unitを起動してWindowsトーストを送る。
+通知には失敗したunit名と対応する `journalctl --user -u` コマンドを載せる。送信結果はuser journalに記録し、
+`spin ops logs storage-tier` で確認できる。[物理D:の容量gate](../d_capacity/README.md) が新規jobを拒否していてもcycleは実行できる。
+
+有効化前に実行ユーザーのプロセス検査を実機で確認する。他UIDは合意上の対象外である。
 systemのmount unitへの順序依存は張らず、毎回mountを確認する。installはunitのリンクだけで、有効化は別操作。
 
 ## 移行と検証
@@ -487,7 +526,7 @@ systemのmount unitへの順序依存は張らず、毎回mountを確認する�
    mirror→evict→hydrateを確認する。`statvfs` の空き、記録、consumer読込み、同UID検査、失敗のjournal/auditを確認してtimerを有効化する。
    queue記録と他UIDのプロセスは単位を保護しない。
    外部hardlinkがあれば空きが戻らない場合がある。rollbackはconsumer停止中に保存したsymlink entryを戻すが、
-   D:の新規書込みは別に保持する。ルートVHDXの移設・圧縮は対象外。
+   D:の新規書込みは別に保持する。Windows側のディスク保守は [UbuntuのVHDX保守手順](wsl-vhdx.ja.md)を参照する。
 
 検証は `tests/integration/agents_ops/test_storage_tier.py` の一時実ファイル・擬似mount/procで行い、
 実fdとhardlinkも確認する。CLI/worktreeは `tests/e2e/agents_ops/test_storage_tier_cli.py`、

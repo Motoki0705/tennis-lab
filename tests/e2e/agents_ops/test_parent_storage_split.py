@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
+import shutil
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -47,6 +50,92 @@ def test_migration_preserves_records_and_only_changes_selected_file(
     with module.Store(directory).locked() as store:
         assert store.parents["o/r#1"]["tasks"]["10"]["evidence"] == "updated"
         store.migrate()  # Idempotent; no loss of newer evidence.
+
+
+@pytest.mark.parametrize("replaced", ["registry", "parents"])
+def test_directory_replacement_refuses_save_under_an_old_lock(
+    parent_env: ParentEnv, replaced: str
+) -> None:
+    module = importlib.import_module("parent.state")
+    directory = parent_env.root / "state"
+    store = module.Store(directory)
+    with store.locked():
+        store.parents["o/r#1"] = record("claude:original")
+        store.save()
+        store.migrate()
+    original = directory if replaced == "registry" else directory / "parents"
+    previous = parent_env.root / "previous"
+    replacement = parent_env.root / "replacement"
+    row_name = module.digest("o/r#1") + ".json"
+    row_relative = (
+        Path("parents") / row_name if replaced == "registry" else Path(row_name)
+    )
+    shutil.copytree(original, replacement)
+    data = (original / row_relative).read_bytes()
+
+    with store.locked():
+        original.rename(previous)
+        replacement.rename(original)
+        store.parents["o/r#1"]["tasks"]["10"]["evidence"] = "must not be saved"
+        with pytest.raises(
+            (OSError, ValueError), match="directory.*changed|directory_changed"
+        ):
+            store.save()
+
+    assert (original / row_relative).read_bytes() == data
+    assert (previous / row_relative).read_bytes() == data
+
+
+@pytest.mark.parametrize("fault", ["symlink", "replace", "interrupted"])
+def test_v2_index_failure_preserves_split_registry_for_retry(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    module = importlib.import_module("parent.state")
+    directory = parent_env.root / "split"
+    store = module.Store(directory)
+    with store.locked():
+        store.parents["o/r#1"] = record("claude:previous")
+        store.save()
+        store.migrate()
+    index = directory / "registry.json"
+    row = directory / "parents" / (module.digest("o/r#1") + ".json")
+    before = (index.read_bytes(), row.read_bytes())
+    state = store.read_data()
+    link = directory / "registry.json.tmp"
+    target = parent_env.root / "private-target"
+    target.write_text("preserve target")
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    request = native.request
+
+    def fail_index(client: object, op: str, **fields: object) -> object:
+        if op == "publish":
+            if fault == "interrupted":
+                raise KeyboardInterrupt
+            next(directory.glob(".registry.json.*.tmp")).unlink()
+        return request(client, op, **fields)
+
+    with monkeypatch.context() as patch:
+        if fault == "symlink":
+            link.symlink_to(target)
+        else:
+            patch.setattr(native, "request", fail_index)
+        expected = KeyboardInterrupt if fault == "interrupted" else OSError
+        with pytest.raises(expected), store.locked():
+            store.parents["o/r#1"]["status"] = "released"
+            store.parents["o/r#2"] = record("claude:new")
+            store.save()
+
+    assert target.read_text() == "preserve target"
+    assert (index.read_bytes(), row.read_bytes()) == before
+    assert set(row.parent.iterdir()) == {row}
+    assert module.Store(directory).read_data() == state
+    link.unlink(missing_ok=True)
+    with module.Store(directory).locked() as retry:
+        retry.parents["o/r#1"]["status"] = "released"
+        retry.save()
+    assert (
+        module.Store(directory).read_data()["parents"]["o/r#1"]["status"] == "released"
+    )
 
 
 @pytest.mark.parametrize("migrate", [False, True])
@@ -154,6 +243,60 @@ def test_metrics_are_private_and_requests_are_reused(parent_env: ParentEnv) -> N
     assert p.env["CLAUDE_CODE_SESSION_ID"] not in log.read_text()
     assert str(p.root) not in log.read_text()
     assert result.returncode == 0
+
+
+def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    log = p.root / "metrics.jsonl"
+    p.cli(
+        "register",
+        # The test passes its development launch environment on without tl,
+        # so T0 comes from /proc/self/stat; tl's TL_RUNTIME_LAUNCH_NS is
+        # covered by test_parent_metrics_entry and the metrics unit tests.
+        extra={"PARENT_METRICS_FILE": str(log)},
+    )
+    text = log.read_text()
+    row = json.loads(text)
+    assert row["schema_version"] == 2 and row["entry"] is True
+    # T0-T3: launcher to entry, the launch check, imports, parse, command.
+    assert row["launch_source"] == "proc_stat" and row["launch_seconds"] >= 0
+    # The metrics module itself is imported only after the launch check.
+    assert set(row["phases"]) == {
+        "entry_import",
+        "runtime_validate",
+        "metrics_import",
+        "implementation_import",
+        "parser_build",
+        "argument_parse",
+    }
+    assert row["process_elapsed_seconds"] > row["python_elapsed_seconds"]
+    assert row["startup_cpu_seconds"] > 0
+    # T4/T5/T8: registry work, its exclusive lock and the files it read.
+    assert {"import", "registry.read", "registry.save"} <= set(row["components"])
+    assert row["locks"]["registry:ex"]["acquisitions"] >= 1
+    assert row["locks"]["registry:ex"]["held_at_exit"] == 0
+    assert row["files"]["registry_index"]["count"] >= 1
+    # T6/T7: requests by fixed route and children by fixed program category;
+    # every request and child of this command has a category of its own.
+    routes = importlib.import_module("parent.metrics")._GITHUB_ROUTES
+    assert row["github_endpoints"]
+    for name in row["github_endpoints"]:
+        verb, _, route = name.partition(" ")
+        assert verb in {"GET", "POST", "PATCH", "PUT", "DELETE"} and route in routes
+    assert row["subprocesses"]
+    for name in row["subprocesses"]:
+        assert re.fullmatch(r"(git|tl) [a-z-]+|python -m [a-z_.]+|[a-z-]+", name)
+        assert "other" not in name
+    assert (
+        sum(e["requests"] for e in row["github_endpoints"].values())
+        == (row["github_requests"])
+    )
+    # T9: resources of this process.
+    assert row["resources"]["peak_rss_kib"] > 0
+    for private in (p.env["CLAUDE_CODE_SESSION_ID"], str(p.root), "o/r", "#1"):
+        assert private not in text
 
 
 def test_parent_does_not_enumerate_repository_pulls(parent_env: ParentEnv) -> None:

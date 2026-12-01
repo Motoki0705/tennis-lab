@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import dev_command
 from tests.support.agents_ops.shared_memory import Repository
 from tests.support.agents_ops.shared_memory import memory_repo as memory_repo
 
@@ -26,6 +28,10 @@ REPORT = "tennis-lab-ops-report.service"
 TRIAGE_TIMER = "tennis-lab-ops-triage.timer"
 TRIAGE = "tennis-lab-ops-triage.service"
 CLEANUP_TIMER = "tennis-lab-cleanup.timer"
+STORAGE_TIMER = "tennis-lab-storage-tier.timer"
+STORAGE = "tennis-lab-storage-tier.service"
+STORAGE_NOTIFY = "tennis-lab-failure-notify@tennis-lab-storage-tier.service.service"
+FAILURE_NOTIFY_TEMPLATE = "tennis-lab-failure-notify@.service"
 AGENT_UNITS = {
     SUPERVISOR,
     JUDGEMENT_TIMER,
@@ -80,11 +86,18 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         (ops / "lib").mkdir()
-        shutil.copy(ROOT / ".agents/ops/lib/checkout_lock.py", ops / "lib")
+        shutil.copy(ROOT / ".agents/ops/lib/git_environment.py", ops / "lib")
+        shutil.copy(ROOT / ".agents/ops/lib/state_files.py", ops / "lib")
+        shutil.copytree(
+            ROOT / ".agents/ops/runtime",
+            ops / "runtime",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
         shutil.copy(ROOT / ".agents/ops/install_units.sh", ops)
         for job in (
             "dispatcher",
             "ops-report",
+            "ci_watch",
             "cleanup",
             "board",
             "parent",
@@ -92,6 +105,8 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             "git_sync",
             "worktree_cleanup",
             "storage_tier",
+            "d_capacity",
+            "lib",
         ):
             shutil.copytree(ROOT / f".agents/ops/{job}/systemd", ops / job / "systemd")
         spin = repo / ".spin"
@@ -110,6 +125,12 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             executable = bin_dir / command
             executable.write_text(f"#!{sys.executable}\n{fake}")
             executable.chmod(0o700)
+        # The installed launcher, as a development launch of the copied checkout.
+        launcher = bin_dir / "tl"
+        launcher.write_text(
+            f'#!/bin/sh\nexec "$TL_RUNTIME_HOME/bin/tl" --dev {shlex.quote(str(repo))} "$@"\n'
+        )
+        launcher.chmod(0o700)
         environment = {
             **os.environ,
             "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
@@ -151,6 +172,8 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
                 "NextElapseUSecMonotonic": "0",
                 "LastTriggerUSec": "",
             }
+        units[STORAGE]["OnFailure"] = STORAGE_NOTIFY
+        units[STORAGE_NOTIFY] = units[FAILURE_NOTIFY_TEMPLATE].copy()
         control.write(
             {
                 "units": units,
@@ -233,12 +256,14 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "dispatcher",
         "report",
         "triage",
+        "ci-watch",
         "cleanup",
         "proposal-expiry",
         "memory-autodream",
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
+        "d-capacity",
     }
     report = next(row for row in data["targets"] if row["target"] == "report")
     units = {unit["unit"]: unit for unit in report["units"]}
@@ -254,13 +279,13 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
 @pytest.mark.parametrize(
     "exit_status,result,expected",
     [
-        (75, "exit-code", "deferred"),
-        (75, "success", "deferred"),
+        (75, "exit-code", "skipped"),
+        (75, "success", "skipped"),
         (2, "exit-code", "failed"),
         (75, "signal", "failed"),
     ],
 )
-def test_git_sync_status_distinguishes_deferral_from_failure(
+def test_git_sync_status_distinguishes_skip_from_failure(
     control: ControlEnv, exit_status: int, result: str, expected: str
 ) -> None:
     service = "tennis-lab-git-sync.service"
@@ -650,8 +675,7 @@ def test_memory_autodream_install_schedule_and_state(control: ControlEnv) -> Non
         for unit in report["units"]
         if unit["unit"] == stem + ".service"
     )
-    assert "checkout_job.py --repo" in exec_start
-    assert exec_start.endswith("/shared_memory/autodream_job.py run")
+    assert exec_start.endswith("/.local/bin/tl shared-memory-autodream run")
 
 
 def test_autodream_corrupt_state_preserved_and_reported_by_spin(
@@ -670,20 +694,9 @@ def test_autodream_corrupt_state_preserved_and_reported_by_spin(
         f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n"
     )
     codex.chmod(0o700)
-    ops = ROOT / ".agents/ops"
-    command = [
-        sys.executable,
-        str(ops / "checkout_job.py"),
-        "--repo",
-        str(memory_repo.source),
-        "--",
-        sys.executable,
-        str(ops / "shared_memory/autodream_job.py"),
-        "run",
-        "--force",
-        "--state-dir",
-        str(state.parent),
-    ]
+    command = dev_command(
+        "shared-memory-autodream", "run", "--force", "--state-dir", str(state.parent)
+    )
     first_backup = None
     for _ in range(2):
         result = subprocess.run(
@@ -723,6 +736,10 @@ def test_autodream_corrupt_state_preserved_and_reported_by_spin(
         ("agents", AGENT_UNITS),
         ("dispatcher", {SUPERVISOR, JUDGEMENT_TIMER, JUDGEMENT}),
         ("git-sync", {"tennis-lab-git-sync.timer", "tennis-lab-git-sync.service"}),
+        (
+            "storage-tier",
+            {STORAGE_TIMER, STORAGE, STORAGE_NOTIFY},
+        ),
     ],
 )
 def test_logs_selects_exact_user_units_even_without_manager(
@@ -791,7 +808,22 @@ def test_proposal_expiry_timer_is_installed_without_automatic_extraction(
     service = (config / "tennis-lab-improvement-expire.service").read_text()
     assert "OnCalendar=daily" in timer and "Persistent=true" in timer
     assert "Type=oneshot" in service and "improvement-expire" in service
-    assert "improvement-extract" not in service and "PYTHONPATH=.agents/ops" in service
+    assert "improvement-extract" not in service
+    assert "ExecStart=%h/.local/bin/tl parent " in service
+    assert "PYTHONPATH" not in service
+    assert [call for call in control.calls() if call[2] != "show"] == [
+        ["systemctl", "--user", "daemon-reload"]
+    ]
+
+
+def test_ci_watch_installs_timer_and_launcher_without_starting(control: ControlEnv) -> None:
+    assert control.run("install", "ci-watch").returncode == 0
+    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
+    timer = config / "tennis-lab-ci-watch.timer"
+    service = config / "tennis-lab-ci-watch.service"
+    assert set(config.iterdir()) == {timer, service}
+    assert "OnCalendar=*-*-* *:00/2:00 UTC" in timer.read_text()
+    assert "ExecStart=%h/.local/bin/tl ci-watch watch --repo " in service.read_text()
     assert [call for call in control.calls() if call[2] != "show"] == [
         ["systemctl", "--user", "daemon-reload"]
     ]
@@ -818,25 +850,101 @@ def test_worktree_cleanup_timer_public_controls_and_tokyo_schedule(
     assert "RandomizedDelaySec" not in timer
     assert "Persistent=true" in timer
     service = (source / (stem + ".service")).read_text()
-    assert "-m worktree_cleanup cleanup" in service
+    assert "ExecStart=%h/.local/bin/tl worktree-cleanup cleanup" in service
     assert "KillMode=control-group" in service
 
 
-def test_storage_timer_only_installs_service_and_timer_without_notification(
+def test_storage_timer_installs_failure_notification_and_enables_only_timer(
     control: ControlEnv,
 ) -> None:
-    stem = "tennis-lab-storage-tier"
     assert control.run("install", "storage-tier").returncode == 0
+    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
+    assert {path.name for path in config.iterdir()} == {
+        STORAGE_TIMER,
+        STORAGE,
+        FAILURE_NOTIFY_TEMPLATE,
+    }
+    service_body = (config / STORAGE).read_text()
+    assert "OnFailure=tennis-lab-failure-notify@%n.service" in service_body.splitlines()
+    assert "ExecStart=%h/.local/bin/tl storage-tier cycle" in service_body
+    assert (
+        "ExecStart=%h/.local/bin/tl notify-unit-failure -- %i"
+        in (config / FAILURE_NOTIFY_TEMPLATE).read_text()
+    )
+    timer_body = (config / STORAGE_TIMER).read_text()
+    assert "OnCalendar=*-*-* 05:30:00 Asia/Tokyo" in timer_body
+    assert "Persistent=true" in timer_body
+    checked(control, "status", "storage-tier")
     checked(control, "on", "storage-tier")
-    source = control.repo / ".agents/ops/storage_tier/systemd"
-    service = (source / f"{stem}.service").read_text()
-    timer = (source / f"{stem}.timer").read_text()
-    assert "OnFailure=" not in service
-    assert "checkout_job.py" in service and "-m storage_tier cycle" in service
-    assert "OnCalendar=*-*-* 05:30:00 Asia/Tokyo" in timer
-    assert "Persistent=true" in timer
-    state = control.read()
-    assert state["units"][f"{stem}.timer"]["UnitFileState"] == "enabled"
-    assert f"{stem}-failure.service" not in state["units"]
-    assert not (source / f"{stem}-failure.service").exists()
+    assert [call for call in control.calls() if call[2] == "enable"] == [
+        ["systemctl", "--user", "enable", "--now", STORAGE_TIMER]
+    ]
     checked(control, "off", "storage-tier")
+
+
+@pytest.mark.parametrize(
+    ("on_failure", "load_state", "reason"),
+    [
+        (STORAGE_NOTIFY, "not-found", "load_state=not-found"),
+        (STORAGE_NOTIFY, "masked", "load_state=masked"),
+        (f"{STORAGE_NOTIFY}-old", "loaded", "OnFailure"),
+    ],
+    ids=["missing-template", "masked-instance", "wrong-on-failure"],
+)
+def test_storage_timer_refuses_unavailable_failure_notification(
+    control: ControlEnv, on_failure: str, load_state: str, reason: str
+) -> None:
+    state = control.read()
+    state["units"][STORAGE]["OnFailure"] = on_failure
+    state["units"][STORAGE_NOTIFY]["LoadState"] = load_state
+    control.write(state)
+    for action in ("on", "status"):
+        result = control.run(action, "storage-tier")
+        assert result.returncode == 1, result.stdout + result.stderr
+        data = json.loads(result.stdout)
+        assert data["outcome"] == "partial_failure"
+        assert any(
+            STORAGE_NOTIFY in error and reason in error
+            for error in data["targets"][0]["errors"]
+        )
+    assert all(call[2] == "show" for call in control.calls())
+    timer = control.read()["units"][STORAGE_TIMER]
+    assert (timer["UnitFileState"], timer["ActiveState"]) == ("disabled", "inactive")
+
+
+def test_other_registered_timers_require_their_failure_notification(
+    control: ControlEnv,
+) -> None:
+    registry = control.repo / ".agents/ops/ops_control/targets.py"
+    with registry.open("a") as stream:
+        stream.write(
+            '\nTARGETS["report"] = timer_target("report", "tennis-lab-ops-report", '
+            "notify_on_failure=True)\n"
+        )
+    state = control.read()
+    handler = "tennis-lab-failure-notify@tennis-lab-ops-report.service.service"
+    state["units"][REPORT]["OnFailure"] = handler
+    state["units"][handler] = {
+        **state["units"][FAILURE_NOTIFY_TEMPLATE],
+        "LoadState": "not-found",
+    }
+    control.write(state)
+    result = control.run("on", "report")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"{handler}: load_state=not-found" in result.stdout
+    assert all(call[2] == "show" for call in control.calls())
+
+
+def test_d_capacity_installs_and_controls_the_watchdog(
+    control: ControlEnv,
+) -> None:
+    target, unit = "d-capacity", "tennis-lab-d-capacity.service"
+    result = control.run("install", target)
+    assert result.returncode == 0, result.stderr
+    linked = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user" / unit
+    assert linked.is_symlink()
+    assert "ExecStart=%h/.local/bin/tl d-capacity-watchdog\n" in linked.read_text()
+    checked(control, "on", target)
+    assert control.read()["units"][unit]["ActiveState"] == "active"
+    assert control.run("logs", target).returncode == 0
+    checked(control, "off", target)

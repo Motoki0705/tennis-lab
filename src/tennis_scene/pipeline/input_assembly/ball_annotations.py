@@ -8,15 +8,17 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.annotation_triangulation import (
+from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     BallAnnotationTriangulationInput,
 )
-from src.tennis_scene.pipeline.components.ball_annotations import (
+from src.tennis_scene.pipeline.components.ball.ball_annotations import (
     BallAnnotationOutput,
     BallAnnotationPointsInput,
 )
-from src.tennis_scene.pipeline.components.camera_alignment import CameraAlignmentOutput
-from src.tennis_scene.pipeline.components.court_calibration import (
+from src.tennis_scene.pipeline.components.court.camera_alignment import (
+    CameraAlignmentOutput,
+)
+from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
 )
 from src.tennis_scene.pipeline.contracts import AssemblyContext

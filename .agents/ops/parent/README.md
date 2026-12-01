@@ -1,6 +1,6 @@
 # 親セッションCLI
 
-親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。引数と入力例は `PYTHONPATH=.agents/ops .venv/bin/python -m parent --help` および各サブコマンドの `--help` で確認する。
+親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。引数と入力例は `tl parent --help` および各サブコマンドの `--help` で確認する。
 
 ## 責務と状態の正本
 
@@ -11,17 +11,148 @@
 | 証拠用Issue | 機械イベントと人間の元発言への参照。保存先のbindingと公開再送を照合する。[evidence.py](evidence.py) |
 | ワーカー・親のログ | [ワーカーの各ターン](../worker_logs/README.md) と [親の判断](../decision_logs/README.ja.md) を別々に保存する。 |
 
+## 掲示板と表示の入口
+
+親AIは掲示板とHerdrの担当表示も親CLIから使う。`parent board <操作>` は [board](../board/README.md)、`parent display <操作>` は [herdr_labels](../herdr_labels/README.md) の各パッケージのCLI（`__main__.py`）へ、操作名以降の引数をそのまま渡す。出力と終了コードも各CLIと同じで、親CLIは引数の解釈・標準入力の読込・出力の加工を行わない。
+
+両者は担当を実行環境のidentityと `XDG_STATE_HOME` から決める。共通引数（`--repo`・`--state-dir`・`--dispatcher-state-dir`・`--parent`）を操作名の前に付けると、終了コード2で拒否する。親番号の照合は `parent display sync --parent 123` のように各CLIの引数で渡す。共通引数の解析は操作名より前だけを読み、後ろの引数は省略形に見えても委譲先が解釈する。
+
+各パッケージのCLIは、この委譲の実装と試験のために残す。Claude・agyのhookは各パッケージのhookスクリプトを直接起動する。親AIへの案内には各パッケージのCLIを使わない。
+
+## 証拠用Issueのクローズ
+
+[Close parent evidence](../../../.github/workflows/parent-evidence-close.yml) は、手動操作や PR マージに伴う GitHub の `issues.closed` イベントで起動する。
+証拠用Issueは、リポジトリ所有者が発行し、単独の `parent-evidence` ラベルと同じリポジトリを指す `parent-evidence:v1` マーカーを持つものを照合する。
+親を指定する処理は、証拠用Issue本文の親への参照から GitHub が作る `cross-referenced` イベントを対象の親のタイムラインで調べ、ラベル付き一覧の候補番号と照合する。両方で紐付けが一意で、親の現在の状態が `closed` なら、対応する証拠用Issueを閉じる。クローズ後もコメントの permalink と親CLIの履歴から同じ証拠を読める。
+
+親のクローズ後に作られた証拠用Issueや、イベントで処理されなかった分は `parent evidence-close` で照合できる。既定は dry-run で、`would_close` に親と証拠用Issueの番号、発行者、親のクローズ日時を表示する。
+
+```bash
+tl parent evidence-close
+tl parent evidence-close --apply
+```
+
+`--apply` はその時点の状態と紐付けを照合する。一括処理ではラベル条件を付けない全 Issue 一覧とラベル付き一覧を照合する。`--parent` を操作名の前に指定すると親1件だけが対象になり、タイムラインとラベル付き一覧の両方に候補がなければ `no_binding` を返して正常終了する。
+照合元の候補番号が一致しない場合は `binding_listing_mismatch` と終了コード `3` を返す。ワークフローは同じ親を15秒後と、その45秒後に再照合する。API エラーと、`--parent` で指定した親の確認済み重複は終了コード `2` を返す。
+
 ## 排他とI/O
 
 担当変更と掲示板配送は同じownership fenceを使う。取得順は操作lock、ownership、registry。GitHub・runnerへのI/O中はregistryを解放し、復帰後に担当・対象記録を照合する。読取はsnapshotを使う。版移行と競合時の再検証は [state.py](state.py)、GitHubの取得範囲とキャッシュ境界は [github.py](github.py) を参照。
+
+証拠用Issueの作成直後は、POST応答のIssue番号をjournalに保存し、番号を指定して取得した結果と照合する。
+ラベル付き一覧への反映前でも、直接照合が成功し、一覧に競合する紐付けがなければ確定できる。
+
+`wait-worker`・`wait-supplement`・`wait-merge` とレビュー・マージ操作の `--wait` は、起動した[runtime世代](../native/README.md)のまま終了まで待つ。mainの更新は待機を中断しない。中断した待機は、保存済みのrun・監視・進行記録から同じ操作で再開できる。
+待機するCLIが終了した後も、[隔離されたマージcontroller](../review/README.md#実行と保存) は進行を続ける。`wait-merge --run-id RUN --after EVENT` で同じ進行の次のイベントから合流できる。
+
+状態ルートは実ディレクトリを指定する。状態ルートと `parents/` は実行ユーザーが所有し、上位は root または実行ユーザーが所有する。
+状態ディレクトリ本体と状態ファイルにはグループ・その他への書込み権限を与えない。
+上位ディレクトリのグループ書込みは、その他への書込み権限がなく、実行ユーザーが所有し、
+ディレクトリのグループが本人だけの主グループであることを主・補助メンバーの照合で確認できた場合に許可する。
+`/tmp` のようなその他も書込み可能な上位ディレクトリは、sticky bit がある場合に許可し、次のパス要素の所有者を照合する。
+registry lock と読み書きは同じディレクトリに固定し、名前が別の実体を指したら処理を中止する。
+読み書き、再検証、v1/v2、移行の契約は [tl-registry](../native/tl-registry/README.md) にある。
+
+## ワーカー終端通知
+
+手動親が起動した自動再開の系列が `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。人間への確認が必要なワーカーは `needs_parent` で返す。通知には委任・系列・最後のrunを結び付け、系列とrunから作ったIDを使う。監視の起動拒否は呼出元が、受付後の異常終了は同じsystemd invocationの `ExecStopPost` が終端通知を記録する。
+
+呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴の受理は `delivery.state: notified`、経路不明・受信拒否・結果不明はそれぞれ理由付きで残す。配信を確定できない通知も、受信先の次の親CLI応答に載る。agyでは受信hookにも載る。
+
+担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
+
+`inspect-worker` と終端まで待った `wait-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`stop-worker` は終了確認時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+
+## 計測（PARENT_METRICS_FILE）
+
+`PARENT_METRICS_FILE=<path>` を指定した場合に限り、コマンド1回ごとに1行のJSONを追記する（`0600`、`O_NOFOLLOW`）。
+指定がない（空を含む）と、入口の最初の文が読む2つの時計のほかは時計を読まない。入口の `runtime.entry.run` は `metrics_env` で有効かを最初に判定し、無効ならmetrics moduleをimportせず、frameも足さずに実装を動かす。起動の検査・状態lock・`read_state_text`・HTTPの交換も、無効なら時計を読まない。
+本文・URL・Issue/PR番号・repo名・path・引数・session IDは記録しない。endpoint・subprocess・lockは固定の分類名だけを残し、分類にない値は `other` にする。
+schema 2（[metrics.py](metrics.py)）は、v1の項目（`elapsed_seconds`・`github_seconds`・`github_requests`・
+`lock_wait_seconds`・`cache_hits`・`conflicts`・`attempt` など）をそのまま残し、次の項目を追加する。
+GETの送信数とstatus別の件数は [条件付きGET](../issues/README.md#条件付きgetとjobログ明示利用する追加api) を参照する。
+
+| 区分 | 項目 | 内容 |
+|---|---|---|
+| T0 | `launch_seconds`・`launch_source`・`startup_cpu_seconds` | 起動から入口の最初の文までの時間と、その間のCPU時間（interpreterの起動）。`tl` が設定する `TL_RUNTIME_LAUNCH_NS`（CLOCK_MONOTONICのns）があれば `tl_runtime`。なければ（`tl` を通さずに起動環境を渡した試験やbenchmarkの開発起動）`/proc/self/stat` の開始時刻から求め、`proc_stat` とする（10 ms単位）。値が不正なら計測を始める前に失敗する |
+| T1–T3 | `phases` | `entry_import`・`runtime_validate`（`runtime.entry.require()` による起動環境の検査）・`metrics_import`・`implementation_import`・`parser_build`・`argument_parse` の各区間の壁時計とCPU。metrics moduleは、起動の検査が通った後に `runtime.entry.run` がimportする |
+| T2–T8 | `components`・`unattributed_cpu_seconds` | 名前付き区間（`import`・`registry.*`・`github.*`・`state.serialize`・`subprocess.*`）ごとの回数・壁時計・CPU。入れ子の区間では、内側の時間は内側の区間だけに数える。`import` は `sys.meta_path` の先頭のfinderで、まだ読み込まれていないmoduleの検索・生成・実行だけを測る。回数は実行したmodule数。有効時の `runtime.entry.run` はコマンドを `run_on_own_stack` の上で動かし、計測の枠がCPython 3.11のframe stackのchunk境界をずらして短いコマンドのCPUを増やさないようにする（理由はdocstring）。残りはプロセスのCPUから区間と起動の分を引いた値 |
+| T4・T8 | `files` | state fileの読取を種類別（`registry_index`・`registry_record`・`progression_state`・`other.<拡張子>`）に記録する。件数・bytes・秒・最大bytesと、256 KiB以上の件数・bytes。進行状態（`merge-status`・`merge-continue` が読む `progressions/<run>/state.json`）は `read_observed_text` を通る |
+| T5 | `locks` | `<lock名>:ex`・`<lock名>:sh` ごとの取得回数、待ちと保持の時間（合計と最大）、終了時に保持していた数。lock名は `registry`・`operation`・`ownership`・`ops-control`・`controller`（進行のcontroller）・`pr-lease`（PRの進行lease）で、ほかは `other`。v1の `lock_wait_seconds` は従来どおり状態lockの排他待ちの合計 |
+| T6 | `github_endpoints` | `"<METHOD> <route>"` ごとの要求数・秒・受信bytes（伏字処理の前の長さ）・status別の件数・rate limitの件数と、応答が告げた待ち秒（`Retry-After` か `x-ratelimit-reset`。指数backoffは0）。rate limitは要求の種類によらず数え、再試行とエラーの返し方は変えない。routeは [metrics.py](metrics.py) の `_GITHUB_ROUTES` の固定の分類で、`:repo`・`:n`（数字）・`{name}`（1区画）・`{path}`（残り全部）の位置に値を残さない。どれにも合わなければ `other`、署名付きログは `download` とする |
+| T7 | `subprocesses` | 固定のprogram分類（`git <既知のsubcommand>`・`python -m <既知のmodule>`・`python <既知のscript>`・`python -c`・`tl <入口名>`・既知の実行ファイル名）ごとの件数、生存秒、回収した子のCPU。`tl` の入口名は、動いている tree の [entries.json](../runtime/entries.json) にあるものだけを残す。分類にない名前は `other`（`git other`・`python -m other`・`tl other` など） |
+| T9 | `resources` | `peak_rss_kib`（VmHWM）、自身と子のgetrusage（user・system・max RSS・context switch・fault・block I/O）、開始時と終了時のCPU PSI |
+
+テストなどで `main()` を直接呼ぶと、入口からの時間軸がないので `entry` が `false` になり、T0〜T2は `null` になる。
+並行した複数の親による負荷の計測と、cProfileによる関数単位の内訳は [parent_profile.py](../../../tests/benchmarks/agents_ops/parent_profile.py) で行う。
+fake GitHubに対して各コマンドを実行し、条件ごとのp50/p95と部品別のCPU時間を集計する。
+
+`create-child`・`review-request`・`review-preflight`、明示的なログ公開、引継ぎ・担当終了・`merge-knowledge` の `wall_breakdown_seconds` は、引数解析後の `elapsed_seconds` を次の4区間に分ける。
+
+| キー | 区間 |
+|---|---|
+| `github` | 認証取得、HTTP、JSONの無害化と解析、通信の再試行待ち、比較オブジェクトのGit fetch |
+| `lock_wait` | 観測したregistry・操作・公開journalなどのlock取得時間。保持時間は `locks` に記録する |
+| `publication` | ワーカーログ・判断記録・証拠コメントの公開。ワーカーログの掃き出しには担当照合と結果保存も含む。区間内のHTTP・Git・gh・registry操作の時間を含み、lock取得時間を差し引く |
+| `local` | 残りの壁時計。状態の照合、判断記録のローカル捕捉、制御プロセスの起動など |
+
+`phases` の `review_prepare`・`review_start`・`review_wait` は、レビュー依頼の照合・登録、制御プロセスの起動、`--wait` の各経過時間を含む。これらの計測は `wall_breakdown_seconds` と重なる。
+
+`subprocesses.tl-registry.seconds` は子プロセスの生存秒で、操作中に外部I/Oをしている間も進む。registryの起動・要求応答は `components.registry.start`・`components.registry.ipc` で確認する。lockの保持秒には外部I/Oなどの処理も含まれる。
+
+同じホストで、比較する実装の版と入力条件を固定する。`review-request` は `--wait` なしとし、新規依頼と既存runの再利用は各々のファイルに記録する。`create-child` も新規作成と再送は各々のファイルに記録する。親子の件数、公開待ちのログの有無、lock競合の状況を記録し、同じ条件で版ごと・コマンドごとに3回測る。各操作で `PARENT_METRICS_FILE` にその版のファイルを指定し、完了後に集計する。成功回の中央値と他の終了値の件数が出る。
+
+```bash
+.venv/bin/python tests/benchmarks/agents_ops/parent_profile.py \
+  --wall-metrics "$before_metrics" "$after_metrics"
+```
+
+レビューの節目で未公開ログがある条件は [worker_log_publication.py](../../../tests/benchmarks/agents_ops/worker_log_publication.py) で再現できる。5委任の公開を一時bare remoteとfake GitHubに対して行い、`--output` 内の `metrics.jsonl` を同じ方法で集計する。
 
 ## 実装の入口
 
 - [session.py](session.py) と [execution.py](execution.py) が担当と実行根拠を照合する。
 - [launch.py](launch.py)・[manual_workers.py](manual_workers.py)・[development.py](development.py) が委任予約、手動実行、dispatcherとの接続を扱う。
-- [worker_monitor.py](worker_monitor.py) は、固定した起動元HEADから運用コードを一時のdetached worktreeに展開するsystemd user serviceを起動する。service停止時にworktreeを回収する。監視中のレジストリ処理はGit共通lockを使い、CI・queueや空き枠を待つ間はlockを解放する。queueの終端ファイルから60秒以内に完了記録を観測できなければ、`wait-worker` にエラーを返す。
+- [local_jobs.py](local_jobs.py) は、GPU不要の長時間ローカルコマンドを独立したsystemd user transient service（`tennis-lab-local-job-<job_id>`）として実行し、`PARENT_LOCAL_JOBS_DIR` または `<state_dir>/local-jobs/<job_id>/` に実行記録・ログ・完了記録を保存する。
+- [worker_monitor.py](worker_monitor.py) は、起動元と同じruntime世代の `tl --generation <id> parent-worker-monitor` をsystemd user serviceとして起動する。queueの終端ファイルから60秒以内、`local` jobのプロセス消滅から10秒以内に完了記録を観測できなければ、`wait-worker` にエラーを返す。
 - [review_handoff.py](review_handoff.py) が [マージ自動進行](../review/README.md) へ渡す。
 - [completion.py](completion.py) と [improvements.py](improvements.py) が全体の受入・次回改善を記録する。改善提案の期限処理は [systemd](systemd/) にある。
+
+`run-worker` が `capacity_deferred` と終了コード75を返した場合は、容量が戻ってから同じ委任で
+初回コマンドを再実行するか、最後に実行したターンから `--resume` する。CLI未起動の証拠は
+`refused_run_dir` に残る。自動再開の容量拒否では `followup` の `observation` に観測結果を残し、
+親へ再開を引き渡す。
+
+## ローカルjobの資源枠
+
+`tl parent-local-jobs start` と [pytestラッパー](../pytest_locked.sh) は、LinuxのユーザーIDごとに `/run/user/<UID>/tennis-lab-local-resources/` のCPU枠とメモリ枠を使う。worktree、runtime世代、job記録先やXDG設定が異なっても同じ枠を参照する。ユーザーのruntimeディレクトリを開けない場合は理由を返す。テストでは `TL_LOCAL_RESOURCE_TEST_DIR` に一時ディレクトリを明示できる。
+
+枠に収まるjobは同時に走る。前景pytestは専用のプロセスグループを使い、監督プロセスが残存する子を回収する。detached jobはcgroup v2のuser serviceで走る。記録したプロセスグループまたはcgroupが空になるまで予約を維持するので、制御プロセスが強制終了しても、残存workerがいる間は枠を使い続ける。手動のpytestを資源調停に参加させる場合はラッパーを使う。
+
+```bash
+bash .agents/ops/pytest_locked.sh tests/unit/agents_ops -n 4 -q
+tl parent-local-jobs start --name agents-tests -- .venv/bin/python -m pytest -n 4 -q tests/unit/agents_ops
+tl parent-local-jobs status "$job_id"
+```
+
+- ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。runtimeディレクトリが再作成されたときは設定を置き直す。
+- 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。`auto`・`logical` はxdist既定と `PYTEST_XDIST_AUTO_NUM_WORKERS` から求め、枠内に収める。計画済みのworker数は `-n` で実行引数に渡すため、detached jobが旧worktreeのラッパーを直接呼ぶ場合にも適用される。`--tx`・`--px` は理由を返して拒否する。
+- その他のコマンドは最大4枠と9216 MiBを初期見積もりに使う。`--cpu-slots` と `--memory-mib` で指定できる。パイプや複合コマンドを `--shell` で実行するときは、同時に動く子プロセスの合計ピークを見積もる。内側のpytestラッパーは外側の予約を使い、単独でその予約を超える要求を拒否する。枠は投入時の見積もりで、プロセスの実使用量は可変。
+- 枠待ち中も `start` はjob IDを返す。`status` は `state: waiting_resources`、要求量と `resources.wait_reasons` を表示する。状態は `running.json` に、待機理由は `output.log` にも記録し、`completion.json` に残す。枠より大きい要求は実行前に失敗し、理由をjob記録に残す。
+
+### 資源枠の前後比較
+
+1. 同じホスト、テスト対象のcommitとnode群、venv、スレッド設定で `-n 8` 1件と `-n 4` 2件を用意する。改善前のCLIソースと改善後のCLIソースを別のcheckoutに固定し、各回で3件を続けて投入する。実行時のcwdは両回で同じテスト対象checkoutを指定し、記録先は回ごとに分ける。
+
+   ```bash
+   PARENT_LOCAL_JOBS_DIR="$records" tl --dev "$cli_checkout" parent-local-jobs start \
+     --cwd "$test_checkout" --name peak-8 -- .venv/bin/python -m pytest -n 8 -q "${nodes[@]}"
+   # -n 4 の2件も、それぞれの名前と対象ノードで直後に投入する
+   ```
+
+2. 投入前から全件終了まで、同じ採取間隔で時刻、`/proc/loadavg`、`/proc/pressure/cpu` と `memory`、`/proc/meminfo` の `SwapTotal`・`SwapFree`、`/proc/vmstat` の `pswpin`・`pswpout` を記録する。並行workerやqueueの稼働数も記録し、開始時のload・PSI・swapや並行負荷がそろわない回は参考値として残す。 [Linux PSIの仕様](https://docs.kernel.org/accounting/psi.html)
+3. 各回で最初の `meta.json` の `started_at` から最後の `completion.json` の `finished_at` までを測る。全件の終了コードを照合し、その区間のCPU PSI `some` のピーク（`avg10`）と `total` の増分、swap使用量のピークと開始時からの増分を比較する。
+4. 同じ監視サービスを両回で観測する。投入前・ピーク時・終了時に `systemctl --user show <unit>` の `ActiveState`、`Result`、`MainPID`、`NRestarts` を保存する。区間中のunit journalとcgroupの `memory.events` の `oom_kill` の増分を照合し、監視の終了が正常完了かOOM停止かを確かめる。
 
 ## agyの手動親
 
@@ -41,7 +172,7 @@ agyの識別情報がある `status` は、ホスト祖先・会話ロック・t
 期限処理は日次jobとしてcheckoutを固定する。手元でhelpを読む場合も、repoのcheckoutで同じ入口を使う。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python .agents/ops/checkout_job.py --repo . -- .venv/bin/python -m parent improvement-expire --help
+tl parent improvement-expire --help
 ```
 
 末尾を `--dry-run` にすると期限対象を確認できる。作成から7日経過した未取り出しのopen提案を `not_planned` で閉じる。日次unitの導入・有効化は [ops control](../ops_control/README.md) の `proposal-expiry` を使う。

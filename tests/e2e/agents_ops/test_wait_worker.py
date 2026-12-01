@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,10 +35,39 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.capacity_admission import REAL_RUNNER
+from tests.support.d_capacity import GIB, set_available
+from tests.unit.agents_ops.test_repair_turn import report as repair_report
 
 ROOT = Path(__file__).resolve().parents[3]
-# The waiting command itself contains the exact text that used to match pgrep.
-WAIT_ENTRY = ENTRY + "\n# run-worker --child 10 --resume\n"
+WAIT_SLEEP_PROBE = """
+import os, socket, time
+if os.environ.get("WAIT_PENDING_SOCKET"):
+    from parent import worker_wait
+    original_wait = worker_wait.wait_worker
+    def wait(*args, **kwargs):
+        def pause(seconds):
+            address = os.environ.pop("WAIT_PENDING_SOCKET", None)
+            if address is None:
+                time.sleep(seconds)
+                return
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.connect(address)
+                connection.sendall(b"pending\\n")
+                assert connection.recv(1) == b"C"
+        return original_wait(*args, sleep=pause, **kwargs)
+    worker_wait.wait_worker = wait
+"""
+WAIT_ENTRY = (
+    """
+import os, sys
+if os.environ.get("WAIT_LAUNCH_GATED"):
+    assert sys.stdin.buffer.read(1) == b"S"
+"""
+    + WAIT_SLEEP_PROBE
+    + ENTRY
+    + "\n# run-worker --child 10 --resume\n"
+)
 
 
 def command(runner: Path, *args: str) -> list[str]:
@@ -76,6 +106,88 @@ def message(connection: socket.socket) -> bytes:
         return reader.readline()
 
 
+@pytest.mark.parametrize("mode", ["initial", "resume", "repair"])
+def test_manual_worker_retries_same_delegation_after_runner_refusal(
+    reserved: ParentEnv, fake_d_drive: Path, mode: str
+) -> None:
+    p = reserved
+    fake = p.root / "bin/codex"
+    shutil.copyfile(Path(__file__).with_name("fake_dispatch_cli.py"), fake)
+    fake.chmod(0o700)
+    calls = p.root / "runtime-calls.jsonl"
+    p.env.update(
+        CODEX_HOME=str(p.root / "codex-home"),
+        FAKE_DISPATCH_CALLS=str(calls),
+        FAKE_PLANNING_FINAL=(
+            'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
+        ),
+    )
+    args: tuple[str, ...] = ("run-worker", "--child", "10", "--prompt-file", p.note())
+    delegation = task(p)["delegation_id"]
+    resume = mode != "initial"
+    if resume:
+        manual(p, *args, runner=REAL_RUNNER)
+        previous = latest(p)
+        session = (previous / "session.json").read_bytes()
+        args += (
+            "--resume",
+            "--restart-evidence-file",
+            p.note("終了と再開元を確認した。"),
+        )
+    else:
+        previous = None
+        session = None
+    if mode == "repair":
+        state = p.state()
+        state["prs"] = [p.pr(42, 10, branch="codex/worker")]
+        state["prs"][0]["labels"] = []
+        p.save(state)
+        args += ("--repair-id", "ci-attempt-1", "--repair-pr", "42")
+        p.env["FAKE_PLANNING_FINAL"] = json.dumps(repair_report())
+    previous_runs = task(p)["worker_runs"]
+    previous_ended = task(p).get("worker_ended")
+
+    set_available(fake_d_drive, 20 * GIB - 1)
+    rejected = manual(p, *args, runner=REAL_RUNNER, ok=False)
+    assert rejected.returncode == 75, rejected.stderr
+    observed = json.loads(rejected.stdout)
+    refused_path = next(
+        path
+        for path in (state_dir(p) / "worker-runs" / delegation).glob("*/result.json")
+        if path.parent != previous
+    )
+    refused = json.loads(refused_path.read_text())
+    assert refused["turn_end_reason"] == "capacity_blocked"
+    assert refused["agent_spawned"] is False
+    assert task(p)["worker_runs"] == previous_runs
+    assert task(p).get("worker_ended") == previous_ended
+    assert observed["next_action"] == "retry_same_operation"
+    assert observed["log_publication"]["stage"] == "not_started"
+    if previous is not None:
+        assert (previous / "session.json").read_bytes() == session
+        waited = manual(
+            p, "wait-worker", "--child", "10", "--after-run", "none", runner=REAL_RUNNER
+        )
+        assert json.loads(waited.stdout)["run_dir"] == str(previous)
+    assert len(calls.read_text().splitlines() if calls.exists() else []) == int(resume)
+
+    set_available(fake_d_drive, 20 * GIB)
+    completed = manual(p, *args, runner=REAL_RUNNER)
+    if mode == "repair":
+        finished = json.loads(manual(p, *args, runner=REAL_RUNNER).stdout)
+        assert finished["launch_state"] == "ended"
+        assert json.loads(Path(finished["final_file"]).read_text()) == repair_report()
+    else:
+        assert json.loads(completed.stdout)["followup"]["state"] == "done"
+    assert task(p)["delegation_id"] == delegation
+    assert len(task(p)["worker_runs"]) == len(previous_runs) + 1
+    assert len(calls.read_text().splitlines()) == 1 + int(resume)
+    if previous is not None:
+        result = json.loads((latest(p) / "result.json").read_text())
+        assert result["previous_run"] == str(previous)
+    assert json.loads(refused_path.read_text()) == refused
+
+
 @dataclass
 class Running:
     p: ParentEnv
@@ -98,7 +210,11 @@ class Running:
 
 @contextmanager
 def running(
-    p: ParentEnv, mode: str = "initial", code: int = 0, reason: str = "completed"
+    p: ParentEnv,
+    mode: str = "initial",
+    code: int = 0,
+    reason: str = "completed",
+    before_record: Callable[[Path, dict[str, str]], None] | None = None,
 ) -> Iterator[Running]:
     if mode == "resume":
         run(p)
@@ -131,13 +247,19 @@ def running(
                     *(["--planning"] if mode == "planning" else []),
                 ),
                 cwd=p.repo,
-                env=env,
+                env={**env, "WAIT_LAUNCH_GATED": "1"} if before_record else env,
                 text=True,
+                stdin=subprocess.PIPE if before_record else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=True,
             )
             try:
+                if before_record:
+                    before_record(runner, env)
+                    assert process.stdin is not None
+                    process.stdin.write("S")
+                    process.stdin.flush()
                 with connected(server) as connection:
                     assert message(connection) == b"ready\n"
                     yield Running(p, process, connection, runner, env)
@@ -165,9 +287,7 @@ def test_wait_uses_latest_run_and_releases_locks_even_with_matching_command_line
             address = Path(short) / "status.sock"
             with listening(address) as server:
                 waiter = subprocess.Popen(
-                    command(
-                        worker.runner, "wait-worker", "--child", "10", "--timeout", "10"
-                    ),
+                    command(worker.runner, "wait-worker", "--child", "10"),
                     cwd=p.repo,
                     env={**worker.env, "WAIT_STATUS_SOCKET": str(address)},
                     text=True,
@@ -269,11 +389,109 @@ def test_already_ended_returns_without_wait_or_state_writes(
     assert p.calls() == gh_calls
 
 
-def test_no_current_run_fails_explicitly(reserved: ParentEnv) -> None:
+def test_no_current_run_requires_explicit_wait_for_first_run(
+    reserved: ParentEnv,
+) -> None:
     p = reserved
     result = p.cli("wait-worker", "--child", "10", ok=False)
     assert result.returncode == 2
     assert "no recorded run" in result.stderr
+    result = p.cli(
+        "wait-worker",
+        "--child",
+        "10",
+        "--after-run",
+        "none",
+        "--timeout",
+        "0.2",
+        ok=False,
+    )
+    assert result.returncode == 124
+    value = json.loads(result.stdout)
+    assert value["wait_state"] == "timeout"
+    assert value["run_dir"] is None and value["runner_summary"] is None
+
+
+@pytest.mark.parametrize("mode", ["initial", "resume"])
+def test_wait_after_run_starts_before_new_run_is_recorded(
+    reserved: ParentEnv, mode: str
+) -> None:
+    p = reserved
+    with (
+        tempfile.TemporaryDirectory(prefix="wait-next-") as short,
+        ExitStack() as stack,
+    ):
+        pending_path = Path(short) / "pending.sock"
+        status_path = Path(short) / "status.sock"
+        pending_server = stack.enter_context(listening(pending_path))
+        status_server = stack.enter_context(listening(status_path))
+        waiter: subprocess.Popen[str]
+        pending: socket.socket
+        after_run: str
+
+        def start_waiter(runner: Path, env: dict[str, str]) -> None:
+            nonlocal waiter, pending, after_run
+            if mode == "resume":
+                # The old run is already terminal but the new one is unrecorded.
+                previous = json.loads(p.cli("inspect-worker", "--child", "10").stdout)
+                after_run = previous["run_dir"]
+                assert previous["termination_confirmed"]
+            else:
+                assert not task(p).get("worker_runs")
+                after_run = "none"
+            waiter = stack.enter_context(
+                subprocess.Popen(
+                    command(
+                        runner,
+                        "wait-worker",
+                        "--child",
+                        "10",
+                        "--after-run",
+                        after_run,
+                    ),
+                    cwd=p.repo,
+                    env={
+                        **env,
+                        "WAIT_PENDING_SOCKET": str(pending_path),
+                        "WAIT_STATUS_SOCKET": str(status_path),
+                    },
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+            )
+
+            def stop_waiter() -> None:
+                if waiter.poll() is None:
+                    waiter.kill()
+
+            stack.callback(stop_waiter)
+            pending = stack.enter_context(connected(pending_server))
+            assert message(pending) == b"pending\n"
+            assert waiter.poll() is None
+
+        with running(p, mode, before_record=start_waiter) as worker:
+            directory = latest(p)
+            assert str(directory) != after_run
+            pending.sendall(b"C")
+            with connected(status_server) as status:
+                observed = json.loads(message(status))
+                assert observed["result"] == "running"
+                assert observed["run_id"] == directory.name
+                assert waiter.poll() is None
+                status.sendall(b"C")
+            status_server.close()
+            worker.connection.sendall(b"F")
+            _, stderr = worker.process.communicate(timeout=20)
+            assert worker.process.returncode == 0, stderr
+            stdout, stderr = waiter.communicate(timeout=15)
+            assert waiter.returncode == 0, stderr + stdout
+    value = json.loads(stdout)
+    assert value["wait_state"] == "ended" and value["run_dir"] == str(directory)
+    assert value["runner_summary"]["exit_code"] == 0
+    assert value["cleanup_complete"] and value["worker_ended_recorded"]
+    assert value["followup"]["state"] == "done"
+    assert value["final_file"] == str(directory / "final.md")
 
 
 @pytest.mark.parametrize("when", ["before_wait", "during_wait"])

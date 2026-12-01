@@ -11,10 +11,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.pipeline.artifacts import json_value
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.definition import standard_definition
 from src.tennis_scene.pipeline.imports.ball_annotations import (
     EXPECTED_VISIBILITY,
     convert_ball_annotation,
@@ -25,10 +23,13 @@ from src.tennis_scene.pipeline.imports.fixed_geometry import (
     geometry_nodes,
 )
 from src.tennis_scene.pipeline.imports.publish import bind_import
-from src.tennis_scene.pipeline.runner import ComponentNode, ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.utils.io import json_value
 from tests.support.tennis_scene.ball_imports import write_fixed_bundle
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     TrackIdentities,
@@ -59,6 +60,7 @@ def write_ball_annotation(path: Path, video: SourceVideo, uv: NDArray[np.float32
 def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, frames: int = 40, ball_load: bool = True, overrides: tuple[str, ...] = ()
           ) -> tuple[Any, ClipSource, ClipStore, tuple[ComponentNode, ...], tuple[BallDetectionOutput, ...]]:
     cfg = runtime(tmp_path, overrides=(*(("execution.ball_detection=load",) if ball_load else ()), *overrides))
+    assert cfg.ball_detection is not None
     materialize_assets([cfg.ball_detection.checkpoint], tmp_path)
     court, people, balls = inputs(frames=frames)
     stages: dict[str, Any] = {name: stage for name, stage in camera_stages(court, people, balls).items() if not name.startswith("ball_detection/")}

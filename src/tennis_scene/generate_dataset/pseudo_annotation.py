@@ -7,17 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from src.tennis_scene.pipeline.clip_inputs import (
+from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
 )
-from src.tennis_scene.pipeline.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
-    ANNOTATION_SCHEMA_VERSION,
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     completed_annotation,
     publish_annotation,
     record_annotation_failure,
-    scene_array_manifest,
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import recording_context, span
@@ -71,7 +68,8 @@ def generate_pseudo_annotations(
                                         expected_scene=None if scene_export is None else scene_export())
             outcomes.append(AnnotationGenerationResult(record.clip_id, "generated", marker))
         except Exception as error:
-            message = record_annotation_failure(dataset_dir / record.path, record.clip_id, error)
+            message = record_annotation_failure(dataset_dir / record.path, record.clip_id, error,
+                                                publication_identity=publication_identity)
             outcomes.append(AnnotationGenerationResult(record.clip_id, "failed", error=message))
             if not continue_on_error:
                 raise
@@ -79,10 +77,7 @@ def generate_pseudo_annotations(
 
 
 __all__ = [
-    "ANNOTATION_RELATIVE_DIR",
-    "ANNOTATION_SCHEMA_VERSION",
     "AnnotationGenerationResult",
     "SceneRunner",
     "generate_pseudo_annotations",
-    "scene_array_manifest",
 ]
