@@ -1,0 +1,7 @@
+事前登録した固定testは、11 clip・6構成を1回実行し、終了コード0で完了しました。比較CLIは731.953秒、CPUジョブ全体は815.145秒でした。CLI起動前に固定した22配列のSHA-256を読み戻して照合済みです。正式maskの採点対象は23,784／30,120行です。 [CLI結果](https://github.com/Motoki0705/tennis-lab/blob/4004ac4acaf086a8511c62695fb6c29200720387/outputs/validation-2855/turn6-test-cli/metrics.json) · [22配列のSHA-256](https://github.com/Motoki0705/tennis-lab/blob/4004ac4acaf086a8511c62695fb6c29200720387/outputs/validation-2855/turn6-test-reference/heading-array-sha256.json)
+
+E5は53 frameを回復し、mesh可用率はE0比 **+0.176ポイント**［95%区間 +0.024, +0.349］でした。回復のうち46 frameがclip 048・064に集中しています。人工の全状態欠落6・12 frameでは、E4比のroot P95低減が70.75%・80.20%でした。E5の最終判定に必要な自然欠落の禁止検査と棄却候補との残差比較を集計中です。
+
+旧D0の読込互換性を後処理側で修正し、保存済み結果から集計するジョブ `20261130T084135Z_91e5525c35ec_i2855-analyze-saved-test` を登録しました。固定testの実行HEADは `4004ac4acaf086a8511c62695fb6c29200720387` です。 [ジョブ記録](https://github.com/Motoki0705/tennis-lab/blob/4004ac4acaf086a8511c62695fb6c29200720387/outputs/validation-2855/turn6-analysis-job.json) · [子issueの証拠](https://github.com/Motoki0705/tennis-lab/issues/2855#issuecomment-7272717324)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261130T084135Z_91e5525c35ec_i2855-analyze-saved-test"]}}

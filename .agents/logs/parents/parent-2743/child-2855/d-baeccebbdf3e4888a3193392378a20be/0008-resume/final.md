@@ -1,0 +1,5 @@
+#2743の事前登録（08:11:31 UTC）を確認し、08:15:40 UTCにtestのCPUジョブを起動しました。validation記録、比較CLIの`src`、D0評価manifestの照合は `matched` です。担当branchの完全HEADは `4004ac4acaf086a8511c62695fb6c29200720387` です。 [事前登録](https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7272594129) · [事前照合](https://github.com/Motoki0705/tennis-lab/blob/4004ac4acaf086a8511c62695fb6c29200720387/outputs/validation-2855/turn6-test-preflight.json)
+
+ジョブ `20261130T081540Z_e832bd88a5f9_i2855-frozen-test` は、正式maskと参照headingの22配列を固定してから、test 11 clipにE0・E1・E2・E4・E5・E6を1回通します。E3は事前登録どおり省略しました。ジョブの結果を受領後、固定規則によるE5の合否と、validationとの比較を集計します。 [ジョブ記録](https://github.com/Motoki0705/tennis-lab/blob/4004ac4acaf086a8511c62695fb6c29200720387/outputs/validation-2855/turn6-test-job.json) · [子issueの実行証拠](https://github.com/Motoki0705/tennis-lab/issues/2855#issuecomment-7272717324)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261130T081540Z_e832bd88a5f9_i2855-frozen-test"]}}
