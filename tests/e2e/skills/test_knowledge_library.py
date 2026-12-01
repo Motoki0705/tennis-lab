@@ -268,6 +268,12 @@ def test_unfinished_scaffold_and_narrative_documents(tmp_path: Path) -> None:
     experiment.write_text('# E001\n## 観測\n[実験一覧](../ledger.md)\n## 解釈\n根拠を確認した。\n')
     command(tmp_path, 'kg_validate.py', '--check-summary')
     command(tmp_path, 'kg_summary.py')
+    script = experiment.with_name('reproduce.py')
+    script.write_text('print("example")\n')
+    result = command(tmp_path, 'kg_validate.py', check=False)
+    assert result.returncode == 1
+    assert 'research/smoke/experiments/reproduce.py: research storage only allows regular Markdown (.md) files' in result.stdout
+    script.unlink()
     summary.write_text(summary.read_text() + '[移動した節](reports/missing.md) と `[コード中](nowhere.md)`\n')
     policy.write_text(policy.read_text() + '[削除記録](missing.md#削除記録)\n')
     experiment.write_text(experiment.read_text() + '[未取得のログ](../missing.md)\n')

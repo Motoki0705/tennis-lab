@@ -25,19 +25,21 @@ research_scout=$(mktemp -d)
 mkdir "$research_scout/input"
 ```
 
-共通ランナーの読み取り専用モードで使えるツールは `Read`、`Grep`、`Glob`。
+共通ランナーの `research_knowledge` プロファイルは Claude Code 2.1.333 以降を使い、
+`Read`、`Grep`、`Glob` の作業ディレクトリを起動時の `input/` に固定する。
+このプロファイルでは設定の読み取り許可で研究checkoutを開けず、`--read-dir` も指定できない。
 出典の本文を調べさせる場合は、既存の [文献検索helper](literature.md#検索helper) などで取得した
 公開論文・OSSの資料を `input/` に置く。検索結果や公開資料は親の解釈を加えずに渡す。
-資料を読む指示とファイル名を brief に添える。研究checkoutは作業ディレクトリや追加の読み取り先に指定しない。
+資料を読む指示とファイル名を brief に添える。
 
 <!-- example:opus -->
 ```bash
-.agents/ops/lib/agent_exec.sh --agent claude --mode read-only \
+.agents/ops/lib/agent_exec.sh --agent claude --mode read-only --profile research_knowledge \
   --cwd "$research_scout/input" --prompt-file "$research_scout/brief.md" \
   --run-dir "$research_scout/run"
 ```
 
-モデルとeffortは [agents.conf](../../../ops/lib/agents.conf) のClaude固定値を使う。
+モデルとeffortは [agents.conf](../../../ops/lib/agents.conf) の `research_knowledge` の固定値を使う。
 `run/result.json` の終了状態・選択モデルとeffort・観測された実効値を確認し、提案は `run/final.md` で読む。
 実効値の観測範囲と欠測理由は [共通ランナーの契約](../../../ops/lib/README.md) に従う。
 調査できなかった範囲は記録し、利用可能な資料と実験結果で続けられる作業を進める。

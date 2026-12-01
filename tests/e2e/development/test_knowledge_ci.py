@@ -203,6 +203,7 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
         ".github/workflows/ci.yml",
         "knowledge/reports-backup/copy.md",
         "knowledge/research-backup/copy.md",
+        "knowledge/research/example/experiments/reproduce.py",
     ],
 )
 def test_mixed_diff_reports_the_outside_path(
