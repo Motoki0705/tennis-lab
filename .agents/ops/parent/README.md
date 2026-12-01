@@ -91,6 +91,35 @@ fake GitHubに対して各コマンドを実行し、条件ごとのp50/p95と�
 `refused_run_dir` に残る。自動再開の容量拒否では `followup` の `observation` に観測結果を残し、
 親へ再開を引き渡す。
 
+## ローカルjobの資源枠
+
+`tl parent-local-jobs start` と [pytestラッパー](../pytest_locked.sh) は、ホストの運用ユーザー内で同じCPU枠とメモリ枠を使う。worktree、runtime世代、`PARENT_LOCAL_JOBS_DIR` が異なっても、同じ `XDG_STATE_HOME` の `tennis-lab-agents/local-resources/` を参照する。枠に収まるjobは同時に走り、コマンドが終了すると枠が空く。直接実行のpytestも資源調停に参加させる場合はラッパーを使う。
+
+```bash
+bash .agents/ops/pytest_locked.sh tests/unit/agents_ops -n 4 -q
+tl parent-local-jobs start --name agents-tests -- .venv/bin/python -m pytest -n 4 -q tests/unit/agents_ops
+tl parent-local-jobs status "$job_id"
+```
+
+- ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。
+- 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。自動のworker数には枠内の上限を `--maxprocesses` で渡す。
+- その他のコマンドは最大4枠と9216 MiBを初期見積もりに使う。`--cpu-slots` と `--memory-mib` で指定できる。パイプや複合コマンドを `--shell` で実行するときは、同時に動く子プロセスの合計ピークを見積もる。内側のpytestラッパーは外側の予約を使い、単独でその予約を超える要求を拒否する。枠は投入時の見積もりで、プロセスの実使用量は可変。
+- 枠待ち中も `start` はjob IDを返す。`status` は `state: waiting_resources`、要求量と `resources.wait_reasons` を表示する。状態は `running.json` に、待機理由は `output.log` にも記録し、`completion.json` に残す。枠より大きい要求は実行前に失敗し、理由をjob記録に残す。
+
+### 資源枠の前後比較
+
+1. 同じホスト、テスト対象のcommitとnode群、venv、スレッド設定で `-n 8` 1件と `-n 4` 2件を用意する。改善前のCLIソースと改善後のCLIソースを別のcheckoutに固定し、各回で3件を続けて投入する。実行時のcwdは両回で同じテスト対象checkoutを指定し、記録先は回ごとに分ける。
+
+   ```bash
+   PARENT_LOCAL_JOBS_DIR="$records" tl --dev "$cli_checkout" parent-local-jobs start \
+     --cwd "$test_checkout" --name peak-8 -- .venv/bin/python -m pytest -n 8 -q "${nodes[@]}"
+   # -n 4 の2件も、それぞれの名前と対象ノードで直後に投入する
+   ```
+
+2. 投入前から全件終了まで、同じ採取間隔で時刻、`/proc/loadavg`、`/proc/pressure/cpu` と `memory`、`/proc/meminfo` の `SwapTotal`・`SwapFree`、`/proc/vmstat` の `pswpin`・`pswpout` を記録する。並行workerやqueueの稼働数も記録し、開始時のload・PSI・swapや並行負荷がそろわない回は参考値として残す。 [Linux PSIの仕様](https://docs.kernel.org/accounting/psi.html)
+3. 各回で最初の `meta.json` の `started_at` から最後の `completion.json` の `finished_at` までを測る。全件の終了コードを照合し、その区間のCPU PSI `some` のピーク（`avg10`）と `total` の増分、swap使用量のピークと開始時からの増分を比較する。
+4. 同じ監視サービスを両回で観測する。投入前・ピーク時・終了時に `systemctl --user show <unit>` の `ActiveState`、`Result`、`MainPID`、`NRestarts` を保存する。区間中のunit journalとcgroupの `memory.events` の `oom_kill` の増分を照合し、監視の終了が正常完了かOOM停止かを確かめる。
+
 ## agyの手動親
 
 手動起動したAntigravity CLIの対話ルートで `register`、`status`、`agree`、`run-worker`、`inspect-worker`、`wait-worker`、`handoff`、`release` などの手動親操作を使える。

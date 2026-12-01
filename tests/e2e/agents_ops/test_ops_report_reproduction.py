@@ -221,6 +221,7 @@ def test_pinned_clone_log_evidence_and_clean_removal(scenario: Scenario) -> None
     assert git(scenario.repo, "worktree", "list", "--porcelain") == registrations
     job = scenario.runner.jobs[0]
     assert "PYTEST_LOCK" not in job.env
+    assert job.env["TL_REVIEW_ISOLATED_PYTEST"] == "1"
     assert "-n" not in job.argv and "--numprocesses" not in job.argv
     evidence = scenario.book_now().snapshot["evidence"][result.data["evidence_id"]]
     assert evidence["reference"] == result.data["reference"]
@@ -811,6 +812,7 @@ def test_host_wrapper_precedes_scope_and_cleanup_is_required(
             "4",
         ]
         assert "PYTEST_LOCK" not in config["environment"]
+        assert "TL_REVIEW_ISOLATED_PYTEST" not in config["environment"]
         assert "DBUS_SESSION_BUS_ADDRESS" not in config["environment"]
         (directory / "attestation.json").write_text('{"verified":true}')
         log.write_text("simulated scope\n")

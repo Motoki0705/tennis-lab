@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Historical entrypoint: run pytest without a host-wide lock.
+# Share CPU and memory reservations across local pytest entrypoints.
 set -euo pipefail
 
-pytest_workers=(-n 4)
-for argument in "$@"; do
-  case "$argument" in
-    -n*|--numprocesses|--numprocesses=*)
-      pytest_workers=()
-      ;;
-  esac
-done
-
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-if [[ ! -x "$repo_root/.venv/bin/python" ]]; then
+python="$repo_root/.venv/bin/python"
+if [[ ! -x "$python" ]]; then
   echo "pytest_locked: repository .venv/bin/python is missing or not executable" >&2
   exit 2
 fi
 cd -- "$repo_root"
-exec "$repo_root/.venv/bin/python" -m pytest "${pytest_workers[@]}" "$@"
+# The pinned review shim enters its own bounded cgroup through the venv launcher.
+if [[ "${TL_REVIEW_ISOLATED_PYTEST:-}" == 1 ]]; then
+  exec "$python" -m pytest -n 4 "$@"
+fi
+exec "$python" -IB -c '
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+from lib.local_pytest import exec_pytest
+raise SystemExit(exec_pytest(sys.argv[1], sys.argv[2:]))
+' "$repo_root/.agents/ops" "$python" "$@"

@@ -23,7 +23,7 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,14 @@ if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
     require()
 
 from dispatcher.runtime import alive, process_identity  # noqa: E402
+from lib.local_pytest import job_pytest_plan  # noqa: E402
+from lib.local_resources import (  # noqa: E402
+    LEASE_FD_ENV,
+    CapacityWait,
+    Resources,
+    capacity,
+    reserve,
+)
 from lib.state_files import (  # noqa: E402
     atomic_state_writer,
     create_state_directory,
@@ -79,6 +87,7 @@ STRIPPED_SYSTEMD_ENV = frozenset(
         "JOURNAL_STREAM",
         "MAINPID",
         "SYSTEMD_EXEC_PID",
+        LEASE_FD_ENV,
     }
 )
 
@@ -192,6 +201,10 @@ def read_meta(root: Path, job_id: str) -> dict[str, Any]:
         or any(not isinstance(item, str) for item in meta["command"])
         or not isinstance(meta.get("started_at"), str)
         or not meta["started_at"]
+        or any(
+            key in meta and (type(meta[key]) is not int or meta[key] <= 0)
+            for key in ("cpu_slots", "memory_mib")
+        )
     ):
         raise ValueError(f"invalid local job metadata: {job_id}")
     return meta
@@ -211,7 +224,7 @@ def _valid_process_identity(proc: Any) -> bool:
     )
 
 
-def read_running(root: Path, job_id: str) -> dict[str, Any] | None:
+def _read_running_record(root: Path, job_id: str) -> dict[str, Any] | None:
     job_dir = _check_job_directory(root, job_id)
     running_path = job_dir / "running.json"
     if not regular_file(running_path):
@@ -225,11 +238,16 @@ def read_running(root: Path, job_id: str) -> dict[str, Any] | None:
         or record["schema_version"] != SCHEMA_VERSION
         or record.get("job_id") != job_id
         or (proc is not None and not _valid_process_identity(proc))
+        or ("resources" in record and not isinstance(record["resources"], dict))
     ):
         raise ValueError(f"invalid local job running record: {job_id}")
-    if proc is None:
-        return None
-    return dict(proc)
+    return record
+
+
+def read_running(root: Path, job_id: str) -> dict[str, Any] | None:
+    record = _read_running_record(root, job_id)
+    proc = record.get("process") if record else None
+    return dict(proc) if proc is not None else None
 
 
 def read_completion(root: Path, job_id: str) -> dict[str, Any] | None:
@@ -387,10 +405,20 @@ def start_job(
     shell: str | None = None,
     cwd: str | None = None,
     root: Path | None = None,
+    cpu_slots: int | None = None,
+    memory_mib: int | None = None,
 ) -> dict[str, Any]:
     """Create job metadata and launch a detached transient systemd user service."""
     validate_name(name)
     command = build_command(positional, shell)
+    overrides = {
+        key: value
+        for key, value in (("cpu_slots", cpu_slots), ("memory_mib", memory_mib))
+        if value is not None
+    }
+    for key, estimate in overrides.items():
+        if type(estimate) is not int or estimate <= 0:
+            raise ValueError(f"--{key.replace('_', '-')} must be a positive integer")
     work_dir = _resolve_cwd(cwd)
     storage_root = jobs_root(root)
     with open_state_directory(storage_root, create=True):
@@ -415,6 +443,7 @@ def start_job(
         "log_path": str(log_path),
         "runner_pid": None,
         "process": None,
+        **overrides,
     }
     runner_pythonpath, child_env = _prepare_environment(Path.cwd().resolve())
     write_json_atomic(meta_path, meta)
@@ -508,6 +537,31 @@ def _load_child_env(job_dir: Path) -> dict[str, str]:
             env_path.unlink()
 
 
+def _plan_job(
+    meta: dict[str, Any], child_env: dict[str, str]
+) -> tuple[list[str], Resources, str]:
+    command = meta["command"]
+    limit = capacity()
+    plan = job_pytest_plan(command, child_env, limit)
+    if plan is None:
+        request = Resources(
+            meta.get("cpu_slots", min(4, limit.cpu_slots)),
+            meta.get("memory_mib", min(9216, limit.memory_mib)),
+        )
+        return command, request, "command_estimate"
+
+    command, estimate = plan
+    request = Resources(
+        meta.get("cpu_slots", estimate.cpu_slots),
+        meta.get("memory_mib", estimate.memory_mib),
+    )
+    if request.cpu_slots < estimate.cpu_slots:
+        raise ValueError(
+            f"pytest requires {estimate.cpu_slots} CPU slots; reduce its worker count"
+        )
+    return command, request, "pytest_workers"
+
+
 def run_job(root: Path, job_id: str) -> int:
     """Service entrypoint: publish liveness, notify systemd, execute, and record completion."""
     if not root.is_absolute():
@@ -531,16 +585,15 @@ def run_job(root: Path, job_id: str) -> int:
     identity = process_identity(os.getpid())
     if identity is None:
         raise ValueError("could not determine runner process identity")
-    write_json_atomic(
-        job_dir / "running.json",
-        {
-            "schema_version": SCHEMA_VERSION,
-            "job_id": job_id,
-            "runner_pid": os.getpid(),
-            "process": identity,
-            "started_at": meta["started_at"],
-        },
-    )
+    running_path = job_dir / "running.json"
+    running = {
+        "schema_version": SCHEMA_VERSION,
+        "job_id": job_id,
+        "runner_pid": os.getpid(),
+        "process": identity,
+        "started_at": meta["started_at"],
+    }
+    write_json_atomic(running_path, running)
     meta_updated = {**meta, "runner_pid": os.getpid(), "process": identity}
     write_json_atomic(job_dir / "meta.json", meta_updated)
 
@@ -549,6 +602,7 @@ def run_job(root: Path, job_id: str) -> int:
     cancelled_sig: int | None = None
     recorded_exit: int | None = None
     previous_handlers: dict[signal.Signals, Any] = {}
+    resources: dict[str, Any] = {}
 
     def handle_signal(signum: int, _frame: Any) -> None:
         nonlocal cancelled_sig
@@ -566,17 +620,52 @@ def run_job(root: Path, job_id: str) -> int:
             previous_handlers[sig] = signal.getsignal(sig)
             signal.signal(sig, handle_signal)
         notify_ready()
-        with os.fdopen(log_fd, "wb") as log_stream:
+        with os.fdopen(log_fd, "wb", buffering=0) as log_stream, ExitStack() as held:
             log_fd = -1
+            wait_start: float | None = None
+
+            def report_wait(wait: CapacityWait) -> None:
+                nonlocal wait_start
+                if wait_start is None:
+                    wait_start = time.monotonic()
+                    resources["waiting_since"] = datetime.now(UTC).isoformat()
+                resources.update(state="waiting", wait_reasons=wait.reasons())
+                write_json_atomic(running_path, {**running, "resources": resources})
+                log_stream.write(
+                    f"local_jobs: waiting for local resources ({wait.message()})\n".encode()
+                )
+
+            try:
+                command, request, source = _plan_job(meta, child_env)
+                resources.update(request=request.as_dict(), estimate_source=source)
+                fd = held.enter_context(reserve(request, report_wait))
+                resources.update(
+                    state="acquired",
+                    acquired_at=datetime.now(UTC).isoformat(),
+                    wait_seconds=(
+                        round(time.monotonic() - wait_start, 3)
+                        if wait_start is not None
+                        else 0.0
+                    ),
+                )
+                write_json_atomic(running_path, {**running, "resources": resources})
+            except (OSError, ValueError) as exc:
+                resources.update(state="failed", error=str(exc))
+                log_stream.write(
+                    f"local_jobs: resource admission failed: {exc}\n".encode()
+                )
+                return 0  # Completion is published by the finally block.
+
             try:
                 proc = subprocess.Popen(
-                    meta["command"],
+                    command,
                     cwd=cwd,
-                    env=child_env,
+                    env={**child_env, LEASE_FD_ENV: str(fd)},
                     stdin=subprocess.DEVNULL,
                     stdout=log_stream,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
+                    pass_fds=(fd,),
                 )
             except PermissionError as exc:
                 log_stream.write(
@@ -633,6 +722,7 @@ def run_job(root: Path, job_id: str) -> int:
                 "finished_at": finished_at,
                 "duration_seconds": duration,
                 "log_path": str(log_path),
+                **({"resources": resources} if resources else {}),
             },
         )
     return 0
@@ -663,17 +753,29 @@ def job_status(job_id: str, *, root: Path | None = None) -> dict[str, Any]:
             "runner_alive": False,
             "log_path": str(log_path) if tail is not None else meta.get("log_path"),
             "log_excerpt": log_excerpt(tail),
+            **(
+                {"resources": completion["resources"]}
+                if "resources" in completion
+                else {}
+            ),
         }
 
     completion = read_completion(storage_root, job_id)
     if completion is not None:
         return completed_view(completion)
-    proc = read_running(storage_root, job_id)
+    record = _read_running_record(storage_root, job_id)
+    proc = record.get("process") if record else None
+    resources = record.get("resources", {}) if record else {}
     is_alive = proc is not None and alive(proc)
     if not is_alive:
         completion = read_completion(storage_root, job_id)
         if completion is not None:
             return completed_view(completion)
+    state = "lost"
+    if is_alive:
+        state = (
+            "waiting_resources" if resources.get("state") == "waiting" else "running"
+        )
     return {
         "schema_version": SCHEMA_VERSION,
         "job_id": job_id,
@@ -684,11 +786,12 @@ def job_status(job_id: str, *, root: Path | None = None) -> dict[str, Any]:
         "started_at": meta["started_at"],
         "finished_at": None,
         "duration_seconds": None,
-        "state": "running" if is_alive else "lost",
+        "state": state,
         "exit_code": None,
         "runner_alive": is_alive,
         "log_path": str(log_path) if tail is not None else meta.get("log_path"),
         "log_excerpt": log_excerpt(tail),
+        **({"resources": resources} if resources else {}),
     }
 
 
@@ -702,6 +805,8 @@ def _parser() -> argparse.ArgumentParser:
     start_cmd = sub.add_parser("start", help="Launch a detached local command job.")
     start_cmd.add_argument("--name", required=True, help="Job label ([A-Za-z0-9._-]+).")
     start_cmd.add_argument("--cwd", help="Working directory (defaults to current CWD).")
+    start_cmd.add_argument("--cpu-slots", type=int, help="Estimated peak CPU slots.")
+    start_cmd.add_argument("--memory-mib", type=int, help="Estimated peak RAM in MiB.")
     start_cmd.add_argument(
         "--shell",
         help="Shell command run via bash -lc (mutually exclusive with -- <cmd...>).",
@@ -726,6 +831,8 @@ def main(argv: list[str] | None = None) -> int:
                 positional=args.command,
                 shell=args.shell,
                 cwd=args.cwd,
+                cpu_slots=args.cpu_slots,
+                memory_mib=args.memory_mib,
             )
             print(json.dumps(payload, ensure_ascii=False))
             return 0

@@ -20,8 +20,12 @@ JOB = "20261124T010203Z_0123456789ab_sample"
 
 
 @pytest.fixture
-def local_jobs(monkeypatch: pytest.MonkeyPatch) -> Any:
+def local_jobs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.syspath_prepend(str(OPS))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    limit = tmp_path / "state/tennis-lab-agents/local-resources/limits.json"
+    limit.parent.mkdir(parents=True)
+    limit.write_text('{"cpu_slots": 10, "memory_mib": 24576}')
     return importlib.import_module("parent.local_jobs")
 
 
@@ -143,6 +147,8 @@ def test_run_job_records_completion_and_log_excerpt(
     assert observed["state"] == expected_state
     assert observed["exit_code"] == exit_code
     assert observed["log"] == str(job_dir / "output.log")
+    assert completion["resources"]["state"] == "acquired"
+    assert completion["resources"]["wait_seconds"] == 0
     if exit_code == 0:
         assert observed["log_excerpt"] == "line 1\nall ok"
     else:
@@ -302,11 +308,15 @@ def test_start_invokes_systemd_run_and_validates_inputs(
         positional=[],
         shell="echo ok | wc -l",
         cwd=str(tmp_path),
+        cpu_slots=2,
+        memory_mib=1024,
     )
     shell_meta = json.loads(
         (root / shell_started["job_id"] / "meta.json").read_text(encoding="utf-8")
     )
     assert shell_meta["command"] == ["bash", "-lc", "echo ok | wc -l"]
+    assert shell_meta["cpu_slots"] == 2
+    assert shell_meta["memory_mib"] == 1024
 
     monkeypatch.setenv("FAIL_SYSTEMD", "1")
     with pytest.raises(ValueError, match="unit launch refused"):
@@ -325,6 +335,8 @@ def test_start_invokes_systemd_run_and_validates_inputs(
         {"name": "ok", "positional": ["echo"], "shell": "echo"},
         {"name": "ok", "positional": [], "shell": "   "},
         {"name": "ok", "positional": ["echo"], "cwd": str(tmp_path / "missing")},
+        {"name": "ok", "positional": ["echo"], "cpu_slots": 0},
+        {"name": "ok", "positional": ["echo"], "memory_mib": -1},
     ):
         with pytest.raises(ValueError):
             local_jobs.start_job(**kwargs)
@@ -487,3 +499,27 @@ def test_cli_start_and_status_inspect_live_and_completed_jobs(
 
     assert local_jobs.main(["status", "20261124T010203Z_0123456789ab_missing"]) == 2
     assert "unknown local job_id" in capsys.readouterr().err
+
+
+def test_resource_request_over_budget_records_failure_and_never_executes(
+    tmp_path: Path, local_jobs: Any, sources: Any
+) -> None:
+    root = tmp_path / "jobs"
+    job_dir = _write_meta(
+        local_jobs, root, JOB, cwd=tmp_path, command=["touch", "unexpected"]
+    )
+    meta = local_jobs.read_meta(root, JOB)
+    meta["cpu_slots"] = 11
+    local_jobs.write_json_atomic(job_dir / "meta.json", meta)
+    assert local_jobs.run_job(root, JOB) == 0
+    assert not (tmp_path / "unexpected").exists()
+    status = local_jobs.job_status(JOB, root=root)
+    assert status["state"] == "failed"
+    assert (
+        "cpu_slots: 0 reserved + 11 requested > 10 limit"
+        in status["resources"]["error"]
+    )
+    observed = sources.local_result(root, JOB, now=0.0, missing_completion_since={})
+    assert observed is not None
+    assert observed["state"] == "failed"
+    assert "resource admission failed" in observed["log_excerpt"]
