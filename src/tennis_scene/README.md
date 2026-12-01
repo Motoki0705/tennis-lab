@@ -378,6 +378,49 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 公開サイドカーは `schema` と `schema_version=1` で識別します。#2746 の実験用
 [`contract.py`](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/contract.py) の版とは独立に管理します。
 
+### 明治4カメラの T2 再構成版
+
+`python -m src.tennis_scene.meiji_v6` は、v5 が固定した映像と観測から T2 追跡を作り、身体経路を再実行します。
+保存済み i2363 の dataset の `videos` ディレクトリと `progress.json`、i2444 の候補 store を指定します。
+記述子と配列は v5 の参照で照合します。外観特徴の参照は、v5 がハッシュで固定した採用前の i2363 索引から取得します。
+
+```bash
+inputs=(
+  --dataset "$I2363_DATASET/videos"
+  --progress "$I2363_PROGRESS"
+  --candidates "$I2444_CANDIDATES"
+)
+pilot=(
+  --work outputs/meiji-v6-pilot --placement-profile s1-b0
+  --clip video_000/clip_013 --clip video_000/clip_014 --clip video_000/clip_062
+)
+.venv/bin/python -m src.tennis_scene.meiji_v6 check-inputs "${inputs[@]}" --work outputs/meiji-v6-input-check
+.venv/bin/python -m src.tennis_scene.meiji_v6 prepare "${inputs[@]}" "${pilot[@]}"
+```
+
+`check-inputs` は全69クリップを照合します。`prepare` は CPU で T2 と代表視点を作成します。
+共有 training queue に同じ引数で `run` を登録すると HMR2、GVHMR、身体配置、SceneResult 組立まで進みます。
+GPU 段の先行計算には `precompute` を使い、キャッシュのある状態から CPU で配置と組立を実行するには `place` を使います。
+段階ごとの記録に処理時間・メモリと、対象クリップ、設定、成果物の SHA-256 を保存します。
+
+```bash
+.venv/bin/python -m src.tennis_scene.meiji_v6 release "${inputs[@]}" "${pilot[@]}"
+```
+
+`release` は同じ v4 注釈を新しい SceneResult に適用し、v5 のボール NPY、イベントのラベル・元フレーム・
+`source_event_id` と split を照合します。映像と `clip.json` をハードリンクして staging に組み立て、
+`manifest.json`、`SHA256SUMS` と凍結 v4/v5 を検証してから原子的に採用します。同じコマンドの再実行で
+`status="verified"` を返します。パイロットの採用先は作業 store の `release/` で、manifest に暫定配置と GT 未結合を明記します。
+
+公開先は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` です。公開時は `--publish`、
+`--identity-gt`、コードで登録した確定済みの配置プロファイル、および全69クリップが必要です。
+候補 `s1-b0` は保存済み設定の `max_nfev` を 800 に上書きします。確定済みプロファイルの一覧は現在空です。
+GT は [T2 の追跡に結び付く版 2 の文書](meiji_v6/identity.py) で受け渡します。`clips.clip_NNN` に
+`clip_id`、追跡記述子の `tracking_sha256` と P 軸順の `per_player` を入れます。
+公開版は GT を `source=annotation` として SceneResult v5 に保持します。
+`match_default` の自動連結は、公開 manifest の SHA-256 を含む
+`benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` に保存します。
+
 | `videos/video_000/` のファイル | `schema` | フィールド |
 |---|---|---|
 | `identity_registry.json` | `tennis_scene.identity_registry.v1` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
