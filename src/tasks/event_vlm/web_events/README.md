@@ -1,0 +1,88 @@
+# Web tennis contact events
+
+This campaign uses the V4 event vocabulary and point boundaries to annotate retained
+Web tennis clips. The hard-tennis guide adds single-camera observations and is
+pinned with the V4 definitions in each campaign. [Guide v1](tennis-v4-guide.v1.md)
+
+The unified annotation CLI connects ball positions and per-frame review to a detector
+dataset and its training workflow. This task needs clip-level contact labels, a
+blind second timeline, and adjudication. The separate entry point reuses the
+preparation receipt reader, read-only ball frame store, video encoder, and shared
+Codex runner. [Annotation CLI](../../annotation/README.md)
+
+## Inventory and pilot
+
+Use a read-only source root containing the processed ball annotations and preparation
+receipts. Provide the ball store used to freeze membership, source identity and
+splits. The inventory joins stored frames against the full prepared clip, including
+its context frames. It checks the original clip hash, 2D annotation hash, frame count,
+source dimensions, PTS and target mask. Every clip from the same YouTube ID must have
+the same split.
+
+If the prepared MP4 has been removed, the campaign explicitly records
+`ball_store_jpeg` and uses the existing presentation-order JPEGs. These preserve all
+frames at the stored resolution and have no audio. The inventory carries both the
+original and displayed dimensions.
+
+```bash
+source_root=/path/to/chat_annotation
+ball_store=/path/to/ball_detection/ball-mix-v2
+pilot=outputs/event_vlm/web-events-pilot-v1
+
+.venv/bin/python -m src.tasks.event_vlm.web_events \
+  --source-root "$source_root" --ball-store "$ball_store" \
+  inventory --output "$pilot/inventory.json"
+
+tl parent-local-jobs start --name web-events-pilot -- \
+  .venv/bin/python -m src.tasks.event_vlm.web_events \
+  --source-root "$source_root" --ball-store "$ball_store" \
+  run --inventory "$pilot/inventory.json" --output "$pilot" \
+  --version web-events-pilot-v1 --workers 4 --timeout-seconds 900 \
+  --clip-id "$first_clip" --clip-id "$second_clip" --clip-id "$third_clip" \
+  --clip-id "$fourth_clip"
+```
+
+Select the requested clip IDs from the inventory. The runner uses the default
+`CODEX_MODEL` and effort in `agents.conf`. Every pass starts a separate read-only
+Codex session. The audit starts after the primary and receives the same visual
+materials and guide. The adjudicator receives both complete reviews and their
+alignment. A difference in matched frame, kind, subtype, status or frame uncertainty,
+an unmatched contact or a difference in exclusion or coverage boundaries triggers
+adjudication.
+
+Keep the fixed inputs and output directory on retry. The same command with
+`--retry-reason "reason"` creates another attempt for a failed stage and recovers
+validated earlier reviews. The final manifest appears when every requested clip
+has passed review. Inspect `report.json` for failures and consumption by attempt.
+Review the pilot videos and measurements with the parent before expanding the run.
+
+## Outputs
+
+| File | Contents |
+| --- | --- |
+| `inventory.json` | All input clip IDs and YouTube/channel provenance, PTS-based durations, fps, dimensions, media format and splits |
+| `plan.json` | Label and guide version, input/code/config hashes, clip selection and worker settings |
+| `clips/<clip_id>/labels.json` | Adopted events, excluded contacts and inclusive unlabelable spans |
+| `clips/<clip_id>/review.mp4` | Review video with timestamps, adopted and excluded contacts, and unlabelable spans |
+| `report.json` | Worker wall time, attempts and reported tokens, pre-adjudication agreement and adjudicated class distribution |
+| `manifest.json` | Versioned dataset manifest with output hashes, review and audit references and class-by-channel counts |
+
+`web_event_labels.v1` carries the Meiji v2 report and contact fields with
+`sport="tennis"`, original frame index, clip/source PTS and seconds. Web clips
+have no v1 event ledger, so the source v1 hash, source event ID and old label
+fields are null. `source_ball_annotation_sha256` binds the actual auxiliary
+annotation. `cam0` identifies the single view. Consumers can join on `clip_id`
+and read the zero-based `frame` and `clip_pts` using the clip `time_base`.
+The validator checks the label file against those source fields.
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.web_events \
+  --source-root "$source_root" --ball-store "$ball_store" \
+  validate --labels "$pilot/clips/$first_clip/labels.json"
+```
+
+Agreement aligns primary and audit events monotonically within 100 ms using
+true PTS and preserves exact-frame differences. The disagreement denominator is
+matched pairs plus primary-only and audit-only events. Exclusion and unlabelable
+disagreements remain in the per-clip audit. These measurements compare two
+workers and provide input for visual review.
