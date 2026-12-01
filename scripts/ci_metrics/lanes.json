@@ -315,11 +315,11 @@
       "id": "agent-skills",
       "files": [
         "tests/e2e/skills/test_codex_scheduled_followup.py",
-        "tests/e2e/skills/test_research_loop.py"
+        "tests/e2e/skills/test_research_session.py"
       ],
       "paths": [
         "tests/e2e/skills/test_codex_scheduled_followup.py",
-        "tests/e2e/skills/test_research_loop.py",
+        "tests/e2e/skills/test_research_session.py",
         "tests/conftest.py",
         "tests/README.md",
         ".agents/skills/**",
@@ -327,7 +327,7 @@
         ".github/ISSUE_TEMPLATE/**",
         "scripts/lit_search.py"
       ],
-      "reason": "Heartbeat entrypoints and research-loop templates/offline literature helper are skill-specific operational contracts (#1544).",
+      "reason": "Heartbeat entrypoints and research-session templates/offline literature helper are skill-specific operational contracts (#1544).",
       "owner": "Motoki0705"
     },
     {

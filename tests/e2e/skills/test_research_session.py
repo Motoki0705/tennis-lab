@@ -1,4 +1,4 @@
-"""Validate the research-loop skill package and its literature helper offline.
+"""Validate the research-session skill package and its literature helper offline.
 
 All HTTP goes through an injected fake fetcher; urlopen is patched to fail so a
 missed injection cannot reach the network.
@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import re
+import subprocess
 import sys
 import urllib.error
 from pathlib import Path
@@ -20,7 +21,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-SKILL = ROOT / ".agents/skills/research-loop"
+SKILL = ROOT / ".agents/skills/research-session"
 TEMPLATES = ROOT / ".github/ISSUE_TEMPLATE"
 ARIS_SKILLS = {
     "ablation-planner",
@@ -162,7 +163,7 @@ OPENALEX_JSON = json.dumps(
 
 def test_skill_frontmatter_is_short_and_body_stays_small() -> None:
     meta = frontmatter(SKILL / "SKILL.md")
-    assert meta["name"] == SKILL.name == "research-loop"
+    assert meta["name"] == SKILL.name == "research-session"
     assert (
         isinstance(meta["description"], str) and 40 <= len(meta["description"]) <= 200
     )
@@ -171,10 +172,7 @@ def test_skill_frontmatter_is_short_and_body_stays_small() -> None:
 
 def test_local_links_resolve() -> None:
     documents = [SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md"))]
-    documents += [
-        TEMPLATES / "04_research_theme.md",
-        TEMPLATES / "05_research_cycle.md",
-    ]
+    documents.append(TEMPLATES / "04_research_theme.md")
     checked = 0
     for doc in documents:
         for link in re.findall(
@@ -195,7 +193,7 @@ def test_every_reference_is_reachable_from_skill() -> None:
 
 def test_no_aris_skill_enters_the_default_skill_directory() -> None:
     installed = {p.name for p in (ROOT / ".agents/skills").iterdir() if p.is_dir()}
-    assert "research-loop" in installed
+    assert "research-session" in installed
     assert not installed & ARIS_SKILLS
     assert not (ROOT / ".agents/aris").exists()
 
@@ -214,56 +212,44 @@ def test_aris_derived_parts_carry_mit_notice_and_source_revision() -> None:
         assert "ARIS" in (SKILL / derived).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    ("name", "headings"),
-    [
-        (
-            "04_research_theme.md",
-            [
-                "目的・背景",
-                "全体のスコープ",
-                "全体方針・合意事項",
-                "全体の完了条件",
-                "子タスクのチェックリスト",
-                "進捗概要",
-                "依存関係・進め方",
-                "目標指標",
-                "評価条件",
-                "停止条件",
-                "候補手法",
-                "予算の目安",
-                "合意",
-            ],
-        ),
-        (
-            "05_research_cycle.md",
-            [
-                "このタスクの目的",
-                "具体的な変更内容・対象範囲",
-                "対象外",
-                "依存関係",
-                "作業状況・停止事項",
-                "Acceptance checklist",
-                "調査",
-                "選定理由",
-                "実験条件",
-                "結果（knowledgeノード）",
-                "考察",
-                "停止条件の判定",
-                "次サイクル提案",
-                "skill改善メモ",
-            ],
-        ),
-    ],
-)
-def test_issue_templates_have_required_sections(name: str, headings: list[str]) -> None:
-    path = TEMPLATES / name
+def test_research_issue_template_has_sections_for_the_fixed_conditions() -> None:
+    path = TEMPLATES / "04_research_theme.md"
     meta = frontmatter(path)
     assert meta["name"] and meta["about"] and meta["title"].startswith("[")
-    role = "issue:parent" if name == "04_research_theme.md" else "issue:child"
-    assert meta["labels"] == ["research", role]
-    found = re.findall(r"^## (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
-    assert found == headings
+    found = set(re.findall(r"^## (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE))
+    assert {
+        "目的・背景",
+        "指標",
+        "Baseline",
+        "評価方法",
+        "変更範囲",
+        "予算",
+        "停止条件",
+        "固定条件の変更履歴",
+    } <= found
+
+
+def test_observation_brief_excludes_interpretation(tmp_path: Path) -> None:
+    template = (SKILL / "templates/experiment.md").read_text(encoding="utf-8")
+    start, observation_and_rest = template.split("## 観測\n", 1)
+    _, rest = observation_and_rest.split("## 解釈\n", 1)
+    record = tmp_path / "E001.md"
+    observations = "### ブレのあるフレーム\n\n18枚中12枚で検出した。"
+    record.write_text(
+        f"{start}## 観測\n\n{observations}\n\n## 解釈\n\n隣接フレームが効いたと考える。\n{rest}",
+        encoding="utf-8",
+    )
+    docs = (SKILL / "references/records.md").read_text(encoding="utf-8")
+    example = docs.split("<!-- example:observations -->\n```bash\n", 1)[1]
+    command = example.split("\n```", 1)[0]
+    result = subprocess.run(
+        ["bash", "-c", f"experiment_record=$1\n{command}", "observe", str(record)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.stdout.strip() == observations
 
 
 # --- literature helper -------------------------------------------------------
@@ -287,7 +273,7 @@ def test_arxiv_parse_and_query_construction(ls: ModuleType) -> None:
         "ACM TOG 2021",
     )
     url, headers = fake.calls[0]
-    assert "tennis-lab-research-loop" in headers["User-Agent"]
+    assert "tennis-lab-research-session" in headers["User-Agent"]
     query = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&"))
     assert "all%3Aball+AND+all%3Atrajectory" in query["search_query"]
     assert "submittedDate%3A%5B202001010000+TO+202112312359%5D" in query["search_query"]
