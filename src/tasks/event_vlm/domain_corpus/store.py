@@ -13,10 +13,9 @@ from hashlib import sha256
 from pathlib import Path
 
 from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 from .schemas import CleanDocument, KnowledgeItem, SourceCandidate, SourceRecord
-
-DEFAULT_ROOT = Path("data/tennis_domain_corpus")
 
 
 def validate_id(value: str) -> str:
@@ -43,8 +42,10 @@ def exclusive_file(path: Path) -> Iterator[None]:
 
 
 class CorpusStore:
-    def __init__(self, version: str, *, root: Path = DEFAULT_ROOT) -> None:
+    def __init__(self, version: str, *, root: Path | None = None) -> None:
         version = validate_id(version)
+        if root is None:
+            root = PROJECT_ROOT / "data" / "tennis_domain_corpus"
         # The shared worktree data/ link is permitted. Everything below it is real.
         root = _directory(root.parent.resolve(strict=True) / root.name)
         self.registry_dir = _directory(_directory(root / version) / "registry")

@@ -4,7 +4,7 @@
 
 ## 取得と抽出
 
-repoルートでロック済みのプロジェクト環境を使う。利用条件・アクセス経路・許可根拠を確認し、`SourceCandidate` 型のJSONを用意する。URLだけ確認した資料は `SourceRecord(status="candidate", ...)` として台帳に登録できる。根拠が未確認の候補を取得器へ渡すと `held` で記録する。
+repoルートでロック済みのプロジェクト環境を使う。既定の保存先はcheckoutの `data/tennis_domain_corpus` で、worktreeでは共有の `data` を使う。利用条件・アクセス経路・許可根拠を確認し、`SourceCandidate` 型のJSONを用意する。URLだけ確認した資料は `SourceRecord(status="candidate", ...)` として台帳に登録できる。根拠が未確認の候補を取得器へ渡すと `held` で記録する。
 
 ```python
 from pathlib import Path

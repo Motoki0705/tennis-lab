@@ -16,6 +16,7 @@ import pytest
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
+from src.tasks.event_vlm.domain_corpus import store as corpus_storage
 from src.tasks.event_vlm.domain_corpus.collector import Collector, Response
 from src.tasks.event_vlm.domain_corpus.dedup import scan_duplicates
 from src.tasks.event_vlm.domain_corpus.extract import extract
@@ -484,7 +485,15 @@ def test_storage_tier_sees_only_metadata_version(
     layout = importlib.import_module("storage_tier.layout")
     data = tmp_path / "data"
     data.mkdir()
-    store = CorpusStore("edition", root=data / "tennis_domain_corpus")
+    checkout = tmp_path / "worktree"
+    checkout.mkdir()
+    (checkout / "data").symlink_to(data, target_is_directory=True)
+    caller = tmp_path / "caller"
+    (caller / "data").mkdir(parents=True)
+    monkeypatch.setattr(corpus_storage, "PROJECT_ROOT", checkout, raising=False)
+    monkeypatch.chdir(caller)
+    store = CorpusStore("edition")
+    assert not (caller / "data" / "tennis_domain_corpus").exists()
     OfflineHTTP().collector(store).collect(_candidate())
     extract(store, "rules")
     config = layout.Config.load(tmp_path, OPS / "storage_tier/config.toml")
