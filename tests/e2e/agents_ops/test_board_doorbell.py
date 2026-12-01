@@ -593,6 +593,74 @@ def test_v8_codex_keeps_legacy_receipts_and_stops_uncertain_retries(
     assert task["binding"]["assignment_id"] == b.w.assignments[2].id
 
 
+def test_claude_rechecks_connection_to_resume_v7_held_delivery_in_v8(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = bells
+    receivers = b.modules.receivers
+    lifecycle = importlib.import_module("board.lifecycle")
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        identity = "claude:" + env["CLAUDE_CODE_SESSION_ID"]
+        record_path = (
+            receivers.root(env) / f"{b.w.board.service.owner_token(identity)}.json"
+        )
+        legacy = receivers.read(record_path)
+        original = b.w.assignments[3]
+        assert legacy["binding"]["generation"] == 1
+
+        b.w.change(3, status="released")
+        held = b.post(3)
+        assert held["recipients"][0]["delivery_state"] == "held"
+        with b.w.store.read() as connection:
+            key = connection.execute(
+                "SELECT idempotency_key FROM deliveries WHERE post_id=?", (held["id"],)
+            ).fetchone()[0]
+        b.w.migrate_sessions()
+        b.w.change(3, status="active", generation=2)
+        monkeypatch.setattr(
+            b.w.board.service.GitHub, "issue", lambda *_: {"labels": []}
+        )
+        assert b.w.board.service.sync_parent(env, "o/r", 3)["name"] == original.name
+
+        # A notification can never upgrade the stale legacy binding by itself.
+        assert b.post(3)["recipients"][0]["delivery_reason"] == "route_unavailable"
+        assert receivers.read(record_path) == legacy
+        monkeypatch.setattr(
+            receivers, "hook_process", lambda _: receivers.process(os.getppid())
+        )
+        with pytest.raises(b.w.board.errors.BoardError, match="Claude receiver"):
+            lifecycle.restored(env)
+        assert received == []
+
+        observed = []
+
+        def foreground(values: dict[str, str]) -> dict[str, Any]:
+            observed.append(values["CLAUDE_CODE_SESSION_ID"])
+            return cast(dict[str, Any], receivers.process(os.getpid()))
+
+        monkeypatch.setattr(receivers, "hook_process", foreground)
+        restored = lifecycle.restored(env)
+        assert restored["receiver"] == {"status": "bound"}
+        (delivery,) = restored["deliveries"]
+        assert (
+            delivery["assignment_id"],
+            delivery["delivery_state"],
+            delivery["attempts"],
+        ) == (
+            original.id,
+            "notified",
+            1,
+        )
+        wait_received(received, condition)
+        assert received[0][1]["msg_id"] == key
+        current = receivers.read(record_path)
+        assert current["epoch"] != legacy["epoch"]
+        assert current["binding"]["epoch"] == current["epoch"]
+        assert lifecycle.restored(env)["deliveries"] == []
+        assert len(received) == 1 and observed == [env["CLAUDE_CODE_SESSION_ID"]]
+
+
 @pytest.mark.parametrize(
     "mode, expected",
     [

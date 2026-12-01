@@ -1068,6 +1068,75 @@ def test_renamed_assignment_survives_parent_sync_and_handoff(
         )
 
 
+def test_v8_handoff_retires_predecessor_even_when_title_lookup_fails(
+    board: SimpleNamespace, parent_env: ParentEnv
+) -> None:
+    p = parent_env
+    p.cli("register")
+    store = board.storage.Store(board.storage.directory(p.env))
+    store.migrate_sessions(board.service.registry(p.env))
+    predecessor = f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}"
+    with store.read() as connection:
+        original = board.names.for_session(connection, predecessor)
+    assert original is not None
+    note = p.note()
+    p.cli("handoff", "--note-file", note)
+    with store.read() as connection:
+        assert board.names.by_id(connection, original.id).retired_at is None
+
+    # The authority operation uses real CLI wiring and fake gh. Fail only the
+    # board's metadata callback, after the new owner has been committed.
+    script = """
+from board import service
+from parent.cli_impl import main
+
+class TitleFailure:
+    def __init__(self, repo):
+        pass
+
+    def issue(self, number):
+        raise OSError('fixture title lookup failure')
+
+service.GitHub = TitleFailure
+raise SystemExit(main())
+"""
+    env = {**p.env, "CLAUDE_CODE_SESSION_ID": "replacement-owner-private"}
+    accepted = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            "--repo",
+            "o/r",
+            "--parent",
+            "1",
+            "handoff",
+            "--accept",
+            "--summary",
+            "引継ぎ先の要約",
+            "--note-file",
+            note,
+        ],
+        cwd=p.repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert accepted.returncode == 1, accepted.stderr
+    result = json.loads(accepted.stdout)
+    assert result["parent_action_applied"] is True
+    assert result["board_sync"]["status"] == "error"
+    assert "GitHub title/label lookup failed" in result["board_sync"]["error"]
+    owners = board.service.registry(env)
+    assert owners["o/r#1"]["session"] == "claude:replacement-owner-private"
+    assert owners["o/r#1"]["status"] == "active"
+    with store.read() as connection:
+        assert board.names.by_id(connection, original.id).retired_at is not None
+        assert board.names.for_session(connection, owners["o/r#1"]["session"]) is None
+
+
 @pytest.mark.parametrize(
     "condition", ["missing", "ambiguous", "ended", "retired", "unassigned"]
 )

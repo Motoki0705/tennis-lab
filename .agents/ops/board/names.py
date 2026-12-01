@@ -96,11 +96,16 @@ def for_parent(
     return Assignment(*row) if row else None
 
 
-def for_session(connection: sqlite3.Connection, identity: str) -> Assignment | None:
-    row = connection.execute(
-        "SELECT * FROM name_assignments WHERE session_key=? AND retired_at IS NULL",
-        (session_key(identity),),
-    ).fetchone()
+def for_session(
+    connection: sqlite3.Connection, identity: str, *, include_retired: bool = False
+) -> Assignment | None:
+    query = "SELECT * FROM name_assignments WHERE session_key=?"
+    query += (
+        " ORDER BY (retired_at IS NULL) DESC, retired_at DESC, id DESC LIMIT 1"
+        if include_retired
+        else " AND retired_at IS NULL"
+    )
+    row = connection.execute(query, (session_key(identity),)).fetchone()
     return Assignment(*row) if row else None
 
 
@@ -208,12 +213,7 @@ def ensure_name(
         if identity is None:
             raise BoardError("session name allocation requires a verified identity")
         key = session_key(identity)
-        row = connection.execute(
-            "SELECT * FROM name_assignments WHERE session_key=? "
-            "ORDER BY (retired_at IS NULL) DESC, retired_at DESC, id DESC LIMIT 1",
-            (key,),
-        ).fetchone()
-        previous = Assignment(*row) if row else None
+        previous = for_session(connection, identity, include_retired=True)
     else:
         previous = for_parent(connection, repo, parent)
     if previous:

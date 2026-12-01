@@ -1481,6 +1481,51 @@ def test_name_filters_include_only_matching_sent_and_received_posts(
     assert [post["id"] for post in changed_filter["posts"]] == [reply["id"]]
 
 
+def test_v8_web_recovers_attention_after_legacy_writer_releases_owner(
+    world: World, web: SimpleNamespace
+) -> None:
+    w = world
+    w.migrate_sessions()
+    question = w.question_for_human()
+    assignment = w.assignments[1]
+    saved = w.message_rows()
+    with TestClient(web.app.create_app(w.env()), base_url="http://localhost") as client:
+        before = client.get("/api/changes", params={"include_questions": True}).json()
+        assert before["posts"][0]["attention"]["waiting"] == "open"
+        assert [row["id"] for row in before["questions"]] == [question["id"]]
+        assert any(row["name"] == assignment.name for row in before["agents"])
+
+        # Simulate an older owner writer that never calls the v8 board.
+        w.change(1, status="released")
+        with w.store.read() as connection:
+            assert w.board.names.by_id(connection, assignment.id).retired_at is None
+        after = client.get(
+            "/api/changes",
+            params={"include_questions": True, "cursor": before["cursor"]},
+        ).json()
+        assert after["changed_threads"] == [question["id"]]
+        (historical,) = after["posts"]
+        assert historical["attention"]["waiting"] == "history"
+        assert historical["recipients"][0]["attention"]["waiting"] == "sender_retired"
+        assert not after["questions"]
+        assert all(row["name"] != assignment.name for row in after["agents"])
+        assert client.get(f"/api/thread/{question['id']}").json()["posts"] == [
+            historical
+        ]
+        with w.store.read() as connection:
+            assert w.board.names.by_id(connection, assignment.id).retired_at is None
+
+    clock = NOW + timedelta(days=2)
+    assert (
+        w.board.service.sync_parent(w.env(), "o/r", 1, now=clock)["status"] == "retired"
+    )
+    with w.store.read() as connection:
+        assert w.board.names.by_id(connection, assignment.id).retired_at == (
+            w.board.names.timestamp(clock)
+        )
+    assert w.message_rows() == saved
+
+
 def test_attention_cursor_tracks_assignment_retirement_and_restoration(
     world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

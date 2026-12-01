@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from parent.policy import ACTIVE
+
 from .access import parent_state
 from .display import update
 from .errors import BoardError
@@ -44,11 +46,13 @@ def rename(
                 raise BoardError("rename requires a unique registered parent number")
             key = matches[0]
             owner = parents[key]
-            if owner["status"] == "ended":
-                raise BoardError("cannot rename an ended parent")
             if sessions:
+                if owner["status"] not in ACTIVE:
+                    raise BoardError("rename requires a current session assignment")
                 previous = session_name(connection, parents, owner["session"])
             else:
+                if owner["status"] == "ended":
+                    raise BoardError("cannot rename an ended parent")
                 check_legacy_capacity(parents, owner["session"])
                 previous = for_parent(connection, *reference(key))
         if previous is None or not assignment_owners(connection, parents, previous):

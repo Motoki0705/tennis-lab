@@ -64,8 +64,12 @@ def _as_registered_parent(
     env: Mapping[str, str], identity: str, *, write: bool = False
 ) -> Iterator[tuple[sqlite3.Connection, Assignment, Mapping[str, Any]]]:
     with parent_registry(env) as registry:
-        owned = session_assignments(registry, identity)
-        if not any(row["status"] == "active" for row in owned.values()):
+        # Loading each selected record also checks it against the pinned index.
+        # A split registry can have a replacement record before its index commits.
+        owned = [
+            registry.parents[key] for key in session_assignments(registry, identity)
+        ]
+        if not any(row["status"] == "active" for row in owned):
             raise BoardError(
                 "only the registered active parent session may use board messages"
             )

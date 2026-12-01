@@ -36,7 +36,7 @@ def _human_post(
     source: str,
     quote: str,
 ) -> str | None:
-    from board.records import human_question, post_row
+    from board.records import human_question, post_row, question_subject
 
     post = post_row(connection, source.removeprefix("board:"))
     if post["sender_assignment_id"] is not None or post["sender_name"] != "human":
@@ -51,15 +51,18 @@ def _human_post(
         is None
     ):
         raise ValueError("board confirmation was not addressed to this parent")
+    if post["in_reply_to"] is None:
+        return None
     root: str = post["thread_id"]
+    root_post = post_row(connection, root)
+    if root_post["kind"] != "question":
+        return None
+    if question_subject(connection, root_post) not in (None, target):
+        raise ValueError("board confirmation does not answer this parent's question")
     question = human_question(connection, root)
     if question is None:
         return None
-    if (
-        question.assignment_id != assignment_id
-        or question.subject not in (None, target)
-        or question.answer_id != post["id"]
-    ):
+    if question.assignment_id != assignment_id or question.answer_id != post["id"]:
         raise ValueError("board confirmation does not answer this parent's question")
     return root
 

@@ -36,36 +36,12 @@ from .membership import (
     reference,
     session_name,
 )
-from .names import ensure_name, for_parent, for_session, retire_name, timestamp
+from .names import ensure_name, for_parent, for_session, retire_name
+from .retirement import reconcile_departed
 from .safety import public
-from .session_key import session_key
 from .storage import Store, directory, session_schema
 
 STATES = {"idle", "working", "blocked", "done"}
-
-
-def _retire_departed(
-    connection: sqlite3.Connection, owners: Mapping[str, Any], clock: datetime
-) -> set[str]:
-    live_keys = {
-        session_key(row["session"])
-        for row in owners.values()
-        if row["status"] in ACTIVE
-    }
-    departed = {
-        key
-        for (key,) in connection.execute(
-            "SELECT session_key FROM name_assignments WHERE retired_at IS NULL"
-        )
-        if key not in live_keys
-    }
-    stamp = timestamp(clock)
-    connection.executemany(
-        "UPDATE name_assignments SET retired_at=max(assigned_at, ?) "
-        "WHERE session_key=? AND retired_at IS NULL",
-        ((stamp, key) for key in departed),
-    )
-    return departed
 
 
 def _identifier(value: str, parents: Mapping[str, Any], env: Mapping[str, str]) -> str:
@@ -122,9 +98,7 @@ def _sync_assignment(
         if identifier is not None:
             _identifier(identifier, parents, env)
         if session_schema(connection):
-            previous = for_session(connection, identity)
-            departed = _retire_departed(connection, parents, clock)
-            assignment = previous
+            previous = for_session(connection, identity, include_retired=True)
             if row["status"] in ACTIVE:
                 if fetch_metadata:
                     connection.execute(
@@ -139,11 +113,17 @@ def _sync_assignment(
                 assignment = ensure_name(
                     connection, repo, parent, identifier, now=clock, identity=identity
                 )
-                status = "retained" if previous else "assigned"
-            elif session_key(identity) in departed:
-                status = "retired"
+                status = (
+                    "retained"
+                    if previous and previous.retired_at is None
+                    else "assigned"
+                )
             else:
-                status = "retained" if assignment else "unassigned"
+                assignment = previous
+                if assignment is None:
+                    status = "unassigned"
+                else:
+                    status = "retained" if assignment.retired_at is None else "retired"
         else:
             check_legacy_capacity(parents, identity)
             previous = for_parent(connection, repo, parent)
@@ -177,8 +157,8 @@ def sync_parent(
 ) -> dict[str, Any]:
     """Sync the caller's lifecycle and every unnamed active parent, without ownership writes.
 
-    Each assignment fetches GitHub metadata before its board write transaction
-    and rechecks owner, status and generation inside it. Peer failures are
+    Retire departed sessions before fetching GitHub metadata. Each allocation
+    rechecks owner, status and generation inside its transaction. Peer failures are
     explicit partial failures; they do not undo the caller's lifecycle or stop
     synchronization of the remaining peers.
     """
@@ -188,6 +168,7 @@ def sync_parent(
     expected = parents.get(key)
     if expected is None or expected["session"] != identity:
         raise BoardError("parent assignment changed before board synchronization")
+    reconcile_departed(env, now=now)
     result = _sync_assignment(env, repo, parent, parents, now=now)
     targets = []
     additional = []

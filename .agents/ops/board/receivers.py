@@ -29,6 +29,8 @@ from .storage import Store, directory, session_schema
 if TYPE_CHECKING:
     from .delivery import Notification
 
+LEGACY_BINDING_FIELDS = {"repo", "parent", "assignment_id", "generation"}
+
 
 @dataclass(frozen=True)
 class ReceiverBell:
@@ -173,7 +175,9 @@ def _active_assignments(
 def _binding(
     env: Mapping[str, str], identity: str, registry: ParentStore, epoch: str
 ) -> dict[str, Any] | None:
-    owned = _active_assignments(session_assignments(registry, identity))
+    owned = _active_assignments(
+        {key: registry.parents[key] for key in session_assignments(registry, identity)}
+    )
     if not owned:
         return None
     store = Store(directory(env))
@@ -190,8 +194,7 @@ def _binding(
     return _legacy_binding(key, owners[key], assignment.id)
 
 
-def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) -> None:
-    identity = session_identity(env)
+def _claude_accepting(env: Mapping[str, str]) -> bool:
     # Only the user's settings are evidence of the agreed prerequisite. Project
     # accept does not enable this route; never modify settings from this code.
     config_dir = (
@@ -202,21 +205,48 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
     settings = config_dir / "settings.json"
     try:
         config = json.loads(settings.read_text())
-        accepting = (
+        return (
             isinstance(config, dict) and config.get("crossSessionInbound") == "accept"
         )
     except (OSError, ValueError):
-        accepting = False
+        return False
+
+
+def _publish_claude(env: Mapping[str, str], record: dict[str, Any]) -> None:
+    receiver_root = root(env)
+    slot = owner_token(json.dumps(record["process"], sort_keys=True))
+    record["slot"] = slot
+    current = {key: record[key] for key in ("version", "identity", "epoch")}
+    write(receiver_root / "processes" / f"{slot}.json", current)
+    if socket_path := record["socket"]:
+        write(receiver_root / "sockets" / f"{owner_token(socket_path)}.json", current)
+    write(receiver_root / f"{owner_token(record['identity'])}.json", record)
+
+
+def claude_contact(record: dict[str, Any]) -> tuple[Path, str, tuple[int, int]]:
+    path = Path(record["socket"])
+    if not path.is_absolute():
+        raise BoardError("Claude socket unavailable")
+    info = path.stat()
+    if not stat.S_ISSOCK(info.st_mode):
+        raise BoardError("Claude socket unavailable")
+    token = record["token"]
+    if not isinstance(token, str) or not token:
+        raise BoardError("Claude credential unavailable")
+    return path, token, (info.st_dev, info.st_ino)
+
+
+def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) -> None:
+    identity = session_identity(env)
     epoch = uuid.uuid4().hex
-    socket_path = env.get("CLAUDE_CODE_MESSAGING_SOCKET", "")
     record = {
         "version": 1,
         "identity": identity,
         "epoch": epoch,
         "process": native,
-        "socket": socket_path,
+        "socket": env.get("CLAUDE_CODE_MESSAGING_SOCKET", ""),
         "token": env.get("CLAUDE_CODE_MESSAGING_TOKEN", ""),
-        "accepting": accepting,
+        "accepting": _claude_accepting(env),
         "source": source,
     }
     with (
@@ -231,13 +261,56 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         record["binding"] = (
             None if source == "clear" else _binding(env, identity, registry, epoch)
         )
-        slot = owner_token(json.dumps(native, sort_keys=True))
-        record["slot"] = slot
-        current = {"version": 1, "identity": identity, "epoch": epoch}
-        write(root(env) / "processes" / f"{slot}.json", current)
-        if socket_path:
-            write(root(env) / "sockets" / f"{owner_token(socket_path)}.json", current)
-        write(root(env) / f"{owner_token(identity)}.json", record)
+        _publish_claude(env, record)
+
+
+def _rebind_claude(
+    env: Mapping[str, str],
+    path: Path,
+    previous: dict[str, Any],
+    binding: dict[str, Any],
+) -> dict[str, str]:
+    # Verify the caller independently of the old ownership binding. Foreground
+    # discovery can call Herdr, so do it outside the ownership and route locks.
+    try:
+        native = hook_process(env)
+        if native != previous["process"]:
+            raise BoardError("Claude receiver contact changed")
+        _, _, socket_stamp = claude_contact(previous)
+    except (OSError, ValueError, KeyError, TypeError):
+        raise BoardError(
+            "Claude receiver connection could not be revalidated"
+        ) from None
+    accepting = _claude_accepting(env)
+    with (
+        ownership_fence(env),
+        parent_registry(env) as registry,
+        locked(root(env) / "routes.lock"),
+    ):
+        identity, epoch = previous["identity"], binding["epoch"]
+        if (
+            read(path) != previous
+            or _binding(env, identity, registry, epoch) != binding
+        ):
+            raise BoardError("Claude receiver assignment or connection changed")
+        _check_claude(env, previous)
+        try:
+            _, _, current_socket = claude_contact(previous)
+        except (OSError, ValueError, KeyError, TypeError):
+            raise BoardError("Claude receiver connection changed") from None
+        if current_socket != socket_stamp:
+            raise BoardError("Claude receiver connection changed")
+        _publish_claude(
+            env,
+            {
+                **previous,
+                "epoch": epoch,
+                "binding": binding,
+                "accepting": accepting,
+                "source": "register",
+            },
+        )
+    return {"status": "bound"}
 
 
 def _codex(env: Mapping[str, str], identity: str) -> dict[str, Any] | None:
@@ -305,28 +378,27 @@ def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
             if record.get("identity") != identity:
                 raise BoardError("Claude receiver conversation was replaced")
             _check_claude(env, record)
-            if "session_key" in binding:
-                previous = record.get("binding")
-                if previous is not None and (
-                    not isinstance(previous, dict)
-                    or (
-                        previous.get("session_key") != binding["session_key"]
-                        and not _matches_legacy_binding(
-                            previous,
-                            _active_assignments(
-                                session_assignments(registry, identity)
-                            ),
-                            binding["assignment_id"],
-                        )
+            previous = record.get("binding")
+            fresh_contact = False
+            if "session_key" in binding and previous is not None:
+                if not isinstance(previous, dict):
+                    raise BoardError("invalid Claude receiver binding")
+                if set(previous) == LEGACY_BINDING_FIELDS:
+                    fresh_contact = not _matches_legacy_binding(
+                        previous,
+                        _active_assignments(session_assignments(registry, identity)),
+                        binding["assignment_id"],
                     )
-                ):
-                    raise BoardError(
-                        "Claude receiver route is stale; capture a new connection"
-                    )
-                binding["epoch"] = record["epoch"]
-            record["binding"] = binding
-            write(path, record)
-            return {"status": "bound"}
+                elif previous.get("session_key") != binding["session_key"]:
+                    raise BoardError("Claude receiver session binding changed")
+            if not fresh_contact:
+                if "session_key" in binding:
+                    binding["epoch"] = record["epoch"]
+                record["binding"] = binding
+                write(path, record)
+                return {"status": "bound"}
+    if engine == "claude":
+        return _rebind_claude(env, path, record, binding)
     # Directory discovery and rollout validation can be arbitrarily expensive.
     # Keep both registry and routes locks free, then reject superseded results.
     record = _codex(env, identity)

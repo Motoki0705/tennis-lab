@@ -262,6 +262,84 @@ def world(board: SimpleNamespace, labels: Labels) -> World:
     return value
 
 
+@pytest.mark.parametrize("version", [7, 8])
+def test_board_rejects_reads_and_writes_after_incomplete_registry_handoff(
+    message_world: World, tmp_path: Path, version: int
+) -> None:
+    w = message_world
+    if version == 8:
+        w.migrate_sessions()
+    request = w.post(kind="request")
+    post_id = request["id"]
+    env = w.env(2)
+    state = importlib.import_module("parent.state")
+    key = "o/r#2"
+    registry = state.Store(w.labels.registry.parent)
+    with registry.locked():
+        owner = registry.parents[key].copy()
+        registry.migrate()
+    assert run_board(env, "inbox").returncode == 0
+
+    # Emulate replacement of the owner record before its index was published.
+    digest = importlib.import_module("parent.policy").digest
+    record = registry.directory / "parents" / f"{digest(key)}.json"
+    replacement = "codex:new-owner-attempt"
+    owner.update(session=replacement, generation=owner["generation"] + 1)
+    state.Store.write_json(record, owner)
+
+    body = tmp_path / "board.md"
+    body.write_text("確認しました。", encoding="utf-8")
+    before = w.message_rows()
+    commands = (
+        ("inbox",),
+        ("whoami",),
+        (
+            "post",
+            "--to",
+            w.assignments[1].name,
+            "--kind",
+            "info",
+            "--subject",
+            "確認",
+            "--body-file",
+            str(body),
+        ),
+        ("ack", "--post", post_id, "--state", "accepted"),
+        ("reply", "--post", post_id, "--body-file", str(body)),
+        ("react", "--post", post_id, "--emoji", "+1"),
+    )
+    results = [run_board(env, *args) for args in commands]
+    assert {
+        args[0]: result.returncode
+        for args, result in zip(commands, results, strict=True)
+    } == {args[0]: 2 for args in commands}
+    for result in results:
+        assert not result.stdout and replacement not in result.stderr
+        private_output_absent(result.stderr, env)
+    assert w.message_rows() == before
+    with w.store.read() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM reactions").fetchone() == (0,)
+
+
+def test_v8_rename_by_parent_rejects_released_assignment(message_world: World) -> None:
+    w = message_world
+    w.migrate_sessions()
+    w.share_session(7, 1)
+    w.change(1, status="released")
+    original = w.assignments[1]
+    with w.store.read() as connection:
+        before = connection.execute("SELECT * FROM name_renames").fetchall()
+    refused = run_board(w.env(7), "rename", "--parent", "1", "--name", "Gabriel")
+    assert refused.returncode == 2 and not refused.stdout
+    with w.store.read() as connection:
+        assert w.board.names.by_id(connection, original.id).name == original.name
+        assert connection.execute("SELECT * FROM name_renames").fetchall() == before
+
+    renamed = run_board(w.env(7), "rename", "--parent", "7", "--name", "Gabriel")
+    assert renamed.returncode == 0, renamed.stderr
+    assert json.loads(renamed.stdout)["assignment_id"] == original.id
+
+
 def test_v8_board_inbox_and_name_follow_session_membership(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -49,7 +49,7 @@ from .collect import (
     material,
     source_references,
 )
-from .diagnostics import report_failure
+from .diagnostics import DispatcherError, report_failure
 from .outcomes import read_result
 from .records import read_json
 from .runtime import Runtime, alive, capacity_refusal, gate, load, process_identity
@@ -1810,6 +1810,9 @@ class Supervisor:
         return None
 
     def reconcile(self, *, stop: bool = False, parent: int | None = None) -> None:
+        from board.parent_bells import shared_registry
+        from board.retirement import reconcile_departed
+
         publications = []
         exits = []
         with self.store.locked():
@@ -1843,6 +1846,19 @@ class Supervisor:
             publication = self._observe_job(key, identifier, stop=stop)
             if publication:
                 publications.append((key, *publication))
+        # The owner change is durable. Reconcile the common board before any
+        # fallible publication, and retry on subsequent reconciliation passes.
+        if shared_registry(os.environ, self.store):
+            try:
+                reconcile_departed(os.environ)
+            except (OSError, ValueError):
+                report_failure(
+                    DispatcherError(
+                        "board_retirement_failed",
+                        "Board name retirement could not be synchronized.",
+                        "Check the board database and parent registry before retrying.",
+                    )
+                )
         for key in keys:
             with self.store.locked(), self.gh.fresh_reads():
                 state = self.schedule.read()

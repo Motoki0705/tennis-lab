@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
+from parent.session_records import assignments_for
 from worker_status.safety import Guard
 
 from . import activity
@@ -19,10 +20,11 @@ from .access import registry
 from .errors import BoardError
 from .membership import identifier_for, session_name
 from .records import post_view
+from .retirement import departed_assignments
 from .runtime import session_summary
 from .safety import public
 from .service import agents, roster_entry
-from .storage import Store, directory
+from .storage import Store, directory, session_schema
 
 POST_ID = re.compile(r"[0-9a-f]{32}")
 CURSOR = re.compile(r"([0-9a-f]{16})\.([0-9a-f]{16})\.([0-9]{1,20})")
@@ -167,7 +169,11 @@ class BoardReader:
         self,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
         with self.store.read() as connection:
+            sessions = session_schema(connection)
+            parents = registry(self.env) if sessions else self.parents
             retired_assignments = _retired_assignments(connection)
+            if sessions:
+                retired_assignments.update(departed_assignments(connection, parents))
             posts = [
                 web_post_view(
                     connection, post_id, retired_assignments=retired_assignments
@@ -184,10 +190,10 @@ class BoardReader:
                 identity = self.parents[f"{parent['repo']}#{parent['parent']}"][
                     "session"
                 ]
+                if sessions and not assignments_for(parents, identity):
+                    continue
                 roster.append(
-                    roster_entry(
-                        connection, self.parents, identity, self.env, row["state"]
-                    )
+                    roster_entry(connection, parents, identity, self.env, row["state"])
                 )
             state = activity.summary(connection, None)
             human = {
@@ -201,9 +207,10 @@ class BoardReader:
             }
         # Revalidate saved public text, including legacy/direct-SQL data. Never
         # serialize private source records or exception messages to the browser.
-        public(
-            {"posts": posts, "agents": roster, "human": human}, self.parents, self.env
-        )
+        result = {"posts": posts, "agents": roster, "human": human}
+        public(result, self.parents, self.env)
+        if parents != self.parents:
+            public(result, parents, self.env)
         return posts, roster, human
 
     def changes(
