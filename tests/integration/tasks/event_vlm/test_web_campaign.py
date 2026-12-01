@@ -80,9 +80,10 @@ def _install_fake_runner(repo: Path) -> None:
             review = {
                 "clip_id": re.search(r"^Clip ID: (.+)$", prompt, re.M)[1],
                 "events": [{
-                    "frame": frame, "kind": "bounce", "subtype": "bounce",
+                    "frame": frame, "kind": "net", "subtype": "net_fault",
                     "frame_uncertainty": 0, "status": "certain", "confidence": "high",
-                    "player_hint": None, "ambiguous": False, "evidence": "Ground contact",
+                    "player_hint": "near" if stage == "primary" else None,
+                    "ambiguous": False, "evidence": "The ball stopped at the net",
                     "frame_window_checked": [0, 3],
                 }],
                 "notes": "CUE_ONLY_PRIMARY" if stage == "primary" else "",
@@ -94,7 +95,7 @@ def _install_fake_runner(repo: Path) -> None:
                 assert (evidence.parent / "comparison.json").is_file()
                 comparison = json.loads((evidence.parent / "comparison.json").read_text())
                 assert comparison["primary"]["notes"] == "CUE_ONLY_PRIMARY"
-                review = {"review": review, "rationale": "Ball is lowest at frame 1."}
+                review = {"review": review, "rationale": "The ball hits the net at frame 1."}
             (run / "final.md").write_text(json.dumps(review))
             """
         ),
@@ -179,9 +180,21 @@ def test_blind_review_is_retryable_and_publishes_with_pts(
     assert revision["plan"]["timeout_seconds"] == 45
     assert "/primary/attempt-0001/" in entry["primary"]["path"]
     assert "/audit/attempt-0002/" in entry["audit"]["path"]
-    assert entry["adjudication_rationale"] == "Ball is lowest at frame 1."
+    assert entry["adjudication_rationale"] == "The ball hits the net at frame 1."
+    normalized = read_json(output / entry["normalization"][0]["path"])
+    assert normalized["stage"] == "primary"
+    assert normalized["response_sha256"] == entry["primary"]["sha256"]
+    assert normalized["omitted_nonshot_player_hints"] == [
+        {"frame": 1, "kind": "net", "value": "near"}
+    ]
+    assert (
+        read_json(output / entry["primary"]["path"])["events"][0]["player_hint"]
+        == "near"
+    )
     labels = read_labels(read_json(output / entry["labels"]["path"]), clip)
-    assert [(row.frame, row.sport) for row in labels.events] == [(1, "tennis")]
+    assert [
+        (row.frame, row.sport, row.subtype, row.player_hint) for row in labels.events
+    ] == [(1, "tennis", "net_fault", None)]
     overlay = probe_video(output / entry["overlay"]["path"])
     assert [point * overlay.time_base for point in overlay.pts] == [
         Fraction(i, 30) for i in range(6)

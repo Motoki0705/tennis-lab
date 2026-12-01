@@ -75,9 +75,10 @@ Return the complete structured result after this pass. Provide frame,
 frame_uncertainty, V4 kind/subtype/status, confidence in subtype, short concrete
 visual evidence, and frame_window_checked=[first,last] for every adopted contact.
 Include observed outside-point contacts with reasons and bounded unlabelable
-intervals. Use null for player_hint unless near/far is clear. The single camera
-is silent. A shot with unsupported subtype belongs in a narrowly unlabelable
-span. Do not edit files.
+intervals. Use player_hint only for a shot with a visible near/far hitter, and
+use null for all bounce, net and unknown contacts. The single camera is silent.
+A shot with unsupported subtype belongs in a narrowly unlabelable span. Do not
+edit files.
 
 {guide}
 """

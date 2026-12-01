@@ -80,6 +80,9 @@ fields are null. `source_ball_annotation_sha256` binds the actual auxiliary
 annotation. `cam0` identifies the single view. Consumers can join on `clip_id`
 and read the zero-based `frame` and `clip_pts` using the clip `time_base`.
 The validator checks the label file against those source fields.
+As in the Meiji reader, near/far names a hitter on a shot. A worker's hint on a
+non-shot is omitted from the derived label and listed with its frame in the
+attempt's normalization receipt, which includes the raw response hash.
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.web_events \

@@ -62,6 +62,7 @@ class Attempt:
     model: str
     run_path: Path
     rationale: str | None
+    normalization: Path | None
 
 
 @dataclass(frozen=True)
@@ -267,6 +268,13 @@ class Campaign:
             "excluded": len(labels.excluded_events),
             "unlabelable": len(labels.unlabelable),
         }
+        normalization = [
+            _reference(self.output, attempt.normalization)
+            for attempt in (primary, audit, adjudication)
+            if attempt is not None and attempt.normalization is not None
+        ]
+        if normalization:
+            result["normalization"] = normalization
         _freeze(directory / "result.json", result)
         return result
 
@@ -453,8 +461,32 @@ def _read_attempt(
             raise ValueError("missing adjudication rationale")
     else:
         review = Review.model_validate(raw)
+    # Same scope as the Meiji V4 reader: near/far denotes the hitter of a shot.
+    # Keep the original response and record the fields omitted from the label.
+    events = []
+    omitted = []
+    for event in review.events:
+        if event.kind != "shot" and event.player_hint is not None:
+            omitted.append(
+                {"frame": event.frame, "kind": event.kind, "value": event.player_hint}
+            )
+            event = event.model_copy(update={"player_hint": None})
+        events.append(event)
+    if omitted:
+        review = review.model_copy(update={"events": events})
     validate_review(review, clip.clip_id, len(clip.manifest.frames))
-    return Attempt(review, session, model, path, rationale)
+    normalization = None
+    if omitted:
+        normalization = path.with_name(f"{path.name}-normalization.json")
+        _freeze(
+            normalization,
+            {
+                "stage": stage,
+                "response_sha256": sha256_file(path / "final.md"),
+                "omitted_nonshot_player_hints": omitted,
+            },
+        )
+    return Attempt(review, session, model, path, rationale, normalization)
 
 
 def _attempt_stats(path: Path) -> dict[str, Any]:
